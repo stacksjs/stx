@@ -9,8 +9,11 @@ it('submits, validates and resets the actual shared Form and controls in a brows
   const dir = createTempDir('stx-shared-form-browser-')
   const view = new WebView({ headless: true })
   try {
+    const ui = resolve(import.meta.dir, '../../../components/src/ui')
+    const componentsDir = join(dir, 'ui/forms')
+    await Bun.write(join(dir, 'theme/macos.css'), Bun.file(join(ui, '../theme/macos.css')))
     for (const [name, source] of Object.entries({ SharedForm: 'form/Form', SharedInput: 'input/TextInput', SharedButton: 'button/Button', SharedCheckbox: 'checkbox/Checkbox' })) {
-      await Bun.write(join(dir, `${name}.stx`), Bun.file(resolve(import.meta.dir, '../../../components/src/ui', `${source}.stx`)))
+      await Bun.write(join(componentsDir, `${name}.stx`), Bun.file(join(ui, `${source}.stx`)))
     }
     const html = await processDirectives(`<!doctype html><html><head></head><body>
 <script client>
@@ -30,7 +33,7 @@ function captureSubmission(values, helpers) { window.submissions.push(values); w
   <SharedButton type="submit">Save</SharedButton>
   <SharedButton type="reset">Reset</SharedButton>
 </SharedForm>
-</body></html>`, {}, join(dir, 'page.stx'), { componentsDir: dir, cache: false, debug: false }, new Set())
+</body></html>`, {}, join(dir, 'page.stx'), { componentsDir, cache: false, debug: false }, new Set())
     await Bun.write(join(dir, 'page.html'), html)
     await view.navigate(`file://${join(dir, 'page.html')}`)
     for (let i = 0; i < 100; i++) {
