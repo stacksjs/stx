@@ -162,8 +162,8 @@ defineExpose({ value: chosen })
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 :where([data-stx-appearance-picker]) {
   --stx-appearance-width: 67px;
   --stx-appearance-height: 44px;

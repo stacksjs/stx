@@ -213,6 +213,8 @@ Add `data-stx-bundle-styles` to each page's `stx-css-group` meta tag to bundle s
 
 Set `serveDeferredFragments: true` for request-rendered views that use named regions, such as `data-stx-defer-fragment="notification-settings"`. Use a unique lowercase name per page and call `loadStaticFragment` when the region becomes visible. A fragment request runs the owning page's request hook and middleware. The same browser session can briefly reuse markup from its original document. When that markup is unavailable, the server renders the owning page again at the original URL. Fragment responses and documents with saved markup use `Cache-Control: private, no-store`. Keep GET page scripts safe to run again. Unnamed regions still defer in static builds.
 
+When `deferScripts` prepares a served document, it also moves `<style data-stx-public-style>` declarations to immutable stylesheet URLs. Use this marker for CSS that can be served publicly and contains no request-specific data. Use root-relative URLs for local CSS dependencies. Each stylesheet stays at its original position in the cascade. Styles with document-relative URLs or attributes that affect their scope stay inline.
+
 ### Server Options
 
 | Option | Type | Default | Description |

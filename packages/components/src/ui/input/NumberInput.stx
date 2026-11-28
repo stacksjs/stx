@@ -278,8 +278,8 @@ defineExpose({ value: inputValue, increment, decrement })
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 .stx-mac-stepper-wrap {
   display: inline-block;
   max-width: 100%;

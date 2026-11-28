@@ -6,6 +6,7 @@ import { mergeCssOrders, planSharedCss, splitTopLevelCss } from './build-share-c
 import { headCloseIndex, tagAttributes } from './document-tags'
 import { scanHtmlTags } from './html-masking'
 import { headTags } from './page-head'
+import { canRelocateCss } from './relocate-css'
 
 interface Style {
   start: number
@@ -23,18 +24,7 @@ interface Page {
 const HEAD_STYLE_TAGS = new Set(['head', 'style', 'link', 'template', 'noscript'])
 // SSG emits web documents. Native compilation handles data-native-exclude
 // on component source before this web-only bundling pass.
-const STYLE_ATTRIBUTES = new Set(['data-css', 'data-stx-cloak', 'data-stx-shared-style', 'data-native-exclude'])
-
-/** Only lift CSS with an unchanged URL base and no sheet-local at-rules. */
-function canBundle(css: string): boolean {
-  if (/@(?:charset|import|namespace|scope)\b|\b(?:-webkit-)?image-set\s*\(/i.test(css))
-    return false
-  for (const match of css.matchAll(/\burl\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]*))/gi)) {
-    if (!/^(?:\/|data:|https?:)/i.test(match[1] ?? match[2] ?? match[3] ?? ''))
-      return false
-  }
-  return true
-}
+const STYLE_ATTRIBUTES = new Set(['data-css', 'data-stx-cloak', 'data-stx-shared-style', 'data-native-exclude', 'data-stx-public-style'])
 
 /** This mode uses a document base followed by page CSS. Keep the ordinary build
  * when a document contains styles that cannot be moved as a group. */
@@ -63,7 +53,7 @@ function readStyles(html: string): Style[] | null {
     if (close?.name.toLowerCase() !== 'style' || !close.closing || Object.keys(attrs).some(key => !STYLE_ATTRIBUTES.has(key)))
       return null
     const css = html.slice(tag.end, close.start)
-    if (!canBundle(css))
+    if (!canRelocateCss(css))
       return null
     const kind = attrs['data-css'] === 'generated' ? 'generated'
       : 'data-stx-cloak' in attrs || 'data-stx-shared-style' in attrs ? 'shared' : 'local'
@@ -147,7 +137,7 @@ export async function bundleNamedCssGroups(outDir: string, files: readonly strin
 
     const baseCss = await minifyCss([...prefix, ...plan.shared, ...suffix].join('\n'))
     const pageCss = await Promise.all(styles.map(list => minifyCss(list.filter(style => style.kind === 'local').map(style => style.css).join('\n'))))
-    if (!canBundle(baseCss) || pageCss.some(css => !canBundle(css)))
+    if (!canRelocateCss(baseCss) || pageCss.some(css => !canRelocateCss(css)))
       continue
     await mkdir(directory, { recursive: true })
     const base = await writeSheet(baseCss)

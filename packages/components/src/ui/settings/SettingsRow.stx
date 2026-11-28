@@ -189,8 +189,8 @@ defineExpose({ labelId, descriptionId, nameControl })
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 :where([data-settings-row]) {
   /* The tile colours a Settings icon is drawn on. */
   --stx-settings-tone-grey: #8e8e93;

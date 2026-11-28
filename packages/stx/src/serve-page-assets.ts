@@ -1,11 +1,52 @@
 import { registerServeModuleBundle } from './caching'
 import { deferScripts } from './build-defer-scripts'
+import { registerCssServeAsset } from './dev-server/serve-css-assets'
+import { tagAttributes } from './document-tags'
+import { scanHtmlTags } from './html-masking'
 import { extractIslandChunks, injectIslandChunkPrefetch } from './island-chunking'
 import { lazyIslandRuntime } from './lazy-island-runtime'
+import { canRelocateCss } from './relocate-css'
 
-/** Use the native immutable asset registry for SSR hydration and island code. */
+const publicStyle = 'data-stx-public-style'
+const styleTags = new Set(['style', 'template', 'noscript'])
+const publicStyleAttributes = new Set([publicStyle, 'data-native-exclude', 'data-stx-shared-style'])
+
+/** Keep each authored sheet in the cascade position it had in the document. */
+function linkPublicStyles(html: string): string {
+  if (!html.includes(publicStyle)) return html
+
+  const tags = scanHtmlTags(html, styleTags)
+  const parts: string[] = []
+  let cursor = 0
+  let inertDepth = 0
+  for (let index = 0; index < tags.length; index++) {
+    const open = tags[index]!
+    const name = open.name.toLowerCase()
+    if (name === 'template' || name === 'noscript') {
+      inertDepth = Math.max(0, inertDepth + (open.closing ? -1 : 1))
+      continue
+    }
+    if (inertDepth || open.closing || !open.attributes.includes(publicStyle)) continue
+    const close = tags[index + 1]
+    if (close?.name.toLowerCase() !== 'style' || !close.closing) continue
+    const attrs = tagAttributes(open.attributes)
+    if (!(publicStyle in attrs) || Object.keys(attrs).some(name => !publicStyleAttributes.has(name))) continue
+    const css = html.slice(open.end, close.start)
+    if (!css.trim() || css.includes('\\') || !canRelocateCss(css)) continue
+    const hash = registerCssServeAsset(css)
+    if (!hash) continue
+    parts.push(html.slice(cursor, open.start), `<link rel="stylesheet" href="/_stx/css.${hash}.css">`)
+    cursor = close.end
+    index++
+  }
+  if (!parts.length) return html
+  parts.push(html.slice(cursor))
+  return parts.join('')
+}
+
+/** Use the immutable asset registry for SSR setup and explicitly public CSS. */
 export function prepareServePageAssets(html: string): string {
-  const islands = extractIslandChunks(html, { minify: true })
+  const islands = extractIslandChunks(linkPublicStyles(html), { minify: true })
   let output = islands.html
   for (const chunk of islands.chunks)
     output = output.replaceAll(`/_stx/islands/${chunk.hash}.js`, registerServeModuleBundle(chunk.code))

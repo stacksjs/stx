@@ -97,8 +97,8 @@ if (native) {
 </section>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 /*
  * The card. No border and no clipping: a pop-up menu or a focus ring inside a
  * row has to be able to leave it.

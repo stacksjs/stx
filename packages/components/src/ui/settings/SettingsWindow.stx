@@ -334,8 +334,8 @@ defineExpose(api)
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 /*
  * The measurements are System Settings' own on macOS 26, in points. Each is a
  * variable so an app can move one without restating the rest.

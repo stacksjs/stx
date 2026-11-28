@@ -54,8 +54,8 @@ const detail = useReactiveProp('description', {{ description }})
 </header>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 :where([data-settings-pane-header]) {
   --stx-settings-tone-grey: #8e8e93;
   --stx-settings-tone-blue: #007aff;

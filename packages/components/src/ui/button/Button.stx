@@ -454,8 +454,8 @@ function onClick(event) {
 </button>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude data-stx-shared-style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style data-stx-shared-style>
 .stx-mac-button {
   --stx-mac-button-pressed: color-mix(in srgb, var(--stx-mac-ink) 8%, transparent);
   display: inline-flex;

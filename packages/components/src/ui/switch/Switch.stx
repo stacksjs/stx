@@ -205,8 +205,8 @@ defineExpose({ isChecked, toggle })
 </label>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 .stx-mac-switch-row {
   display: inline-flex;
   align-items: center;

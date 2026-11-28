@@ -12,12 +12,12 @@ it('runs the owning route and its session checks before serving a named region',
   const base = `http://127.0.0.1:${port}`
   let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined
   try {
-    await Bun.write(join(root, 'stx.config.ts'), 'export default { serveDeferredFragments: true }')
+    await Bun.write(join(root, 'stx.config.ts'), 'export default { serveDeferredFragments: true, deferScripts: true }')
     await Bun.write(join(root, 'views/index.stx'), `<script server>
       const sessionLabel = __stxServeContext.sessionLabel
       const rendered = crypto.randomUUID()
     </script>
-    <!doctype html><html><head><title>Workspace</title></head><body><main>
+    <!doctype html><html><head><title>Workspace</title><style data-stx-public-style>.setting{color:green}</style></head><body><main>
       <output id="rendered">{{ rendered }}</output>
       <section data-stx-defer-fragment="channels"><p id="private" data-rendered="{{ rendered }}">Channel for {{ sessionLabel }}</p></section>
       <section data-stx-defer-fragment><p>Static-only region</p></section>
@@ -60,11 +60,18 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     expect(document).toBeTruthy()
     expect(rendered).toBeTruthy()
     expect(page?.headers.get('cache-control')).toBe('private, no-store')
+    const css = html.match(/href="(\/_stx\/css\.[a-f0-9]{16}\.css)"/)?.[1]
+    expect(css).toBeDefined()
+    const stylesheet = await fetch(base + css)
+    expect(stylesheet.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(await stylesheet.text()).toBe('.setting{color:green}')
 
     const navigation = await fetch(pageUrl, { headers: { ...first, 'X-STX-Router': 'true' } })
     expect(navigation.headers.get('X-STX-Fragment')).toBe('true')
     expect(navigation.headers.get('vary')).toContain(deferredFragmentHeader)
-    expect(await navigation.text()).toContain('data-stx-fragment="request:channels"')
+    const navigationHtml = await navigation.text()
+    expect(navigationHtml).toContain('data-stx-fragment="request:channels"')
+    expect(navigationHtml).toContain(`href="${css}"`)
 
     const fragment = { [deferredFragmentHeader]: 'channels', [deferredDocumentHeader]: document! }
     const owned = await fetch(pageUrl, { headers: { cookie: 'session=first; X-CSRF-Token=a-new-page-token', ...fragment } })

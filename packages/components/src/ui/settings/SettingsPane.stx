@@ -71,7 +71,7 @@ export const T = SETTINGS_NATIVE
   </section>
 @endif
 
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style>
 .stx-settings-pane { display: block; min-width: 0; outline: 0; }
 .stx-settings-pane[hidden] { display: none; }
 </style>

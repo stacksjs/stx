@@ -32,8 +32,8 @@ export const T = SETTINGS_NATIVE
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 :where([data-settings-group]) {
   --stx-settings-group-gap: 13px;
   --stx-settings-item-gap: 2px;

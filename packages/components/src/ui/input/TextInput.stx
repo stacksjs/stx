@@ -542,8 +542,8 @@ defineExpose({ value: inputValue, clear: onClear })
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
-<style data-native-exclude>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
 .stx-mac-field-wrap {
   display: block;
   width: var(--stx-mac-field-width, 100%);
