@@ -42,14 +42,15 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
     const type = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
     if (type && !['', 'text/javascript', 'application/javascript'].includes((type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim())) return whole
     if (/(?:^|\s)src\s*=/i.test(attrs)) return `<script${attrs} defer>${body}</script>`
-    if (!body.trim()) return whole
-    const filename = `modules.${createHash('sha256').update(body).digest('hex').slice(0, 16)}.js`
+    if (!body.trim() || /(?:^|\s)integrity\s*=/i.test(attrs)) return whole
+    const digest = createHash('sha256').update(body).digest()
+    const filename = `modules.${digest.toString('hex').slice(0, 16)}.js`
     if (!seen.has(filename)) {
       seen.add(filename)
       assets.push({ filename, contents: body, contentType: 'text/javascript; charset=utf-8' })
     }
     bytesInlined += body.length
-    return `<script${attrs} defer src="${basePath}/${filename}"></script>`
+    return `<script${attrs} defer src="${basePath}/${filename}" data-stx-externalized integrity="sha256-${digest.toString('base64')}"></script>`
   })
   return { html: output, assets, bytesInlined }
 }

@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { collectCspHashes, finalizeCspHashes, hashedCspHeader } from '../src/csp-hashes'
 import { finalizeStaticCsp } from '../src/csp-build'
 import { addNonceToInlineContent } from '../src/csp'
+import { deferScripts } from '../src/build-defer-scripts'
+import { extractIslandChunks } from '../src/island-chunking'
 
 const config = { enabled: true, precompile: true, useHashes: true, addMetaTag: true, directives: { 'default-src': ["'self'"], 'script-src': ["'self'"] } }
 const sha = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`
@@ -25,6 +27,22 @@ describe('CSP hashes and static artifacts', () => {
   it('uses SHA-256 over parser-normalized exact bytes, deduplicating executable scripts and styles', () => {
     const html = `<!--<script>fake</script>--><p title="<script>fake</script>">safe</p><script>one\r\ntwo\rthree</script><script>one\ntwo\nthree</script><script src="/external.js"></script><script type="application/json">{"x":1}</script><script type="stx/island">inert</script><script type="module">export {}</script><style>p{color:red}</style>`
     expect(collectCspHashes(html)).toEqual({ scripts: [sha('one\ntwo\nthree'), sha('export {}')], styles: [sha('p{color:red}')] })
+  })
+  it('collects the generated external script hash alongside pre-paint inline hashes', () => {
+    const body = 'window.ready = true\r\n'
+    const html = `<script data-stx-color-mode-boot>theme()</script><script data-stx-csp-script>${body}</script>`
+    const result = deferScripts(html)
+    expect(collectCspHashes(result.html).scripts).toEqual([sha('theme()'), sha(body)])
+    const authorScript = '<script src="/authored.js" integrity="' + sha(body).slice(1, -1) + '"></script>'
+    expect(collectCspHashes(authorScript).scripts).toEqual([])
+  })
+  it('authorizes a deferred island by the integrity of its generated chunk', () => {
+    const body = 'window.ready = true'
+    const html = `<script type="stx/island" data-stx-island="probe">${body}</script>`
+    const result = extractIslandChunks(html, { integrity: true })
+    const digest = createHash('sha384').update(body).digest('base64')
+    expect(collectCspHashes(result.html).scripts).toEqual([`'sha384-${digest}'`])
+    expect(collectCspHashes(extractIslandChunks(html).html).scripts).toEqual([])
   })
   it('does not authorize eval or alter an authored policy, and keeps its own meta before scripts', () => {
     const source = `<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="object-src 'none'"><script>window.test=1</script></head></html>`

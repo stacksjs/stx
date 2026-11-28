@@ -27,6 +27,7 @@
  * @module build-externalize
  */
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { deferScripts } from './build-defer-scripts'
@@ -87,7 +88,7 @@ interface BlobKind {
   prefix: string
   extension: string
   contentType: string
-  replace: (href: string) => string
+  replace: (href: string, integrityAttributes: string) => string
 }
 
 const BLOB_KINDS: BlobKind[] = [
@@ -99,7 +100,7 @@ const BLOB_KINDS: BlobKind[] = [
     prefix: 'runtime',
     extension: 'js',
     contentType: 'text/javascript; charset=utf-8',
-    replace: href => `<script data-stx-runtime src="${href}"></script>`,
+    replace: (href, integrityAttributes) => `<script data-stx-runtime src="${href}"${integrityAttributes}></script>`,
   },
   {
     // The router ships on EVERY page — including pages with no client script at
@@ -108,7 +109,7 @@ const BLOB_KINDS: BlobKind[] = [
     prefix: 'router',
     extension: 'js',
     contentType: 'text/javascript; charset=utf-8',
-    replace: href => `<script data-stx-router src="${href}"></script>`,
+    replace: (href, integrityAttributes) => `<script data-stx-router src="${href}"${integrityAttributes}></script>`,
   },
   {
     pattern: /<style\b([^>]*\bdata-css=(?:"generated"|'generated')[^>]*)>([\s\S]*?)<\/style>/gi,
@@ -130,7 +131,11 @@ const BLOB_KINDS: BlobKind[] = [
  * inline body to match, so a second pass extracts nothing and returns the input
  * unchanged.
  */
-export function externalizeHtml(html: string, basePath: string = `/${EXTERNALIZED_ASSET_DIR}`): ExternalizeHtmlResult {
+export function externalizeHtml(
+  html: string,
+  basePath: string = `/${EXTERNALIZED_ASSET_DIR}`,
+  { scriptIntegrity = false }: { scriptIntegrity?: boolean } = {},
+): ExternalizeHtmlResult {
   const assets: ExternalizedAsset[] = []
   const seen = new Set<string>()
   let bytesInlined = 0
@@ -148,7 +153,10 @@ export function externalizeHtml(html: string, basePath: string = `/${EXTERNALIZE
         assets.push({ filename, contents: body, contentType: kind.contentType })
       }
       bytesInlined += body.length
-      return kind.replace(`${basePath}/${filename}`)
+      const integrityAttributes = scriptIntegrity && kind.extension === 'js'
+        ? ` data-stx-externalized integrity="sha256-${createHash('sha256').update(body).digest('base64')}"`
+        : ''
+      return kind.replace(`${basePath}/${filename}`, integrityAttributes)
     })
   }
 
@@ -169,7 +177,7 @@ export function externalizeSharedAssets(outDir: string, options: { deferScripts?
 
   for (const file of listHtmlFiles(outDir)) {
     const original = fs.readFileSync(file, 'utf8')
-    const shared = externalizeHtml(original)
+    const shared = externalizeHtml(original, undefined, { scriptIntegrity: options.deferScripts })
     const deferred = options.deferScripts ? deferScripts(shared.html) : undefined
     const html = deferred?.html ?? shared.html
 

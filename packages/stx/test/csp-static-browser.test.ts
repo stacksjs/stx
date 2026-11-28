@@ -6,21 +6,21 @@ import { join, resolve } from 'node:path'
 import { openBrowserPage } from '../../components/test/support/browser-page'
 import { collectCspHashes } from '../src/csp-hashes'
 
-it('publishes final hash manifests from both builders and navigates built artifacts under that policy', async () => {
+it.each([[false], [true]])('publishes hash manifests and navigates the built site with script deferral set to %s', async (deferScripts) => {
   const root = mkdtempSync(join(tmpdir(), 'stx-csp-static-'))
   const src = resolve(import.meta.dir, '../src')
   try {
     mkdirSync(join(root, 'pages'))
     mkdirSync(join(root, 'components'))
-    const config = { enabled: true, precompile: true, useHashes: true, addMetaTag: true, directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
-    writeFileSync(join(root, 'stx.config.ts'), `export default {csp:${JSON.stringify(config)}, componentsDir:'components', cache:false}`)
+    const config = { enabled: true, precompile: true, useHashes: true, addMetaTag: true, directives: { 'default-src': ["'self'"], 'script-src': deferScripts ? ["'none'"] : ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
+    writeFileSync(join(root, 'stx.config.ts'), `export default {csp:${JSON.stringify(config)}, componentsDir:'components', cache:false, deferScripts:${deferScripts}}`)
     writeFileSync(join(root, 'components', 'LazyCount.stx'), `<script client>
 const value = state(5)
 window.deferredCountStarts = (window.deferredCountStarts || 0) + 1
 </script><button id="built-lazy" @click="value.set(value() + 1)" x-text="value">Count</button>`)
     for (const name of ['index', 'two']) {
       writeFileSync(join(root, 'pages', name + '.stx'), `<!doctype html><html><head><title>${name}</title></head><body><main data-stx-content><script client>
-const count=state(1);window.builtProbe={name:'${name}', count};window.buildErrors=window.buildErrors||[];window.addEventListener('error',e=>window.buildErrors.push(e.message));window.addEventListener('securitypolicyviolation',e=>window.buildErrors.push(e.violatedDirective))
+const count=state(1);window.builtProbe={name:'${name}', count};window.navigationReceipt ||= crypto.randomUUID();window.buildErrors=window.buildErrors||[];window.addEventListener('error',e=>window.buildErrors.push(e.message));window.addEventListener('securitypolicyviolation',e=>window.buildErrors.push(e.violatedDirective))
 </script><button id="built-add" @click="count += 2">More</button><span id="built-count" x-text="count"></span><LazyCount client="interaction" /><StxLink to="/two">Two</StxLink><StxLink to="/">Index</StxLink></main></body></html>`)
     }
     writeFileSync(join(root, 'build.ts'), `import {generateStaticSite} from ${JSON.stringify(join(src, 'ssg.ts'))};import {buildStaticSite} from ${JSON.stringify(join(src, 'site-builder/build.ts'))};await generateStaticSite({pagesDir:'pages',outputDir:'ssg',cache:false,sitemap:false,robots:false,chunkIslands:true,integrityIslands:true});await buildStaticSite({name:'CSP test',url:'https://example.com',pagesDir:'pages',outDir:'site',spa:true});`)
@@ -31,10 +31,26 @@ const count=state(1);window.builtProbe={name:'${name}', count};window.buildError
       const dir = join(root, output)
       const manifest = JSON.parse(readFileSync(join(dir, '_stx/csp-manifest.json'), 'utf8'))
       expect(manifest.header).not.toMatch(/unsafe-eval|nonce-/)
+      if (deferScripts) {
+        const scriptPolicy = manifest.header.split(';').find(directive => directive.trimStart().startsWith('script-src '))
+        expect(scriptPolicy).toContain('sha256-')
+        expect(scriptPolicy).not.toContain("'self'")
+      }
       const paths = Object.keys(manifest.pages)
       expect(paths.length).toBeGreaterThanOrEqual(2)
+      const modules = new Set<string>()
       for (const path of paths) {
         const html = readFileSync(join(dir, path), 'utf8')
+        new HTMLRewriter().on('script[src][defer][data-stx-externalized]', {
+          element(element) {
+            const file = element.getAttribute('src')
+            if (!file?.startsWith('/_stx/modules.')) return
+            const digest = createHash('sha256').update(readFileSync(join(dir, file))).digest('base64')
+            expect(element.getAttribute('integrity')).toBe(`sha256-${digest}`)
+            expect(manifest.header).toContain(`'sha256-${digest}'`)
+            modules.add(file)
+          },
+        }).transform(html)
         expect(collectCspHashes(html)).toEqual(manifest.pages[path])
         for (const hash of manifest.pages[path].scripts) expect(manifest.header).toContain(hash)
         if (output === 'ssg' && html.includes('built-lazy')) {
@@ -43,9 +59,13 @@ const count=state(1);window.builtProbe={name:'${name}', count};window.buildError
           const chunk = readFileSync(join(dir, asset!), 'utf8')
           expect(chunk).toContain('deferredCountStarts')
           expect(html).not.toContain('deferredCountStarts')
-          expect(html).toContain(`data-stx-integrity="sha384-${createHash('sha384').update(chunk).digest('base64')}"`)
+          const integrity = `sha384-${createHash('sha384').update(chunk).digest('base64')}`
+          expect(html).toContain(`data-stx-integrity="${integrity}"`)
+          expect(manifest.header).toContain(`'${integrity}'`)
         }
       }
+      if (deferScripts) expect(modules.size).toBeGreaterThan(0)
+      else expect(modules.size).toBe(0)
       const page = await openBrowserPage({ name: 'built-csp-' + output, body: '', transformHtml: () => readFileSync(join(dir, 'index.html'), 'utf8'), headers: () => ({ 'Content-Security-Policy': manifest.header }), route: request => {
         const path = decodeURIComponent(new URL(request.url).pathname)
         const candidates = [join(dir, path), join(dir, path, 'index.html'), join(dir, path + '.html')]
@@ -56,6 +76,7 @@ const count=state(1);window.builtProbe={name:'${name}', count};window.buildError
         return new Response(Bun.file(file), { headers: { 'Content-Security-Policy': manifest.header } })
       }, ready: 'window.builtProbe && document.querySelector("#built-count")?.textContent === "1"' })
       try {
+        const receipt = await page.json('return window.navigationReceipt')
         await page.run("document.querySelector('a[href=\"/two\"]').click()")
         expect(await page.until('window.builtProbe.name === "two"')).toBe(true)
         expect(await page.json('return window.deferredCountStarts ?? 0')).toBe(0)
@@ -67,6 +88,7 @@ const count=state(1);window.builtProbe={name:'${name}', count};window.buildError
         await page.run("document.querySelector('a[href=\"/\"]').click()")
         expect(await page.until('window.builtProbe.name === "index"')).toBe(true)
         expect(await page.json('return window.buildErrors')).toEqual([])
+        expect(await page.json('return window.navigationReceipt')).toBe(receipt)
       }
       finally { page.close() }
     }

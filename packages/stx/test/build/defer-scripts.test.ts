@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { deferScripts } from '../../src/build-defer-scripts'
 
 test('template mentions in runtime strings and comments do not hide later setup', () => {
@@ -15,6 +16,10 @@ test('defers runtime and dependent setup in document order, preserving attribute
   expect(result.html).toContain('nonce="test" data-stx-modules defer src="/_stx/modules.')
   expect(result.html.indexOf(result.assets[0]!.filename)).toBeLessThan(result.html.indexOf(result.assets[1]!.filename))
   expect(result.bytesInlined).toBe('window.setup = truewindow.setup()'.length)
+  for (const { contents, filename } of result.assets) {
+    const integrity = createHash('sha256').update(contents).digest('base64')
+    expect(result.html).toContain(`src="/_stx/${filename}" data-stx-externalized integrity="sha256-${integrity}"`)
+  }
   expect(deferScripts(result.html)).toEqual({ html: result.html, assets: [], bytesInlined: 0 })
 })
 

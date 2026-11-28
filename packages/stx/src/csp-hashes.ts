@@ -15,7 +15,27 @@ export function collectCspHashes(html: string): { scripts: string[], styles: str
   for (const script of scanHtmlScriptElements(html)) {
     const attrs = Object.fromEntries(parseAttributes(script.attrs).map(attr => [attr.name.toLowerCase(), attr.value]))
     const type = typeof attrs.type === 'string' ? attrs.type.toLowerCase().trim() : ''
-    if (!('src' in attrs) && ['', 'module', 'text/javascript', 'application/javascript'].includes(type)) scripts.add(hash(html.slice(script.bodyStart, script.bodyEnd)))
+    // The island descriptor is inert. Its loader copies this integrity value
+    // onto the executable script when the island is first used.
+    if (type === 'stx/island' && attrs['data-stx-island']) {
+      const source = attrs['data-stx-src']
+      const integrity = attrs['data-stx-integrity']
+      if (typeof source === 'string' && /^\/_stx\/islands\/[a-f0-9]{1,16}\.js$/.test(source)
+        && typeof integrity === 'string' && /^sha384-[A-Za-z0-9+/]{64}$/.test(integrity))
+        scripts.add(`'${integrity}'`)
+      continue
+    }
+    if (!['', 'module', 'text/javascript', 'application/javascript'].includes(type)) continue
+    if (!('src' in attrs)) {
+      scripts.add(hash(html.slice(script.bodyStart, script.bodyEnd)))
+      continue
+    }
+    // Both static extraction passes identify their own content-addressed scripts.
+    // External scripts written by the author keep the caller's source policy.
+    if ('data-stx-externalized' in attrs && typeof attrs.src === 'string'
+      && /^\/_stx\/(?:runtime|router|modules)\.[a-f0-9]{1,16}\.js$/.test(attrs.src)
+      && typeof attrs.integrity === 'string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(attrs.integrity))
+      scripts.add(`'${attrs.integrity}'`)
   }
   const tags = scanHtmlTags(html)
   for (let i = 0; i < tags.length - 1; i++) {
