@@ -50,7 +50,11 @@ window.probe = { shown, pending }
 </script>
 </main></body></html>`
   const options = { csp, minifyClient: true, cache: false, componentsDir: join(import.meta.dir, '../../components/src/ui') }
-  const destination = await pageAssets(await processDirectives(formPage, {}, join(tmpdir(), 'deferred-form.stx'), options, new Set()))
+  const rendered = await pageAssets(await processDirectives(formPage, {}, join(tmpdir(), 'deferred-form.stx'), options, new Set()))
+  // Layouts can place page setup after the router container, outside the swap.
+  const setup = scanHtmlScriptElements(rendered).find(script => script.attrs.includes('data-stx-page-setup'))!
+  const destination = (rendered.slice(0, setup.start) + rendered.slice(setup.end))
+    .replace('</body>', `${rendered.slice(setup.start, setup.end)}</body>`)
   const fragment = mode === 'fragment'
   const page = await openBrowserPage({
     name: 'served-deferred-conditional-button',

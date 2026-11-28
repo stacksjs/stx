@@ -2652,14 +2652,15 @@ else {
       // callbacks must not be able to invalidate the incoming page's snapshot.
       hydrateServerData(html);
 
-      // ── Load new external <head> scripts ──
-      var headExternalScripts=[];
-      doc.querySelectorAll('head script[src]').forEach(function(s){
+      // Collect head dependencies and page setup outside the swapped content.
+      // The component prep already removed and queued the scripts it owns.
+      var outsideExternalScripts=[];
+      doc.querySelectorAll('head script[src],body script[data-stx-page-setup][src]').forEach(function(s){
         if(s.hasAttribute('data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
         var src=new URL(s.getAttribute('src'),docBase).href;
-        headExternalScripts.push({src:src,attrs:externalScriptAttributes(s)});
+        outsideExternalScripts.push({src:src,attrs:externalScriptAttributes(s)});
       });
 
       // ── Script re-execution ──
@@ -2823,7 +2824,7 @@ else {
         },ctx);
       }
 
-      runRouteExternalScripts(headExternalScripts.concat(routedExternalScripts),docBase,url+(hash||''),ctx,execScripts);
+      runRouteExternalScripts(outsideExternalScripts.concat(routedExternalScripts),docBase,url+(hash||''),ctx,execScripts);
     }
 
     function startSwap(){
