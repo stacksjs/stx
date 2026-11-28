@@ -56,4 +56,34 @@ describe('forwarded component events', () => {
     bank.dispatchEvent(new window.CustomEvent('pick', { detail: { name: 'Back Squat' } }))
     expect(picked).toEqual([{ name: 'Back Squat' }])
   })
+
+  it('recognizes an emitted click when the caller arrives after binding', async () => {
+    const handled: Event[] = []
+    const handleClick = (event: Event) => handled.push(event)
+    window.__stx_setup_late_click_caller = () => ({ handleClick })
+    document.body.innerHTML = `
+      <main data-stx="__stx_setup_late_click_caller">
+        <div data-stx-parent-events="click"><button>Delete</button></div>
+      </main>
+    `
+    const component = document.querySelector('[data-stx-parent-events="click"]')
+    component.setAttribute('@click', 'handleClick')
+    shimAttributes(document.body)
+    document.dispatchEvent(new window.Event('DOMContentLoaded'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(component.__stx_parent_scope).toBeUndefined()
+
+    component.__stx_parent_scope = { handleClick }
+    const previousElement = window.__STX_CURRENT_ELEMENT__
+    window.__STX_CURRENT_ELEMENT__ = component
+    const emit = window.stx.defineEmits()
+    window.__STX_CURRENT_ELEMENT__ = previousElement
+    const button = component.querySelector('button')
+    button.addEventListener('click', (event: Event) => emit('click', event))
+
+    const press = new window.Event('click', { bubbles: true })
+    button.dispatchEvent(press)
+    expect(handled.length).toBe(1)
+    expect(handled[0] === press).toBe(true)
+  })
 })

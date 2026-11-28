@@ -494,8 +494,10 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
         el[eventKey] = true;
 
         // Capture scope at setup time so @for loop variables are available when event fires
-        const isForwardedComponentEvent = !!(el.__stx_parent_scope && parentEventNames.includes(eventName));
-        const eventCapturedScope = isForwardedComponentEvent
+        // The authored event is forwarded even if a deferred component has
+        // yet to attach its caller scope. The listener reads that scope later.
+        const isForwardedComponentEvent = parentEventNames.includes(eventName);
+        const eventCapturedScope = isForwardedComponentEvent && el.__stx_parent_scope
           ? layerTemplateScopes(globalHelpers, el.__stx_parent_scope)
           : layerTemplateScopes(globalHelpers, scope, (findElementScope(el) || {}));
 
