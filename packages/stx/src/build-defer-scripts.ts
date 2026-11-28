@@ -8,8 +8,8 @@ import { scanHtmlTags } from './html-masking'
  * Extracting setup too lets the parser reach SSR content while scripts download.
  *
  * Run after other asset extraction passes. Write the returned content-addressed
- * assets alongside STX's other assets. Data scripts, modules, templates, async
- * scripts and explicit pre-paint scripts keep their existing semantics. Authored
+ * assets alongside STX's other assets. Data scripts, modules, authored template
+ * scripts, async scripts and explicit pre-paint scripts are left intact. Authored
  * scripts that must execute during parsing opt out with `stx-inline`.
  */
 export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlResult {
@@ -37,13 +37,15 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
   if (depth > 0) templates.push([start, html.length])
   let bytesInlined = 0
   const output = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (whole, attrs: string, body: string, index: number) => {
-    if (templates.some(([start, end]) => index >= start && index < end)) return whole
     if (/(?:^|\s)(?:async|defer|stx-inline)(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard)\b/i.test(attrs)) return whole
     const type = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
     if (type && !['', 'text/javascript', 'application/javascript'].includes((type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim())) return whole
-    if (/(?:^|\s)src\s*=/i.test(attrs)) return `<script${attrs} defer>${body}</script>`
-    if (!body.trim() || /(?:^|\s)integrity\s*=/i.test(attrs)) return whole
-    if (/(?:^|\s)data-stx-csp-setup\s*=/i.test(attrs) && /(?:^|\s)data-stx-owner\s*=/i.test(attrs)) {
+    const hasSource = /(?:^|\s)src\s*=/i.test(attrs)
+    const hasIntegrity = /(?:^|\s)integrity\s*=/i.test(attrs)
+    if (!hasSource && !hasIntegrity && body.trim()
+      && /(?:^|\s)data-stx-scoped(?=\s|=|$)/i.test(attrs)
+      && /(?:^|\s)data-stx-csp-setup\s*=/i.test(attrs)
+      && /(?:^|\s)data-stx-owner\s*=/i.test(attrs)) {
       // The CSP registry already contains this conditional or cloned
       // component's setup. Keep its descriptor beside the markup so the
       // router leaves it for the runtime to hydrate at the component root.
@@ -51,6 +53,9 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
       bytesInlined += body.length
       return `<script${descriptor} type="application/stx-pending"></script>`
     }
+    if (templates.some(([start, end]) => index >= start && index < end)) return whole
+    if (hasSource) return `<script${attrs} defer>${body}</script>`
+    if (!body.trim() || hasIntegrity) return whole
     const digest = createHash('sha256').update(body).digest()
     const filename = `modules.${digest.toString('hex').slice(0, 16)}.js`
     if (!seen.has(filename)) {

@@ -45,3 +45,15 @@ test('keeps a precompiled clone setup as an inert descriptor beside the componen
   })
   expect(deferScripts(result.html)).toEqual({ html: result.html, assets: [], bytesInlined: 0 })
 })
+
+test('drops duplicate setup source inside an inert loop template', () => {
+  const attrs = 'data-stx-scoped data-stx-owner="scope" data-stx-csp-setup="factory"'
+  const content = '<div data-stx-scope="scope"></div><script>authorSetup()</script>'
+  const setup = 'window.setup()'
+  const result = deferScripts(`<template :for="item in items">${content}<script ${attrs}>${setup}</script></template>`)
+  expect(result).toEqual({
+    html: `<template :for="item in items">${content}<script ${attrs} type="application/stx-pending"></script></template>`,
+    assets: [],
+    bytesInlined: setup.length,
+  })
+})

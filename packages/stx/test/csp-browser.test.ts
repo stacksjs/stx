@@ -41,11 +41,13 @@ it.each(['document', 'fragment'])('hydrates conditional and repeated Buttons aft
   <input aria-label="Name" :readonly="pending()">
   <Button type="submit" :loading="pending()" :label="pending() ? 'Creating account…' : ''">Create account</Button>
   <Button :for="label in labels" :key="label" type="button" :label="label" :disabled="pending()" />
+  <template :for="label in nestedLabels" :key="label"><Button type="button" :label="label" :disabled="pending()" /></template>
 </form>
 <script client>
 const shown = state(false)
 const pending = state(false)
 const labels = state(['One', 'Two'])
+const nestedLabels = state(['Three', 'Four'])
 window.probe = { shown, pending }
 </script>
 </main></body></html>`
@@ -91,7 +93,7 @@ window.probe = { shown, pending }
       await page.run('document.querySelector("#open").click()')
       expect(await page.until(`${button}?.textContent.trim() === 'Create account'`)).toBe(true)
       const repeated = `Array.from(${form}.querySelectorAll('button[type=button]'))`
-      expect(await page.json(`return ${repeated}.map(button => button.innerText.trim())`)).toEqual(['One', 'Two'])
+      expect(await page.json(`return ${repeated}.map(button => button.innerText.trim())`)).toEqual(['One', 'Two', 'Three', 'Four'])
       await page.run(`${button}.click()`)
       expect(await page.until('probe.pending() && document.querySelector("#probe-form input").readOnly')).toBe(true)
       expect(await page.json(`return [${button}.innerText.trim(), ${button}.disabled, ${button}.getAttribute('aria-busy')]`))
