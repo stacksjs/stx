@@ -1948,6 +1948,9 @@ export async function serve(options: ServeOptions): Promise<void> {
   const stxModule = options.stxModule
     ? Promise.resolve(options.stxModule)
     : defaultStxModule
+  const fragmentStore = stxConfig.serveDeferredFragments
+    ? (await stxModule).createRequestFragmentStore(CSRF_COOKIE)
+    : undefined
   // Outside the state directory when the deploy says so. A release directory
   // is new on every deploy, and with the variants inside it every release
   // re-encoded every image before it could bind. Variants are named by content
@@ -2312,6 +2315,7 @@ function __stxOverlay(errs){
   const clearRenderCaches = () => {
     htmlCache.clear()
     paramReaders.clear()
+    fragmentStore?.clear()
     renderCacheStore?.invalidate()
     cssCssCache.clear()
     resolvedStxModule?.clearDevCaches?.()
@@ -4941,6 +4945,9 @@ function __stxOverlay(errs){
                 }
               }
 
+              const deferredFragment = fragmentStore?.respond(req, documentUrl)
+              if (deferredFragment) return deferredFragment
+
               // Serve async components — renders a component and returns HTML fragment
               if (path.startsWith('/_stx/component/')) {
                 const componentName = decodeURIComponent(path.slice('/_stx/component/'.length))
@@ -5797,7 +5804,7 @@ function __stxOverlay(errs){
           }
           if (stxConfig.serveDeferredFragments) {
             const stx = await stxModule
-            _finalResp = await stx.prepareRequestFragments(req, documentUrl.pathname + documentUrl.search, _finalResp)
+            _finalResp = await stx.prepareRequestFragments(req, documentUrl, _finalResp, fragmentStore)
           }
           return _finalResp
         })())

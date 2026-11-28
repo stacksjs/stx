@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deferredFragmentHeader } from '../../stx/src/fragment-protocol'
+import { deferredDocumentHeader, deferredFragmentHeader } from '../../stx/src/fragment-protocol'
 
 it('runs the owning route and its session checks before serving a named region', async () => {
   const root = await mkdtemp(join(tmpdir(), 'stx-request-fragments-'))
@@ -15,9 +15,11 @@ it('runs the owning route and its session checks before serving a named region',
     await Bun.write(join(root, 'stx.config.ts'), 'export default { serveDeferredFragments: true }')
     await Bun.write(join(root, 'views/index.stx'), `<script server>
       const sessionLabel = __stxServeContext.sessionLabel
+      const rendered = crypto.randomUUID()
     </script>
     <!doctype html><html><head><title>Workspace</title></head><body><main>
-      <section data-stx-defer-fragment="channels"><p id="private">Channel for {{ sessionLabel }}</p></section>
+      <output id="rendered">{{ rendered }}</output>
+      <section data-stx-defer-fragment="channels"><p id="private" data-rendered="{{ rendered }}">Channel for {{ sessionLabel }}</p></section>
       <section data-stx-defer-fragment><p>Static-only region</p></section>
       <section data-stx-defer-fragment="duplicate">One</section>
       <section data-stx-defer-fragment="duplicate">Two</section>
@@ -27,7 +29,7 @@ import { serve } from ${JSON.stringify(join(import.meta.dir, '../src/serve.ts'))
 import * as stx from ${JSON.stringify(join(import.meta.dir, '../../stx/src/index.ts'))}
 serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWarmup: false, watch: false,
   onRequest(request) {
-    const cookie = request.headers.get('cookie')
+    const cookie = request.headers.get('cookie')?.split(';')[0]
     if (cookie !== 'session=first' && cookie !== 'session=second')
       return new Response('Sign in', { status: 401 })
     return { sessionLabel: cookie.slice('session='.length) }
@@ -53,18 +55,29 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     expect(html).not.toContain('id="private"')
     expect(html).toContain('Static-only region')
     expect(html).toContain('>Two</section>')
+    const document = html.match(/data-stx-fragment-document="([^"]+)"/)?.[1]
+    const rendered = html.match(/id="rendered">([^<]+)</)?.[1]
+    expect(document).toBeTruthy()
+    expect(rendered).toBeTruthy()
+    expect(page?.headers.get('cache-control')).toBe('private, no-store')
 
     const navigation = await fetch(pageUrl, { headers: { ...first, 'X-STX-Router': 'true' } })
     expect(navigation.headers.get('X-STX-Fragment')).toBe('true')
     expect(navigation.headers.get('vary')).toContain(deferredFragmentHeader)
     expect(await navigation.text()).toContain('data-stx-fragment="request:channels"')
 
-    const fragment = { [deferredFragmentHeader]: 'channels' }
-    const owned = await fetch(pageUrl, { headers: { ...first, ...fragment } })
+    const fragment = { [deferredFragmentHeader]: 'channels', [deferredDocumentHeader]: document! }
+    const owned = await fetch(pageUrl, { headers: { cookie: 'session=first; X-CSRF-Token=a-new-page-token', ...fragment } })
     expect(owned.headers.get('cache-control')).toBe('private, no-store')
-    expect((await owned.json()).html).toContain('Channel for first')
+    const ownedHtml = (await owned.json()).html as string
+    expect(ownedHtml).toContain('Channel for first')
+    expect(ownedHtml).toContain(`data-rendered="${rendered}"`)
     const other = await fetch(pageUrl, { headers: { cookie: 'session=second', ...fragment } })
-    expect((await other.json()).html).toContain('Channel for second')
+    const otherHtml = (await other.json()).html as string
+    expect(otherHtml).toContain('Channel for second')
+    expect(otherHtml).not.toContain(rendered!)
+    const differentUrl = await fetch(`${base}/?view=channels&sort=date`, { headers: { ...first, ...fragment } })
+    expect((await differentUrl.json()).html).not.toContain(rendered!)
     expect((await fetch(pageUrl, { headers: fragment })).status).toBe(401)
     const ambiguous = await fetch(pageUrl, { headers: { ...first, [deferredFragmentHeader]: 'duplicate' } })
     expect(ambiguous.status).toBe(404)

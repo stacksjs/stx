@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import type { createRequestFragmentStore } from './request-fragment-store'
 import { decodeHTMLAttribute, escapeAttribute } from 'entities'
 import { parseAttributes } from './component-processing'
 import { deferredFragmentHeader, deferredFragmentKey } from './fragment-protocol'
@@ -135,7 +136,7 @@ export async function emitStaticFragments(html: string, outputDir: string): Prom
 }
 
 /** Called after the owning route has rendered under its normal request policy. */
-export async function prepareRequestFragments(request: Request, source: string, response: Response): Promise<Response> {
+export async function prepareRequestFragments(request: Request, url: URL, response: Response, store?: ReturnType<typeof createRequestFragmentStore>): Promise<Response> {
   const requested = request.headers.get(deferredFragmentHeader)
   if (request.method !== 'GET' || response.status !== 200 || !response.body || response.bodyUsed
     || !response.headers.get('content-type')?.startsWith('text/html') || response.headers.has('content-encoding'))
@@ -157,12 +158,19 @@ export async function prepareRequestFragments(request: Request, source: string, 
 
   const counts = new Map<string, number>()
   for (const { key } of ranges) counts.set(key, (counts.get(key) ?? 0) + 1)
+  const fragments = new Map<string, string>()
+  for (const { openEnd, closeStart, key } of ranges) {
+    if (counts.get(key) === 1) fragments.set(key, dedupeScopedStyles(html.slice(openEnd, closeStart)))
+  }
+  const document = store?.remember(request, url, fragments)
+  const source = escapeAttribute(url.pathname + url.search)
   const parts: string[] = []
   let cursor = 0
   for (const { openEnd, closeStart, index, key } of ranges) {
     if (counts.get(key) !== 1) continue
     const metadata = index ? ` data-stx-fragment-metadata="${escapeAttribute(JSON.stringify(indexFragment(html.slice(openEnd, closeStart), index)))}"` : ''
-    parts.push(html.slice(cursor, openEnd - 1), ` data-stx-fragment="request:${key}" data-stx-fragment-source="${escapeAttribute(source)}"${metadata}>`)
+    const owner = document ? ` data-stx-fragment-document="${document}"` : ''
+    parts.push(html.slice(cursor, openEnd - 1), ` data-stx-fragment="request:${key}" data-stx-fragment-source="${source}"${owner}${metadata}>`)
     cursor = closeStart
   }
   if (!parts.length)
@@ -171,5 +179,6 @@ export async function prepareRequestFragments(request: Request, source: string, 
   parts.push(html.slice(cursor))
   headers.delete('content-length')
   headers.append('vary', deferredFragmentHeader)
+  if (document) headers.set('cache-control', 'private, no-store')
   return new Response(parts.join(''), { headers, statusText: response.statusText })
 }

@@ -1,4 +1,4 @@
-import { deferredFragmentHeader, deferredFragmentKey } from './fragment-protocol'
+import { deferredDocumentHeader, deferredFragmentHeader, deferredFragmentKey } from './fragment-protocol'
 
 const fragmentPath = /^\/_stx-fragments\/[a-f0-9]{64}\.json$/
 const pending = new WeakMap<HTMLElement, Promise<void>>()
@@ -31,6 +31,8 @@ async function mountStaticFragment(host: HTMLElement, path: string, signal?: Abo
     if (url.origin !== page.origin)
       throw new Error('Invalid STX deferred fragment origin')
     request.headers = { [deferredFragmentHeader]: key }
+    const owner = host.getAttribute('data-stx-fragment-document')
+    if (owner) request.headers[deferredDocumentHeader] = owner
     request.cache = 'no-store'
   }
   else if (!fragmentPath.test(path)) {
@@ -64,4 +66,5 @@ async function mountStaticFragment(host: HTMLElement, path: string, signal?: Abo
   signal?.throwIfAborted()
   host.removeAttribute('data-stx-fragment')
   host.removeAttribute('data-stx-fragment-source')
+  host.removeAttribute('data-stx-fragment-document')
 }

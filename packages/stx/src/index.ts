@@ -25,6 +25,7 @@ export { LAZY_ISLAND_RUNTIME_LOADER, lazyIslandRuntime } from './lazy-island-run
 export type { LazyIslandRuntimeResult } from './lazy-island-runtime'
 export { prepareLazyIslandRuntime, prepareServePageAssets } from './serve-page-assets'
 export { prepareRequestFragments } from './static-fragments'
+export { createRequestFragmentStore } from './request-fragment-store'
 export { createPublicAssetFingerprinter } from './public-asset-fingerprints'
 export { EXTERNALIZED_ASSET_DIR, externalizeHtml, externalizeSharedAssets, type ExternalizedAsset, type ExternalizeHtmlResult, type ExternalizeResult } from './build-externalize'
 export { externalizeRepeatedAssets } from './build-externalize-repeated'
