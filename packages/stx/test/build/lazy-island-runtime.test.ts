@@ -110,7 +110,7 @@ describe('the runtime waits for the first island', () => {
     expect(url).not.toBeNull()
     expect(getServeModuleBundle(url![1]!)).toContain('defineStore("a"')
     // The island's own setup is fetched on its trigger too.
-    const chunk = /data-stx-island="s1" data-stx-src="\/_stx\/modules\.([a-f0-9]{16})\.js"/.exec(served)
+    const chunk = /data-stx-island="s1"[^>]*\bdata-stx-src="\/_stx\/modules\.([a-f0-9]{16})\.js"/.exec(served)
     expect(chunk).not.toBeNull()
     expect(getServeModuleBundle(chunk![1]!)).toContain('window.stx')
     expect(served).not.toContain('const { state } = window.stx')

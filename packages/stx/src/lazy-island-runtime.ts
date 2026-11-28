@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ExternalizeHtmlResult } from './build-externalize'
 import { insertBeforeBodyClose } from './document-tags'
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
-import { outputNeedsSignalsRuntime } from './runtime-injection'
+import { scriptNeedsSignalsRuntime } from './runtime-injection'
 
 /**
  * The runtime waits for the first island.
@@ -51,7 +51,6 @@ export interface LazyIslandRuntimeResult extends ExternalizeHtmlResult {
 /** The runtime itself and the page bundles spliced in behind it, in order. */
 const LAZY_BUNDLE = /(?:^|\s)data-stx-(?:runtime|messages|modules|stores|composables|component-factories)(?=[\s=]|$)/i
 /** Scripts that belong to the document and never reach for the runtime. */
-const STANDALONE = /(?:^|\s)data-stx-(?:router|owned-routes|offline|color-mode-boot|appearance-bootstrap|events|lazy-runtime)(?=[\s=]|$)/i
 /** An eager component's setup: its root is bound as the page loads. */
 const EAGER_COMPONENT = /(?:^|\s)data-stx-(?:owner|instance)(?=[\s=]|$)/i
 const ISLAND_TYPE = /(?:^|\s)type\s*=\s*(?:"stx\/island"|'stx\/island'|stx\/island)(?=[\s>]|$)/i
@@ -199,8 +198,7 @@ export function lazyIslandRuntime(html: string, basePath = '/_stx'): LazyIslandR
       continue
     }
     if (HAS_SRC.test(attrs)) continue
-    if (STANDALONE.test(attrs) && !outputNeedsSignalsRuntime(body)) continue
-    if (outputNeedsSignalsRuntime(body)) return { ...untouched, reason: `a page script that reaches for the runtime: <script${attrs.slice(0, 140)}>` }
+    if (scriptNeedsSignalsRuntime(body)) return { ...untouched, reason: `a page script that reaches for the runtime: <script${attrs.slice(0, 140)}>` }
   }
 
   if (!islands || !runtime)

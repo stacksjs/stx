@@ -167,6 +167,16 @@ export function pageShipsSignalsRuntime(fullPageHtml: string): boolean {
   return fullPageHtml.includes('data-stx-runtime')
 }
 
+export function scriptNeedsSignalsRuntime(body: string): boolean {
+  const reach = /window\.stx\s*\.\s*[A-Za-z_$]|\}\s*=\s*window\.stx\s*;/g
+  for (const match of body.matchAll(reach)) {
+    const preceding = body.slice(Math.max(0, match.index - 80), match.index)
+    if (!/if\s*\(\s*window\.stx\s*\)|window\.stx\s*&&/.test(preceding))
+      return true
+  }
+  return false
+}
+
 /**
  * Does this rendered output contain a script that will THROW without the
  * signals runtime?
@@ -212,26 +222,17 @@ export function outputNeedsSignalsRuntime(html: string): boolean {
 
   // Only code can fail on an unguarded reach for window.stx. Inert island
   // setup also counts because it becomes executable when hydrated.
-  const reach = /window\.stx\s*\.\s*[A-Za-z_$]|\}\s*=\s*window\.stx\s*;/g
-  const hasUnguardedReach = (body: string): boolean => {
-    for (const match of body.matchAll(reach)) {
-      const preceding = body.slice(Math.max(0, match.index - 80), match.index)
-      if (!/if\s*\(\s*window\.stx\s*\)|window\.stx\s*&&/.test(preceding))
-        return true
-    }
-    return false
-  }
   for (const script of scanHtmlScriptElements(html)) {
     const attrs = scriptAttributes(script.attrs)
     const type = attrs.get('type')
     if (attrs.has('src') || (!scriptContainsCode(attrs) && type !== 'stx/island' && type !== 'application/stx-pending'))
       continue
 
-    if (hasUnguardedReach(html.slice(script.bodyStart, script.bodyEnd)))
+    if (scriptNeedsSignalsRuntime(html.slice(script.bodyStart, script.bodyEnd)))
       return true
   }
   for (const handler of inlineEventHandlers(html)) {
-    if (hasUnguardedReach(handler))
+    if (scriptNeedsSignalsRuntime(handler))
       return true
   }
 
