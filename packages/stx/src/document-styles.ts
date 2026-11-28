@@ -15,6 +15,8 @@ const styleBoundaryTags = new Set(['head', 'style', ...protectedTags])
  * a settings window of six panes shipped its rows' plain stylesheets 92 times,
  * 727 KB for 72 KB of CSS (#2219). Once they all sit in the head, a later
  * identical copy changes nothing but the size of the page.
+ * Shared, unscoped stylesheet dependencies also move out of deferred fragments,
+ * so a document carries one copy even when several panes refer to it.
  */
 export function hoistDocumentStyles(html: string, deferFragments = false): string {
   const tags = scanHtmlTags(html, styleBoundaryTags)
@@ -32,14 +34,14 @@ export function hoistDocumentStyles(html: string, deferFragments = false): strin
       continue
     while (fragments[fragmentIndex]?.closeStart < tag.start)
       fragmentIndex++
-    if (fragments[fragmentIndex]?.openEnd <= tag.start)
-      continue
     const name = tag.name.toLowerCase()
     if (protectedTags.has(name)) {
       protectedDepth = Math.max(0, protectedDepth + (tag.closing ? -1 : tag.selfClosing ? 0 : 1))
       continue
     }
     if (name !== 'style' || tag.closing || protectedDepth > 0)
+      continue
+    if (fragments[fragmentIndex]?.openEnd <= tag.start && !/(?:^|\s)data-stx-shared-style(?=\s|=|$)/i.test(tag.attributes))
       continue
     const close = tags[index + 1]
     if (close?.name.toLowerCase() === 'style' && close.closing) {

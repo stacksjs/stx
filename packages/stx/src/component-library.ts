@@ -11,6 +11,7 @@ import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/pro
 import path from 'node:path'
 import { builtinModules } from 'node:module'
 import { scriptAttributes, scriptContainsCode } from './script-attributes'
+import { readComponentStyles } from './component-styles'
 import { topLevelDeclarationSites } from './client-parameter-bindings'
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 import { Tokenizer } from './parser/tokenizer'
@@ -341,12 +342,12 @@ function extractTemplate(source: string): string {
     .trim()
 }
 
-function extractStyles(source: string): string {
-  return [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)]
+async function extractStyles(source: string, filePath: string): Promise<string> {
+  return (await readComponentStyles(source, filePath))
     // Runtime innerHTML and SSR parsing normalize HTML newlines and replace
     // NUL before CSP checks a style. Emit those same bytes so the public
     // metadata can be hashed directly, including CRLF, lone CR and NUL input.
-    .map(match => match[1].replace(/\r\n?/g, '\n').replaceAll('\u0000', '\uFFFD').trim())
+    .map(({ css }) => css.replace(/\r\n?/g, '\n').replaceAll('\u0000', '\uFFFD').trim())
     .filter(Boolean)
     .join('\n\n')
 }
@@ -810,6 +811,7 @@ async function compileComponent(
   const metadataMethods = metadata.methods || {}
   const configuredMethods = entry.methods || {}
   const extractedMethods = extractClientMethods(source, sourcePath)
+  const styles = await extractStyles(source, sourcePath)
 
   return {
     file: path.relative(inputDir, sourcePath),
@@ -818,7 +820,7 @@ async function compileComponent(
     tag,
     description: entry.description || metadata.description || '',
     template: bindingCompilation.template,
-    styles: extractStyles(source),
+    styles,
     shadowMode: normalizeShadowMode(entry.shadowDOM ?? metadata.shadowDOM ?? defaults.shadowDOM),
     progressive: entry.progressive ?? metadata.progressive ?? defaults.progressive ?? true,
     properties,
@@ -832,7 +834,7 @@ async function compileComponent(
     scopeMethods: Object.keys(extractedMethods.methods),
     bindings: bindingCompilation.bindings,
     slots: extractSlots(bindingCompilation.template),
-    cssProperties: extractCssProperties(extractStyles(source)),
+    cssProperties: extractCssProperties(styles),
     scope,
     render,
   }

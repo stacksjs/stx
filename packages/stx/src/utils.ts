@@ -36,6 +36,7 @@ import { LRUCache } from './performance-utils'
 import { getPublicEnvDefine } from './public-env'
 import { freeIdentifiers, isUsableParamName } from './safe-evaluator'
 import { processScopedStyles } from './style-scoping'
+import { readComponentStyles } from './component-styles'
 import { findSfcTemplateBlock } from './sfc-template'
 import { importOnce } from './lazy-module'
 import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stashScriptElements } from './html-masking'
@@ -2273,20 +2274,17 @@ export async function renderComponentWithSlot(
     // script's own source shipped into the page as visible text. Silent, and
     // triggered by nothing more than a comment explaining how style blocks
     // work. See stacksjs/stx#2005.
-    const styleSearchSource = stashScriptElements(componentContent).output
-    const styleMatch = styleSearchSource.match(/<style\b([^>]*)>([\s\S]*?)<\/style>/i)
-    const styleAttrs = styleMatch ? styleMatch[1] : ''
-    const styleContent = styleMatch ? styleMatch[2] : ''
-    let preservedStyle = ''
-    const hasScopedStyle = styleAttrs && /\bscoped\b/i.test(styleAttrs)
-    if (styleMatch) {
-      preservedStyle = `<style${styleAttrs}>${interpolateStyleExpressions(styleContent, componentContext, componentFilePath)}</style>`
-    }
+    const styles = await readComponentStyles(componentContent, componentFilePath, { dependencies, native: options._nativeHostAttrs })
+    let preservedStyle = styles.map(({ attributes, css, shared }) => {
+      const rendered = interpolateStyleExpressions(css, componentContext, componentFilePath)
+      return `<style${attributes}${shared ? ' data-stx-shared-style' : ''}>${rendered.replace(/<(?=\/style\b)/gi, '\\3C ')}</style>`
+    }).join('\n')
+    const hasScopedStyle = styles.some(style => /\bscoped\b/i.test(style.attributes))
 
     // Remove script and style tags from template content
     let templateContent = workingContent
     templateContent = templateContent.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    if (styleMatch) {
+    if (styles.length || options._nativeHostAttrs) {
       templateContent = templateContent.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
     }
 

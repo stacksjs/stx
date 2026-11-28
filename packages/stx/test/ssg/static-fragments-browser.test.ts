@@ -26,7 +26,7 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
       </script>
       <main>
         <output id="summary" x-text="count"></output>
-        <section id="initial">Initial settings</section>
+        <section id="initial">Initial settings <FragmentTheme /></section>
         <section id="lazy" data-stx-defer-fragment>
           <button id="increment" @click="count.update(previous => previous + 1)">Deferred preference</button>
           <FragmentCounter />
@@ -34,12 +34,15 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
         </section>
       </main>
     </body></html>`)
+    writeFileSync(join(root, 'components/theme.css'), ':root { --fragment-border: 7px; }')
+    writeFileSync(join(root, 'components/FragmentTheme.stx'), '<span>Theme</span><style src="./theme.css"></style>')
     writeFileSync(join(root, 'components/FragmentCounter.stx'), `<script client>
       const child = state(4)
       onMount(() => window.fragmentMounts++)
     </script>
     <button id="child" @click="child.update(previous => previous + 1)" x-text="child"></button>
-    <style scoped>#child { color: rgb(23, 45, 67); }</style>`)
+    <style src="./theme.css"></style>
+    <style scoped>#child { color: rgb(23, 45, 67); border: solid var(--fragment-border); }</style>`)
     writeFileSync(join(root, 'components/LazyFragmentCounter.stx'), `<script client>
       const lazy = state(0)
       onMount(() => window.islandMounts++)
@@ -63,8 +66,10 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
     expect(fragment).toMatch(/^\/_stx-fragments\/[a-f0-9]{64}\.json$/)
     expect(html).not.toContain('Deferred preference')
     expect(html).not.toContain('rgb(23, 45, 67)')
+    expect(html.match(/--fragment-border:\s*7px/g)).toHaveLength(1)
     const artifact = JSON.parse(readFileSync(join(dist, fragment!), 'utf8')).html
     expect(artifact).toContain('Deferred preference')
+    expect(artifact).not.toContain('data-stx-shared-style')
     expect(artifact).toContain('stx-hydrate="interaction"')
     expect(artifact).toContain('type="stx/island"')
     expect(artifact).not.toContain('data-stx-src="/_stx/islands/')
@@ -109,6 +114,7 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
       await page.run(`document.querySelector('#child').click(); document.querySelector('#increment').click()`)
       expect(await page.until(`document.querySelector('#child').textContent === '5' && document.querySelector('#summary').textContent === '1'`)).toBe(true)
       expect(await page.json(`return getComputedStyle(document.querySelector('#child')).color`)).toBe('rgb(23, 45, 67)')
+      expect(await page.json(`return getComputedStyle(document.querySelector('#child')).borderTopWidth`)).toBe('7px')
       expect(islandRequests).toBe(0)
       expect(await page.json('return window.islandMounts')).toBe(0)
       await page.run(`document.querySelector('#island').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`)

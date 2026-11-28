@@ -64,76 +64,8 @@ defineExpose({ view })
   <Button :if="view().action === 'relaunch'" appearance="mac" variant="primary" :label="view().actionLabel" @click="act('relaunch')" />
 </SettingsRow>
 
+<style data-native-exclude src="../../theme/macos.css"></style>
 <style data-native-exclude>
-:where(:root) {
-  --stx-mac-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
-  --stx-mac-font-size: 13px;
-  --stx-mac-font-size-small: 11px;
-  --stx-mac-hairline: 0.5px;
-  --stx-mac-focus-ring: 0 0 0 3px color-mix(in srgb, var(--stx-mac-accent) 35%, transparent);
-  --stx-mac-card-radius: 12px;
-  --stx-mac-control-radius: 6px;
-  --stx-mac-row-height: 38px;
-  --stx-mac-row-inset: 10px;
-  --stx-mac-sidebar-width: 226px;
-  --stx-mac-accent: var(--stx-accent, rgb(0, 122, 255));
-  --stx-mac-accent-ink: #ffffff;
-  --stx-mac-ink: rgba(0, 0, 0, 0.85);
-  --stx-mac-ink-secondary: rgba(0, 0, 0, 0.5);
-  --stx-mac-ink-tertiary: rgba(0, 0, 0, 0.26);
-  --stx-mac-window: #ffffff;
-  --stx-mac-sidebar: #f2f1f0;
-  --stx-mac-card: rgba(0, 0, 0, 0.04);
-  --stx-mac-separator: rgba(0, 0, 0, 0.1);
-  --stx-mac-hover: rgba(0, 0, 0, 0.05);
-  --stx-mac-selection-inactive: rgba(0, 0, 0, 0.08);
-  --stx-mac-well: rgba(0, 0, 0, 0.07);
-  --stx-mac-control: #ffffff;
-  --stx-mac-control-line: rgba(0, 0, 0, 0.12);
-  --stx-mac-control-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
-  --stx-mac-switch-on: #34c759;
-  --stx-mac-knob: #ffffff;
-  --stx-mac-danger: #ff3b30;
-}
-:where(.dark) {
-  --stx-mac-accent: var(--stx-accent, #0a84ff);
-  --stx-mac-accent-ink: #ffffff;
-  --stx-mac-ink: rgba(255, 255, 255, 0.85);
-  --stx-mac-ink-secondary: rgba(255, 255, 255, 0.55);
-  --stx-mac-ink-tertiary: rgba(255, 255, 255, 0.25);
-  --stx-mac-window: #1e1e1e;
-  --stx-mac-sidebar: #2a2a2a;
-  --stx-mac-card: rgba(255, 255, 255, 0.05);
-  --stx-mac-separator: rgba(255, 255, 255, 0.1);
-  --stx-mac-hover: rgba(255, 255, 255, 0.06);
-  --stx-mac-selection-inactive: rgba(255, 255, 255, 0.1);
-  --stx-mac-well: rgba(255, 255, 255, 0.1);
-  --stx-mac-control: rgba(255, 255, 255, 0.14);
-  --stx-mac-control-line: rgba(255, 255, 255, 0.06);
-  --stx-mac-control-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.4), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
-  --stx-mac-switch-on: #30d158;
-  --stx-mac-knob: #ffffff;
-  --stx-mac-danger: #ff453a;
-}
-@media (max-resolution: 1.5dppx) {
-:where(:root) {
-  --stx-mac-hairline: 1px;
-}
-}
-@media (prefers-contrast: more) {
-:where(:root) {
-  --stx-mac-separator: rgba(0, 0, 0, 0.4);
-  --stx-mac-control-line: rgba(0, 0, 0, 0.5);
-  --stx-mac-ink-secondary: rgba(0, 0, 0, 0.75);
-  --stx-mac-hairline: 1px;
-}
-:where(.dark) {
-  --stx-mac-separator: rgba(255, 255, 255, 0.45);
-  --stx-mac-control-line: rgba(255, 255, 255, 0.5);
-  --stx-mac-ink-secondary: rgba(255, 255, 255, 0.8);
-}
-}
-
 .stx-settings-update-progress {
   color: var(--stx-mac-ink-secondary);
   font-size: var(--stx-mac-font-size-small);

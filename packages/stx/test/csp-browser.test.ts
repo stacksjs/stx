@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test'
-import { copyFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openBrowserPage } from '../../components/test/support/browser-page'
@@ -108,7 +108,11 @@ window.probe = { shown, pending }
 it('binds the props of a Button nested in a conditional component', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'stx-deferred-panel-'))
   const csp = { enabled: true, precompile: true, useNonce: true, nonceGenerator: () => 'ZGVmZXJyZWQtcGFuZWw=', directives: { 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
-  copyFileSync(join(import.meta.dir, '../../components/src/ui/button/Button.stx'), join(dir, 'Button.stx'))
+  const componentSource = join(import.meta.dir, '../../components/src')
+  mkdirSync(join(dir, 'ui/button'), { recursive: true })
+  mkdirSync(join(dir, 'theme'))
+  copyFileSync(join(componentSource, 'ui/button/Button.stx'), join(dir, 'ui/button/Button.stx'))
+  copyFileSync(join(componentSource, 'theme/macos.css'), join(dir, 'theme/macos.css'))
   writeFileSync(join(dir, 'ReplyPanel.stx'), `<script client>
 const sendingReply = state(false)
 const text = state('')
