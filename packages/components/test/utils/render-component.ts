@@ -13,12 +13,23 @@
  * `../../stx/src`, never the package entry: `@stacksjs/stx` resolves to
  * packages/stx/dist, a build that lags the source.
  */
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { Window } from 'very-happy-dom'
 import { processDirectives } from '../../../stx/src/process'
 
 const ROOT = path.resolve(import.meta.dir, '../..')
 const UI_DIR = path.join(ROOT, 'src/ui')
+
+/** Keep component paths and their relative theme asset in disposable apps. */
+export function componentFixture(...components: string[]): Record<string, string> {
+  const files: Record<string, string> = {
+    'theme/macos.css': readFileSync(path.join(ROOT, 'src/theme/macos.css'), 'utf8'),
+  }
+  for (const component of components)
+    files[`components/${component}`] = readFileSync(path.join(UI_DIR, component), 'utf8')
+  return files
+}
 
 /** Render a template against the real component library. */
 export async function render(template: string): Promise<string> {

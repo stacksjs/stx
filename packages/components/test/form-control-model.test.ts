@@ -13,24 +13,16 @@
  * loaded into a DOM with the signals runtime, and operated the way a person
  * operates it, by setting the control's value and firing its event.
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { boot, closeBrowser, layout, page, renderApp, settle } from '../../stx/test/router/spa-harness'
-import { markup, parse, render } from './utils/render-component'
+import { componentFixture, markup, parse, render } from './utils/render-component'
 
-const UI = path.join(import.meta.dir, '..', 'src', 'ui')
-
-function component(rel: string): string {
-  return readFileSync(path.join(UI, rel), 'utf-8')
-}
-
-const COMPONENTS = {
-  'components/Select.stx': component('select/Select.stx'),
-  'components/Textarea.stx': component('textarea/Textarea.stx'),
-  'components/NumberInput.stx': component('input/NumberInput.stx'),
-  'components/PasswordInput.stx': component('input/PasswordInput.stx'),
-}
+const COMPONENTS = componentFixture(
+  'select/Select.stx',
+  'textarea/Textarea.stx',
+  'input/NumberInput.stx',
+  'input/PasswordInput.stx',
+)
 
 afterEach(() => {
   closeBrowser()
@@ -375,7 +367,7 @@ describe('TextInput type and constraints', () => {
 
   it('keeps v-model on a date field', async () => {
     const app = await renderApp({
-      'components/TextInput.stx': component('input/TextInput.stx'),
+      ...componentFixture('input/TextInput.stx'),
       'layouts/app.stx': layout(''),
       'pages/index.stx': page('app', `<script client>
   const day = state('2026-10-11')

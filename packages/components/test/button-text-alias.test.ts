@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { join } from 'node:path'
 import { boot, closeBrowser, find, layout, page, renderApp, settle } from '../../stx/test/router/spa-harness'
 import { validateButtonProps } from '../src/ui/button'
+import { componentFixture } from './utils/render-component'
 
 afterEach(closeBrowser)
 
@@ -14,7 +14,7 @@ describe('Button native text compatibility uses the shared label behavior', () =
   it('writes a title beside content as the tooltip, and a lone title as the words', async () => {
     const app = await renderApp({
       'layouts/app.stx': layout(''),
-      'components/Button.stx': await Bun.file(join(import.meta.dir, '../src/ui/button/Button.stx')).text(),
+      ...componentFixture('button/Button.stx'),
       'pages/index.stx': page('app', `<Button id="tip" title="Send the invite again">Resend</Button><Button id="mac" appearance="mac" title="Revoke">Remove</Button><Button id="words" title="Only words" />`),
     }, { '/': 'pages/index.stx' })
     try {
@@ -33,7 +33,7 @@ describe('Button native text compatibility uses the shared label behavior', () =
   it('tracks text, gives label precedence, and retains the spinner and slot fallback', async () => {
     const app = await renderApp({
       'layouts/app.stx': layout(''),
-      'components/Button.stx': await Bun.file(join(import.meta.dir, '../src/ui/button/Button.stx')).text(),
+      ...componentFixture('button/Button.stx'),
       'pages/index.stx': page('app', `<script client>
 const text = state('Text alias')
 const label = state('')

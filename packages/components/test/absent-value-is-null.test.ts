@@ -29,6 +29,7 @@ import path from 'node:path'
 import { readFileSync } from 'node:fs'
 import { processDirectives } from '../../stx/src/process'
 import { createTempDir } from '../../stx/src/temp-dir'
+import { componentFixture } from './utils/render-component'
 
 const UI = path.join(import.meta.dir, '..', 'src', 'ui')
 
@@ -48,10 +49,9 @@ let dir = ''
 
 beforeAll(async () => {
   dir = createTempDir('stx-absent-value-')
-  for (const [rel] of CARRIED_THE_SENTINEL) {
-    const name = path.basename(rel)
-    await Bun.write(path.join(dir, 'components', name), readFileSync(path.join(UI, rel), 'utf-8'))
-  }
+  const files = componentFixture(...CARRIED_THE_SENTINEL.map(([file]) => file))
+  for (const [file, source] of Object.entries(files))
+    await Bun.write(path.join(dir, file), source)
 })
 
 afterAll(async () => {

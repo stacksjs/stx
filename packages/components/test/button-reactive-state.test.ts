@@ -24,17 +24,9 @@
  *
  * stacksjs/stx#1997.
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { boot, closeBrowser, find, layout, page, renderApp, settle } from '../../stx/test/router/spa-harness'
-
-const UI = path.join(import.meta.dir, '..', 'src', 'ui')
-
-/** The shipped component, not a copy: the point is to test what apps install. */
-function component(rel: string): string {
-  return readFileSync(path.join(UI, rel), 'utf-8')
-}
+import { componentFixture } from './utils/render-component'
 
 /**
  * A parent that owns the signal, which is the shape the bug is about: the value
@@ -73,7 +65,7 @@ const LABEL_HOST = `<script client>
 
 const FILES = {
   'layouts/app.stx': layout(''),
-  'components/Button.stx': component('button/Button.stx'),
+  ...componentFixture('button/Button.stx'),
   'components/Host.stx': HOST,
   'components/LabelHost.stx': LABEL_HOST,
   'pages/index.stx': page('app', '<Host />'),

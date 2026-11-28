@@ -12,19 +12,20 @@
 import { WebView } from 'bun'
 import { afterAll, beforeAll, expect, it } from 'bun:test'
 import { rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 // `../../stx/src`, never `@stacksjs/stx`, which resolves to a lagging dist.
 import { processDirectives } from '../../stx/src/process'
 import { createTempDir } from '../../stx/src/temp-dir'
+import { componentFixture } from './utils/render-component'
 
 let dir = ''
 let view: InstanceType<typeof WebView>
 
 beforeAll(async () => {
   dir = createTempDir('stx-select-options-')
-  await Bun.write(join(dir, 'Select.stx'), Bun.file(resolve(import.meta.dir, '../src/ui/select/Select.stx')))
-  await Bun.write(join(dir, 'Textarea.stx'), Bun.file(resolve(import.meta.dir, '../src/ui/textarea/Textarea.stx')))
-  await Bun.write(join(dir, 'TextInput.stx'), Bun.file(resolve(import.meta.dir, '../src/ui/input/TextInput.stx')))
+  const files = componentFixture('select/Select.stx', 'textarea/Textarea.stx', 'input/TextInput.stx')
+  for (const [file, source] of Object.entries(files))
+    await Bun.write(join(dir, file), source)
   const html = await processDirectives(`<!doctype html><html><head></head><body>
 <script client>
 const rooms = state([])
@@ -44,7 +45,7 @@ window.probe = { rooms, room, athlete, size, fieldDisabled, fieldValue, fieldCle
 <div id="notes"><Textarea autoResize rows="1" value="one\ntwo\nthree\nfour\nfive" /></div>
 <form id="disabled-form"><TextInput name="draft" clearable :disabled="fieldDisabled" v-model:value.lazy="fieldValue"
   @clear="window.probe.fieldClears++" /></form>
-</body></html>`, {}, join(dir, 'page.stx'), { componentsDir: dir, cache: false, debug: false }, new Set())
+</body></html>`, {}, join(dir, 'page.stx'), { componentsDir: join(dir, 'components'), root: dir, cache: false, debug: false }, new Set())
   await Bun.write(join(dir, 'page.html'), html)
   view = new WebView({ headless: true })
   await view.navigate(`file://${join(dir, 'page.html')}`)

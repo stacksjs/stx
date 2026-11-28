@@ -21,17 +21,9 @@
  * anything the component controls. Per-class toggling removes one set as it
  * adds the other.
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { boot, closeBrowser, layout, page, renderApp, settle } from '../../stx/test/router/spa-harness'
-import { markup, render } from './utils/render-component'
-
-const UI = path.join(import.meta.dir, '..', 'src', 'ui')
-
-function component(rel: string): string {
-  return readFileSync(path.join(UI, rel), 'utf-8')
-}
+import { componentFixture, markup, render } from './utils/render-component'
 
 const CONTROLS: Array<[string, string, string]> = [
   ['TextInput', '<TextInput label="E" name="e" />', 'input'],
@@ -68,7 +60,7 @@ describe('every control exposes validity both ways', () => {
  */
 const FILES = {
   'layouts/app.stx': layout(''),
-  'components/TextInput.stx': component('input/TextInput.stx'),
+  ...componentFixture('input/TextInput.stx'),
   'pages/index.stx': page('app', `<script client>
   const hasError = state(false)
   function fail() { hasError.set(true) }

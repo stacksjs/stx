@@ -1,19 +1,14 @@
 /**
- * The Mac theme, and every component that carries a copy of it.
- *
- * A component's `<style>` block is extracted from its source before anything
- * is interpolated, so a component cannot import the theme: it carries the
- * generated CSS as literal text. This holds every copy to
- * `macThemeCss()`, so a token changed in one place cannot leave a control
- * drawn with last month's value.
+ * The generated Mac theme and the shared stylesheet every control uses.
  */
 import { describe, expect, it } from 'bun:test'
 import { Glob } from 'bun'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { MAC_DARK, MAC_LIGHT, MAC_METRICS, macThemeCss } from '../src/utils/mac-theme'
 
 const SRC = resolve(import.meta.dir, '../src')
+const THEME = resolve(SRC, 'theme/macos.css')
 const components = [...new Glob('**/*.stx').scanSync({ cwd: SRC })].sort()
 const sourceOf = (file: string): string => readFileSync(resolve(SRC, file), 'utf8')
 const usesTheme = (source: string): boolean => /var\(--stx-mac-/.test(source)
@@ -46,6 +41,10 @@ describe('the Mac theme', () => {
     expect(css).toContain('@media (max-resolution: 1.5dppx)')
     expect(css).toContain('@media (prefers-contrast: more)')
   })
+
+  it('ships the generated theme', () => {
+    expect(readFileSync(THEME, 'utf8').trim()).toBe(macThemeCss().trim())
+  })
 })
 
 describe('components drawn with it', () => {
@@ -56,8 +55,9 @@ describe('components drawn with it', () => {
   })
 
   for (const file of themed) {
-    it(`${file} carries the theme exactly as generated`, () => {
-      expect(sourceOf(file)).toContain(macThemeCss())
+    it(`${file} loads the shared theme from its component path`, () => {
+      const stylesheet = /<style\b[^>]*\bsrc="([^"]+\/theme\/macos\.css)"/.exec(sourceOf(file))?.[1]
+      expect(stylesheet && resolve(SRC, dirname(file), stylesheet)).toBe(THEME)
     })
   }
 })
