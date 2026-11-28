@@ -539,7 +539,7 @@ function routerSource(): string {
   // navigation needs no held frame at all: swapped, run and bound before the
   // browser next paints, it shows the new screen whole in the first frame.
   function swapRunsInOneTask(html,base){
-    var sync=true;
+    var sync=!pendingRoutedSetups;
     html.replace(new RegExp('<scr'+'ipt\\\\b([^>]*)>([\\\\s\\\\S]*?)<\\\\/scr'+'ipt>','gi'),function(m,attrs,code){
       if(!sync)return m;
       var typeMatch=attrs.match(/\\btype\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
@@ -549,7 +549,7 @@ function routerSource(): string {
       var srcMatch=attrs.match(/\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
       var src=srcMatch&&(srcMatch[1]||srcMatch[2]||srcMatch[3]);
       if(src){
-        if(!isSharedClientScriptAttrs(attrs)){var key=externalScriptKey(src,base);if(key&&!loadedExternalScripts[key])sync=false}
+        if(!isSharedClientScriptAttrs(attrs)){var key=externalScriptKey(src,base);if(key&&(!loadedExternalScripts[key]||isRoutedSetupScript(externalScriptAttributes(attrs))))sync=false}
         return m;
       }
       if(code&&hasStaticImport(code))sync=false;
@@ -1239,41 +1239,50 @@ function routerSource(): string {
   // links it again (recoverUnbound) asks for it again rather than finding it
   // "loaded" and running without it until the next reload.
   var pendingExternalScripts={};
+  var pendingRoutedSetups=null;
   function externalScriptAttributes(source){
     var el=source;
     if(typeof source==='string')el=new DOMParser().parseFromString('<scr'+'ipt '+source+'></scr'+'ipt>','text/html').querySelector('script');
     var attrs={};
-    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job'].forEach(function(name){
+    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run'].forEach(function(name){
       if(el.hasAttribute(name))attrs[name]=name==='nonce'?(el.nonce||el.getAttribute(name)||''):(el.getAttribute(name)||'');
     });
     return attrs;
   }
+  function isRoutedSetupScript(attrs){
+    return attrs&&('data-stx-page-setup' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always'));
+  }
   function loadExternalScript(src,base,attrs){
     var key=externalScriptKey(src,base);
-    if(!key||loadedExternalScripts[key])return null;
+    var routedSetup=isRoutedSetupScript(attrs);
+    if(!key||(routedSetup?ownerStays(attrs['data-stx-owner']):loadedExternalScripts[key]))return null;
     if(attrs&&Object.prototype.hasOwnProperty.call(attrs,'nomodule')&&'noModule' in ce('script'))return null;
-    if(pendingExternalScripts[key])return pendingExternalScripts[key];
-    return pendingExternalScripts[key]=new Promise(function(resolve){
+    if(!routedSetup&&pendingExternalScripts[key])return pendingExternalScripts[key];
+    var pending=new Promise(function(resolve){
       var el=ce('script');
       Object.keys(attrs||{}).forEach(function(name){if(name!=='src')el.setAttribute(name,attrs[name])});
       el.src=key;
-      // Deliberately NOT data-stx-page: both swap paths clear those on every
-      // navigation, which would sweep this away and — since it is never loaded
-      // twice — leave the document without it. These are loaded once and stay,
-      // the same as the external head scripts beside them.
+      // A shared dependency installs globals once. Page and component setup
+      // recreate scopes after each swap, with the same CSP and integrity checks.
       el.setAttribute('data-stx-external','');
       // In document order: a fragment's composables bundle reads the module
       // registry loaded beside it, and an inserted script is async by default.
       el.async=false;
-      el.onload=function(){delete pendingExternalScripts[key];loadedExternalScripts[key]=1;resolve(true)};
+      el.onload=function(){
+        if(routedSetup){if(el.parentNode)el.parentNode.removeChild(el)}
+        else {delete pendingExternalScripts[key];loadedExternalScripts[key]=1}
+        resolve(true);
+      };
       el.onerror=function(){
         log('[router] container script failed:',key);
-        delete pendingExternalScripts[key];
+        if(!routedSetup)delete pendingExternalScripts[key];
         if(el.parentNode)el.parentNode.removeChild(el);
         resolve(false);
       };
       dhead().appendChild(el);
     });
+    if(!routedSetup)pendingExternalScripts[key]=pending;
+    return pending;
   }
   // A page's module registry, stores or composables in serve mode: stx's own
   // file, named by its content (registerServeModuleBundle). Without it the
@@ -1303,11 +1312,69 @@ function routerSource(): string {
     if(pending)return pending.then(finish,function(error){console.error('[router] page module failed',error)});
     return finish();
   }
+  function insertRoutedInlineScript(entry,placeholder,alreadyScoped,republish){
+    var ns=ce('script');
+    var code=entry.text;
+    var moduleDone;
+    var modulePending=null;
+    if(entry.module||hasStaticImport(code)){
+      ns.type='module';
+      modulePending=new Promise(function(resolve,reject){moduleDone=resolve;ns.onerror=reject});
+    }
+    if(entry.moduleJob)ns.setAttribute('data-stx-module-job',entry.moduleJob);
+    if(entry.csp){
+      var nonceScript=qs('script[nonce]');
+      if(nonceScript)ns.nonce=nonceScript.nonce;
+      ns.textContent=code;
+      if(moduleDone)ns.onload=moduleDone;
+    }else{
+      // Classic scripts need a block on repeated visits. CSP scripts keep
+      // their exact bytes, and modules already have their own scope.
+      if(!modulePending&&!alreadyScoped)code='{'+code+(republish?republishTopLevel(code):'')+'}';
+      ns.textContent=markRan(code,moduleDone);
+    }
+    ns.setAttribute('data-stx-page','');
+    if(placeholder&&placeholder.parentNode){
+      ns.setAttribute('data-stx-positioned','');
+      placeholder.parentNode.replaceChild(ns,placeholder);
+    }else document.body.appendChild(ns);
+    return modulePending;
+  }
   function afterExternalScripts(pending,run,url,ctx){
     if(!pending.length){run();return}
     var failed=false;
     Promise.all(pending.map(function(p){return p.promise.then(function(ok){if(ok===false&&isModuleBundle(p.src))failed=true})}))
       .then(function(){if(failed)recoverUnbound(url,ctx);else run()},run);
+  }
+  function runRouteExternalScripts(scripts,base,url,ctx,run){
+    var shared=[],setups=[];
+    // A route that superseded a swap must clear the old setup only after
+    // the scripts already inserted by that swap have settled.
+    if(pendingRoutedSetups)shared.push({src:'',promise:pendingRoutedSetups});
+    scripts.forEach(function(script){
+      if(isRoutedSetupScript(script.attrs))setups.push(script);
+      else {
+        var pending=loadExternalScript(script.src,base,script.attrs);
+        if(pending)shared.push({src:script.src,promise:pending});
+      }
+    });
+    afterExternalScripts(shared,function(){
+      if(ctx.id&&ctx.id!==navSeq)return;
+      // Clear the outgoing setup before either the deferred or inline setup
+      // for this route runs. A route with neither must not reuse the old one.
+      if(window.stx)window.stx._latestSetup=null;
+      var pendingSetups=[];
+      setups.forEach(function(script){
+        var pending=loadExternalScript(script.src,base,script.attrs);
+        if(pending)pendingSetups.push({src:script.src,promise:pending});
+      });
+      if(pendingSetups.length){
+        var settled=Promise.all(pendingSetups.map(function(script){return script.promise}));
+        pendingRoutedSetups=settled;
+        settled.then(function(){if(pendingRoutedSetups===settled)pendingRoutedSetups=null});
+      }
+      afterExternalScripts(pendingSetups,run,url,ctx);
+    },url,ctx);
   }
 
   // Record scripts from the initial page load
@@ -2254,7 +2321,6 @@ else {
         function fragOrder(entry){return entry.registry?0:entry.composables?1:entry.setupName?3:2}
         fragScripts.sort(function(a,b){return fragOrder(a)-fragOrder(b)});
         function runFragScripts(){
-        if(window.stx&&window.__STX_CSP__)window.stx._latestSetup=null;
         return runPageScriptEntries(fragScripts,function(entry){
           var code=entry.text;
           log('[router] exec script len:', code.length, 'has __stx_setup:', code.indexOf('__stx_setup')>-1);
@@ -2300,23 +2366,7 @@ else {
             return;
           }
           executedScriptHashes[h]=1;
-          var ns=ce('script');
-          var hasImport=entry.module||hasStaticImport(code);
-          if(hasImport){
-            ns.type='module';
-          }
-          var moduleDone;
-          var modulePending=hasImport?new Promise(function(resolve,reject){moduleDone=resolve;ns.onerror=reject}):null;
-          if(entry.moduleJob)ns.setAttribute('data-stx-module-job',entry.moduleJob);
-          if(entry.csp){var currentNonce=document.querySelector('script[nonce]');if(currentNonce)ns.nonce=currentNonce.nonce;ns.textContent=code;if(moduleDone)ns.onload=moduleDone;}else ns.textContent=markRan((hasImport||isAlreadyScoped)?code:'{'+code+'}',moduleDone);
-          ns.setAttribute('data-stx-page','');
-          if(placeholder&&placeholder.parentNode){
-            ns.setAttribute('data-stx-positioned','');
-            placeholder.parentNode.replaceChild(ns,placeholder);
-          }else{
-            document.body.appendChild(ns);
-          }
-          return modulePending;
+          return insertRoutedInlineScript(entry,placeholder,isAlreadyScoped,false);
         },function(){
         // Guarded: the router ships on every page, the signals runtime only on
         // pages that have a client script. log() is debug-gated but its
@@ -2334,12 +2384,7 @@ else {
         // scripts — every fragment before this change — still runs its inline
         // scripts in the same synchronous turn and nothing about its timing
         // moves.
-        var fragPending=[];
-        fragExternalScripts.forEach(function(script){
-          var pending=loadExternalScript(script.src,url,script.attrs);
-          if(pending)fragPending.push({src:script.src,promise:pending});
-        });
-        afterExternalScripts(fragPending,runFragScripts,url+(hash||''),ctx);
+        runRouteExternalScripts(fragExternalScripts,url,url+(hash||''),ctx,runFragScripts);
       }
       // With screens retained, the outgoing page is kept (or disposed once it
       // has animated away) by screenBegin rather than cleaned up here.
@@ -2608,22 +2653,13 @@ else {
       hydrateServerData(html);
 
       // ── Load new external <head> scripts ──
-      var extPromises=[];
+      var headExternalScripts=[];
       doc.querySelectorAll('head script[src]').forEach(function(s){
         if(s.hasAttribute('data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
         var src=new URL(s.getAttribute('src'),docBase).href;
-        var pending=loadExternalScript(src,docBase,externalScriptAttributes(s));
-        if(pending)extPromises.push({src:src,promise:pending});
-      });
-
-      // Before the inline scripts, and through the same barrier: an inline
-      // script's whole reason for existing is often to call into one of these,
-      // so running it first would fail exactly the way this bug did.
-      routedExternalScripts.forEach(function(script){
-        var pending=loadExternalScript(script.src,docBase,script.attrs);
-        if(pending)extPromises.push({src:script.src,promise:pending});
+        headExternalScripts.push({src:src,attrs:externalScriptAttributes(s)});
       });
 
       // ── Script re-execution ──
@@ -2765,16 +2801,9 @@ else {
 
       // Execute page scripts FIRST — they define setup functions and set _latestSetup
       function execScripts(){
-        // The outgoing page's setup is not this page's. A destination whose
-        // script defines no __stx_setup_ (a page that only calls useHead, say)
-        // left it in place, and stx:load ran it again here: its effects, its
-        // onMount -- HQ's calendar wrote ?athlete_id into /relax. Fragments
-        // never hit this only because the server prepends the same clear.
-        if(window.stx)window.stx._latestSetup=null;
         return runPageScriptEntries(scripts,function(entry){
-          var text=typeof entry==='string'?entry:entry.text;
-          var runAlways=typeof entry==='string'?false:entry.runAlways;
-          if(typeof entry!=='string'&&ownerStays(entry.owner))return;
+          var text=entry.text;
+          if(ownerStays(entry.owner))return;
           // Skip scripts that were already executed (layout-level partials
           // like theme.stx). Their top-level const/function declarations
           // would throw "Identifier has already been declared" on re-execution.
@@ -2783,41 +2812,18 @@ else {
           // need special handling.
           var h=hashScript(text);
           var isSetup=text.indexOf('__stx_setup_')!==-1;
-          var hasImport=entry.module||hasStaticImport(text);
-          if(!runAlways&&!isSetup&&executedScriptHashes[h])return;
+          if(!entry.runAlways&&!isSetup&&executedScriptHashes[h])return;
           executedScriptHashes[h]=1;
           // Wrap scripts with import statements as modules (Bug 3 fix)
-          var ns=ce('script');
-          if(hasImport){
-            ns.type='module';
-          }
-          // Wrap in block scope to prevent const/let collisions on re-navigation.
-          // Top-level const/let in <script> tags are global-scoped in browsers
-          // and throw "Identifier has already been declared" on re-execution.
-          // Skip the wrap for module scripts — they get their own scope from
-          // ESM, and top-level 'import' is illegal inside a block, which
-          // would throw SyntaxError before the script ever runs.
-          var alreadyScoped=runsAlways(typeof entry==='string'?'':entry.run,text);
-          var moduleDone;
-          var modulePending=hasImport?new Promise(function(resolve,reject){moduleDone=resolve;ns.onerror=reject}):null;
-          if(entry.moduleJob)ns.setAttribute('data-stx-module-job',entry.moduleJob);
-          if(entry.csp){var currentNonce=document.querySelector('script[nonce]');if(currentNonce)ns.nonce=currentNonce.nonce;ns.textContent=text;if(moduleDone)ns.onload=moduleDone;}else ns.textContent=markRan((hasImport||alreadyScoped)?text:'{'+text+republishTopLevel(text)+'}',moduleDone);
-          ns.setAttribute('data-stx-page','');
           var placeholder=entry.slot?qs('script[data-stx-route-script="'+entry.slot+'"]'):null;
-          if(placeholder&&placeholder.parentNode){
-            ns.setAttribute('data-stx-positioned','');
-            placeholder.parentNode.replaceChild(ns,placeholder);
-          }else{
-            document.body.appendChild(ns);
-          }
-          return modulePending;
+          return insertRoutedInlineScript(entry,placeholder,runsAlways(entry.run,text),true);
         },function(){
         // THEN fire stx:load — now _latestSetup is set and processElement has the right scope
         window.dispatchEvent(new Event('stx:load'));
         },ctx);
       }
 
-      afterExternalScripts(extPromises,execScripts,url+(hash||''),ctx);
+      runRouteExternalScripts(headExternalScripts.concat(routedExternalScripts),docBase,url+(hash||''),ctx,execScripts);
     }
 
     function startSwap(){
@@ -4099,6 +4105,7 @@ else {
       if(!src)return m;
       if(!/(?:^|\\s)data-stx-modules(?:[\\s=]|$)/i.test(attrs)&&!isModuleBundle(src))return m;
       var assetAttrs=externalScriptAttributes(attrs);
+      if(isSharedClientScriptAttrs(attrs)||isRoutedSetupScript(assetAttrs))return m;
       var pending=loadExternalScript(assetAttrs.src||src,base,assetAttrs);
       if(pending)waits.push(pending);
       return m;

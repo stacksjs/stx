@@ -43,6 +43,14 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
     if (type && !['', 'text/javascript', 'application/javascript'].includes((type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim())) return whole
     if (/(?:^|\s)src\s*=/i.test(attrs)) return `<script${attrs} defer>${body}</script>`
     if (!body.trim() || /(?:^|\s)integrity\s*=/i.test(attrs)) return whole
+    if (/(?:^|\s)data-stx-csp-setup\s*=/i.test(attrs) && /(?:^|\s)data-stx-owner\s*=/i.test(attrs)) {
+      // The CSP registry already contains this conditional or cloned
+      // component's setup. Keep its descriptor beside the markup so the
+      // router leaves it for the runtime to hydrate at the component root.
+      const descriptor = type ? attrs.replace(type[0], '') : attrs
+      bytesInlined += body.length
+      return `<script${descriptor} type="application/stx-pending"></script>`
+    }
     const digest = createHash('sha256').update(body).digest()
     const filename = `modules.${digest.toString('hex').slice(0, 16)}.js`
     if (!seen.has(filename)) {

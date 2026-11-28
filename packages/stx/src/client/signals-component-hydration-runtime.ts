@@ -38,6 +38,15 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
     }
   }
 
+  function componentSetupMatchesScope(script, scopeId, templateScopeId) {
+    var owner = script.getAttribute('data-stx-owner');
+    // A deferred setup descriptor can have no inline source. Its
+    // owner can name the original component or the remapped loop instance.
+    if (owner && script.hasAttribute('data-stx-csp-setup')) return owner === scopeId || owner === templateScopeId;
+    var text = script.textContent || '';
+    return text.indexOf(scopeId) !== -1 || (templateScopeId && text.indexOf(templateScopeId) !== -1);
+  }
+
   function hydrateComponentScopes(nodes, callerScope) {
     var roots = [];
     var scripts = [];
@@ -82,10 +91,9 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
       var text = old.textContent || '';
       var pendingRoots = roots.filter(function(root) {
         var scopeId = root.getAttribute('data-stx-scope');
-        var originalScopeId = root.getAttribute('data-stx-template-scope') || scopeId;
+        var templateScopeId = root.getAttribute('data-stx-template-scope');
         return scopeId
-          && originalScopeId
-          && text.indexOf(originalScopeId) !== -1
+          && componentSetupMatchesScope(old, scopeId, templateScopeId)
           && !hasPendingStructuralAncestor(root)
           && (!(window.stx._scopes && window.stx._scopes[scopeId]) || setupRoots.has(root));
       });

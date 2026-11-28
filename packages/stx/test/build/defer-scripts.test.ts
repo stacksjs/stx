@@ -33,3 +33,15 @@ test('deduplicates identical setup and supports a custom asset base', () => {
   expect(result.assets).toHaveLength(1)
   expect(result.html.match(/src="\/assets\//g)).toHaveLength(2)
 })
+
+test('keeps a precompiled clone setup as an inert descriptor beside the component', () => {
+  const attrs = 'data-stx-scoped data-stx-owner="scope" data-stx-csp-setup="factory"'
+  const setup = 'window.setup()'
+  const result = deferScripts(`<div data-stx-scope="scope"></div><script ${attrs} type="text/javascript">${setup}</script>`)
+  expect(result).toEqual({
+    html: `<div data-stx-scope="scope"></div><script ${attrs} type="application/stx-pending"></script>`,
+    assets: [],
+    bytesInlined: setup.length,
+  })
+  expect(deferScripts(result.html)).toEqual({ html: result.html, assets: [], bytesInlined: 0 })
+})

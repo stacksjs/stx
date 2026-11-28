@@ -88,9 +88,10 @@ describe('the router re-publishes what its block wrap would hide', () => {
   for (const [name, runtime] of [['dev', getRouterScriptDev()]] as const) {
     describe(name, () => {
       it('wraps a re-executed script with the republish suffix', () => {
-        // The exact expression in execScripts; if the wrap stops calling it the
-        // fix is gone and nothing else here would notice.
-        expect(runtime).toContain('republishTopLevel(text)')
+        // The shared insertion path adds the suffix when the document router
+        // re-executes a classic script.
+        expect(runtime).toContain('republish?republishTopLevel(code)')
+        expect(runtime).toContain('insertRoutedInlineScript(entry,placeholder,runsAlways(entry.run,text),true)')
       })
 
       it('names every top-level declaration the block would hide', () => {

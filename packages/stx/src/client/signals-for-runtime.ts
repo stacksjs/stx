@@ -64,8 +64,7 @@ export const SIGNALS_FOR_RUNTIME = `  function bindFor(el, passedScope = compone
         if (setupSibling.nodeType === Node.ELEMENT_NODE
           && setupSibling.tagName === 'SCRIPT'
           && setupSibling.hasAttribute('data-stx-scoped')
-          && ((setupSibling.textContent || '').indexOf(componentScopeId) !== -1
-            || (componentTemplateScopeId && (setupSibling.textContent || '').indexOf(componentTemplateScopeId) !== -1))) {
+          && componentSetupMatchesScope(setupSibling, componentScopeId, componentTemplateScopeId)) {
           componentSetupTemplates.push(stxHost.clone(setupSibling));
           stxHost.remove(setupSibling);
           setupSibling = nextSetupSibling;

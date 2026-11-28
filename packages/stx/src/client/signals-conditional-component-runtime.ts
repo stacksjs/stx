@@ -70,8 +70,7 @@ export const SIGNALS_CONDITIONAL_COMPONENT_RUNTIME = `  // A false :if detaches 
       if (sibling.nodeType === Node.ELEMENT_NODE
         && sibling.tagName === 'SCRIPT'
         && sibling.hasAttribute('data-stx-scoped')
-        && ((sibling.textContent || '').indexOf(scopeId) !== -1
-          || (templateScopeId && (sibling.textContent || '').indexOf(templateScopeId) !== -1))) {
+        && componentSetupMatchesScope(sibling, scopeId, templateScopeId)) {
         scripts.push(sibling);
         sibling = next;
         continue;

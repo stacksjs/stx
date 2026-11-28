@@ -3,6 +3,8 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openBrowserPage } from '../../components/test/support/browser-page'
+import { extractContainerContent } from '../src/app-shell'
+import { getServeModuleBundle } from '../src/caching'
 import { hashedCspHeader, finalizeCspDocument } from '../src/csp-hashes'
 import { generateCspHeader } from '../src/csp'
 import { findContainerRegion } from '../src/fragment-container'
@@ -10,6 +12,88 @@ import { scanHtmlScriptElements } from '../src/html-masking'
 import { parseAttributes } from '../src/component-processing'
 import { processDirectives } from '../src/process'
 import { injectRouterScript } from '../src/runtime-injection'
+import { prepareServePageAssets } from '../src/serve-page-assets'
+
+it.each(['document', 'fragment'])('hydrates conditional and repeated Buttons after navigating to a deferred served %s', async (mode) => {
+  const csp = {
+    enabled: true,
+    precompile: true,
+    useNonce: true,
+    nonceGenerator: () => 'Y29uZGl0aW9uYWwtYnV0dG9u',
+    directives: { 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] },
+  }
+  const headers = { 'Content-Security-Policy': generateCspHeader(csp.directives, csp.nonceGenerator()) }
+  const pageAssets = async (html: string) => prepareServePageAssets(finalizeCspDocument(await injectRouterScript(html), csp))
+  const formPage = `<!doctype html><html><head></head><body><main data-stx-content>
+<button id="open" @click="shown.set(true)">Open form</button>
+<Button id="eager" :disabled="pending()">Ready</Button>
+<a id="back" href="/" data-stx-link>Back</a>
+<form id="probe-form" :if="shown()" @submit.prevent="pending.set(true)">
+  <input aria-label="Name" :readonly="pending()">
+  <Button type="submit" :loading="pending()" :label="pending() ? 'Creating account…' : ''">Create account</Button>
+  <Button :for="label in labels" :key="label" type="button" :label="label" :disabled="pending()" />
+</form>
+<script client>
+const shown = state(false)
+const pending = state(false)
+const labels = state(['One', 'Two'])
+window.probe = { shown, pending }
+</script>
+</main></body></html>`
+  const options = { csp, minifyClient: true, cache: false, componentsDir: join(import.meta.dir, '../../components/src/ui') }
+  const destination = await pageAssets(await processDirectives(formPage, {}, join(tmpdir(), 'deferred-form.stx'), options, new Set()))
+  const fragment = mode === 'fragment'
+  const page = await openBrowserPage({
+    name: 'served-deferred-conditional-button',
+    renderOptions: options,
+    transformHtml: pageAssets,
+    headers: () => headers,
+    route: (request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/setup')
+        return new Response(fragment ? extractContainerContent(destination, 'main', true) : destination, {
+          headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', ...(fragment ? { 'X-STX-Fragment': 'true' } : {}) },
+        })
+      const asset = /^\/_stx\/modules\.([a-f0-9]{16})\.js$/.exec(path)
+      if (!asset) return
+      const source = getServeModuleBundle(asset[1]!)
+      return source === undefined
+        ? new Response(null, { status: 404 })
+        : new Response(source, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } })
+    },
+    ready: 'window.initialReady && document.getElementById("setup-link")',
+    body: `<main data-stx-content>
+<script client>window.initialReady = state(true)</script>
+<a id="setup-link" href="/setup" data-stx-link>Set up</a>
+</main>`,
+  })
+  try {
+    const form = 'document.querySelector("#probe-form")'
+    const button = `${form}?.querySelector('button[type=submit]')`
+    await page.run('window.documentReceipt = true')
+    for (let visit = 0; visit < 2; visit++) {
+      if (visit) {
+        await page.run('window.probe = undefined; document.getElementById("back").click()')
+        expect(await page.until('document.getElementById("setup-link")')).toBe(true)
+      }
+      await page.run('document.getElementById("setup-link").click()')
+      expect(await page.until('window.probe && document.querySelector("#open")')).toBe(true)
+      expect(await page.json('return window.documentReceipt')).toBe(true)
+      expect(await page.json(`return Boolean(${form})`)).toBe(false)
+      await page.run('document.querySelector("#open").click()')
+      expect(await page.until(`${button}?.textContent.trim() === 'Create account'`)).toBe(true)
+      const repeated = `Array.from(${form}.querySelectorAll('button[type=button]'))`
+      expect(await page.json(`return ${repeated}.map(button => button.innerText.trim())`)).toEqual(['One', 'Two'])
+      await page.run(`${button}.click()`)
+      expect(await page.until('probe.pending() && document.querySelector("#probe-form input").readOnly')).toBe(true)
+      expect(await page.json(`return [${button}.innerText.trim(), ${button}.disabled, ${button}.getAttribute('aria-busy')]`))
+        .toEqual(['Creating account…', true, 'true'])
+      expect(await page.json(`return ${repeated}.every(button => button.disabled) && document.querySelector('#eager').disabled`)).toBe(true)
+    }
+    expect(await page.errors()).toEqual([])
+  }
+  finally { page.close() }
+}, 30_000)
 
 it.each([false, true])('hydrates, updates rows and handles models with eval forbidden (minify=%s)', async minify => {
   const csp = { enabled: true, precompile: true, useHashes: true, addMetaTag: true, directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
