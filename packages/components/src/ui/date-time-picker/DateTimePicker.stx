@@ -11,6 +11,8 @@ const step = $num($props.minuteStep, 1)
 export const minuteStep = Number.isInteger(step) && step > 0 && 60 % step === 0 ? step : 1
 export const placeholder = $props.placeholder || 'Choose date and time'
 export const label = $props.label || 'Schedule'
+export const triggerLabel = label
+export const triggerPlaceholder = placeholder
 export const instanceId = $uid
 export const rootClasses = `relative inline-block ${$props.className || ''}`.trim()
 export const triggerClasses = 'inline-flex items-center gap-2 rounded-control bg-field px-3 py-2 text-sm text-fg ring-1 ring-inset ring-line-strong hover:bg-field-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50'
@@ -209,10 +211,10 @@ defineExpose({ open, close })
 </script>
 
 <div class="{{ rootClasses }}" x-ref="dateTimeRoot" data-date-time-picker>
-  <button type="button" class="{{ triggerClasses }}" x-ref="dateTimeTrigger" data-date-time-trigger :disabled="disabled" aria-haspopup="dialog" :aria-expanded="isOpen() ? 'true' : 'false'" :aria-controls="panelId" :aria-label="label" @click="toggle()">
-    <span x-text="displayValue"></span>
+  <button type="button" class="{{ triggerClasses }}" x-ref="dateTimeTrigger" data-date-time-trigger :disabled="disabled" aria-haspopup="dialog" aria-expanded="false" :aria-expanded="isOpen() ? 'true' : 'false'" :aria-controls="panelId" aria-label="{{ triggerLabel }}" :aria-label="label" @click="toggle()">
+    <span :text="displayValue">{{ triggerPlaceholder }}</span>
   </button>
-  <div :if="isOpen" class="{{ panelClasses }}" role="dialog" data-native="Modal" visible="false" :id="panelId" :aria-labelledby="titleId" :aria-describedby="zoneId" data-date-time-panel>
+  <div :if="isOpen" class="{{ panelClasses }}" role="dialog" data-native="Modal" visible="false" hidden :hidden="!isOpen()" :id="panelId" :aria-labelledby="titleId" :aria-describedby="zoneId" data-date-time-panel>
     <h3 class="mb-2 text-sm font-semibold text-fg" :id="titleId" x-text="label">{{ label }}</h3>
     <p class="mb-3 text-xs text-fg-muted" :id="zoneId">Timezone: <span x-text="timeZone"></span></p>
     <div class="mb-3 flex flex-wrap gap-2">
