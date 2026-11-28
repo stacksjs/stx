@@ -670,7 +670,7 @@ function committed(path: string): string | null {
     const prefix = Bun.spawnSync(['git', 'rev-parse', '--show-prefix'], { cwd: ROOT })
     if (prefix.exitCode !== 0)
       return null
-    const shown = Bun.spawnSync(['git', 'show', `HEAD:${prefix.stdout.toString().trim()}src/ui/${path}`], { cwd: ROOT })
+    const shown = Bun.spawnSync(['git', 'show', `HEAD:${prefix.stdout.toString().trim()}src/${path}`], { cwd: ROOT })
     return shown.exitCode === 0 ? shown.stdout.toString() : null
   }
   catch {
@@ -683,6 +683,11 @@ describe('the default look', () => {
 
   beforeAll(() => {
     before = mkdtempSync(join(tmpdir(), 'stx-mac-controls-'))
+    const theme = committed('theme/macos.css')
+    if (theme !== null) {
+      mkdirSync(join(before, 'theme'))
+      writeFileSync(join(before, 'theme/macos.css'), theme)
+    }
   })
 
   afterAll(() => {
@@ -697,15 +702,15 @@ describe('the default look', () => {
       expect(now).not.toContain('stx-mac-')
       expect(now).toContain('data-stx-scope')
 
-      const sources = files.map(file => [file, committed(file)] as const)
+      const sources = files.map(file => [file, committed(`ui/${file}`)] as const)
       if (sources.some(([, source]) => source === null))
         return
       for (const [file, source] of sources) {
-        mkdirSync(dirname(join(before, file)), { recursive: true })
-        writeFileSync(join(before, file), source as string)
+        mkdirSync(dirname(join(before, 'ui', file)), { recursive: true })
+        writeFileSync(join(before, 'ui', file), source as string)
       }
 
-      expect(now).toBe(await render(body, before))
+      expect(now).toBe(await render(body, join(before, 'ui')))
     })
   }
 })

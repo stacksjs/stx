@@ -216,9 +216,9 @@ defineExpose({ isChecked, toggle })
       </button>
     </label>
     @endif
-    <style data-native-exclude src="../../theme/macos.css">
+    <style data-native-exclude data-stx-public-style src="../../theme/macos.css">
     </style>
-    <style data-native-exclude>
+    <style data-native-exclude data-stx-public-style>
       .stx-mac-switch-row {
   display: inline-flex;
   align-items: center;
@@ -337,6 +337,7 @@ controls
 cursor-pointer
 dark:bg-neutral-600
 dark:text-[#ffffff]
+data-native-exclude
 disabled
 disabled:opacity-50
 draws

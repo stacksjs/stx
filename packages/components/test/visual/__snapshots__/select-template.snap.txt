@@ -375,9 +375,9 @@ defineExpose({ value: selectedValue, options: optionList })
               @endif
             </div>
             @endif
-            <style data-native-exclude src="../../theme/macos.css">
+            <style data-native-exclude data-stx-public-style src="../../theme/macos.css">
             </style>
-            <style data-native-exclude>
+            <style data-native-exclude data-stx-public-style>
               .stx-mac-popup-field {
   display: inline-flex;
   flex-direction: column;
@@ -560,6 +560,7 @@ cursor-pointer
 dark:text-[#8d8d93]
 dark:text-[#8d8d93]'
 dark:text-[#ff453a]'
+data-native-exclude
 declared
 default
 density
