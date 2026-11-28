@@ -49,6 +49,8 @@
  * 3. Streaming each section as it completes
  */
 
+import { scanHtmlScriptElements } from './html-masking'
+import { scriptAttributes } from './script-attributes'
 import type { CustomDirective, StreamingConfig, StreamRenderer, StxOptions } from './types'
 import path from 'node:path'
 import { defaultConfig } from './config'
@@ -59,6 +61,11 @@ import { createDetailedErrorMessage, extractVariables } from './utils'
 // =============================================================================
 // Configuration
 // =============================================================================
+
+function firstServerScript(content: string): string {
+  const block = scanHtmlScriptElements(content).find(script => scriptAttributes(script.attrs).has('server'))
+  return block ? content.slice(block.bodyStart, block.bodyEnd) : ''
+}
 
 /**
  * Default streaming configuration
@@ -200,8 +207,7 @@ export async function streamTemplate(
         const content = await Bun.file(templatePath).text()
 
         // Extract only <script server> content for variable extraction
-        const serverScriptMatch = content.match(/<script\b[^>]*\bserver\b[^>]*>([\s\S]*?)<\/script>/i)
-        const scriptContent = serverScriptMatch ? serverScriptMatch[1] : ''
+        const scriptContent = firstServerScript(content)
         const templateContent = content.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
 
         // Create context with data
@@ -550,8 +556,7 @@ export async function streamTemplateSimple(
     async start(controller) {
       try {
         const content = await Bun.file(templatePath).text()
-        const serverScriptMatch = content.match(/<script\b[^>]*\bserver\b[^>]*>([\s\S]*?)<\/script>/i)
-        const scriptContent = serverScriptMatch ? serverScriptMatch[1] : ''
+        const scriptContent = firstServerScript(content)
         const templateContent = content.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
 
         const context: Record<string, any> = {
@@ -640,8 +645,7 @@ export async function createStreamRenderer(
   const content = await Bun.file(templatePath).text()
 
   // Extract only <script server> for variable extraction
-  const serverScriptMatch = content.match(/<script\b[^>]*\bserver\b[^>]*>([\s\S]*?)<\/script>/i)
-  const scriptContent = serverScriptMatch ? serverScriptMatch[1] : ''
+  const scriptContent = firstServerScript(content)
   const templateContent = content.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
 
   // Store template original content

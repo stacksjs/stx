@@ -25,6 +25,7 @@
  * ```
  */
 
+import { scriptAttributes } from './script-attributes'
 import { insertBeforeBodyClose } from './document-tags'
 import { dirname, resolve } from 'node:path'
 import { defaultConfig } from './config'
@@ -115,7 +116,7 @@ function parseTemplate(content: string): {
     const scriptContent = scriptMatch[2]
     const fullScript = scriptMatch[0]
 
-    const isServerScript = attrs.includes('server')
+    const isServerScript = scriptAttributes(attrs).has('server')
     const isSignalsScript = usesSignalsAPI(scriptContent)
 
     if (isSignalsScript) {

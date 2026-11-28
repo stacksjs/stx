@@ -8,6 +8,7 @@
  * @module template-compiler
  */
 
+import { scriptAttributes } from './script-attributes'
 import path from 'node:path'
 import { processDirectives } from './process'
 import { defaultConfig, loadStxConfig } from './config'
@@ -135,7 +136,7 @@ export async function compileTemplate(
   let scriptMatch: RegExpExecArray | null
   while ((scriptMatch = scriptRegex.exec(content)) !== null) {
     const attrs = scriptMatch[1]
-    if (/\bserver\b/.test(attrs)) {
+    if (scriptAttributes(attrs).has('server')) {
       serverScriptContent.push(scriptMatch[2])
     }
   }

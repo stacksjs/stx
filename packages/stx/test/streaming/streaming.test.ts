@@ -25,6 +25,7 @@ describe('stx Streaming', () => {
       <html>
       <head>
         <title>Stream Test</title>
+        <script client data-label="server fixture">const title = 'Browser startup'</script>
         <script server>
           module.exports = {
             title: "Hello Streaming",

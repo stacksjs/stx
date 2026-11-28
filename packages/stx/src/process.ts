@@ -78,6 +78,7 @@ import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoo
 import { processComponents } from './component-renderer'
 import { processInlineAssets } from './inline-assets'
 import { addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, processJsonDirective, processMemoDirective, processOnceDirective, processRefAttributes } from './misc-directives'
+import { scriptAttributes } from './script-attributes'
 import { validateClientScript } from './script-validation'
 import { safeEvaluate } from './safe-evaluator'
 import { isProduction, isTest, minifiesClientCode } from './env'
@@ -772,7 +773,10 @@ async function renderDirectives(
       const { scanScriptTags } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
       // Injected or interpolated script bodies can hold request data. Only
       // exact matches to the original client bodies may enter shared assets.
-      const scripts = scanScriptTags(template, { skipAttrs: /\bserver\b|\bsrc\s*=/ })
+      const scripts = scanScriptTags(template).filter((script) => {
+        const attributes = scriptAttributes(script.attrs)
+        return !attributes.has('server') && !attributes.has('src')
+      })
       context.__stx_authored_page_scripts = new Set(scripts.map(script => script.body))
     }
     initializeComponentClientFactories(context)
@@ -1874,7 +1878,7 @@ function tagServerScriptSource(token: string | undefined, filePath: string): str
   if (!token)
     return token
   const open = /^<script\b([^>]*)>/i.exec(token)
-  if (!open || !/\bserver\b/.test(open[1]) || open[1].includes(SCRIPT_SOURCE_ATTR))
+  if (!open || !scriptAttributes(open[1]).has('server') || open[1].includes(SCRIPT_SOURCE_ATTR))
     return token
   return `<script ${SCRIPT_SOURCE_ATTR}="${encodeURIComponent(filePath)}"${token.slice('<script'.length)}`
 }
@@ -1958,7 +1962,7 @@ async function extractServerScriptVariables(output: string, context: Record<stri
 
   for (const script of scanScriptTags(output)) {
     const attrs = script.attrs
-    if (!/\bserver\b/.test(attrs))
+    if (!scriptAttributes(attrs).has('server'))
       continue
 
     const bodyStart = script.start + script.fullMatch.indexOf('>') + 1
@@ -2578,7 +2582,7 @@ else {
     const { scanScriptTags } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
     const serverRemoveRanges: { start: number, end: number }[] = []
     for (const script of scanScriptTags(output)) {
-      if (!/\bserver\b/i.test(script.attrs))
+      if (!scriptAttributes(script.attrs).has('server'))
         continue
 
       const bodyStart = script.start + script.fullMatch.indexOf('>') + 1
@@ -2639,8 +2643,10 @@ else {
   // never saw the Product schema).
   const { scanScriptTags } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
   for (const s of scanScriptTags(output, {
-    skipAttrs: /\bserver\b|\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
+    skipAttrs: /\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
   })) {
+    if (scriptAttributes(s.attrs).has('server'))
+      continue
     clientScriptMatches.push({ match: s.fullMatch, attrs: s.attrs, content: s.body })
   }
 

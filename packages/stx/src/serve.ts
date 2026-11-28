@@ -5,6 +5,7 @@
  * Designed to be used by documentation systems like BunPress
  */
 
+import { scriptAttributes } from './script-attributes'
 import { insertBeforeBodyClose } from './document-tags'
 import type { Server } from 'bun'
 import type { StxOptions } from './types'
@@ -192,7 +193,7 @@ export async function serve(options: ServeOptions = {}): Promise<ServeResult> {
       const fullScript = scriptMatch[0]
 
       // Only <script server> runs on the server — bare <script> and <script client> are client-side
-      const isServerScript = attrs.includes('server')
+      const isServerScript = scriptAttributes(attrs).has('server')
 
       if (isServerScript) {
         serverScripts.push(scriptContent)

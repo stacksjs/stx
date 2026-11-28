@@ -1,4 +1,5 @@
 /* eslint-disable prefer-const, style/max-statements-per-line, no-super-linear-backtracking, regexp/no-unused-capturing-group */
+import { scriptAttributes } from './script-attributes'
 import type { BunPlugin } from 'bun'
 import type { StxOptions } from './'
 import path from 'node:path'
@@ -104,10 +105,10 @@ export const plugin: BunPlugin = {
             const innerContent = scriptTag.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i)?.[1] || ''
 
             // Check if script has the 'server' attribute (explicit server-side script)
-            // Extract attributes from the script tag and check for 'server' word
+            // Parse the attribute names independently of their values.
             const attrsMatch = scriptTag.match(/<script\b([^>]*)>/i)
             const attrs = attrsMatch ? attrsMatch[1] : ''
-            const hasServerAttribute = /\bserver\b/i.test(attrs)
+            const hasServerAttribute = scriptAttributes(attrs).has('server')
 
             // Only <script server> runs on the server
             // Bare <script> and <script client> are both client-side

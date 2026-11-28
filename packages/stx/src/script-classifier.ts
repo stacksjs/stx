@@ -7,6 +7,7 @@
  * @module script-classifier
  */
 
+import { scriptAttributes } from './script-attributes'
 import { matchHtmlComment, matchScriptElement } from './html-masking'
 
 export type ScriptType = 'signals' | 'client' | 'server'
@@ -39,14 +40,15 @@ const SIGNALS_PATTERN = /\b(?:state|derived|effect|batch|ref|reactive|computed|w
  */
 export function classifyScript(attrs: string, content: string, fullTag: string): ScriptClassification {
   const result = { fullTag, content, attrs }
+  const attributes = scriptAttributes(attrs)
 
   // 1. Explicit server attribute always wins
-  if (/\bserver\b/.test(attrs)) {
+  if (attributes.has('server')) {
     return { ...result, type: 'server' }
   }
 
   // 2. Already processed scripts are skipped entirely
-  if (/\bdata-stx-scoped\b/.test(attrs)) {
+  if (attributes.has('data-stx-scoped')) {
     return { ...result, type: 'client' }
   }
 
@@ -56,7 +58,7 @@ export function classifyScript(attrs: string, content: string, fullTag: string):
   }
 
   // 4. Explicit client markers
-  if (/\bclient\b/.test(attrs) || /\btype\s*=\s*["']module["']/.test(attrs) || /\bsrc\s*=/.test(attrs)) {
+  if (attributes.has('client') || attributes.get('type') === 'module' || attributes.has('src')) {
     return { ...result, type: 'client' }
   }
 

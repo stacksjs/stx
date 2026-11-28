@@ -1923,7 +1923,7 @@ export async function renderComponentWithSlot(
          * raw `:class` and `{{ }}` once an `:if` mounted the host.
          */
         const instance = /\sdata-stx-(?:owner|instance)(?=[\s=/>])/i.test(` ${attrs}`)
-        if (!/\bserver\b/i.test(attrs) && executable && !instance) {
+        if (!scriptAttributes(attrs).has('server') && executable && !instance) {
           callerClientScripts.push(script)
           return ''
         }
@@ -2087,9 +2087,10 @@ export async function renderComponentWithSlot(
      * document's bytes depend on it; the entry now carries those effects and
      * replays them, so the restriction has nothing left to protect.
      */
-    const cacheableServerComponent = scriptMatches.some(match =>
-      /\bserver\b/.test(match[1] || '') && /\bcache\b/.test(match[1] || ''),
-    )
+    const cacheableServerComponent = scriptMatches.some((match) => {
+      const attributes = scriptAttributes(match[1] || '')
+      return attributes.has('server') && attributes.has('cache')
+    })
     let componentRenderCacheKey: string | null = null
     let dependencyBaseline: Set<string> | null = null
     let clientFactoryBaseline: Map<string, number> | null = null
@@ -2178,7 +2179,7 @@ export async function renderComponentWithSlot(
       const attrs = match[1] || ''
       let content = match[2] || ''
 
-      const isServerScript = attrs.includes('server')
+      const isServerScript = scriptAttributes(attrs).has('server')
       const shouldTranspile = shouldTranspileTypeScript(attrs)
 
       // Transpile TypeScript if needed

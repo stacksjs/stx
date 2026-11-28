@@ -66,6 +66,7 @@
  * @module includes
  */
 
+import { scriptAttributes } from './script-attributes'
 import { extractExports as scopeExports, scopePropertyDescriptor } from './client-scope-bindings'
 import type { StxOptions } from './types'
 import { StxValidationError } from './errors/types'
@@ -1269,8 +1270,8 @@ catch (error: unknown) {
       // setup, regardless of the physical order of the SFC script blocks.
       // Stable sorting preserves the relative order within both groups.
       const scriptMatches = [...partialContent.matchAll(scriptRegex)].sort((a, b) => {
-        const aServer = (a[1] || '').includes('server')
-        const bServer = (b[1] || '').includes('server')
+        const aServer = scriptAttributes(a[1] || '').has('server')
+        const bServer = scriptAttributes(b[1] || '').has('server')
         return Number(bServer) - Number(aServer)
       })
       let preservedScript = ''
@@ -1292,7 +1293,7 @@ catch (error: unknown) {
         if (isDataBlockScript(scriptAttrs))
           continue
 
-        const isServerScript = scriptAttrs.includes('server')
+        const isServerScript = scriptAttributes(scriptAttrs).has('server')
         const shouldTranspile = shouldTranspileTypeScript(scriptAttrs)
         if (!isServerScript && !/\bsrc\s*=/i.test(scriptAttrs))
           validateClientScript(scriptContent, includeFilePath, options.strict)

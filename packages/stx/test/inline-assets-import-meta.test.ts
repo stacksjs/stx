@@ -41,6 +41,27 @@ describe('inlining browser code into a classic script', () => {
     }
   })
 
+  it('keeps an inlined browser file when its path contains server', async () => {
+    const dir = createTempDir('stx-inline-client-path-')
+    try {
+      await writeFile(join(dir, 'server-probe.ts'), 'window.addEventListener("load", () => { console.info("browser-probe") })')
+      const html = await processDirectives(
+        '<script server>const title = "Rendered on the host"</script>\n'
+        + '<h1>{{ title }}</h1>\n'
+        + '<script stx-inline src="./server-probe.ts"></script>',
+        {}, join(dir, 'page.stx'), {}, new Set(),
+      )
+
+      expect(html).toContain('<h1>Rendered on the host</h1>')
+      expect(html).toContain('data-stx-inlined="./server-probe.ts"')
+      expect(html).toContain('browser-probe')
+      expect(html).not.toContain('<script server>')
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('keeps a module script a module, with its own attributes', async () => {
     const dir = createTempDir('stx-inline-module-')
     try {
