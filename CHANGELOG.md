@@ -1,5 +1,47 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.960...v0.2.961)
+
+## ✨ Features
+
+- **components**: support swipe-only native row actions ([7154e52](https://github.com/stacksjs/stx/commit/7154e52)) _(by Chris Breuer)_
+- **serve**: scope read-only domain routes ([e1ee187](https://github.com/stacksjs/stx/commit/e1ee187)) _(by Chris Breuer)_
+
+## 🐛 Bug Fixes
+
+- **router**: restore scroll when inner content arrives late ([7e4d9e4](https://github.com/stacksjs/stx/commit/7e4d9e4)) _(by Chris)_
+- **router**: discard a superseded history response when the page is still mounted ([a795a87](https://github.com/stacksjs/stx/commit/a795a87)) _(by Chris)_
+- **router**: activate parsed stylesheets at page swap (#2251) ([53ef42e](https://github.com/stacksjs/stx/commit/53ef42e)) _(by Chris)_ ([#2251](https://github.com/stacksjs/stx/issues/2251))
+- **types**: declare instant navigation in templates (#2255) ([89d45c2](https://github.com/stacksjs/stx/commit/89d45c2)) _(by Chris)_ ([#2255](https://github.com/stacksjs/stx/issues/2255))
+- **stx**: analyze original client code for auto-imports ([03aa4f5](https://github.com/stacksjs/stx/commit/03aa4f5)) _(by Chris Breuer)_
+
+## ⚡ Performance Improvements
+
+- **stx**: scan ordinary JavaScript text without regex tokens ([811a8a1](https://github.com/stacksjs/stx/commit/811a8a1)) _(by Chris Breuer)_
+- **stx**: scope large HTML mask caches to renders ([aea9997](https://github.com/stacksjs/stx/commit/aea9997)) _(by Chris Breuer)_
+- **stx**: discover framework composables in one call-site scan ([a0c42d3](https://github.com/stacksjs/stx/commit/a0c42d3)) _(by Chris Breuer)_
+- **stx**: skip quoted values and reuse HTML tag scans ([b1fd2d7](https://github.com/stacksjs/stx/commit/b1fd2d7)) _(by Chris Breuer)_
+- **stx**: share served page setup without sharing request data ([80ace05](https://github.com/stacksjs/stx/commit/80ace05)) _(by Chris Breuer)_
+- **stx**: reuse CSS candidates across pages with shared bundles ([f4174dc](https://github.com/stacksjs/stx/commit/f4174dc)) _(by Chris Breuer)_
+- **stx**: skip opaque matching for ordinary HTML tags ([dfeaa8a](https://github.com/stacksjs/stx/commit/dfeaa8a)) _(by Chris Breuer)_
+- **stx**: share CSP global accessors across bindings ([08351d3](https://github.com/stacksjs/stx/commit/08351d3)) _(by Chris Breuer)_ ([#2210](https://github.com/stacksjs/stx/issues/2210), [stacksjs/postline#187](https://github.com/stacksjs/postline/issues/187))
+- **stx**: skip module analysis for synchronous page setup ([9ebaed3](https://github.com/stacksjs/stx/commit/9ebaed3)) _(by Chris Breuer)_
+- **stx**: batch conditional include rewrites ([dbd3017](https://github.com/stacksjs/stx/commit/dbd3017)) _(by Chris Breuer)_
+
+## ✅ Tests
+
+- **components**: await both PreviewFrame startup reports (#2257) ([830c0e9](https://github.com/stacksjs/stx/commit/830c0e9)) _(by Chris)_ ([#2257](https://github.com/stacksjs/stx/issues/2257))
+- **router**: tear down the build-skew document (#2253) ([d78c421](https://github.com/stacksjs/stx/commit/d78c421)) _(by Chris)_ ([#2253](https://github.com/stacksjs/stx/issues/2253))
+
+## 🎉 Miscellaneous
+
+- Merge pull request #2249 from stacksjs/codex/scoped-domain-routes ([7d47cac](https://github.com/stacksjs/stx/commit/7d47cac)) _(by Chris)_ ([#2249](https://github.com/stacksjs/stx/issues/2249))
+
+## Contributors
+
+- _Chris_
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.959...HEAD)
 
 ## ✨ Features
