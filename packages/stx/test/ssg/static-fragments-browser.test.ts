@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openBrowserPage } from '../../../components/test/support/browser-page'
+import { deferScripts } from '../../src/build-defer-scripts'
 
-it('defers markup, style, and reactive child setup in a static build enforcing hash CSP', async () => {
+it.each(['static', 'served'] as const)('defers markup, styles, and reactive setup under hash CSP (%s setup)', async (mode) => {
   const root = mkdtempSync(join(tmpdir(), 'stx-static-fragments-'))
   const src = resolve(import.meta.dir, '../../src')
   try {
@@ -76,6 +77,8 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
     expect(artifact).not.toContain('data-stx-shared-style')
     expect(artifact).toContain('stx-hydrate="interaction"')
     expect(artifact).toContain('type="stx/island"')
+    const prepared = mode === 'served' ? deferScripts(artifact) : undefined
+    if (prepared) expect(prepared.html).toContain('data-stx-externalized')
     expect(artifact).not.toContain('data-stx-src="/_stx/islands/')
     for (const output of ['site', 'views']) {
       const entry = readFileSync(join(root, output, 'index.html'), 'utf8')
@@ -101,6 +104,10 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
           return new Response(loader, { headers: { 'Content-Type': 'text/javascript' } })
         if (path === fragment && ++requests === 1)
           return new Response(null, { status: 503 })
+        if (path === fragment && prepared)
+          return Response.json({ html: prepared.html })
+        const asset = prepared?.assets.find(item => path === `/_stx/${item.filename}`)
+        if (asset) return new Response(asset.contents, { headers: { 'Content-Type': asset.contentType } })
         if (path.startsWith('/_stx/islands/'))
           islandRequests++
         if (path !== '/' && existsSync(join(dist, path)))

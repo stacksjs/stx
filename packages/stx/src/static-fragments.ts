@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { decodeHTMLAttribute, escapeAttribute } from 'entities'
 import { parseAttributes } from './component-processing'
+import { deferredFragmentHeader, deferredFragmentKey } from './fragment-protocol'
 import { scanHtmlTags } from './html-masking'
 import { dedupeScopedStyles } from './style-scoping'
 
@@ -14,6 +15,7 @@ const staticFragmentDirectory = '_stx-fragments'
 interface FragmentRange {
   openEnd: number
   closeStart: number
+  key?: string
   index?: { selector: string, fields: string[], boundary?: string }
 }
 
@@ -28,7 +30,7 @@ export function staticFragmentRanges(html: string): FragmentRange[] {
     return []
 
   const ranges: FragmentRange[] = []
-  let boundary: { name: string, end: number, depth: number, index?: FragmentRange['index'] } | undefined
+  let boundary: { name: string, end: number, depth: number, index?: FragmentRange['index'], key?: string } | undefined
   let templateDepth = 0
   for (const tag of scanHtmlTags(html)) {
     const name = tag.name.toLowerCase()
@@ -38,7 +40,7 @@ export function staticFragmentRanges(html: string): FragmentRange[] {
       if (tag.closing) {
         boundary.depth--
         if (boundary.depth === 0) {
-          ranges.push({ openEnd: boundary.end, closeStart: tag.start, index: boundary.index })
+          ranges.push({ openEnd: boundary.end, closeStart: tag.start, index: boundary.index, key: boundary.key })
           boundary = undefined
         }
       }
@@ -57,7 +59,8 @@ export function staticFragmentRanges(html: string): FragmentRange[] {
         const [selector, ...fields] = String(attrs['data-stx-fragment-index'] || '').trim().split(/\s+/)
         const stop = attrs['data-stx-fragment-index-boundary']
         const index = selector && fields.length ? { selector, fields, boundary: typeof stop === 'string' ? stop : undefined } : undefined
-        boundary = { name, end: tag.end, depth: 1, index }
+        const key = attrs[marker]
+        boundary = { name, end: tag.end, depth: 1, index, key: typeof key === 'string' && deferredFragmentKey.test(key) ? key : undefined }
       }
     }
   }
@@ -129,4 +132,44 @@ export async function emitStaticFragments(html: string, outputDir: string): Prom
     JSON.stringify({ html: asset.html }),
   )))
   return extracted.html
+}
+
+/** Called after the owning route has rendered under its normal request policy. */
+export async function prepareRequestFragments(request: Request, source: string, response: Response): Promise<Response> {
+  const requested = request.headers.get(deferredFragmentHeader)
+  if (request.method !== 'GET' || response.status !== 200 || !response.body || response.bodyUsed
+    || !response.headers.get('content-type')?.startsWith('text/html') || response.headers.has('content-encoding'))
+    return response
+
+  const html = await response.text()
+  const headers = new Headers(response.headers)
+  const ranges = staticFragmentRanges(html).filter((range): range is FragmentRange & { key: string } => range.key !== undefined)
+  if (requested !== null) {
+    headers.set('cache-control', 'private, no-store')
+    headers.delete('content-length')
+    headers.set('content-type', 'application/json; charset=utf-8')
+    const matches = ranges.filter(range => range.key === requested)
+    if (matches.length !== 1)
+      return Response.json({ error: 'Deferred fragment not found' }, { headers, status: 404 })
+    const { openEnd, closeStart } = matches[0]!
+    return Response.json({ html: dedupeScopedStyles(html.slice(openEnd, closeStart)) }, { headers })
+  }
+
+  const counts = new Map<string, number>()
+  for (const { key } of ranges) counts.set(key, (counts.get(key) ?? 0) + 1)
+  const parts: string[] = []
+  let cursor = 0
+  for (const { openEnd, closeStart, index, key } of ranges) {
+    if (counts.get(key) !== 1) continue
+    const metadata = index ? ` data-stx-fragment-metadata="${escapeAttribute(JSON.stringify(indexFragment(html.slice(openEnd, closeStart), index)))}"` : ''
+    parts.push(html.slice(cursor, openEnd - 1), ` data-stx-fragment="request:${key}" data-stx-fragment-source="${escapeAttribute(source)}"${metadata}>`)
+    cursor = closeStart
+  }
+  if (!parts.length)
+    return new Response(html, { headers, statusText: response.statusText })
+
+  parts.push(html.slice(cursor))
+  headers.delete('content-length')
+  headers.append('vary', deferredFragmentHeader)
+  return new Response(parts.join(''), { headers, statusText: response.statusText })
 }

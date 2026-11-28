@@ -211,6 +211,8 @@ export default defineConfig({
 
 Add `data-stx-bundle-styles` to each page's `stx-css-group` meta tag to bundle styles for that named group. The static build combines generated utilities, the cloak style, and styles marked `data-stx-shared-style` into one content-hashed stylesheet. It follows the base with a stylesheet for each page's remaining head styles, in source order. Mark a style as shared only when its rules can apply on every page in the group. The build uses ordinary generated CSS sharing when a group has a partial opt-in or head CSS that cannot move safely, such as a stylesheet with document-relative URLs.
 
+Set `serveDeferredFragments: true` for request-rendered views that use named regions, such as `data-stx-defer-fragment="notification-settings"`. Use a unique lowercase name per page and call `loadStaticFragment` when the region becomes visible. The server handles that request as a GET of the owning page with its original URL parameters and middleware, renders the current request state, and returns the region with `Cache-Control: private, no-store`. Keep GET page scripts safe to run again. Unnamed regions still defer in static builds.
+
 ### Server Options
 
 | Option | Type | Default | Description |

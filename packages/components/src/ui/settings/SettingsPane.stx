@@ -8,7 +8,8 @@ import { SETTINGS_NATIVE } from './native-theme'
  *
  * The shell shows the open pane. `active` leaves it showing before the
  * shell runs. In static web builds, `defer` moves an inactive pane's
- * contents into an asset fetched when the pane opens.
+ * contents into an asset fetched when the pane opens. Request-rendered web
+ * builds can serve it through the owning page if deferred regions are enabled.
  *
  * On a native host ($native) a pane is a scroll view of its own, so each pane
  * keeps its place when the window moves between them.
@@ -61,7 +62,7 @@ export const T = SETTINGS_NATIVE
     class="stx-settings-pane {{ className }}"
     hidden
     @if(deferred)
-      data-stx-defer-fragment
+      data-stx-defer-fragment="settings-{{ paneId }}"
       data-stx-fragment-index="data-settings-row data-setting data-label data-keywords"
       data-stx-fragment-index-boundary="data-stx-settings"
     @endif

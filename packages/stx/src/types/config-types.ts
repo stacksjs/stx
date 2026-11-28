@@ -697,6 +697,8 @@ export interface StxConfig {
   ssr?: boolean
   /** Defer ordered setup scripts and serve island code as cached assets in served and statically built pages. */
   deferScripts?: boolean
+  /** Serve named deferred regions from their owning GET route on demand. Defaults to false. */
+  serveDeferredFragments?: boolean
   /**
    * In a static build, share the generated utility stylesheet across pages:
    * one sheet of the rules enough pages carry, and a small one per page with

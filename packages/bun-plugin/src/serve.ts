@@ -4477,6 +4477,8 @@ function __stxOverlay(errs){
         if (malformed)
           return malformed
 
+        const documentUrl = new URL(req.url)
+
         const scopedDomainHost = hasScopedDomain ? requestHost(req) : undefined
         if (scopedDomainHost && !isDomainRequestAllowed(scopedDomainHost, new URL(req.url).pathname, req, domainRoutes))
           return new Response('Not Found', { status: 404 })
@@ -5792,6 +5794,10 @@ function __stxOverlay(errs){
             _finalResp = new Response(stx.finalizeCspDocument(await _finalResp.text(), stxConfig.csp), {
               status: _finalResp.status, statusText: _finalResp.statusText, headers,
             })
+          }
+          if (stxConfig.serveDeferredFragments) {
+            const stx = await stxModule
+            _finalResp = await stx.prepareRequestFragments(req, documentUrl.pathname + documentUrl.search, _finalResp)
           }
           return _finalResp
         })())

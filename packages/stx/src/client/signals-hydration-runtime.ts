@@ -6,13 +6,19 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
   // run), (2) processes any data-stx-scope islands the scripts registered,
   // (3) binds directives across the subtree (content using already-live page
   // signals works too), (4) flushes onMount. Idempotent via the usual guards.
-  function hydrateSubtree(container) {
+  async function hydrateSubtree(container) {
     if (!container || !container.querySelectorAll) return;
     // 1. Run scoped setup scripts so their scopes register.
     var scoped = container.querySelectorAll('script[data-stx-scoped]:not([type="stx/island"])');
+    var hasPendingSetup = false;
     for (var i = 0; i < scoped.length; i++) {
       var old = scoped[i];
       if (old.__stx_ran) continue;
+      if (old.type === 'application/stx-pending') {
+        hasPendingSetup = true;
+        continue;
+      }
+      if (!old.parentNode) continue;
       var fresh = document.createElement('script');
       for (var a = 0; a < old.attributes.length; a++) fresh.setAttribute(old.attributes[a].name, old.attributes[a].value);
       if (window.__STX_CSP__) {
@@ -21,8 +27,20 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
       }
       fresh.textContent = old.textContent;
       fresh.__stx_ran = true;
-      if (old.parentNode) old.parentNode.replaceChild(fresh, old);
+      if (fresh.src) {
+        // Parser-time defer has no effect once inserted by the fragment loader.
+        // The following scopes must see this setup before they bind props.
+        var ready = new Promise(function(resolve, reject) {
+          fresh.addEventListener('load', resolve, { once: true });
+          fresh.addEventListener('error', function() { reject(new Error('STX fragment setup could not load: ' + fresh.src)); }, { once: true });
+        });
+        old.parentNode.replaceChild(fresh, old);
+        await ready;
+        if (!container.isConnected) return;
+      }
+      else old.parentNode.replaceChild(fresh, old);
     }
+    if (hasPendingSetup) hydrateComponentScopes([container], componentScope);
     // 2. Process scopes registered in this subtree (incl. the container itself).
     var scopeEls = [];
     if (container.matches && container.matches('[data-stx-scope]')) scopeEls.push(container);
