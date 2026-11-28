@@ -5,6 +5,7 @@ export const className = $props.className || $props.class || ''
 export const testID = $props.testID || ''
 export const initialActions = $props.actions || []
 export const initialDisabled = $bool($props.disabled)
+export const initialNativeSwipeOnly = $bool($props.nativeSwipeOnly)
 </script>
 
 <script client>
@@ -19,6 +20,7 @@ const interactive = nativeHost && typeof craft !== 'undefined' && !!craft && !!c
 const actions = useReactiveProp('actions', {{ initialActions }})
 const actionsLabel = useReactiveProp('actionsLabel', {{ defaultLabel }})
 const disabled = useReactiveProp('disabled', {{ initialDisabled }})
+const nativeSwipeOnly = useReactiveProp('nativeSwipeOnly', {{ initialNativeSwipeOnly }})
 const testId = useReactiveProp('testID', {{ testID }})
 const opened = state(false)
 const actionWidth = 88
@@ -127,7 +129,7 @@ onMount(() => close)
        @endif
        >
     <div class="flex flex-1 flex-col min-w-0"><slot /></div>
-    <button :if="actions().length" type="button" class="flex shrink-0 items-center justify-center h-11 w-11"
+    <button :if="actions().length && (!nativeHost || !nativeSwipeOnly())" type="button" class="flex shrink-0 items-center justify-center h-11 w-11"
             :disabled="disabled()" :aria-label="actionsLabel()" :aria-expanded="opened() ? 'true' : 'false'"
             :testID="testId() && testId() + '-actions'" @click="opened() ? close() : open()">
       <i class="h-5 w-5 text-[#636366] dark:text-[#aeaeb2] i-lucide-more-horizontal" aria-hidden="true"></i>

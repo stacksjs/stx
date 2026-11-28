@@ -26,7 +26,7 @@ beforeAll(async () => {
     name: 'swipe-row-drag',
     width: 390,
     ready: 'document.querySelector("[testid=row-actions]") && window.stx',
-    body: `<SwipeRow testID="row" :actions="[{ id: 'delete', label: 'Delete', destructive: true }]"><p>Row</p></SwipeRow>`,
+    body: `<SwipeRow testID="row" :nativeSwipeOnly="true" :actions="[{ id: 'delete', label: 'Delete', destructive: true }]"><p>Row</p></SwipeRow>`,
   })
 }, 90_000)
 afterAll(() => page?.close())
