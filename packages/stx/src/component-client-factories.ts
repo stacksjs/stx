@@ -38,9 +38,29 @@ export function registerComponentClientFactory(
   return id
 }
 
+let factoryMinifier: Bun.Transpiler | undefined
+
+function emitFactoryScript(source: string, minify: boolean): string {
+  if (minify) {
+    try {
+      // The generated factory invocations and the registry prelude are closed
+      // scripts. Their shared interface uses properties, so lexical names can
+      // be shortened without renaming a binding that another script reads.
+      factoryMinifier ??= new Bun.Transpiler({
+        loader: 'js',
+        minify: { whitespace: true, identifiers: true, syntax: true },
+      } as ConstructorParameters<typeof Bun.Transpiler>[0])
+      source = factoryMinifier.transformSync(source).trim()
+    }
+    catch { /* The original generated script remains usable. */ }
+  }
+  return escapeScriptBody(source)
+}
+
 export function injectComponentClientFactories(
   html: string,
   context: Record<string, unknown>,
+  minify = false,
 ): string {
   const registry = registryFrom(context)
   if (!registry?.size)
@@ -92,7 +112,7 @@ export function injectComponentClientFactories(
           // The body is inlined after the script it lands in was escaped, so a
           // value in it holding a closing script tag (markup handed to a prop)
           // would end that script here.
-          replacement: escapeScriptBody(`(${body})(${match[2]}${match[3] ?? ''});`),
+          replacement: emitFactoryScript(`(${body})(${match[2]}${match[3] ?? ''});`, minify),
         })
       }
       match = invocation.exec(html)
@@ -113,11 +133,12 @@ export function injectComponentClientFactories(
     .map(([id, factory]) => `  try { factories[${JSON.stringify(id)}] = factories[${JSON.stringify(id)}] || ${factory.body}; }\n`
       + `  catch (e) { console.error('[stx] component factory ' + ${JSON.stringify(id)} + ' failed to register; instances of it will not hydrate.', e); }`)
     .join('\n')
-  const prelude = `<script data-stx-scoped data-stx-run="always" data-stx-component-factories>
-(function() {
+  const registration = emitFactoryScript(`(function() {
   const factories = window.__stxComponentFactories = window.__stxComponentFactories || {};
-${escapeScriptBody(definitions)}
-})();
+${definitions}
+})();`, minify)
+  const prelude = `<script data-stx-scoped data-stx-run="always" data-stx-component-factories>
+${registration}
 </script>`
 
   // The first invocation can be inside an inert <template>. Its shared

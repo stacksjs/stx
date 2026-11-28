@@ -29,6 +29,25 @@ test('an inert first instance cannot hide the shared factories used by later act
 })
 
 
+test.each([1, 2])('minifies factory-local names while preserving the registry and instance values (%s call(s))', (count) => {
+  const context = {}
+  initializeComponentClientFactories(context)
+  const body = `function (componentIdentifier) {
+    const instanceValue = arguments[1][0];
+    window.runs.push({ componentIdentifier, instanceValue });
+  }`
+  const calls = Array.from({ length: count }, (_unused, index) => {
+    const id = registerComponentClientFactory(context, body)
+    return `<script data-stx-scoped>window.__stxComponentFactories[${JSON.stringify(id)}]("root${index}", /*stx-values*/[${index}]);</script>`
+  })
+  const html = injectComponentClientFactories(calls.join(''), context, true)
+  expect(html).not.toContain('const instanceValue')
+  const host = { runs: [] as { componentIdentifier: string, instanceValue: number }[] }
+  for (const script of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))
+    new Function('window', script[1]!)(host)
+  expect(host.runs).toEqual(Array.from({ length: count }, (_unused, instanceValue) => ({ componentIdentifier: `root${instanceValue}`, instanceValue })))
+})
+
 test('a removed server branch cannot remove the shared component prelude', async () => {
   const directory = createTempDir('stx-factory-branch-')
   try {

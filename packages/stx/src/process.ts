@@ -2284,7 +2284,7 @@ async function processOtherDirectives(
   // definitions only after those branches are resolved, or their prelude goes
   // away with that instance and later live components cannot hydrate.
   if (context.__stxProcessingDepth === 1)
-    output = injectComponentClientFactories(output, context)
+    output = injectComponentClientFactories(output, context, !opts._nativeHostAttrs && minifiesClientCode(opts.buildMode, opts.minifyClient))
 
   // @status(code) — the page's own HTTP status.
   //
