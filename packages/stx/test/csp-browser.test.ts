@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openBrowserPage } from '../../components/test/support/browser-page'
@@ -13,6 +13,15 @@ import { parseAttributes } from '../src/component-processing'
 import { processDirectives } from '../src/process'
 import { injectRouterScript } from '../src/runtime-injection'
 import { prepareServePageAssets } from '../src/serve-page-assets'
+
+function servedAsset(path: string): Response | undefined {
+  const asset = /^\/_stx\/modules\.([a-f0-9]{16})\.js$/.exec(path)
+  if (!asset) return
+  const source = getServeModuleBundle(asset[1]!)
+  return source === undefined
+    ? new Response(null, { status: 404 })
+    : new Response(source, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } })
+}
 
 it.each(['document', 'fragment'])('hydrates conditional and repeated Buttons after navigating to a deferred served %s', async (mode) => {
   const csp = {
@@ -54,12 +63,7 @@ window.probe = { shown, pending }
         return new Response(fragment ? extractContainerContent(destination, 'main', true) : destination, {
           headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', ...(fragment ? { 'X-STX-Fragment': 'true' } : {}) },
         })
-      const asset = /^\/_stx\/modules\.([a-f0-9]{16})\.js$/.exec(path)
-      if (!asset) return
-      const source = getServeModuleBundle(asset[1]!)
-      return source === undefined
-        ? new Response(null, { status: 404 })
-        : new Response(source, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } })
+      return servedAsset(path)
     },
     ready: 'window.initialReady && document.getElementById("setup-link")',
     body: `<main data-stx-content>
@@ -94,6 +98,51 @@ window.probe = { shown, pending }
   }
   finally { page.close() }
 }, 30_000)
+
+it('binds the props of a Button nested in a conditional component', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stx-deferred-panel-'))
+  const csp = { enabled: true, precompile: true, useNonce: true, nonceGenerator: () => 'ZGVmZXJyZWQtcGFuZWw=', directives: { 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
+  copyFileSync(join(import.meta.dir, '../../components/src/ui/button/Button.stx'), join(dir, 'Button.stx'))
+  writeFileSync(join(dir, 'ReplyPanel.stx'), `<script client>
+const sendingReply = state(false)
+const text = state('')
+const copy = { sending: 'Sending…', send: 'Send public reply' }
+</script>
+<section>
+<form @submit.prevent="sendingReply.set(true)">
+  <textarea x-model="text" :disabled="sendingReply()"></textarea>
+  <Button type="button" :disabled="sendingReply()">Cancel</Button>
+  <Button type="submit" :disabled="!text().trim()" :loading="sendingReply()" :label="sendingReply() ? copy.sending : copy.send">Send public reply</Button>
+</form>
+</section>`)
+  try {
+    const page = await openBrowserPage({
+      name: 'nested-deferred-conditional-button',
+      renderOptions: { csp, minifyClient: true, componentsDir: dir },
+      transformHtml: html => prepareServePageAssets(finalizeCspDocument(html, csp)),
+      headers: () => ({ 'Content-Security-Policy': generateCspHeader(csp.directives, csp.nonceGenerator()) }),
+      route: request => servedAsset(new URL(request.url).pathname),
+      ready: 'window.deferredPanelShown && document.querySelector("#open")',
+      body: `<script client>const shown = state(false);window.deferredPanelShown=shown</script>
+<button id="open" @click="shown.set(true)">Open</button>
+<div :if="shown()"><ReplyPanel /></div>`,
+    })
+    try {
+      await page.run('document.querySelector("#open").click()')
+      const button = `document.querySelector('button[type=submit]')`
+      expect(await page.until(`Boolean(${button})`)).toBe(true)
+      expect(await page.json(`return ${button}.disabled`)).toBe(true)
+      await page.run(`const t=document.querySelector('textarea');t.value='Hello';t.dispatchEvent(new Event('input',{bubbles:true}));`)
+      expect(await page.until(`!${button}.disabled`)).toBe(true)
+      await page.run(`${button}.click()`)
+      expect(await page.until(`document.querySelector('textarea').disabled && ${button}.disabled && ${button}.getAttribute('aria-busy') === 'true'`)).toBe(true)
+      expect(await page.json(`return ${button}.innerText.trim()`)).toBe('Sending…')
+      expect(await page.errors()).toEqual([])
+    }
+    finally { page.close() }
+  }
+  finally { rmSync(dir, { recursive: true, force: true }) }
+})
 
 it.each([false, true])('hydrates, updates rows and handles models with eval forbidden (minify=%s)', async minify => {
   const csp = { enabled: true, precompile: true, useHashes: true, addMetaTag: true, directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
