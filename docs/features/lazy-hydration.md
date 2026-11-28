@@ -206,3 +206,16 @@ for latency, and requires `chunkIslands`.
 > chunks when triggered. Cloned components and islands inside deferred
 > fragments keep their inline factories. Without CSP precompilation, inline
 > islands require `'unsafe-eval'`.
+
+
+## Deferred static fragments
+
+Mark a container with `data-stx-defer-fragment` to extract its rendered children during a static build. Keep the control that opens the fragment outside the marked container. The build preserves the container and gives it a `data-stx-fragment` URL. Request-rendered HTML keeps its children in place.
+
+```ts
+import { loadStaticFragment } from '@stacksjs/stx/static-fragment-client'
+
+await loadStaticFragment(container, signal)
+```
+
+Call the loader from a hydrated page when the contents are needed. It shares concurrent requests for the same container, verifies the fragment URL and response shape, and hydrates the inserted content. A failed request leaves the URL available for retry. Pass a signal that is aborted when the owning view is disposed. The app owns any authentication needed to serve the fragment.

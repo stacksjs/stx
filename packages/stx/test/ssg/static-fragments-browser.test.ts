@@ -81,7 +81,7 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
       expect(JSON.parse(readFileSync(join(root, output, asset!), 'utf8')).html).toContain('Deferred preference')
     }
 
-    const { outputs } = await Bun.build({ entrypoints: [resolve(src, '../../components/src/utils/static-fragments.ts')], target: 'browser' })
+    const { outputs } = await Bun.build({ entrypoints: [resolve(src, 'static-fragment-client.ts')], target: 'browser' })
     const loader = await outputs[0]!.text()
     let requests = 0
     let islandRequests = 0

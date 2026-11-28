@@ -9,7 +9,7 @@
  */
 import type { SettingsHistory, SettingsItemInfo, SettingsPaneInfo, SettingsRowInfo, SettingsSearchHit, SettingsTypeAhead } from './core'
 import type { SettingsTreeStorage } from './native'
-import { loadStaticFragment } from '../../utils/static-fragments'
+import { loadStaticFragment } from '@stacksjs/stx/static-fragment-client'
 import { emptySettingsHistory, findSettingsPane, resolveSettingsPane, searchSettings, SETTINGS_HIGHLIGHT_MS, settingsCanGoBack, settingsCanGoForward, settingsHistoryBack, settingsHistoryCurrent, settingsHistoryForward, settingsHistoryVisit, settingsParentPane, settingsResultsAnnouncement, settingsRovingIndex, settingsSidebarPane, settingsStorageName, settingsTypeAheadAdd, settingsTypeAheadMatch } from './core'
 
 export interface SettingsWindowOptions {
