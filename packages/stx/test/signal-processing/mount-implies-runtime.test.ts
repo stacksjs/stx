@@ -120,6 +120,8 @@ describe('the unguarded-reach predicate', () => {
   it('retains the runtime for setup scripts that hydrate later', () => {
     expect(outputNeedsSignalsRuntime('<script type="stx/island">window.stx.mount(fn)</script>')).toBe(true)
     expect(outputNeedsSignalsRuntime('<script type="application/stx-pending">window.stx.mount(fn)</script>')).toBe(true)
+    expect(outputNeedsSignalsRuntime('<button onclick="window.stx.mount(fn)">Mount</button>')).toBe(true)
+    expect(outputNeedsSignalsRuntime(`<p title='Example onclick="window.stx.mount(fn)"'>Help</p>`)).toBe(false)
   })
 
   it('ignores the guarded spellings the compiler also emits', () => {

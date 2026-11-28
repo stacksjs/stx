@@ -35,7 +35,7 @@
 
 import { scanHtmlScriptElements } from './html-masking'
 import { importsSignalDeclarations } from './imported-signals'
-import { scriptAttributes, scriptContainsCode } from './script-attributes'
+import { inlineEventHandlers, scriptAttributes, scriptContainsCode } from './script-attributes'
 
 /**
  * Public stx APIs made available as bare identifiers inside client scripts.
@@ -274,12 +274,16 @@ function liveTemplateHasReactiveContext(live: string, filePath?: string): boolea
   if (TEMPLATE_REACTIVE_PATTERNS.some(pattern => pattern.test(live)))
     return true
   // API names in visible text do not make a template reactive. Scan only
-  // script bodies and interpolation expressions for calls.
+  // script bodies, inline handlers and interpolation expressions for calls.
   for (const script of scanHtmlScriptElements(live)) {
     const attrs = scriptAttributes(script.attrs)
     if (attrs.has('src') || !scriptContainsCode(attrs)) continue
     const code = live.slice(script.bodyStart, script.bodyEnd)
     if (usesReactiveRuntime(code) || (filePath && importsSignalDeclarations(code, filePath)))
+      return true
+  }
+  for (const handler of inlineEventHandlers(live)) {
+    if (usesReactiveRuntime(handler))
       return true
   }
   for (const expression of live.matchAll(/\{\{([\s\S]*?)\}\}|\{!!([\s\S]*?)!!\}/g)) {

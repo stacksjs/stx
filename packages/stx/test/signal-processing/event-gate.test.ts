@@ -87,5 +87,7 @@ describe('event gate agrees with the runtime gate (#1824)', () => {
     expect(templateNeedsRuntime(markup + data)).toBe(false)
     expect(templateNeedsRuntime('<script type="module">const value = state<number>(0)</script>')).toBe(true)
     expect(templateNeedsRuntime('<output>{{ state(0) }}</output>')).toBe(true)
+    expect(templateNeedsRuntime('<button onclick="refresh()">Refresh</button>')).toBe(true)
+    expect(templateNeedsRuntime(`<p title='Example onclick="refresh()"'>Help</p>`)).toBe(false)
   })
 })

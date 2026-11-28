@@ -16,7 +16,7 @@ import { toScriptJson } from './script-json'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
-import { scriptAttributes, scriptContainsCode } from './script-attributes'
+import { inlineEventHandlers, scriptAttributes, scriptContainsCode } from './script-attributes'
 // Static: `builtins/tooltip` exports one pure function and imports nothing, so
 // there is no cycle and no cost to pulling it in here.
 import { getTooltipRuntime } from './builtins/tooltip'
@@ -213,18 +213,26 @@ export function outputNeedsSignalsRuntime(html: string): boolean {
   // Only code can fail on an unguarded reach for window.stx. Inert island
   // setup also counts because it becomes executable when hydrated.
   const reach = /window\.stx\s*\.\s*[A-Za-z_$]|\}\s*=\s*window\.stx\s*;/g
+  const hasUnguardedReach = (body: string): boolean => {
+    for (const match of body.matchAll(reach)) {
+      const preceding = body.slice(Math.max(0, match.index - 80), match.index)
+      if (!/if\s*\(\s*window\.stx\s*\)|window\.stx\s*&&/.test(preceding))
+        return true
+    }
+    return false
+  }
   for (const script of scanHtmlScriptElements(html)) {
     const attrs = scriptAttributes(script.attrs)
     const type = attrs.get('type')
     if (attrs.has('src') || (!scriptContainsCode(attrs) && type !== 'stx/island' && type !== 'application/stx-pending'))
       continue
 
-    const body = html.slice(script.bodyStart, script.bodyEnd)
-    for (const match of body.matchAll(reach)) {
-      const preceding = body.slice(Math.max(0, match.index - 80), match.index)
-      if (!/if\s*\(\s*window\.stx\s*\)|window\.stx\s*&&/.test(preceding))
-        return true
-    }
+    if (hasUnguardedReach(html.slice(script.bodyStart, script.bodyEnd)))
+      return true
+  }
+  for (const handler of inlineEventHandlers(html)) {
+    if (hasUnguardedReach(handler))
+      return true
   }
 
   return false
