@@ -171,7 +171,7 @@ export function planSharedCss(sheets: readonly string[][], threshold = sharedThr
 
   // One order for the shared sheet that every page agrees with: the pages'
   // shared rules merged, refusing when two pages order a pair differently.
-  const shared = mergeOrders(sheets.map(sheet => sheet.filter(isShared)))
+  const shared = mergeCssOrders(sheets.map(sheet => sheet.filter(isShared)))
   if (!shared)
     return null
 
@@ -204,7 +204,7 @@ export function planSharedCss(sheets: readonly string[][], threshold = sharedThr
  * Merge sequences that each list some of the same items into one order all of
  * them respect, or null if two disagree. Ties go to the item seen first.
  */
-function mergeOrders(sequences: readonly string[][]): string[] | null {
+export function mergeCssOrders(sequences: readonly string[][]): string[] | null {
   const after = new Map<string, Set<string>>()
   const incoming = new Map<string, number>()
   const firstSeen = new Map<string, number>()

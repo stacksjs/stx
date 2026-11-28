@@ -209,6 +209,8 @@ export default defineConfig({
 | `shareCss` | `boolean` | `true` | In a static build, split the generated utility CSS into one sheet shared by every page (the rules present on every page) and a small sheet per page, so a navigation downloads only the next page's remainder. Cascade order is kept: a page re-states any shared rule that must still beat one of its own. Pages declaring the same `<meta name="stx-css-group" content="workspace">` share their full generated stylesheet. |
 | `base` | `string` | `/` | Public base path |
 
+Add `data-stx-bundle-styles` to each page's `stx-css-group` meta tag to bundle styles for that named group. The static build combines generated utilities, the cloak style, and styles marked `data-stx-shared-style` into one content-hashed stylesheet. It follows the base with a stylesheet for each page's remaining head styles, in source order. Mark a style as shared only when its rules can apply on every page in the group. The build uses ordinary generated CSS sharing when a group has a partial opt-in or head CSS that cannot move safely, such as a stylesheet with document-relative URLs.
+
 ### Server Options
 
 | Option | Type | Default | Description |

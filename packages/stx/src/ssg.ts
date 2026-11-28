@@ -53,6 +53,7 @@ import path from 'node:path'
 import { CONVENTIONAL_ASSET_OUTPUT, CONVENTIONAL_ASSET_ROOT, resolveConventionalAssetRoot } from './asset-roots'
 import { externalizeSharedAssets } from './build-externalize'
 import { shareGeneratedCss } from './build-share-css'
+import { bundleNamedCssGroups } from './build-css-bundles'
 import { finalizeStaticCsp } from './csp-build'
 import { clientBundleDependencies } from './client-script-bundler'
 import { externalizeRepeatedAssets } from './build-externalize-repeated'
@@ -1720,6 +1721,8 @@ else {
     // First, while each page's generated stylesheet is still inline: the rules
     // most pages carry go into one sheet they all link (#2230).
     if (cfg.shareCss) {
+      const bundledPages = await bundleNamedCssGroups(cfg.outputDir, result.pages.map(page => page.outputPath))
+      if (bundledPages) console.log(`Bundled the shared and page CSS for ${bundledPages} page(s)`)
       const sharedCss = shareGeneratedCss(cfg.outputDir)
       if (sharedCss.shared) {
         console.log(
