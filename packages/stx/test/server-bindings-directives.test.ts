@@ -75,6 +75,12 @@ describe('a real attribute binding still resolves', () => {
     expect(render('<button :disabled="flag">x</button>')).toBe('<button disabled>x</button>')
   })
 
+  it('renders inert by presence when the server can resolve the binding', () => {
+    expect(render('<main :inert="!flag">x</main>')).toBe('<main>x</main>')
+    expect(render('<main :inert="flag">x</main>')).toBe('<main inert>x</main>')
+    expect(render('<main :inert="clientSidebar()">x</main>')).toBe('<main :inert="clientSidebar()">x</main>')
+  })
+
   it('resolves :class, which names a real attribute', () => {
     // Deliberately NOT in the runtime-owned list: `:class` and `:style` do
     // resolve to attributes, and this pass has specific handling for them.

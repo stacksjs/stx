@@ -31,7 +31,7 @@ import { parseAttributes } from './component-processing'
 /** Boolean HTML attributes that should render as attribute-present/absent */
 const BOOLEAN_ATTRS = new Set([
   'disabled', 'checked', 'readonly', 'required', 'autofocus', 'autoplay',
-  'controls', 'default', 'defer', 'formnovalidate', 'hidden', 'ismap',
+  'controls', 'default', 'defer', 'formnovalidate', 'hidden', 'inert', 'ismap',
   'loop', 'multiple', 'muted', 'nomodule', 'novalidate', 'open',
   'playsinline', 'reversed', 'selected',
 ])
