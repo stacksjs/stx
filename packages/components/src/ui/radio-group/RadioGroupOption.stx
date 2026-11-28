@@ -66,7 +66,7 @@ function onKey(event) {
   <slot :disabled="disabled" />
 </component>
 
-<style data-native-exclude src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude>
 [data-stx-radio-option][data-checked="true"] {
   background-color: rgb(30 58 138 / 0.75);

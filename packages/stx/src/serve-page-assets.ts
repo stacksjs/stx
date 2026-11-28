@@ -6,6 +6,7 @@ import { scanHtmlTags } from './html-masking'
 import { extractIslandChunks, injectIslandChunkPrefetch } from './island-chunking'
 import { lazyIslandRuntime } from './lazy-island-runtime'
 import { canRelocateCss } from './relocate-css'
+import type { CspConfig } from './types'
 
 const publicStyle = 'data-stx-public-style'
 const styleTags = new Set(['style', 'template', 'noscript'])
@@ -45,8 +46,11 @@ function linkPublicStyles(html: string): string {
 }
 
 /** Use the immutable asset registry for SSR setup and explicitly public CSS. */
-export function prepareServePageAssets(html: string): string {
-  const islands = extractIslandChunks(linkPublicStyles(html), { minify: true })
+export function prepareServePageAssets(html: string, csp?: Partial<CspConfig>): string {
+  const directives = csp?.enabled ? csp.directives : undefined
+  const styleSources = directives?.['style-src-elem'] ?? directives?.['style-src'] ?? directives?.['default-src']
+  const linkStyles = !styleSources || (Array.isArray(styleSources) && (styleSources.includes("'self'") || styleSources.includes('*')))
+  const islands = extractIslandChunks(linkStyles ? linkPublicStyles(html) : html, { minify: true })
   let output = islands.html
   for (const chunk of islands.chunks)
     output = output.replaceAll(`/_stx/islands/${chunk.hash}.js`, registerServeModuleBundle(chunk.code))

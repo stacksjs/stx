@@ -206,7 +206,7 @@ defineExpose({ isChecked })
 </div>
 @endif
 
-<style data-native-exclude src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude>
 .stx-mac-checkbox-row {
   display: inline-flex;

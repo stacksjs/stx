@@ -124,7 +124,7 @@ defineExpose({ value: chosen })
   ><span class="stx-color-swatch-dot"></span><span class="stx-color-swatch-caption" aria-hidden="true" :text="swatch.label"></span></button>
 </div>
 
-<style data-native-exclude src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude>
 :where([data-stx-color-swatches]) {
   --stx-swatch-size: 24px;

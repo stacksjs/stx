@@ -18,6 +18,12 @@ test('SSR setup and island chunks use the native served-asset registry', () => {
   expect(prepareServePageAssets(output)).toBe(output)
 })
 
+test('SSR keeps marked styles inline when the CSP only permits inline styles', () => {
+  const html = '<style data-stx-public-style>.setting{color:green}</style>'
+  const csp = { enabled: true, useHashes: true, directives: { 'style-src-elem': ["'none'"], 'style-src': ["'self'"] } }
+  expect(prepareServePageAssets(html, csp)).toBe(html)
+})
+
 test('SSR links public styles in order and preserves document-specific styles', () => {
   const base = '@font-face{font-family:Local;src:url(/fonts/local.woff2)}'
   const controls = '.setting{color:green}'

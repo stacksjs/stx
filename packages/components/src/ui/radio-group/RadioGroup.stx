@@ -163,7 +163,7 @@ defineExpose({ selected, selectValue })
   @endif
 </component>
 
-<style data-native-exclude src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude>
 .stx-mac-radio-group {
   display: flex;

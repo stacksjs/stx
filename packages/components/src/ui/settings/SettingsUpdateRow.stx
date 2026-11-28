@@ -64,7 +64,7 @@ defineExpose({ view })
   <Button :if="view().action === 'relaunch'" appearance="mac" variant="primary" :label="view().actionLabel" @click="act('relaunch')" />
 </SettingsRow>
 
-<style data-native-exclude src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude>
 .stx-settings-update-progress {
   color: var(--stx-mac-ink-secondary);

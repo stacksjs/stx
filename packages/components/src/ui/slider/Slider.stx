@@ -151,7 +151,7 @@ defineExpose({
   @endif
 </div>
 
-<style data-native-exclude src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude>
 :where([data-stx-slider]) {
   --stx-slider-track-height: 4px;

@@ -5787,7 +5787,7 @@ function __stxOverlay(errs){
             const stx = await stxModule
             const headers = new Headers(_finalResp.headers)
             headers.delete('content-length')
-            _finalResp = new Response(stx.prepareServePageAssets(await _finalResp.text()), {
+            _finalResp = new Response(stx.prepareServePageAssets(await _finalResp.text(), stxConfig.csp), {
               status: _finalResp.status, statusText: _finalResp.statusText, headers,
             })
           }
