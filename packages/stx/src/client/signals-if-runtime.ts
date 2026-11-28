@@ -195,11 +195,8 @@ catch (e2) {
           });
         }
 else if (!value && isInserted) {
-          // Remove all current nodes. Do NOT disposeSubtreeScopes — :if is a
-          // toggle, not a permanent unmount; see the single-element branch
-          // below and #1737. Effects are disposed, though: these clones are never
-          // reused, and a re-show clones afresh, so leaving them bound only
-          // accumulates work (#1954).
+          // A template reopens with new nodes and fresh component setup.
+          // Release the old scopes too: their callbacks capture the old nodes.
           //
           // Everything between the placeholder and the end marker goes, not
           // just the clones: a nested :for or :if renders siblings of its own
@@ -216,13 +213,19 @@ else if (!value && isInserted) {
             while (doomed && doomed !== endMarker) {
               var nextDoomed = doomed.nextSibling;
               disposeSubtreeEffects(doomed);
+              disposeSubtreeScopes(doomed, true);
               stxHost.remove(doomed);
               doomed = nextDoomed;
             }
             stxHost.remove(endMarker);
           }
-          suspendSubtreeScopes(currentNodes.filter(node => node.parentNode));
-          currentNodes.forEach(node => { disposeSubtreeEffects(node); stxHost.remove(node); });
+          var remaining = currentNodes.filter(node => node.parentNode);
+          suspendSubtreeScopes(remaining);
+          remaining.forEach(node => {
+            disposeSubtreeEffects(node);
+            disposeSubtreeScopes(node, true);
+            stxHost.remove(node);
+          });
           currentNodes = [];
           isInserted = false;
           childrenProcessed = false;

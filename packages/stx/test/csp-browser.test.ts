@@ -105,6 +105,38 @@ window.probe = { shown, pending }
   finally { page.close() }
 }, 30_000)
 
+it.each(['single', 'chain'])('rehydrates fresh component roots when a conditional template reopens (%s)', async (branch) => {
+  const csp = { enabled: true, precompile: true, useHashes: true, directives: { 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
+  const fallback = branch === 'chain' ? '<template :else><p>Closed</p></template>' : ''
+  const page = await openBrowserPage({
+    name: 'deferred-component-reopen-' + branch,
+    renderOptions: { csp, minifyClient: true, componentsDir: join(import.meta.dir, '../../components/src/ui') },
+    transformHtml: html => prepareServePageAssets(finalizeCspDocument(html, csp)),
+    headers: html => ({ 'Content-Security-Policy': hashedCspHeader(html, csp) }),
+    route: request => servedAsset(new URL(request.url).pathname),
+    ready: 'window.templateProbe && document.querySelector("[data-delete] button")',
+    body: `<script client>
+const shown = state(true)
+const calls = state(0)
+window.templateProbe = { shown, calls }
+function selectPost() { calls.update(count => count + 1) }
+</script>
+<template :if="shown()"><section data-delete><Button variant="danger" @click="selectPost">Delete</Button></section></template>${fallback}`,
+  })
+  try {
+    await page.run('document.querySelector("[data-delete] button").click()')
+    expect(await page.json('return templateProbe.calls()')).toBe(1)
+    await page.run('window.firstDelete = document.querySelector("[data-delete] button"); templateProbe.shown.set(false)')
+    expect(await page.until('!firstDelete.isConnected')).toBe(true)
+    await page.run('templateProbe.shown.set(true)')
+    expect(await page.until('document.querySelector("[data-delete] button") && document.querySelector("[data-delete] button") !== firstDelete')).toBe(true)
+    await page.run('document.querySelector("[data-delete] button").click()')
+    expect(await page.json('return templateProbe.calls()')).toBe(2)
+    expect(await page.errors()).toEqual([])
+  }
+  finally { page.close() }
+})
+
 it('binds the props of a Button nested in a conditional component', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'stx-deferred-panel-'))
   const csp = { enabled: true, precompile: true, useNonce: true, nonceGenerator: () => 'ZGVmZXJyZWQtcGFuZWw=', directives: { 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }

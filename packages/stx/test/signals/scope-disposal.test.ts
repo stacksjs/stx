@@ -58,13 +58,6 @@ describe('disposeSubtreeScopes (#1727)', () => {
   })
 
   describe('disposeSubtreeScopes is wired into the PERMANENT-removal paths only', () => {
-    // #1737 correction: :if / bindIfChain are TOGGLES (the element is re-shown
-    // when its condition flips back), not permanent unmounts. Disposing a
-    // nested data-stx-scope on every toggle deleted its window.stx._scopes
-    // entry, which the setup IIFE can't recreate — breaking re-show. So
-    // dispose runs ONLY for genuinely-permanent removals: bindFor item
-    // removal and cleanupContainer (SPA nav).
-
     it('bindFor disposes each removed item (loading/if/empty/key-mismatch)', () => {
       // bindFor's removal sites: `disposeSubtreeScopes(e); e.remove()` for the
       // inline forEach callbacks and `disposeSubtreeScopes(el); el.remove()`
@@ -81,16 +74,8 @@ describe('disposeSubtreeScopes (#1727)', () => {
       expect(runtime).toContain('disposeSubtreeScopes(container)')
     })
 
-    it('bindIf / bindIfChain do NOT dispose on toggle (#1737)', () => {
-      // bindIfChain's branch removal used `disposeSubtreeScopes(prev)` and
-      // bindIf's <template> multi-node path used `disposeSubtreeScopes(node)`;
-      // both are gone. (We can't assert on `(el)` because bindFor's keyed
-      // oldKeyMap removal legitimately names its loop var `el` — that one
-      // stays.)
-      expect(runtime).not.toContain('disposeSubtreeScopes(prev)')
-      expect(runtime).not.toContain('disposeSubtreeScopes(node)')
-      // The bindIf single-element removal carries an explicit marker that it
-      // intentionally does not dispose (it's a toggle, not a teardown).
+    it('disposes discarded template clones and preserves retained element scopes', () => {
+      expect(runtime).toContain('disposeSubtreeScopes(doomed, true)')
       expect(runtime).toContain(':if is a TOGGLE')
     })
   })

@@ -136,13 +136,8 @@ catch (e2) {
       }
       if (pickedIdx === currentIdx) return;
 
-      // Remove the previously-shown branch. Do NOT disposeSubtreeScopes here:
-      // a chain branch is a TOGGLE (re-shown when its condition matches again),
-      // not a permanent unmount, and a nested data-stx-scope inside it can't be
-      // recreated once deleted from window.stx._scopes (its setup IIFE ran
-      // once at page load). Deleting it broke re-show of nested scoped
-      // components under reactive conditionals (#1737). Permanent disposal is
-      // still handled by bindFor (item removal) and cleanupContainer (SPA nav).
+      // A retained element branch keeps its scopes for the next show (#1737).
+      // A template branch discards its clones and reruns setup on its next show.
       if (currentIdx !== -1) {
         var gone = chain[currentIdx];
         gone.el.__stx_chain_active = false;
@@ -166,6 +161,7 @@ catch (e2) {
             while (doomed && doomed !== gone.endMarker) {
               var nextDoomed = doomed.nextSibling;
               disposeSubtreeEffects(doomed);
+              disposeSubtreeScopes(doomed, true);
               stxHost.remove(doomed);
               doomed = nextDoomed;
             }
@@ -175,6 +171,7 @@ catch (e2) {
           gone.nodes.forEach(function (n) {
             if (!n.parentNode) return;
             disposeSubtreeEffects(n);
+            disposeSubtreeScopes(n, true);
             stxHost.remove(n);
           });
           // The next show clones afresh and processes again, so these effects
