@@ -4,6 +4,8 @@ import { createPropValidator, PropTypes } from '../../utils/prop-validation'
 
 export { default as Button } from './Button.stx'
 
+type AriaBoolean = boolean | 'true' | 'false'
+
 export interface ButtonProps {
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
   /**
@@ -21,6 +23,10 @@ export interface ButtonProps {
   label?: string
   /** Compatibility alias for native Button text; a nonempty label takes precedence. */
   text?: string
+  ariaExpanded?: AriaBoolean | null
+  /** Space-separated IDs of elements controlled by this button. */
+  ariaControls?: string | null
+  ariaPressed?: AriaBoolean | 'mixed' | null
   leftIcon?: string
   rightIcon?: string
   className?: string
@@ -40,6 +46,9 @@ export const buttonPropSchema: PropSchema = {
   fullWidth: PropTypes.boolean,
   label: PropTypes.string,
   text: PropTypes.string,
+  ariaExpanded: PropTypes.oneOf([true, false, 'true', 'false']),
+  ariaControls: PropTypes.string,
+  ariaPressed: PropTypes.oneOf([true, false, 'true', 'false', 'mixed']),
   leftIcon: PropTypes.string,
   rightIcon: PropTypes.string,
   className: PropTypes.string,

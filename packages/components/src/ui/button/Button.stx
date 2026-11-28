@@ -71,6 +71,9 @@ export const hasLabel = label !== ''
  * is for a button that has neither.
  */
 export const ariaLabel = $props.ariaLabel || $props['aria-label'] || ''
+export const ariaExpanded = String($props.ariaExpanded ?? '')
+export const ariaControls = String($props.ariaControls ?? '')
+export const ariaPressed = String($props.ariaPressed ?? '')
 export const leftIcon = $props.leftIcon || ''
 export const rightIcon = $props.rightIcon || ''
 export const className = $props.className || ''
@@ -245,6 +248,10 @@ const isLoading = useReactiveProp('loading', {{ loading }})
 // (:ariaLabel="action.label" in a row of icon buttons) stayed on the boxless
 // scope wrapper and never reached the button, which then had no name at all.
 const ariaLabelProp = useReactiveProp('ariaLabel', {{ ariaLabel }}, { parse: value => value == null ? '' : String(value) })
+// Parent signals retain their types. Stringify at the button so false is present.
+const ariaExpandedProp = useReactiveProp('ariaExpanded', {{ ariaExpanded }})
+const ariaControlsProp = useReactiveProp('ariaControls', {{ ariaControls }})
+const ariaPressedProp = useReactiveProp('ariaPressed', {{ ariaPressed }})
 const disabledProp = useReactiveProp('disabled', {{ disabled }})
 
 // Loading implies disabled, the same combination the server computes for the
@@ -285,6 +292,12 @@ function onClick(event) {
   :aria-busy="isLoading() ? 'true' : 'false'"
   @if(ariaLabel)aria-label="{{ ariaLabel }}"@endif
   :aria-label="String(ariaLabelProp() ?? '') || null"
+  @if(ariaExpanded)aria-expanded="{{ ariaExpanded }}"@endif
+  :aria-expanded="String(ariaExpandedProp() ?? '') || null"
+  @if(ariaControls)aria-controls="{{ ariaControls }}"@endif
+  :aria-controls="String(ariaControlsProp() ?? '') || null"
+  @if(ariaPressed)aria-pressed="{{ ariaPressed }}"@endif
+  :aria-pressed="String(ariaPressedProp() ?? '') || null"
   @click="onClick($event)"
 ><slot /></button>
 <button
@@ -302,6 +315,12 @@ function onClick(event) {
   :aria-busy="isLoading() ? 'true' : 'false'"
   @if(ariaLabel)aria-label="{{ ariaLabel }}"@endif
   :aria-label="String(ariaLabelProp() ?? '') || null"
+  @if(ariaExpanded)aria-expanded="{{ ariaExpanded }}"@endif
+  :aria-expanded="String(ariaExpandedProp() ?? '') || null"
+  @if(ariaControls)aria-controls="{{ ariaControls }}"@endif
+  :aria-controls="String(ariaControlsProp() ?? '') || null"
+  @if(ariaPressed)aria-pressed="{{ ariaPressed }}"@endif
+  :aria-pressed="String(ariaPressedProp() ?? '') || null"
   @click="onClick($event)"
 >
   <div data-native="ActivityIndicator" :show="isLoading()" class="{{ nativeTintClass }}" :color="platformControls ? null : legacyNativeTint" role="status"></div>
@@ -325,6 +344,12 @@ function onClick(event) {
   :aria-busy="isLoading() ? 'true' : 'false'"
   @if(ariaLabel)aria-label="{{ ariaLabel }}"@endif
   :aria-label="String(ariaLabelProp() ?? '') || null"
+  @if(ariaExpanded)aria-expanded="{{ ariaExpanded }}"@endif
+  :aria-expanded="String(ariaExpandedProp() ?? '') || null"
+  @if(ariaControls)aria-controls="{{ ariaControls }}"@endif
+  :aria-controls="String(ariaControlsProp() ?? '') || null"
+  @if(ariaPressed)aria-pressed="{{ ariaPressed }}"@endif
+  :aria-pressed="String(ariaPressedProp() ?? '') || null"
   @if(tooltip)title="{{ tooltip }}"@endif
   @click="onClick($event)"
 >
@@ -358,6 +383,12 @@ function onClick(event) {
   :aria-busy="isLoading() ? 'true' : 'false'"
   @if(ariaLabel)aria-label="{{ ariaLabel }}"@endif
   :aria-label="String(ariaLabelProp() ?? '') || null"
+  @if(ariaExpanded)aria-expanded="{{ ariaExpanded }}"@endif
+  :aria-expanded="String(ariaExpandedProp() ?? '') || null"
+  @if(ariaControls)aria-controls="{{ ariaControls }}"@endif
+  :aria-controls="String(ariaControlsProp() ?? '') || null"
+  @if(ariaPressed)aria-pressed="{{ ariaPressed }}"@endif
+  :aria-pressed="String(ariaPressedProp() ?? '') || null"
   @if(tooltip)title="{{ tooltip }}"@endif
   @click="onClick($event)"
 >
