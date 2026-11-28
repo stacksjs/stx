@@ -79,4 +79,13 @@ describe('event gate agrees with the runtime gate (#1824)', () => {
     expect(templateHasReactiveContext(prose)).toBe(false)
     expect(templateNeedsRuntime(prose)).toBe(false)
   })
+
+  it('recognizes runtime calls only in executable code and bindings', () => {
+    const markup = '<p>Use useEventListener (#123) to watch changes. The state() API is documented.</p>'
+    const data = '<script type="application/json">{"description":"Example state(0)"}</script>'
+    expect(templateHasReactiveContext(markup)).toBe(false)
+    expect(templateNeedsRuntime(markup + data)).toBe(false)
+    expect(templateNeedsRuntime('<script type="module">const value = state<number>(0)</script>')).toBe(true)
+    expect(templateNeedsRuntime('<output>{{ state(0) }}</output>')).toBe(true)
+  })
 })

@@ -117,6 +117,11 @@ describe('the unguarded-reach predicate', () => {
       expect(outputNeedsSignalsRuntime(`<script>${code}</script>`)).toBe(true)
   })
 
+  it('retains the runtime for setup scripts that hydrate later', () => {
+    expect(outputNeedsSignalsRuntime('<script type="stx/island">window.stx.mount(fn)</script>')).toBe(true)
+    expect(outputNeedsSignalsRuntime('<script type="application/stx-pending">window.stx.mount(fn)</script>')).toBe(true)
+  })
+
   it('ignores the guarded spellings the compiler also emits', () => {
     // Every one of these is real output from somewhere in the pipeline. A false
     // positive here means shipping the runtime to a page that does not need it.
@@ -138,7 +143,9 @@ describe('the unguarded-reach predicate', () => {
     expect(outputNeedsSignalsRuntime('<!-- <div data-stx-suspense> -->')).toBe(false)
   })
 
-  it('says nothing about a page with no scripts', () => {
+  it('ignores prose and inert data', () => {
     expect(outputNeedsSignalsRuntime('<main><h1>Hi</h1></main>')).toBe(false)
+    expect(outputNeedsSignalsRuntime('<p>The runtime defines window.stx.mount.</p>')).toBe(false)
+    expect(outputNeedsSignalsRuntime('<script type="application/json">{"example":"window.stx.mount(fn)"}</script>')).toBe(false)
   })
 })

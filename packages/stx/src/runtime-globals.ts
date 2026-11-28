@@ -35,7 +35,7 @@
 
 import { scanHtmlScriptElements } from './html-masking'
 import { importsSignalDeclarations } from './imported-signals'
-import { scriptAttributes } from './script-attributes'
+import { scriptAttributes, scriptContainsCode } from './script-attributes'
 
 /**
  * Public stx APIs made available as bare identifiers inside client scripts.
@@ -217,14 +217,6 @@ const TEMPLATE_REACTIVE_PATTERNS: readonly RegExp[] = [
   /@class\s*=/, // @class="{ active: isActive }"
   /@style\s*=/, // @style="{ color: textColor }"
   /\bx-data\s*=/, // x-data="{ ... }" Alpine-style (reactive bridge needs signals runtime)
-  /\bstate\s*(?:<[^>]*>)?\s*\(/, // state() signal API
-  /\bderived\s*(?:<[^>]*>)?\s*\(/, // derived() signal API
-  /\beffect\s*(?:<[^>]*>)?\s*\(/, // effect() signal API
-  /\bref\s*(?:<[^>]*>)?\s*\(/, // ref() Vue-compat alias
-  /\bcomputed\s*(?:<[^>]*>)?\s*\(/, // computed() Vue-compat alias
-  /\breactive\s*(?:<[^>]*>)?\s*\(/, // reactive() Vue-compat alias
-  /\bwatch\s*(?:<[^>]*>)?\s*\(/, // watch() Vue-compat alias
-  /\bwatchEffect\s*(?:<[^>]*>)?\s*\(/, // watchEffect() Vue-compat alias
   // ANY colon-bound attribute, not a fixed list of seven. Arbitrary attribute
   // binding (:value, :disabled, :href, :data-x) is the common case and none
   // of it used to count. The `.` exclusion keeps this off Vue-style
@@ -281,25 +273,19 @@ export function templateHasReactiveContext(template: string, filePath?: string):
 function liveTemplateHasReactiveContext(live: string, filePath?: string): boolean {
   if (TEMPLATE_REACTIVE_PATTERNS.some(pattern => pattern.test(live)))
     return true
-  // Every reactive runtime global, not just the handful spelled out above.
-  if (usesReactiveRuntime(live))
-    return true
-  // …and the ones a script reaches through an imported module, which name no
-  // runtime global themselves. Without this the page is treated as static and
-  // never gets a setup function. stacksjs/stacks#2394.
-  return scriptsImportSignals(live, filePath)
-}
-
-/** Whether any client script in the template declares its signals in a module it imports. */
-function scriptsImportSignals(template: string, filePath?: string): boolean {
-  if (!filePath)
-    return false
-
-  for (const match of template.matchAll(/<script\b(?![^>]*\bserver\b)(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-    if (importsSignalDeclarations(match[1], filePath))
+  // API names in visible text do not make a template reactive. Scan only
+  // script bodies and interpolation expressions for calls.
+  for (const script of scanHtmlScriptElements(live)) {
+    const attrs = scriptAttributes(script.attrs)
+    if (attrs.has('src') || !scriptContainsCode(attrs)) continue
+    const code = live.slice(script.bodyStart, script.bodyEnd)
+    if (usesReactiveRuntime(code) || (filePath && importsSignalDeclarations(code, filePath)))
       return true
   }
-
+  for (const expression of live.matchAll(/\{\{([\s\S]*?)\}\}|\{!!([\s\S]*?)!!\}/g)) {
+    if (usesReactiveRuntime(expression[1] ?? expression[2]!))
+      return true
+  }
   return false
 }
 

@@ -15,7 +15,8 @@ import { getOwnedRouteMatchers } from './owned-routes'
 import { toScriptJson } from './script-json'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
-import { scanHtmlTags } from './html-masking'
+import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
+import { scriptAttributes, scriptContainsCode } from './script-attributes'
 // Static: `builtins/tooltip` exports one pure function and imports nothing, so
 // there is no cycle and no cost to pulling it in here.
 import { getTooltipRuntime } from './builtins/tooltip'
@@ -206,15 +207,24 @@ export function outputNeedsSignalsRuntime(html: string): boolean {
     !tag.closing && /^\s+data-stx-suspense(?=\s|$)/.test(tag.attributes),
   )) return true
 
-  // `window.stx.<name>` — a property read, e.g. .mount( or ._scopes
-  // `} = window.stx;` — the runtime-globals destructure, with no `|| window`
-  const reach = /window\.stx\s*\.\s*[A-Za-z_$]|\}\s*=\s*window\.stx\s*;/g
+  if (!html.includes('window.stx'))
+    return false
 
-  for (let m = reach.exec(html); m !== null; m = reach.exec(html)) {
-    const preceding = html.slice(Math.max(0, m.index - 80), m.index)
-    if (/if\s*\(\s*window\.stx\s*\)|window\.stx\s*&&/.test(preceding))
+  // Only code can fail on an unguarded reach for window.stx. Inert island
+  // setup also counts because it becomes executable when hydrated.
+  const reach = /window\.stx\s*\.\s*[A-Za-z_$]|\}\s*=\s*window\.stx\s*;/g
+  for (const script of scanHtmlScriptElements(html)) {
+    const attrs = scriptAttributes(script.attrs)
+    const type = attrs.get('type')
+    if (attrs.has('src') || (!scriptContainsCode(attrs) && type !== 'stx/island' && type !== 'application/stx-pending'))
       continue
-    return true
+
+    const body = html.slice(script.bodyStart, script.bodyEnd)
+    for (const match of body.matchAll(reach)) {
+      const preceding = body.slice(Math.max(0, match.index - 80), match.index)
+      if (!/if\s*\(\s*window\.stx\s*\)|window\.stx\s*&&/.test(preceding))
+        return true
+    }
   }
 
   return false
