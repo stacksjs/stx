@@ -28,13 +28,15 @@ function isStructuralTemplate(attributes: string): boolean {
  * same document dependencies may be used in STX branches and loops. A plain
  * template or a declarative shadow root still owns its local styles.
  */
-export function hoistDocumentStyles(html: string, deferFragments = false): string {
+export function hoistDocumentStyles(html: string, deferFragments: boolean | 'named' = false): string {
   const tags = scanHtmlTags(html, styleBoundaryTags)
   const headClose = tags.find(tag => tag.closing && tag.name.toLowerCase() === 'head')
   if (!headClose)
     return html
 
-  const fragments = deferFragments ? staticFragmentRanges(html) : []
+  const fragments = deferFragments
+    ? staticFragmentRanges(html).filter(fragment => deferFragments === true || fragment.key !== undefined)
+    : []
   let fragmentIndex = 0
   let protectedDepth = 0
   const localTemplates: boolean[] = []

@@ -20,7 +20,7 @@ it('runs the owning route and its session checks before serving a named region',
     </script>
     <!doctype html><html><head><title>Workspace</title><style data-stx-public-style>.setting{color:green}</style></head><body><main>
       <output id="rendered">{{ rendered }}</output>
-      <section data-stx-defer-fragment="channels"><p id="private" data-rendered="{{ rendered }}">Channel for {{ sessionLabel }}</p></section>
+      <section data-stx-defer-fragment="channels"><p id="private" data-rendered="{{ rendered }}">Channel for {{ sessionLabel }}</p><style>#private { color: navy; }</style></section>
       <section data-stx-defer-fragment><p>Static-only region</p></section>
       <section data-stx-defer-fragment="duplicate">One</section>
       <section data-stx-defer-fragment="duplicate">Two</section>
@@ -54,6 +54,7 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     expect(html).toContain('data-stx-fragment="request:channels"')
     expect(html).toContain('data-stx-fragment-source="/?view=channels&amp;sort=name"')
     expect(html).not.toContain('id="private"')
+    expect(html).not.toContain('#private { color: navy; }')
     expect(html).toContain('Static-only region')
     expect(html).toContain('>Two</section>')
     const document = html.match(/data-stx-fragment-document="([^"]+)"/)?.[1]
@@ -73,12 +74,14 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     const navigationHtml = await navigation.text()
     expect(navigationHtml).toContain('data-stx-fragment="request:channels"')
     expect(navigationHtml).toContain(`href="${css}"`)
+    expect(navigationHtml).not.toContain('#private { color: navy; }')
 
     const fragment = { [deferredFragmentHeader]: 'channels', [deferredDocumentHeader]: document! }
     const owned = await fetch(pageUrl, { headers: { cookie: 'session=first; X-CSRF-Token=a-new-page-token', ...fragment } })
     expect(owned.headers.get('cache-control')).toBe('private, no-store')
     const ownedHtml = (await owned.json()).html as string
     expect(ownedHtml).toContain('Channel for first')
+    expect(ownedHtml).toContain('<style>#private { color: navy; }</style>')
     expect(ownedHtml).toContain(`data-rendered="${rendered}"`)
     const other = await fetch(pageUrl, { headers: { cookie: 'session=second', ...fragment } })
     const otherHtml = (await other.json()).html as string
