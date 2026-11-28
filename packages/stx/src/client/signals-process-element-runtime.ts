@@ -435,7 +435,7 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
         // receiver boundary so named and signal refs use the same caller.
         var refRoot = stxHost.scopeOf(el);
         var refCaller = el.getAttribute('data-stx-ref-caller');
-        var refOwnerScope = findElementScope(el);
+        var refOwnerScope = findElementBindingScope(el, '$refs');
         if (refCaller) {
           var receiver = refRoot;
           while (receiver && receiver.getAttribute('data-stx-scope') !== refCaller
@@ -444,25 +444,15 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
           }
           refOwnerScope = receiver && receiver.__stx_parent_scope;
         }
-        // Only projected refs may reach outside their component. Caller
-        // snapshots exclude unrelated, previously hydrated siblings.
-        if (refCaller && refOwnerScope) {
-          if (refOwnerScope.$refs) refOwnerScope.$refs[value] = el;
-        }
-        else {
-          // Manifest hydration receives the page scope for each node. A
-          // component-local ref still belongs to the node's owning scope.
-          if (refOwnerScope && refOwnerScope.$refs) refOwnerScope.$refs[value] = el;
-          if (scope.$refs) scope.$refs[value] = el;
-          if (componentScope.$refs) componentScope.$refs[value] = el;
-        }
+        // The compatibility scope may still carry a sibling's map when a
+        // deferred subtree hydrates. Write only to the owner of this ref.
+        var refScope = refOwnerScope || (scope.$refs ? scope : componentScope);
+        if (refScope.$refs) refScope.$refs[value] = el;
         // Also fill a same-named signal declared in the script block, so the
         // documented ref() + x-ref pair works and reading the signal returns
         // the element. Without this the signal stayed empty and every read of
         // it silently returned undefined.
-        var refTarget = refCaller && refOwnerScope
-          ? refOwnerScope[value]
-          : (refOwnerScope && refOwnerScope[value]) || (scope && scope[value]) || componentScope[value];
+        var refTarget = refScope[value];
         if (refTarget && typeof refTarget === 'function' && refTarget._isSignal && typeof refTarget.set === 'function') {
           refTarget.set(el);
         }

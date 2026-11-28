@@ -136,6 +136,26 @@ describe('template ref ownership', () => {
     expect(secondRef.value).toBe(secondElement)
   })
 
+  it('does not overwrite a sibling ref when one component hydrates again', async () => {
+    document.body.innerHTML = `<section data-stx-scope="first"><button data-stx-ref="control">First</button></section>
+      <section data-stx-scope="second"><button data-stx-ref="control">Second</button></section>`
+    const firstRoot = document.querySelector('[data-stx-scope="first"]')!
+    const secondRoot = document.querySelector('[data-stx-scope="second"]')!
+    window.stx._scopes = { first: { $refs: {} }, second: { $refs: {} } }
+    window.__STX_CURRENT_ELEMENT__ = firstRoot
+    const firstRef = window.stx.useRef('control')
+    window.__STX_CURRENT_ELEMENT__ = secondRoot
+    const secondRef = window.stx.useRef('control')
+    window.__STX_CURRENT_ELEMENT__ = null
+    window.__stxDomReadyHandler()
+
+    firstRoot.innerHTML = '<button data-stx-ref="control">Deferred first</button>'
+    await window.stx.hydrate(firstRoot)
+
+    expect(firstRef.current).toBe(firstRoot.querySelector('button'))
+    expect(secondRef.current).toBe(secondRoot.querySelector('button'))
+  })
+
   it('resolves a ref revealed by :if before nextTick completes', async () => {
     const root = document.createElement('section')
     root.setAttribute('data-stx-scope', 'conditional')
