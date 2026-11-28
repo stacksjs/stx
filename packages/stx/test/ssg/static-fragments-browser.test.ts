@@ -19,6 +19,7 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
     writeFileSync(join(root, 'pages/index.stx'), `<!doctype html><html><head><title>Fragments</title></head><body>
       <script client>
         const count = state(0)
+        const showTheme = state(false)
         window.fragmentMounts = 0
         window.islandMounts = 0
         window.violations = []
@@ -26,7 +27,9 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
       </script>
       <main>
         <output id="summary" x-text="count"></output>
-        <section id="initial">Initial settings <FragmentTheme /></section>
+        <section id="initial">Initial settings</section>
+        <button id="reveal-theme" @click="showTheme.set(!showTheme())">Toggle theme sample</button>
+        <template :if="showTheme()"><FragmentTheme /></template>
         <section id="lazy" data-stx-defer-fragment>
           <button id="increment" @click="count.update(previous => previous + 1)">Deferred preference</button>
           <FragmentCounter />
@@ -34,8 +37,8 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
         </section>
       </main>
     </body></html>`)
-    writeFileSync(join(root, 'components/theme.css'), ':root { --fragment-border: 7px; }')
-    writeFileSync(join(root, 'components/FragmentTheme.stx'), '<span>Theme</span><style src="./theme.css"></style>')
+    writeFileSync(join(root, 'components/theme.css'), ':root { --fragment-border: 7px; } .theme-sample { border: solid var(--fragment-border); }')
+    writeFileSync(join(root, 'components/FragmentTheme.stx'), '<span class="theme-sample">Theme</span><style src="./theme.css"></style>')
     writeFileSync(join(root, 'components/FragmentCounter.stx'), `<script client>
       const child = state(4)
       onMount(() => window.fragmentMounts++)
@@ -66,6 +69,7 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
     expect(fragment).toMatch(/^\/_stx-fragments\/[a-f0-9]{64}\.json$/)
     expect(html).not.toContain('Deferred preference')
     expect(html).not.toContain('rgb(23, 45, 67)')
+    expect(html.slice(0, html.indexOf('</head>'))).toContain('--fragment-border: 7px')
     expect(html.match(/--fragment-border:\s*7px/g)).toHaveLength(1)
     const artifact = JSON.parse(readFileSync(join(dist, fragment!), 'utf8')).html
     expect(artifact).toContain('Deferred preference')
@@ -107,6 +111,11 @@ it('defers markup, style, and reactive child setup in a static build enforcing h
       expect(requests).toBe(0)
       expect(await page.json('return Boolean(document.querySelector("#increment"))')).toBe(false)
       const entryViolations = await page.json('return window.violations')
+      expect(await page.json('return Boolean(document.querySelector(".theme-sample"))')).toBe(false)
+      await page.run(`document.querySelector('#reveal-theme').click()`)
+      expect(await page.until(`document.querySelector('.theme-sample') && getComputedStyle(document.querySelector('.theme-sample')).borderTopWidth === '7px'`)).toBe(true)
+      await page.run(`document.querySelector('#reveal-theme').click()`)
+      expect(await page.until(`!document.querySelector('.theme-sample')`)).toBe(true)
       const load = `const { loadStaticFragment } = await import('/fragment-loader.js'); const pane = document.querySelector('#lazy');`
       expect(await page.json(`return (async () => { ${load} try { await loadStaticFragment(pane); return false } catch { return pane.hasAttribute('data-stx-fragment') } })()`)).toBe(true)
       expect(await page.json(`return (async () => { ${load} await Promise.all([loadStaticFragment(pane), loadStaticFragment(pane)]); return window.fragmentMounts })()`)).toBe(1)

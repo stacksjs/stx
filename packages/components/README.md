@@ -160,7 +160,7 @@ The `@component` directive also works if you prefer the Blade style:
 
 ### Shared stylesheets
 
-Use `<style src="./theme.css"></style>` to share a local CSS file across components. STX resolves the path relative to the component and hoists one copy of an unscoped stylesheet into the document, including styles required by deferred panes. Use root-relative URLs for assets referenced by the CSS. Add `data-native-exclude` when the stylesheet only applies to browser rendering.
+Use `<style src="./theme.css"></style>` to share a local CSS file across components. STX resolves the path relative to the component and hoists one copy of an unscoped stylesheet into the document, including styles used inside STX branches, loops, and deferred panes. For an inline stylesheet that belongs to the whole document, mark it with `data-stx-shared-style`. Styles local to a plain template or shadow root stay with that template. Use root-relative URLs for assets referenced by the CSS. Add `data-native-exclude` when the stylesheet only applies to browser rendering.
 
 ## Usage
 

@@ -55,6 +55,24 @@ describe('styles before first paint', () => {
     expect(head).toContain('<style>.row { color: red }</style>')
   })
 
+  it('hoists document styles shared by STX branches and loops while keeping local styles in place', () => {
+    const shared = '<style data-stx-shared-style>.control { color: blue }</style>'
+    const branchStyle = '<style>.control { color: red }</style>'
+    const scoped = '<style data-stx-shared-style>@scope { .control { color: pink } }</style>'
+    const branch = `<template :if="open()"><template x-for="item in items()">${shared}${branchStyle}${scoped}</template></template>`
+    const local = [
+      `<template>${shared}</template>`,
+      `<template title='Example :if="open()"'>${shared}</template>`,
+      `<template :if="open()" shadowrootmode="open">${shared}</template>`,
+      `<template :if="open()"><template shadowrootmode="closed">${shared}</template></template>`,
+      `<svg><template :if="open()">${shared}</template></svg>`,
+    ].join('')
+    const html = hoistDocumentStyles(`<html><head></head><body>${branch}${shared}${branch}${local}</body></html>`)
+    expect(html.slice(0, html.indexOf('</head>')).split(shared)).toHaveLength(2)
+    expect(html.slice(html.indexOf('<body>'))).toBe(`<body>${branch.replace(shared, '')}${branch.replace(shared, '')}${local}</body></html>`)
+    expect(hoistDocumentStyles(html)).toBe(html)
+  })
+
   it('leaves fragments without a head and incomplete style elements untouched', () => {
     const fragment = '<article>Hello</article><style>.page {}</style>'
     expect(hoistDocumentStyles(fragment)).toBe(fragment)
