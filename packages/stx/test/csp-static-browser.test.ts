@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -10,14 +11,19 @@ it('publishes final hash manifests from both builders and navigates built artifa
   const src = resolve(import.meta.dir, '../src')
   try {
     mkdirSync(join(root, 'pages'))
+    mkdirSync(join(root, 'components'))
     const config = { enabled: true, precompile: true, useHashes: true, addMetaTag: true, directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } }
-    writeFileSync(join(root, 'stx.config.ts'), `export default {csp:${JSON.stringify(config)}, cache:false}`)
+    writeFileSync(join(root, 'stx.config.ts'), `export default {csp:${JSON.stringify(config)}, componentsDir:'components', cache:false}`)
+    writeFileSync(join(root, 'components', 'LazyCount.stx'), `<script client>
+const value = state(5)
+window.deferredCountStarts = (window.deferredCountStarts || 0) + 1
+</script><button id="built-lazy" @click="value.set(value() + 1)" x-text="value">Count</button>`)
     for (const name of ['index', 'two']) {
       writeFileSync(join(root, 'pages', name + '.stx'), `<!doctype html><html><head><title>${name}</title></head><body><main data-stx-content><script client>
 const count=state(1);window.builtProbe={name:'${name}', count};window.buildErrors=window.buildErrors||[];window.addEventListener('error',e=>window.buildErrors.push(e.message));window.addEventListener('securitypolicyviolation',e=>window.buildErrors.push(e.violatedDirective))
-</script><button id="built-add" @click="count += 2">More</button><span id="built-count" x-text="count"></span><StxLink to="/two">Two</StxLink><StxLink to="/">Index</StxLink></main></body></html>`)
+</script><button id="built-add" @click="count += 2">More</button><span id="built-count" x-text="count"></span><LazyCount client="interaction" /><StxLink to="/two">Two</StxLink><StxLink to="/">Index</StxLink></main></body></html>`)
     }
-    writeFileSync(join(root, 'build.ts'), `import {generateStaticSite} from ${JSON.stringify(join(src, 'ssg.ts'))};import {buildStaticSite} from ${JSON.stringify(join(src, 'site-builder/build.ts'))};await generateStaticSite({pagesDir:'pages',outputDir:'ssg',cache:false,sitemap:false,robots:false});await buildStaticSite({name:'CSP test',url:'https://example.com',pagesDir:'pages',outDir:'site',spa:true});`)
+    writeFileSync(join(root, 'build.ts'), `import {generateStaticSite} from ${JSON.stringify(join(src, 'ssg.ts'))};import {buildStaticSite} from ${JSON.stringify(join(src, 'site-builder/build.ts'))};await generateStaticSite({pagesDir:'pages',outputDir:'ssg',cache:false,sitemap:false,robots:false,chunkIslands:true,integrityIslands:true});await buildStaticSite({name:'CSP test',url:'https://example.com',pagesDir:'pages',outDir:'site',spa:true});`)
     const child = Bun.spawn([process.execPath, 'run', 'build.ts'], { cwd: root, stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     expect({ exit, error: exit ? stdout + stderr : '' }).toEqual({ exit: 0, error: '' })
@@ -31,6 +37,14 @@ const count=state(1);window.builtProbe={name:'${name}', count};window.buildError
         const html = readFileSync(join(dir, path), 'utf8')
         expect(collectCspHashes(html)).toEqual(manifest.pages[path])
         for (const hash of manifest.pages[path].scripts) expect(manifest.header).toContain(hash)
+        if (output === 'ssg' && html.includes('built-lazy')) {
+          const asset = html.match(/data-stx-src="(\/_stx\/islands\/[^"]+)"/)?.[1]
+          expect(asset).toBeDefined()
+          const chunk = readFileSync(join(dir, asset!), 'utf8')
+          expect(chunk).toContain('deferredCountStarts')
+          expect(html).not.toContain('deferredCountStarts')
+          expect(html).toContain(`data-stx-integrity="sha384-${createHash('sha384').update(chunk).digest('base64')}"`)
+        }
       }
       const page = await openBrowserPage({ name: 'built-csp-' + output, body: '', transformHtml: () => readFileSync(join(dir, 'index.html'), 'utf8'), headers: () => ({ 'Content-Security-Policy': manifest.header }), route: request => {
         const path = decodeURIComponent(new URL(request.url).pathname)
@@ -44,6 +58,10 @@ const count=state(1);window.builtProbe={name:'${name}', count};window.buildError
       try {
         await page.run("document.querySelector('a[href=\"/two\"]').click()")
         expect(await page.until('window.builtProbe.name === "two"')).toBe(true)
+        expect(await page.json('return window.deferredCountStarts ?? 0')).toBe(0)
+        expect(await page.json('return performance.getEntriesByType("resource").some(entry => entry.name.includes("/_stx/islands/"))')).toBe(false)
+        await page.run("document.querySelector('#built-lazy').click()")
+        expect(await page.until('window.deferredCountStarts === 1 && document.querySelector("#built-lazy").textContent === "6"')).toBe(true)
         await page.run("document.querySelector('#built-add').click()")
         expect(await page.until('document.querySelector("#built-count").textContent === "3"')).toBe(true)
         await page.run("document.querySelector('a[href=\"/\"]').click()")

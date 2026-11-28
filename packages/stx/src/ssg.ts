@@ -751,7 +751,8 @@ async function renderPage(
   params: Record<string, string>,
   props: Record<string, unknown> = {},
   options: SSGConfig,
-  stxConfig: Record<string, unknown>
+  stxConfig: Record<string, unknown>,
+  emitIslandChunks = false,
 ): Promise<{ html: string, dependencies: string[], includeFailures: string[], serverScriptFailures: string[] }> {
   const content = await Bun.file(route.filePath).text()
 
@@ -802,6 +803,7 @@ async function renderPage(
     // Static artifacts ship production client code regardless of the shell's
     // NODE_ENV, while retaining SSG's document and asset emission pipeline.
     minifyClient: true,
+    emitIslandChunks,
     // Explicit overrides beat the loaded config, matching every other key here.
     ...(options.partialsDir ? { partialsDir: options.partialsDir } : {}),
     ...(options.componentsDir ? { componentsDir: options.componentsDir } : {}),
@@ -1252,7 +1254,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
     }
 
     // These render options affect the cached markup even when no page changed.
-    const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp })).toString(16)
+    const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp, chunkIslands: cfg.chunkIslands || undefined })).toString(16)
     const buildCache = new BuildCache(cfg.cacheDir, [cacheSalt, markupSalt].filter(Boolean).join(':'))
     if (cfg.cache) {
       await buildCache.load()
@@ -1424,7 +1426,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
           // actual deps collected during processDirectives, which we hand to
           // buildCache.set() so the next build can revalidate against them.
           if (!html) {
-            const rendered = await renderPage(route, params, props, cfg, stxConfig as unknown as Record<string, unknown>)
+            const rendered = await renderPage(route, params, props, cfg, stxConfig as unknown as Record<string, unknown>, cfg.chunkIslands)
             html = rendered.html
 
             /*

@@ -20,7 +20,8 @@
  * run unconditionally and idempotently.
  */
 import { createHash } from 'node:crypto'
-import { scanAtElementPosition } from './html-masking'
+import { parseAttributes } from './component-processing'
+import { scanAtElementPosition, scanHtmlScriptElements } from './html-masking'
 
 /** One extracted island chunk: a content hash and the IIFE it holds. */
 export interface IslandChunk {
@@ -72,13 +73,6 @@ function minifyChunk(code: string): string {
   }
 }
 
-// Matches the exact emit shape from utils.ts renderComponentWithSlot:
-//   <script type="stx/island" data-stx-island="SID"<attrs>>BODY</script>
-// `attrs` captures `data-stx-scoped` (+ any extra scoped-script attrs); `body`
-// is the IIFE. The IIFE never contains a literal `</script>` (it would already
-// have broken the inline script), so the non-greedy body match is safe.
-const ISLAND_SCRIPT_RE = /<script\s+type="stx\/island"\s+data-stx-island="([^"]+)"([^>]*)>([\s\S]*?)<\/script>/g
-
 /**
  * Content hash for a chunk filename. Uses Bun's native Wyhash (fast,
  * deterministic) — non-cryptographic is fine here: the hash only needs to be
@@ -95,19 +89,21 @@ function hashChunk(code: string): string {
  */
 export function extractIslandChunks(html: string, options: ExtractIslandChunksOptions = {}): ExtractIslandChunksResult {
   // Fast path: nothing to do for pages without island components.
-  if (!html.includes('type="stx/island"'))
+  if (!html.includes('data-stx-island'))
     return { html, chunks: [] }
 
   const chunksByHash = new Map<string, string>()
 
-  const rewritten = html.replace(ISLAND_SCRIPT_RE, (full, sid: string, attrs: string, body: string) => {
-    let code = body.trim()
-    // Empty body → already chunked or nothing to extract; leave untouched.
-    if (!code)
-      return full
-    // Already carries a chunk reference → idempotent re-run; don't double-process.
-    if (/\bdata-stx-src=/.test(attrs))
-      return full
+  const parts: string[] = []
+  let offset = 0
+  for (const script of scanHtmlScriptElements(html)) {
+    if (!script.attrs.includes('data-stx-island')) continue
+    const attrs = Object.fromEntries(parseAttributes(script.attrs, { html: true }).map(attr => [attr.name, attr.value]))
+    if (attrs.type !== 'stx/island' || !attrs['data-stx-island'] || attrs['data-stx-src']) continue
+    // CSP retains the inline setup of a component that can be cloned.
+    if (attrs['data-stx-csp-setup']) continue
+    let code = html.slice(script.bodyStart, script.bodyEnd).trim()
+    if (!code) continue
 
     // Minify first so the hash + SRI are computed over the bytes we actually write.
     if (options.minify)
@@ -122,14 +118,14 @@ export function extractIslandChunks(html: string, options: ExtractIslandChunksOp
       ? ` data-stx-integrity="sha384-${createHash('sha384').update(code).digest('base64')}"`
       : ''
 
-    // Preserve type="stx/island" (browser still skips it at parse) and
-    // data-stx-island (the runtime's lookup key), insert data-stx-src (+ optional
-    // integrity), keep the original trailing attrs (data-stx-scoped, …), empty body.
-    return `<script type="stx/island" data-stx-island="${sid}" data-stx-src="/_stx/islands/${hash}.js"${integrityAttr}${attrs}></script>`
-  })
+    parts.push(html.slice(offset, script.bodyStart - 1), ` data-stx-src="/_stx/islands/${hash}.js"${integrityAttr}>`)
+    offset = script.bodyEnd
+  }
 
   const chunks: IslandChunk[] = Array.from(chunksByHash, ([hash, code]) => ({ hash, code }))
-  return { html: rewritten, chunks }
+  if (!chunks.length) return { html, chunks }
+  parts.push(html.slice(offset))
+  return { html: parts.join(''), chunks }
 }
 
 // Triggers whose island is likely to hydrate, so warming its chunk pays off.

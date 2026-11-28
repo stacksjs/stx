@@ -11,7 +11,7 @@ const STRUCTURAL_ATTRIBUTE = /^(?:@|:|x-)(?:for|if|else-if|else)$/
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'])
 
 /** Compile the finished author template, never data later written by a binding. */
-export function precompileCspBindings(html: string, minify = false): string {
+export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false): string {
   for (const script of scanHtmlScriptElements(html).reverse()) {
     if (parseAttributes(script.attrs, { html: true }).some(attr => attr.name === 'data-stx-csp')) html = html.slice(0, script.start) + html.slice(script.end)
   }
@@ -121,9 +121,11 @@ export function precompileCspBindings(html: string, minify = false): string {
     const type = typeof attrs.type === 'string' ? attrs.type : ''
     if (type && !['module', 'text/javascript', 'application/javascript', 'stx/island'].includes(type)) continue
     // The browser executes eager page setup and shared modules directly.
-    // Only component clones and lazy islands need callable setup factories.
+    // Component clones and inline islands need callable setup factories.
     const owner = attrs['data-stx-owner']
-    if (type === 'stx/island' || (typeof owner === 'string' && (!eagerOwners.has(owner) || cloneOwners.has(owner)))) {
+    const externalIsland = emitIslandChunks && type === 'stx/island' && typeof owner === 'string'
+      && attrs['data-stx-island'] === owner && eagerOwners.has(owner) && !cloneOwners.has(owner)
+    if (!externalIsland && (type === 'stx/island' || (typeof owner === 'string' && (!eagerOwners.has(owner) || cloneOwners.has(owner))))) {
       const key = createHash('sha256').update(text).digest('hex')
       setups.set(key, `function(){\n${text}\n}`)
       setupKeys.set(script.start, key)

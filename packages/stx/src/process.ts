@@ -1107,7 +1107,7 @@ async function renderDirectives(
         if (options.csp?.enabled && options.csp.precompile) {
           try {
             const { precompileCspBindings } = await import('./csp-precompile')
-            result = precompileCspBindings(result, minifiesClientCode(options.buildMode, options.minifyClient))
+            result = precompileCspBindings(result, minifiesClientCode(options.buildMode, options.minifyClient), options.emitIslandChunks)
           }
           catch (error) { throw new StxValidationError('CSP precompilation failed: ' + String(error)) }
         }

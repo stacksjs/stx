@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'bun:test'
+import { precompileCspBindings } from '../../src/csp-precompile'
 import { extractIslandChunks, injectIslandChunkPrefetch } from '../../src/island-chunking'
 
 const IIFE = `(function(){ var s = window.stx; window.stx._scopes["S1"] = { n: s.state(0) }; })();`
@@ -26,7 +27,7 @@ describe('extractIslandChunks (#1746)', () => {
     expect(out).toContain('type="stx/island"') // browser still skips it at parse
     expect(out).toContain('data-stx-scoped') // build/SPA passes still skip it
     // body is now empty — the bytes moved out
-    expect(out).toContain(`data-stx-src="/_stx/islands/${chunks[0].hash}.js" data-stx-scoped></script>`)
+    expect(out).toContain(`data-stx-scoped data-stx-src="/_stx/islands/${chunks[0].hash}.js"></script>`)
     expect(out).not.toContain('window.stx._scopes') // IIFE no longer inline
   })
 
@@ -46,8 +47,8 @@ describe('extractIslandChunks (#1746)', () => {
     expect(chunks).toHaveLength(1) // one shared chunk
     const hash = chunks[0].hash
     // both tags reference the same chunk, each keeping its own scope id
-    expect(out).toContain(`data-stx-island="A" data-stx-src="/_stx/islands/${hash}.js"`)
-    expect(out).toContain(`data-stx-island="B" data-stx-src="/_stx/islands/${hash}.js"`)
+    expect(out).toContain(`data-stx-island="A" data-stx-scoped data-stx-src="/_stx/islands/${hash}.js"`)
+    expect(out).toContain(`data-stx-island="B" data-stx-scoped data-stx-src="/_stx/islands/${hash}.js"`)
   })
 
   it('gives distinct IIFEs distinct hashes', () => {
@@ -71,6 +72,18 @@ describe('extractIslandChunks (#1746)', () => {
     // The ordinary script (even though its string mentions the marker) is untouched.
     expect(out).toContain(ordinary)
     expect(out).toContain('<footer>f</footer>')
+  })
+
+  it('keeps the CSP setup needed by a structural clone when emitting deferred chunks', () => {
+    const fixture = (sid: string) => `<div data-stx-scope="${sid}" stx-hydrate="interaction"></div>`
+      + `<script type="stx/island" data-stx-island="${sid}" data-stx-owner="${sid}" data-stx-scoped>window.fixture("${sid}")</script>`
+    const html = precompileCspBindings(`${fixture('original')}<div :if="shown">${fixture('cloned')}</div>`, false, true)
+    const { html: out, chunks } = extractIslandChunks(html)
+
+    expect(chunks).toHaveLength(1)
+    expect(chunks[0].code).toBe('window.fixture("original")')
+    expect(out).not.toContain('window.fixture("original")')
+    expect(out.match(/window\.fixture\("cloned"\)/g)).toHaveLength(2)
   })
 
   it('is idempotent — re-running on already-chunked HTML changes nothing', () => {

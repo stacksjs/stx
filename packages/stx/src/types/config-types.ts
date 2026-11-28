@@ -1078,6 +1078,9 @@ export interface StxConfig {
   /** Minify client scripts independently of asset emission mode. Static builds enable this. */
   minifyClient?: boolean
 
+  /** Omit redundant CSP setup factories for islands the static build emits as chunks. */
+  emitIslandChunks?: boolean
+
   /**
    * Auto-generate document shell (<!DOCTYPE>, <html>, <head>, <body>) around output.
    * Set by serve paths to wrap page output. Not set for tests or programmatic usage.
