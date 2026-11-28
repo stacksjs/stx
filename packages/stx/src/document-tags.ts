@@ -1,3 +1,5 @@
+import { scanHtmlTags } from './html-masking'
+
 /**
  * Where a document's own `</head>` and `</body>` are.
  *
@@ -26,6 +28,27 @@ export function tagAttributes(token: string): Record<string, string> {
     if (!(name in attrs)) attrs[name] = match[2] ?? match[3] ?? match[4] ?? ''
   }
   return attrs
+}
+
+const ROUTER_META_TAGS = new Set(['head', 'meta', 'template', 'body'])
+
+/** Read the client router opt-out from the live document head. */
+export function routerDisabledForDocument(html: string): boolean {
+  if (!/stx-router/i.test(html)) return false
+  let head = false
+  let templates = 0
+  for (const tag of scanHtmlTags(html, ROUTER_META_TAGS)) {
+    const name = tag.name.toLowerCase()
+    if (name === 'template') templates = Math.max(0, templates + (tag.closing ? -1 : 1))
+    if (templates) continue
+    if (name === 'body' || (name === 'head' && tag.closing)) break
+    if (name === 'head') head = true
+    if (head && name === 'meta' && !tag.closing) {
+      const attrs = tagAttributes(tag.attributes)
+      if (attrs.name?.toLowerCase() === 'stx-router' && attrs.content?.toLowerCase() === 'off') return true
+    }
+  }
+  return false
 }
 
 function closeTagIndex(html: string, tag: 'head' | 'body', which: 'first' | 'last'): number {

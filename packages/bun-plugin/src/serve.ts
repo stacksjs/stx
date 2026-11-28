@@ -22,7 +22,7 @@ import nodeFs from 'node:fs/promises'
 import nodePath from 'node:path'
 import process from 'node:process'
 import { loadConfig } from 'bunfig'
-import { bodyCloseIndex, BUILD_ID_HEADER, createPublicAssetFingerprinter, decodeTitleEntities, externalScriptsOutsideContainer, extractPageResponseStatus, findContainerRegion, FRAGMENT_CACHE_CONTROL, getBuildId, insertBeforeHeadClose, mergeCssConfig, pageCssFragment, pageHeadFragment, readResponseHeaders, readResponseStatus, renderFontCSS, SPA_NAV_HEADER, spaNavVaryHeaders, stateDir, stateDirName } from '@stacksjs/stx'
+import { bodyCloseIndex, BUILD_ID_HEADER, createPublicAssetFingerprinter, decodeTitleEntities, externalScriptsOutsideContainer, extractPageResponseStatus, findContainerRegion, FRAGMENT_CACHE_CONTROL, getBuildId, insertBeforeHeadClose, mergeCssConfig, pageCssFragment, pageHeadFragment, readResponseHeaders, readResponseStatus, renderFontCSS, routerDisabledForDocument, SPA_NAV_HEADER, spaNavVaryHeaders, stateDir, stateDirName } from '@stacksjs/stx'
 import { buildCodeFrame, locateFailureLine } from '@stacksjs/stx/build-message'
 import { clearBundleFailures, getBundleFailures } from '@stacksjs/stx/client-script-bundler'
 import { extractLayoutMetadata, layoutChanges, type LayoutMetadata, layoutTheRouterHas } from 'stx-router/layout-metadata'
@@ -4176,6 +4176,7 @@ function __stxOverlay(errs){
   /** Ensure `window.__stxRouterConfig` is present (older @stacksjs/stx builds may omit it). */
   function ensureRouterConfig(html: string): string {
     const routerOpts = getRouterInjectOptions().router
+    if (routerOpts.enabled === false || routerDisabledForDocument(html)) return html
     const block = `<script>window.__stxRouterConfig=${JSON.stringify(routerOpts)};</script>\n`
     // Match only the dedicated config tag — the inlined router bundle mentions
     // `window.__stxRouterConfig` in comments, which must not short-circuit us.
@@ -5150,7 +5151,7 @@ function __stxOverlay(errs){
                       layoutAcross = { layout: page.layout, group }
                   }
                 }
-                if (isSpaNav && !layoutAcross) {
+                if (isSpaNav && !layoutAcross && !routerDisabledForDocument(content)) {
                   // Detect layout from rendered content — extract @extends layout name.
                   // If layout differs from the referrer's layout, return full HTML (not
                   // fragment) so the router does a full document swap instead of just

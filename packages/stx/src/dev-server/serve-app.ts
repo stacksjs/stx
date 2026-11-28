@@ -6,6 +6,7 @@ import type { Route, RouteMatch } from '../router'
 import { serve } from 'bun'
 import fs from 'node:fs'
 import path from 'node:path'
+import { routerDisabledForDocument } from '../document-tags'
 import { detectShell, processShell, composeShellWithPage, stripDocumentWrapper, isSpaNavigation, extractContainerContent, hasContainerRegion, extractLayoutMetadata } from '../app-shell'
 import {
   getHmrServer,
@@ -851,7 +852,7 @@ catch {
           // Shell mode: SPA navigation returns page fragment only
           // A page with no router container is answered as a whole document, not as a fragment that would
           // nest its own header and footer inside the current page (stacksjs/stx#2143).
-          if (shell && isSpaNavigation(request) && hasContainerRegion(content, (projectConfig as any)?.router?.container || 'main')) {
+          if (shell && isSpaNavigation(request) && !routerDisabledForDocument(content) && hasContainerRegion(content, (projectConfig as any)?.router?.container || 'main')) {
             const layoutMetadata = extractLayoutMetadata(content)
             // Read from the FULL page: the runtime script lives in <head>, and
             // the fragment is about to be reduced to the container's inner

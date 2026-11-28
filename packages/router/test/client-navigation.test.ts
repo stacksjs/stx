@@ -59,6 +59,14 @@ async function waitForRouterSwap() {
   await new Promise(resolve => setTimeout(resolve, 180))
 }
 
+it('hands off a same-layout document that opts out of the client router', async () => {
+  const initial = '<html><head><meta name="stx-layout" content="layouts/app"></head><body><main>Home</main></body></html>'
+  const destination = '<html><head><meta name="stx-layout" content="layouts/app"><meta name="stx-router" content="off"></head><body><main>Settings</main></body></html>'
+  const window = installRouter(initial, async () => response(destination), { screens: false })
+  expect(await window.stxRouter.navigate('/settings')).toBe(false)
+  expect(window.document.querySelector('main')?.textContent).toBe('Home')
+})
+
 describe('bounded page metadata navigation (#2121)', () => {
   const initial = `<html><head><title>Home</title><meta name="description" content="Home">
 <meta property="og:title" content="Home"><link rel="canonical" href="/">

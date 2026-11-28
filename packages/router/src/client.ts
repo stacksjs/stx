@@ -2428,6 +2428,10 @@ else {
     // Full document mode: parse with DOMParser and extract container content
     var parser=new DOMParser();
     var doc=parser.parseFromString(html,'text/html');
+    if(doc.head&&doc.head.querySelector('meta[name="stx-router" i][content="off" i]')){
+      location.href=url;
+      return Promise.resolve(false);
+    }
     // Full documents carry the build id as a meta rather than a header, and
     // this path also serves cached HTML, so check here too (#1772).
     var docBuildMeta=doc.querySelector(BUILD_META);

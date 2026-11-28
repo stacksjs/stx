@@ -2,6 +2,22 @@
 
 This document details stx's routing system API, including route configuration, navigation guards, and route management.
 
+## Full-page navigation for one document
+
+Add `<meta name="stx-router" content="off">` to the page or layout head:
+
+```stx
+@head
+  <meta name="stx-router" content="off">
+@endhead
+```
+
+STX skips the browser router on that document and serves the whole document to
+incoming navigation requests. An active STX router hands off to the browser
+before swapping the page. Signals and component hydration remain available.
+Use `router.enabled: false` in `stx.config.ts` to omit the browser router from
+all documents.
+
 ## Page metadata on navigation
 
 STX fragment responses include an inert `<template data-stx-page-head="1">`

@@ -7,7 +7,7 @@
  * @module runtime-injection
  */
 
-import { bodyCloseIndex, headCloseIndex, insertBeforeHeadClose } from './document-tags'
+import { bodyCloseIndex, headCloseIndex, insertBeforeHeadClose, routerDisabledForDocument } from './document-tags'
 import { headInsertionPoint } from './head-injection'
 import type { StxOptions } from './types'
 import { BROWSER_CORE_IMPORTS } from './browser-core-imports'
@@ -408,7 +408,7 @@ export function hasRouterScript(template: string): boolean {
 }
 
 export async function injectRouterScript(template: string, options?: StxOptions): Promise<string> {
-  if (options?.router?.enabled === false) return template
+  if (options?.router?.enabled === false || routerDisabledForDocument(template)) return template
 
   // Only inject into full HTML pages (not template fragments or components)
   if (!template.includes('</body>')) {

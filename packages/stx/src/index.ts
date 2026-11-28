@@ -6,7 +6,7 @@
 
 // Explicit re-exports to resolve wildcard ambiguities
 export { type BuildResult } from './build-optimizer'
-export { bodyCloseIndex, headCloseIndex, insertBeforeBodyClose, insertBeforeHeadClose } from './document-tags'
+export { bodyCloseIndex, headCloseIndex, insertBeforeBodyClose, insertBeforeHeadClose, routerDisabledForDocument } from './document-tags'
 export { findSfcTemplateBlock, isClientTemplateTag } from './sfc-template'
 export { mutationResponse } from './mutation-response'
 export { useServerData } from './server-data'

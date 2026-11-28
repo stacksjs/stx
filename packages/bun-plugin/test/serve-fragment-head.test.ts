@@ -31,6 +31,7 @@ beforeAll(async () => {
 <meta name="description" content="Literal &quot;你好&quot; &amp; &lt;value&gt; &#x1f331; &copy; &amp;lt;">
 <link rel="canonical" href="https://example.test/literal">`, 'Literal'))
   await Bun.write(path.join(directory, 'views/empty.stx'), shell('<title>Empty</title>', 'Empty'))
+  await Bun.write(path.join(directory, 'views/settings.stx'), '<!doctype html><html><head><title>Settings</title><meta name="stx-router" content="off"></head><body><main>Settings</main></body></html>')
   const { getRouterScript } = await import(routerPath)
   const router = `window.__stxRouterConfig={interceptAllLinks:true,screens:new URL(location.href).searchParams.has('retained'),prefetch:false,progress:false,viewTransitions:false,revalidate:false,keepOpening:false};\n${getRouterScript()}`
   await Bun.write(path.join(directory, 'public/__probe-router.js'), router)
@@ -73,6 +74,18 @@ test('real HTTP fragments carry translated, bounded metadata, including an expli
     expect(payload).not.toContain('<script')
     if (route === '/empty') expect(payload).not.toContain('description')
   }
+})
+
+test('a document that opts out of the router stays whole on localized navigation requests', async () => {
+  const response = await fetch(`${base}/de/settings`, { headers: { 'X-STX-Router': 'true' } })
+  expect(response.status).toBe(200)
+  expect(response.headers.get('X-STX-Fragment')).toBeNull()
+  const html = await response.text()
+  expect(html).toContain('<html')
+  expect(html).toContain('name="stx-router"')
+  expect(html).toContain('<main>Settings</main>')
+  expect(html).not.toContain('data-stx-router src=')
+  expect(html).not.toContain('window.__stxRouterConfig=')
 })
 
 test('site-generated metadata uses the destination route, not body/SVG titles or an old title header', async () => {

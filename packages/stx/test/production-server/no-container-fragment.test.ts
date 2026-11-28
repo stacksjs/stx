@@ -26,6 +26,9 @@ test('production answers a router request with a fragment only for pages that ha
     await Bun.write(path.join(root, 'pages/login.stx'), '<html><head><title>Login</title></head><body><header>Site header</header><section>Login card</section><footer>Site footer</footer></body></html>')
     await Bun.write(path.join(root, 'pages/item/[id].stx'), `<script server>const title = 'Item ' + (params.id || 'build')</script>
 <html><head><title>{{ title }}</title></head><body><header>Site header</header><section>{{ title }}</section><footer>Site footer</footer></body></html>`)
+    await Bun.write(path.join(root, 'pages/settings.stx'), '<html><head><meta name="stx-router" content="off"><title>Settings</title></head><body><header>Site header</header><main>Settings content</main></body></html>')
+    await Bun.write(path.join(root, 'pages/settings/[id].stx'), `<script server>const title = 'Settings ' + (params.id || 'build')</script>
+<html><head><meta name="stx-router" content="off"><title>{{ title }}</title></head><body><header>Site header</header><main>{{ title }}</main></body></html>`)
     const built = await buildForProduction({ root })
     server = await startProductionServer({ outputDir: built.outputDir, port: 0 })
     const ask = (route: string) => fetch(`http://localhost:${server!.port}${route}`, { headers: { 'X-STX-Router': 'true' } })
@@ -36,7 +39,7 @@ test('production answers a router request with a fragment only for pages that ha
     expect(homeBody).toContain('Home content')
     expect(homeBody).not.toContain('Site header')
 
-    for (const route of ['/login', '/item/7']) {
+    for (const route of ['/login', '/item/7', '/settings', '/settings/7']) {
       const response = await ask(route)
       expect(response.status).toBe(200)
       expect(response.headers.get('X-STX-Fragment')).toBeNull()

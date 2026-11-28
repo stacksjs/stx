@@ -27,6 +27,19 @@ describe('router injection vs. the inlined signals runtime', () => {
     expect(hasRouterScript(await renderString(html, {}, { options: { router } }))).toBe(false)
   })
 
+  it('omits the router from a document that opts out in its head', async () => {
+    const html = `<html><head><meta content='off' name='stx-router'></head><body><main>Settings</main></body></html>`
+    expect(await injectRouterScript(html)).toBe(html)
+    expect(await injectStaticRouter(html)).toBe(html)
+    expect(hasRouterScript(await renderString(html))).toBe(false)
+  })
+
+  it('ignores opt-out markup in scripts, comments and inactive templates', async () => {
+    const marker = '<meta name="stx-router" content="off">'
+    const html = `<html><head><!--${marker}--><script>var sample='${marker}'</script><template>${marker}</template></head><body><main>Home</main></body></html>`
+    expect(hasRouterScript(await injectRouterScript(html))).toBe(true)
+  })
+
   it('does not mistake the runtime\'s container selector for an injected router', () => {
     expect(hasRouterScript(`<script>var c=${RUNTIME_SELECTOR};</script>`)).toBe(false)
   })

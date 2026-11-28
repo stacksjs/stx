@@ -10,7 +10,7 @@
  * site-builder doesn't pull it in for non-SPA builds.
  */
 
-import { insertBeforeBodyClose } from '../document-tags'
+import { insertBeforeBodyClose, routerDisabledForDocument } from '../document-tags'
 import type { SiteRouterOptions } from './types'
 
 export type RouterOptions = SiteRouterOptions
@@ -40,7 +40,7 @@ async function getRouterScript(): Promise<string> {
  * it up on init.
  */
 export async function injectRouterScript(html: string, options?: RouterOptions): Promise<string> {
-  if (options?.enabled === false) return html
+  if (options?.enabled === false || routerDisabledForDocument(html)) return html
 
   const script = await getRouterScript()
   if (!script) return html

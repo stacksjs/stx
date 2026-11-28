@@ -15,6 +15,7 @@ import { serve } from 'bun'
 import { loadManifest, type BuildManifest, type ManifestRoute } from './manifest'
 import { hydrateTemplateStream } from './template-hydrator'
 import type { CompiledTemplate } from './template-compiler'
+import { routerDisabledForDocument } from './document-tags'
 import { extractContainerContent, extractLayoutMetadata, hasContainerRegion, layoutChanges, type LayoutMetadata, layoutTheRouterHas } from './app-shell'
 import { pageShipsSignalsRuntime } from './runtime-injection'
 import { isFileRequestPath, patternToRegex } from 'stx-router'
@@ -155,7 +156,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
       const fragmentPath = path.join(outputDir, route.fragmentPath)
       // A page with no router container has no fragment to serve: its "fragment" is the whole body, which
       // would nest its own header and footer inside the page it is swapped into (stacksjs/stx#2143).
-      if (hasContainerRegion(compiled.html, manifest.routerContainer || 'main') && await Bun.file(fragmentPath).exists()) {
+      if (!routerDisabledForDocument(compiled.html) && hasContainerRegion(compiled.html, manifest.routerContainer || 'main') && await Bun.file(fragmentPath).exists()) {
         const fragment = await Bun.file(fragmentPath).text()
         fragmentCache.set(route.pattern, runtimeConfig ? injectRuntimeConfig(fragment, runtimeConfig) : fragment)
       }
@@ -425,7 +426,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
               headers.append('Set-Cookie', cookie)
             const streamLayout = isSpaNav && !isMutating ? extractLayoutMetadata(html) : null
             const streamAcross = streamLayout ? layoutAcrossFor(request, streamLayout) : null
-            const streamFragment = isSpaNav && !isMutating && !streamAcross && hasContainerRegion(html, manifest.routerContainer || 'main')
+            const streamFragment = isSpaNav && !isMutating && !streamAcross && !routerDisabledForDocument(html) && hasContainerRegion(html, manifest.routerContainer || 'main')
             if (streamFragment && streamLayout) {
               headers.set('X-STX-Fragment', 'true')
               headers.set('X-STX-Runtime', pageShipsSignalsRuntime(html) ? 'true' : 'false')
@@ -463,7 +464,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
           const pageAcross = pageLayout ? layoutAcrossFor(request, pageLayout) : null
           for (const [name, value] of Object.entries(layoutHeaders(pageAcross)))
             headers.set(name, value)
-          if (isSpaNav && !isMutating && !pageAcross && hasContainerRegion(html, manifest.routerContainer || 'main')) {
+          if (isSpaNav && !isMutating && !pageAcross && !routerDisabledForDocument(html) && hasContainerRegion(html, manifest.routerContainer || 'main')) {
             const layout = pageLayout ?? extractLayoutMetadata(html)
             headers.set('X-STX-Fragment', 'true')
             headers.set('X-STX-Runtime', pageShipsSignalsRuntime(html) ? 'true' : 'false')
