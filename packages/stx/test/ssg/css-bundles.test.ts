@@ -3,7 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bundleNamedCssGroups } from '../../src/build-css-bundles'
+import type { NamedCssGroupPlan } from '../../src/build-css-bundles'
 import { finalizeStaticCsp } from '../../src/csp-build'
+import { getCssServeAsset, registerCssServeAsset } from '../../src/dev-server/serve-css-assets'
+import { loadServeCssGroups, reuseServeCssGroup, writeServeCssGroups } from '../../src/serve-css-groups'
 import { openBrowserPage } from '../../../components/test/support/browser-page'
 
 const meta = '<meta name="stx-css-group" content="workspace" data-stx-bundle-styles>'
@@ -84,6 +87,62 @@ it('leaves the group alone when its CSS cannot move to the shared origin path', 
     expect(await bundleNamedCssGroups(root, [one, two])).toBe(0)
     await Bun.write(two, html(generated('.probe { color: red; }') + '<style media="print">.probe { padding: 8px }</style>'))
     expect(await bundleNamedCssGroups(root, [one, two])).toBe(0)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('uses build CSS for different requests and preserves the private cascade', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stx-serve-css-groups-'))
+  try {
+    const first = join(root, 'one.html')
+    const second = join(root, 'two.html')
+    const artifact = join(root, 'server/styles.json')
+    const known = '.probe { padding-left: 6px; }'
+    const suffix = shared('.probe { padding-right: 8px; }')
+    const publicLocal = '<style>.probe { border-width: 1px; border-style: solid; }</style>'
+    await Bun.write(first, html(generated(known) + suffix + publicLocal))
+    await Bun.write(second, html(generated(`${known}\n.second { display: grid; }`) + suffix))
+    const built = new Map<string, NamedCssGroupPlan>()
+    expect(await bundleNamedCssGroups(root, [first, second], built)).toBe(2)
+    await writeServeCssGroups(artifact, built)
+    const plans = await loadServeCssGroups(artifact)
+
+    const live = '.probe { padding: 2px; color: magenta; }'
+    const originalHash = registerCssServeAsset(`${live}\n${known}`)
+    expect(originalHash).toBeDefined()
+    const request = html(`<link data-css="generated" rel="stylesheet" href="/_stx/css.${originalHash}.css">` + suffix + publicLocal)
+    const output = reuseServeCssGroup(request, plans)
+    const hashesOf = (document: string) => Array.from(document.matchAll(/href="\/_stx\/css\.([a-f0-9]{16})\.css"/g), match => match[1]!)
+    const [base, pageHash] = hashesOf(output)
+    const [otherBase, otherPage] = hashesOf(reuseServeCssGroup(html(generated(known) + suffix), plans))
+    expect(otherBase).toBe(base)
+    expect(otherPage).toBeUndefined()
+    expect(base).not.toBe(originalHash)
+    expect(pageHash).toBeDefined()
+    expect(getCssServeAsset(base!)).toBe(built.get('workspace')?.base)
+    expect(getCssServeAsset(base!)).not.toContain('magenta')
+    expect(output).toContain(`<style data-stx-css-group>${live}\n${known}\n.probe { padding-right: 8px; }</style>`)
+    expect(reuseServeCssGroup(request, plans, { enabled: true, directives: { 'style-src-elem': ["'none'"] } })).toBe(request)
+    const incompatible = html(shared('.probe { padding: 9px; }') + generated(known))
+    expect(reuseServeCssGroup(incompatible, plans)).toBe(incompatible)
+    const privateLocal = '<style>.probe { color: teal; }</style>'
+    expect(reuseServeCssGroup(html(generated(known) + suffix + privateLocal), plans)).toContain(privateLocal.replace('<style>', '<style data-stx-css-group>'))
+
+    const page = await openBrowserPage({
+      name: 'served-css-group',
+      body: '',
+      transformHtml: () => output,
+      ready: "document.readyState === 'complete' && document.styleSheets.length === 3",
+      route(request) {
+        const hash = /\/css\.([a-f0-9]{16})\.css$/.exec(new URL(request.url).pathname)?.[1]
+        const css = hash && getCssServeAsset(hash)
+        if (css) return new Response(css, { headers: { 'Content-Type': 'text/css' } })
+      },
+    })
+    try {
+      expect(await page.json(`const style = getComputedStyle(document.querySelector('.probe')); return [style.color, style.paddingLeft, style.paddingRight, style.borderTopWidth]`)).toEqual(['rgb(255, 0, 255)', '6px', '8px', '1px'])
+    }
+    finally { page.close() }
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

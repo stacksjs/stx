@@ -45,12 +45,15 @@ function linkPublicStyles(html: string): string {
   return parts.join('')
 }
 
-/** Use the immutable asset registry for SSR setup and explicitly public CSS. */
-export function prepareServePageAssets(html: string, csp?: Partial<CspConfig>): string {
+export function allowsLocalStylesheets(csp?: Partial<CspConfig>): boolean {
   const directives = csp?.enabled ? csp.directives : undefined
   const styleSources = directives?.['style-src-elem'] ?? directives?.['style-src'] ?? directives?.['default-src']
-  const linkStyles = !styleSources || (Array.isArray(styleSources) && (styleSources.includes("'self'") || styleSources.includes('*')))
-  const islands = extractIslandChunks(linkStyles ? linkPublicStyles(html) : html, { minify: true })
+  return !styleSources || (Array.isArray(styleSources) && (styleSources.includes("'self'") || styleSources.includes('*')))
+}
+
+/** Use the immutable asset registry for SSR setup and explicitly public CSS. */
+export function prepareServePageAssets(html: string, csp?: Partial<CspConfig>): string {
+  const islands = extractIslandChunks(allowsLocalStylesheets(csp) ? linkPublicStyles(html) : html, { minify: true })
   let output = islands.html
   for (const chunk of islands.chunks)
     output = output.replaceAll(`/_stx/islands/${chunk.hash}.js`, registerServeModuleBundle(chunk.code))

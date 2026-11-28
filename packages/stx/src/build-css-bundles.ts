@@ -8,7 +8,7 @@ import { scanHtmlTags } from './html-masking'
 import { headTags } from './page-head'
 import { canRelocateCss } from './relocate-css'
 
-interface Style {
+export interface DocumentStyle {
   start: number
   end: number
   css: string
@@ -18,7 +18,15 @@ interface Style {
 interface Page {
   file: string
   html: string
-  styles: Style[] | null
+  styles: DocumentStyle[] | null
+}
+
+export interface NamedCssGroupPlan {
+  prefix: string[]
+  generated: string[]
+  suffix: string[]
+  base: string
+  pages: { styles: string[], css: string }[]
 }
 
 const HEAD_STYLE_TAGS = new Set(['head', 'style', 'link', 'template', 'noscript'])
@@ -28,7 +36,10 @@ const STYLE_ATTRIBUTES = new Set(['data-css', 'data-stx-cloak', 'data-stx-shared
 
 /** This mode uses a document base followed by page CSS. Keep the ordinary build
  * when a document contains styles that cannot be moved as a group. */
-function readStyles(html: string): Style[] | null {
+export function readDocumentStyles(
+  html: string,
+  generatedAsset?: (hash: string) => string | undefined,
+): DocumentStyle[] | null {
   const end = headCloseIndex(html)
   if (end < 0)
     return null
@@ -37,7 +48,7 @@ function readStyles(html: string): Style[] | null {
   if (opening < 0)
     return null
 
-  const styles: Style[] = []
+  const styles: DocumentStyle[] = []
   for (let index = opening + 1; index < tags.length; index++) {
     const tag = tags[index]!
     const name = tag.name.toLowerCase()
@@ -45,8 +56,14 @@ function readStyles(html: string): Style[] | null {
     // Native or inert template content can own its own stylesheet context.
     if (name === 'template' || name === 'noscript')
       return null
-    if (name === 'link' && attrs.rel?.toLowerCase().split(/\s+/).includes('stylesheet'))
-      return null
+    if (name === 'link' && attrs.rel?.toLowerCase().split(/\s+/).includes('stylesheet')) {
+      const hash = /^\/_stx\/css\.([a-f0-9]{16})\.css$/.exec(attrs.href ?? '')?.[1]
+      const css = hash && attrs['data-css'] === 'generated' && generatedAsset?.(hash)
+      if (!css || !canRelocateCss(css) || Object.keys(attrs).some(key => !['data-css', 'rel', 'href'].includes(key)))
+        return null
+      styles.push({ start: tag.start, end: tag.end, css, kind: 'generated' })
+      continue
+    }
     if (name !== 'style' || tag.closing)
       continue
     const close = tags[++index]
@@ -64,6 +81,30 @@ function readStyles(html: string): Style[] | null {
   if (generated.length !== 1 || styles.some(style => style.kind === 'local' && style.start < generated[0]!.start))
     return null
   return styles
+}
+
+export function namedCssGroup(html: string): { name: string, bundled: boolean } | undefined {
+  const attrs = headTags(html)
+    .filter(token => /^<meta\s/i.test(token))
+    .map(tagAttributes)
+    .find(meta => meta.name?.toLowerCase() === 'stx-css-group')
+  const name = attrs?.content?.trim()
+  if (name && attrs) return { name, bundled: 'data-stx-bundle-styles' in attrs }
+}
+
+export function replaceDocumentStyles(
+  html: string,
+  styles: readonly DocumentStyle[],
+  replacement: (style: DocumentStyle, index: number) => string,
+): string {
+  const chunks: string[] = []
+  let cursor = 0
+  for (const [index, style] of styles.entries()) {
+    chunks.push(html.slice(cursor, style.start), replacement(style, index))
+    cursor = style.end
+  }
+  chunks.push(html.slice(cursor))
+  return chunks.join('')
 }
 
 async function minifyCss(css: string): Promise<string> {
@@ -92,20 +133,20 @@ async function minifyCss(css: string): Promise<string> {
  * one cached base. Page-local styles follow it in their original order.
  * Ordinary generated sharing remains the fallback for unsupported groups.
  */
-export async function bundleNamedCssGroups(outDir: string, files: readonly string[]): Promise<number> {
+export async function bundleNamedCssGroups(
+  outDir: string,
+  files: readonly string[],
+  plans?: Map<string, NamedCssGroupPlan>,
+): Promise<number> {
   const groups = new Map<string, Page[]>()
-  for (const file of new Set(files)) {
+  for (const file of [...new Set(files)].sort()) {
     const html = await readFile(file, 'utf8')
-    const attrs = headTags(html)
-      .filter(token => /^<meta\s/i.test(token))
-      .map(tagAttributes)
-      .find(meta => meta.name?.toLowerCase() === 'stx-css-group')
-    if (!attrs?.content?.trim())
-      continue
-    const name = attrs.content.trim()
+    const declaration = namedCssGroup(html)
+    if (!declaration) continue
+    const { name, bundled } = declaration
     let pages = groups.get(name)
     if (!pages) groups.set(name, pages = [])
-    pages.push({ file, html, styles: 'data-stx-bundle-styles' in attrs ? readStyles(html) : null })
+    pages.push({ file, html, styles: bundled ? readDocumentStyles(html) : null })
   }
 
   const directory = join(outDir, EXTERNALIZED_ASSET_DIR)
@@ -124,7 +165,7 @@ export async function bundleNamedCssGroups(outDir: string, files: readonly strin
   }
 
   let bundled = 0
-  for (const group of groups.values()) {
+  for (const [name, group] of groups) {
     const styles = group.map(page => page.styles).filter(value => value !== null)
     if (styles.length < 2 || styles.length !== group.length)
       continue
@@ -136,7 +177,8 @@ export async function bundleNamedCssGroups(outDir: string, files: readonly strin
       continue
 
     const baseCss = await minifyCss([...prefix, ...plan.shared, ...suffix].join('\n'))
-    const pageCss = await Promise.all(styles.map(list => minifyCss(list.filter(style => style.kind === 'local').map(style => style.css).join('\n'))))
+    const local = styles.map(list => list.filter(style => style.kind === 'local').map(style => style.css))
+    const pageCss = await Promise.all(local.map(sheet => minifyCss(sheet.join('\n'))))
     if (!canRelocateCss(baseCss) || pageCss.some(css => !canRelocateCss(css)))
       continue
     await mkdir(directory, { recursive: true })
@@ -144,17 +186,14 @@ export async function bundleNamedCssGroups(outDir: string, files: readonly strin
     const links = await Promise.all(pageCss.map(writeSheet))
     await Promise.all(group.map(async ({ file, html }, index) => {
       const list = styles[index]!
-      const chunks: string[] = []
-      let cursor = 0
-      for (const style of list) {
-        chunks.push(html.slice(cursor, style.start))
-        if (style === list[0]) chunks.push(base)
-        if (style === list.at(-1)) chunks.push(links[index]!)
-        cursor = style.end
-      }
-      chunks.push(html.slice(cursor))
-      await writeFile(file, chunks.join(''))
+      const output = replaceDocumentStyles(html, list, (_style, position) =>
+        (position === 0 ? base : '') + (position === list.length - 1 ? links[index]! : ''))
+      await writeFile(file, output)
     }))
+    plans?.set(name, {
+      prefix, generated: plan.shared, suffix, base: baseCss,
+      pages: local.map((sheet, index) => ({ styles: sheet, css: pageCss[index]! })),
+    })
     bundled += group.length
   }
   return bundled

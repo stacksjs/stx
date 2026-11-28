@@ -17,6 +17,7 @@ import path from 'node:path'
 
 // Directive processors
 import { injectCss } from './dev-server/ts-css'
+import { namedCssGroup } from './build-css-bundles'
 import { hoistDocumentStyles } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
@@ -1070,7 +1071,9 @@ async function renderDirectives(
         // Component-dense pages need both duplicate scoped-style removal and
         // generated-CSS injection. Apply both edits in one forward rebuild;
         // separate calls materialised the whole document twice (#1945).
-        result = await injectCss(result, undefined, options.buildMode === 'serve', !preservesFragmentStyles, options.inlineGeneratedCssBytes)
+        const group = options._serveCssGroupNames?.size ? namedCssGroup(result) : undefined
+        const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
+        result = await injectCss(result, undefined, options.buildMode === 'serve' && !usesBuildCss, !preservesFragmentStyles, options.inlineGeneratedCssBytes)
       }
       else if (isTopLevel && !preservesFragmentStyles) {
         // Inner layout renders deliberately skip generated CSS, but still need

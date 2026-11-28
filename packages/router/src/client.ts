@@ -2057,8 +2057,38 @@ else {
         if(!link)return;
       }
       activateCss(link,null);
+      link.setAttribute('data-css','generated');
       dhead().appendChild(link);
     });
+  }
+
+  // A built group owns its base, private rules and page sheet as one ordered
+  // cascade. Retain shared links already in the document and remove outgoing
+  // rules when the destination no longer declares them.
+  var CSS_GROUP='link[data-css="group"],style[data-stx-css-group]';
+  function applyCssGroup(entries,base){
+    var previous=qsa('head link[data-css="group"],head style[data-stx-css-group]');
+    var retained=new Set();
+    var nonce=qs('style[nonce],script[nonce]');
+    entries.forEach(function(entry){
+      var node;
+      if(entry.href){
+        var abs;
+        try{abs=new URL(entry.href,base).href}catch(e){return}
+        node=findGeneratedCss(abs);
+        if(!node)return;
+        activateCss(node,null);
+        node.setAttribute('data-css','group');
+      }else{
+        node=ce('style');
+        node.setAttribute('data-stx-css-group','');
+        node.textContent=entry.css;
+        if(nonce)node.nonce=nonce.nonce;
+      }
+      retained.add(node);
+      dhead().appendChild(node);
+    });
+    previous.forEach(function(node){if(!retained.has(node))node.remove()});
   }
 
   // The generated-sheet hrefs a fragment carries. Scripts are skipped so a
@@ -2192,6 +2222,7 @@ else {
         var fragScriptId=0;
         var fragStyles=[];
         var fragCssHrefs=[];
+        var fragCssGroup=[];
         var fragCss=null;
         var fragExternalScripts=[];
         var cleanFrag=html.replace(new RegExp('<scr'+'ipt\\\\b([^>]*)>([\\\\s\\\\S]*?)<\\\\/scr'+'ipt>','gi'),function(m,attrs,code){
@@ -2248,18 +2279,23 @@ else {
           heldScripts.push(m);
           return '<!--stx-held-script-'+(heldScripts.length-1)+'-->';
         });
-        cleanFrag=cleanFrag.replace(new RegExp('<sty'+'le\\\\b([^>]*)>([\\\\s\\\\S]*?)<\\\\/sty'+'le>','gi'),function(m,attrs,css){
-          if(attrs.indexOf('data-css')!==-1){
+        var cssTags=new RegExp('<sty'+'le\\\\b([^>]*)>([\\\\s\\\\S]*?)<\\\\/sty'+'le>|<link\\\\b([^>]*)>','gi');
+        cleanFrag=cleanFrag.replace(cssTags,function(m,attrs,css,linkAttrs){
+          if(linkAttrs!==undefined){
+            var kind=linkAttrs.match(/(?:^|\\s)data-css=(["'])(generated|group)\\1/i);
+            if(!kind)return m;
+            var hrefMatch=linkAttrs.match(/\\bhref=(["'])(.*?)\\1/i);
+            if(hrefMatch&&hrefMatch[2]){
+              if(kind[2].toLowerCase()==='group')fragCssGroup.push({href:hrefMatch[2]});
+              else fragCssHrefs.push(hrefMatch[2]);
+            }
+          }else if(/(?:^|\\s)data-stx-css-group(?:\\s|=|$)/i.test(attrs)){
+            fragCssGroup.push({css:css});
+          }else if(attrs.indexOf('data-css')!==-1){
             fragCss=css;
           }else{
             fragStyles.push({attrs:attrs,css:css});
           }
-          return '';
-        });
-        cleanFrag=cleanFrag.replace(new RegExp('<link\\\\b([^>]*)>','gi'),function(m,attrs){
-          if(attrs.indexOf('data-css')===-1)return m;
-          var hrefMatch=attrs.match(/\\bhref=(["'])(.*?)\\1/i);
-          if(hrefMatch&&hrefMatch[2])fragCssHrefs.push(hrefMatch[2]);
           return '';
         });
         cleanFrag=cleanFrag.replace(new RegExp('<!--stx-held-script-(\\\\d+)-->','g'),function(m,i){return heldScripts[Number(i)]});
@@ -2283,6 +2319,7 @@ else {
         // Already present ones are MOVED last, not skipped — see
         // promoteGeneratedCss for why their order is the whole bug.
         promoteGeneratedCss(fragCssHrefs,location.href);
+        applyCssGroup(fragCssGroup,location.href);
         // Add new page styles
         fragStyles.forEach(function(s){
           var el=ce('style');
@@ -2463,6 +2500,9 @@ else {
     try{docCssBase=new URL(url,location.href).href}catch(e){docCssBase=location.href}
     var docCssHrefs=[];
     doc.querySelectorAll('head link[data-css][href]').forEach(function(l){docCssHrefs.push(l.getAttribute('href'))});
+    var docCssGroup=Array.from(doc.head.querySelectorAll(CSS_GROUP),function(node){
+      return node.tagName==='LINK'?{href:node.getAttribute('href')}:{css:node.textContent};
+    });
 
     function doSwap(){
       // ── Swap <head> styles ──
@@ -2484,7 +2524,7 @@ else {
 
       var incoming=[];
       newStyles.forEach(function(s){
-        if(!keepIds[s.id]&&!s.getAttribute('data-css')){
+        if(!keepIds[s.id]&&!s.getAttribute('data-css')&&!s.hasAttribute('data-stx-css-group')){
           var ns=ce('style');
           ns.textContent=s.textContent;
           ns.setAttribute('data-stx-incoming','');
@@ -2503,7 +2543,7 @@ else {
 
       // Remove old styles (except persistent ones, css, and incoming)
       curStyles.forEach(function(s){
-        if(!keepIds[s.id]&&!s.hasAttribute('data-stx-incoming')&&!s.hasAttribute('data-css'))s.remove();
+        if(!keepIds[s.id]&&!s.hasAttribute('data-stx-incoming')&&!s.hasAttribute('data-css')&&!s.hasAttribute('data-stx-css-group'))s.remove();
       });
 
       incoming.forEach(function(s){s.removeAttribute('data-stx-incoming')});
@@ -2543,7 +2583,9 @@ else {
       });
       // After every other stylesheet link, so the destination's complete
       // utility sheet is last in the cascade.
-      promoteGeneratedCss(docCssHrefs,docBase);
+      var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return link.getAttribute('href')});
+      promoteGeneratedCss(docGeneratedCss,docBase);
+      applyCssGroup(docCssGroup,docBase);
 
       // ── Swap content ──
       // For layout changes: swap the entire <body> to replace layout chrome (nav, footer, etc.)

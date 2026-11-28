@@ -1,8 +1,9 @@
 import { expect, it } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deferredDocumentHeader, deferredFragmentHeader } from '../../stx/src/fragment-protocol'
+import { loadServeCssGroups } from '../../stx/src/serve-css-groups'
 
 it('runs the owning route and its session checks before serving a named region', async () => {
   const root = await mkdtemp(join(tmpdir(), 'stx-request-fragments-'))
@@ -89,6 +90,78 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     const ambiguous = await fetch(pageUrl, { headers: { ...first, [deferredFragmentHeader]: 'duplicate' } })
     expect(ambiguous.status).toBe(404)
     expect(ambiguous.headers.get('cache-control')).toBe('private, no-store')
+  }
+  finally {
+    child?.kill()
+    await child?.exited
+    await rm(root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+it('reuses the built CSS group in full documents and routed fragments', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stx-request-css-'))
+  const socket = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() })
+  const port = socket.port
+  socket.stop(true)
+  const base = `http://127.0.0.1:${port}`
+  let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined
+  try {
+    const document = (title: string, local: string) => `<script server>
+      const extra = typeof __stxServeContext !== 'undefined' && __stxServeContext.extra ? 'mt-' + '[13px]' : ''
+    </script><!doctype html><html><head>
+      <title>${title}</title><meta name="stx-css-group" content="workspace" data-stx-bundle-styles>
+      <style data-css="generated">/* generated utilities */</style>${local}</head><body><main class="p-4 {{ extra }}" id="probe">${title}</main></body></html>`
+    const pages = [
+      { name: 'index', html: document('Home', '') },
+      { name: 'profile', html: document('Profile', '<style>#probe { text-align: center; }</style>') },
+    ]
+    for (const page of pages) {
+      await Bun.write(join(root, `views/${page.name}.stx`), page.html)
+    }
+    await Bun.write(join(root, 'stx.config.ts'), 'export default { serveCssGroups: "artifacts/styles.json" }')
+    await Bun.write(join(root, 'driver.ts'), `
+import { serve } from ${JSON.stringify(join(import.meta.dir, '../src/serve.ts'))}
+import * as stx from ${JSON.stringify(join(import.meta.dir, '../../stx/src/index.ts'))}
+import { generateStaticSite } from ${JSON.stringify(join(import.meta.dir, '../../stx/src/ssg.ts'))}
+const build = await generateStaticSite({ pagesDir: 'views', outputDir: 'built', sitemap: false, robots: false, cache: false, generate404: false })
+if (build.failedCount) throw new Error('Could not build static CSS fixture')
+await serve({
+  patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWarmup: false, watch: false,
+  onRequest(request) { return { extra: request.headers.get('cookie') === 'fixture=extra' } },
+})
+`)
+    child = Bun.spawn([process.execPath, 'driver.ts'], {
+      cwd: root, env: { ...process.env, NODE_ENV: 'production', APP_ENV: 'production', STX_DIR: join(root, 'state') },
+      stdout: 'pipe', stderr: 'pipe',
+    })
+    let profile: Response | undefined
+    const deadline = Date.now() + 15_000
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) throw new Error(await new Response(child.stderr).text())
+      profile = await fetch(`${base}/profile`).catch(() => undefined)
+      if (profile) break
+      await Bun.sleep(25)
+    }
+    expect(profile?.status).toBe(200)
+    const links = (html: string) => [...html.matchAll(/data-css="group" rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]!)
+    const profileHtml = await profile!.text()
+    const [shared, page] = links(profileHtml)
+    expect(links(profileHtml), [...profileHtml.matchAll(/<(?:style|link)\b[^>]*>/gi)].map(match => match[0]).join('\n')).toHaveLength(2)
+    expect(links(await (await fetch(base)).text())).toEqual([shared!])
+    const stylesheet = await fetch(base + shared)
+    expect(stylesheet.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    const plans = await loadServeCssGroups(join(root, 'artifacts/styles.json'))
+    expect(await stylesheet.text()).toBe(plans.get('workspace')?.base)
+    const navigation = await fetch(`${base}/profile`, { headers: { 'X-STX-Router': 'true' } })
+    expect(navigation.headers.get('X-STX-Fragment')).toBe('true')
+    expect(links(await navigation.text())).toEqual([shared!, page!])
+
+    const extra = await fetch(`${base}/profile`, { headers: { cookie: 'fixture=extra' } })
+    const privateHtml = await extra.text()
+    expect(links(privateHtml)).toEqual([shared!, page!])
+    expect(privateHtml).toMatch(/<style data-stx-css-group>[^<]*margin-top:\s*13px/)
+    const assets = await readdir(join(root, 'state/css-assets'))
+    expect(assets.sort()).toEqual([shared!, page!].map(href => href.split('/').at(-1)!.replace(/^css\./, '')).sort())
   }
   finally {
     child?.kill()

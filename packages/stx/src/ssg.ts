@@ -53,7 +53,8 @@ import path from 'node:path'
 import { CONVENTIONAL_ASSET_OUTPUT, CONVENTIONAL_ASSET_ROOT, resolveConventionalAssetRoot } from './asset-roots'
 import { externalizeSharedAssets } from './build-externalize'
 import { shareGeneratedCss } from './build-share-css'
-import { bundleNamedCssGroups } from './build-css-bundles'
+import { bundleNamedCssGroups, type NamedCssGroupPlan } from './build-css-bundles'
+import { writeServeCssGroups } from './serve-css-groups'
 import { finalizeStaticCsp } from './csp-build'
 import { clientBundleDependencies } from './client-script-bundler'
 import { externalizeRepeatedAssets } from './build-externalize-repeated'
@@ -196,6 +197,8 @@ export interface SSGConfig {
    * the rest (build-share-css.ts). Defaults to the project's setting, then on.
    */
   shareCss?: boolean
+  /** Override the configured production stylesheet artifact, or skip emitting it for this build. */
+  serveCssGroups?: string | false
   /** Generate 404 page */
   generate404?: boolean
   /** Additional files to copy to output */
@@ -915,24 +918,16 @@ async function renderPage(
 /**
  * Simple HTML minification.
  *
- * IMPORTANT: whitespace inside <script> blocks must NOT be collapsed to
- * single-space — JavaScript `//` single-line comments rely on newlines to
- * terminate. Collapsing `\n` into ` ` would make `//` comment out the
- * entire rest of the script, causing "Unexpected end of input" errors.
+ * Script and stylesheet text use their own grammars. Preserve CSS strings
+ * and let the stylesheet bundler minify them when it writes an asset.
  */
 function minifyHtml(html: string): string {
-  // Split HTML into script / non-script segments so we can minify them
-  // differently. Non-script HTML gets full whitespace collapsing.
-  // Script content only gets line-comment stripping (// → removed) while
-  // preserving newlines so remaining code stays syntactically valid.
   const parts: string[] = []
   let cursor = 0
 
-  // Walk through HTML, finding <script...>...</script> blocks
-  const scriptRe = /(<script[^>]*>)([\s\S]*?)(<\/script>)/gi
+  const rawText = /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2>)/gi
   let match: RegExpExecArray | null
-  while ((match = scriptRe.exec(html)) !== null) {
-    // Minify the HTML BEFORE this script block
+  while ((match = rawText.exec(html)) !== null) {
     const htmlBefore = html.slice(cursor, match.index)
     parts.push(
       htmlBefore
@@ -941,20 +936,16 @@ function minifyHtml(html: string): string {
         .replace(/>\s+</g, '><'),
     )
 
-    // For the script block: strip // comments but keep the structure
-    const openTag = match[1]
-    let scriptBody = match[2]
-    const closeTag = match[3]
-
     // JavaScript strings, templates and regex literals can contain `//`. The
     // compiler parser knows those boundaries; a line-comment regex does not.
-    scriptBody = minifyClassicScript(scriptBody).replace(/<\/script/gi, '<\\/script')
-
-    parts.push(openTag + scriptBody + closeTag)
+    const body = match[2]!.toLowerCase() === 'script'
+      ? minifyClassicScript(match[3]!).replace(/<\/script/gi, '<\\/script')
+      : match[3]!
+    parts.push(match[1]! + body + match[4]!)
     cursor = match.index + match[0].length
   }
 
-  // Minify any trailing HTML after the last script
+  // Minify any trailing HTML after the last raw-text element.
   const remaining = html.slice(cursor)
   parts.push(
     remaining
@@ -1124,6 +1115,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
 
   // Load user's stx.config.ts for proper layoutsDir, componentsDir, etc.
   const stxConfig = await loadStxConfig(process.cwd())
+  const serveCssArtifact = options.serveCssGroups ?? stxConfig.serveCssGroups
   const buildConfig = stxConfig.build || {}
 
   // The sitemap used to hardcode http://localhost and read no config at all,
@@ -1134,6 +1126,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
     console.warn(siteUrlFallbackWarning())
 
   const cfg: Required<SSGConfig> = {
+    serveCssGroups: serveCssArtifact ?? false,
     // The router config the injected script is handed, and the reason
     // `SSGConfig.router` was given a real type: `renderPage` is called with
     // this object, so its `options.router` is this key. It was never set, so
@@ -1720,8 +1713,9 @@ else {
     // user's own static HTML.
     // First, while each page's generated stylesheet is still inline: the rules
     // most pages carry go into one sheet they all link (#2230).
+    const serveGroups = serveCssArtifact ? new Map<string, NamedCssGroupPlan>() : undefined
     if (cfg.shareCss) {
-      const bundledPages = await bundleNamedCssGroups(cfg.outputDir, result.pages.map(page => page.outputPath))
+      const bundledPages = await bundleNamedCssGroups(cfg.outputDir, result.pages.map(page => page.outputPath), serveGroups)
       if (bundledPages) console.log(`Bundled the shared and page CSS for ${bundledPages} page(s)`)
       const sharedCss = shareGeneratedCss(cfg.outputDir)
       if (sharedCss.shared) {
@@ -1769,6 +1763,8 @@ else {
       await fingerprintBuiltPages(cfg.outputDir, result.pages.map(page => page.outputPath))
 
     finalizeStaticCsp(cfg.outputDir, stxConfig.csp)
+    if (serveCssArtifact && serveGroups && result.failedCount === 0)
+      await writeServeCssGroups(path.resolve(serveCssArtifact), serveGroups)
 
   }
 catch (error) {

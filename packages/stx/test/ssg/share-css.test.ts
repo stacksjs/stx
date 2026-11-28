@@ -3,7 +3,7 @@
  * (stacksjs/stx#2230), without changing which rule wins anywhere.
  */
 import { describe, expect, it } from 'bun:test'
-import { planSharedCss, propertyFamilies, sharedThreshold, splitTopLevelCss } from '../../src/build-share-css'
+import { planCssRemainder, planSharedCss, propertyFamilies, sharedThreshold, splitTopLevelCss } from '../../src/build-share-css'
 
 describe('splitTopLevelCss', () => {
   it('reads rules, at-rule blocks and statements in order, with nested braces and strings', () => {
@@ -104,5 +104,23 @@ describe('planSharedCss', () => {
         for (const rule of page) expect(applied).toContain(rule)
       })
     }
+  })
+})
+
+describe('planCssRemainder', () => {
+  const color = '.probe { color: blue; }'
+  const left = '.probe { padding-left: 6px; }'
+  const padding = '.private { padding: 2px; }'
+  const base = [color, left]
+
+  it('keeps live rules and reasserts subsequent overlapping known rules', () => {
+    expect(planCssRemainder(base, [color, padding, left])).toEqual([padding, left])
+    expect(planCssRemainder(base, [left])).toEqual([])
+  })
+
+  it('falls back when rules cannot safely follow the public base', () => {
+    expect(planCssRemainder(base, [left, color])).toBeNull()
+    expect(planCssRemainder(base, [padding])).toBeNull()
+    expect(planCssRemainder(base, [color, '/* note */ @layer reset, theme;'])).toBeNull()
   })
 })

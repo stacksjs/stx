@@ -205,6 +205,34 @@ describe('page stylesheets on a fragment navigation', () => {
     expect(all[all.length - 1]).toBe(generatedLinks[0])
   })
 
+  it('preserves the group cascade and replaces only its outgoing styles', async () => {
+    const base = '/_stx/css.aaaaaaaaaaaaaaaa.css'
+    const page = '/_stx/css.cccccccccccccccc.css'
+    const outgoing = '/_stx/css.dddddddddddddddd.css'
+    const groupLink = (href: string) => sheet(href, ' data-css="group"')
+    const privateCss = '<style data-stx-css-group>.active{margin:2px}</style>'
+    const window = installRouter(
+      SHELL.replace('</head>', `${groupLink(base)}${groupLink(outgoing)}</head>`),
+      async input => {
+        const path = new URL(String(input), 'http://localhost').pathname
+        const styles = path === '/format' ? groupLink(base) + privateCss + groupLink(page) : ''
+        return new Response(`${styles}<section>${path}</section>`, { headers: FRAGMENT_HEADERS })
+      },
+    )
+    const originalBase = linkFor(window, base)
+    await window.stxRouter.navigate('/format')
+    await waitForRouterSwap()
+    const members = () => Array.from(window.document.head.children).filter(node => node.getAttribute('data-css') === 'group' || node.hasAttribute('data-stx-css-group'))
+    expect(members().map(node => node.getAttribute('href') || node.textContent)).toEqual([base, '.active{margin:2px}', page])
+    expect(members()[0]).toBe(originalBase)
+    expect(linkFor(window, outgoing)).toBeUndefined()
+
+    await window.stxRouter.navigate('/plain')
+    await waitForRouterSwap()
+    expect(members()).toHaveLength(0)
+    expect(pageSheets(window)).toEqual(['/app.css', HOME_CSS])
+  })
+
   it('reads only stylesheet links out of the list, with the attributes that decide how one loads', async () => {
     const window = installRouter(SHELL, async () => fragment(
       `<link rel="preload" as="style" href="/preloaded.css"><link rel="icon" href="/icon.png"><meta name="csrf-token" content="wrong"><script>window.__listRan=1</script>`

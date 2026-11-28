@@ -145,6 +145,46 @@ function overlaps(a: Set<string>, b: Set<string>): boolean {
   return false
 }
 
+function keepAfterShared(
+  sheet: readonly string[],
+  isShared: (chunk: string) => boolean,
+  familiesOf: (chunk: string) => Set<string>,
+): string[] {
+  const kept: string[] = []
+  const held = new Set<string>()
+  for (const chunk of sheet) {
+    const own = familiesOf(chunk)
+    if (isShared(chunk) && !overlaps(own, held))
+      continue
+    kept.push(chunk)
+    for (const family of own) held.add(family)
+  }
+  return kept
+}
+
+/**
+ * Keep a request's additional CSS after an existing public base. The known
+ * rules must still occur in the same order. Rules that affect the ordering
+ * of entire sheets or layers cannot be added after a prebuilt base.
+ */
+export function planCssRemainder(base: readonly string[], sheet: readonly string[]): string[] | null {
+  const positions = new Map(base.map((chunk, index) => [chunk, index]))
+  let previous = -1
+  let matches = false
+  for (const chunk of sheet) {
+    const index = positions.get(chunk)
+    if (index === undefined) {
+      const rule = chunk.replace(/^(?:\s*\/\*[\s\S]*?\*\/)*\s*/, '')
+      if (/^@(?:charset|import|namespace|layer)\b/i.test(rule)) return null
+      continue
+    }
+    if (index < previous) return null
+    matches = true
+    previous = index
+  }
+  return matches ? keepAfterShared(sheet, chunk => positions.has(chunk), propertyFamilies) : null
+}
+
 /** Default sharing only moves rules every receiving page already uses. */
 export function sharedThreshold(pageCount: number): number {
   return Math.max(2, pageCount)
@@ -182,20 +222,7 @@ export function planSharedCss(sheets: readonly string[][], threshold = sharedThr
     return found
   }
 
-  const pages = sheets.map((sheet) => {
-    const kept: string[] = []
-    // Families of the rules this sheet holds so far. A shared rule that touches
-    // one of them must come after them again, here, or it would lose to them.
-    const held = new Set<string>()
-    for (const chunk of sheet) {
-      const own = familiesOf(chunk)
-      if (isShared(chunk) && !overlaps(own, held))
-        continue
-      kept.push(chunk)
-      for (const family of own) held.add(family)
-    }
-    return kept
-  })
+  const pages = sheets.map(sheet => keepAfterShared(sheet, isShared, familiesOf))
 
   return { shared, pages }
 }

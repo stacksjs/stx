@@ -705,6 +705,8 @@ export interface StxConfig {
    * the rest, cascade order preserved (stacksjs/stx#2230). On unless false.
    */
   shareCss?: boolean
+  /** Project-relative stylesheet group artifact written by SSG and read when serving production pages. */
+  serveCssGroups?: string
   /**
    * Load the signals runtime on the first island trigger instead of from the
    * head, on documents whose only reactive content is islands
@@ -1076,6 +1078,9 @@ export interface StxConfig {
 
   /** Inline generated CSS up to this UTF-8 byte limit in served documents. */
   inlineGeneratedCssBytes?: number
+
+  /** Internal: build-owned groups handle generated CSS before it becomes a served asset. */
+  _serveCssGroupNames?: ReadonlySet<string>
 
   /** Minify client scripts independently of asset emission mode. Static builds enable this. */
   minifyClient?: boolean

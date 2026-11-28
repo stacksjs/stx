@@ -1951,6 +1951,10 @@ export async function serve(options: ServeOptions): Promise<void> {
   const fragmentStore = stxConfig.serveDeferredFragments
     ? (await stxModule).createRequestFragmentStore(CSRF_COOKIE)
     : undefined
+  const serveCssGroups = production && stxConfig.serveCssGroups
+    ? await (await stxModule).loadServeCssGroups(nodePath.resolve(stxConfig.serveCssGroups))
+    : undefined
+  const serveCssGroupNames = serveCssGroups && new Set(serveCssGroups.keys())
   // Outside the state directory when the deploy says so. A release directory
   // is new on every deploy, and with the variants inside it every release
   // re-encoded every image before it could bind. Variants are named by content
@@ -3516,6 +3520,7 @@ function __stxOverlay(errs){
       autoShell: true,
       buildMode: 'serve' as const,
       inlineGeneratedCssBytes: stxConfig.inlineGeneratedCssBytes,
+      _serveCssGroupNames: serveCssGroupNames,
       ssr: stxConfig.ssr ?? defaultStxConfig.ssr ?? true,
       app: stxConfig.app || {},
       runtimeConfig: stxConfig.runtimeConfig,
@@ -3997,6 +4002,7 @@ function __stxOverlay(errs){
         autoShell: true,
         buildMode: 'serve' as const,
         inlineGeneratedCssBytes: stxConfig.inlineGeneratedCssBytes,
+        _serveCssGroupNames: serveCssGroupNames,
         ssr: stxConfig.ssr ?? defaultStxConfig.ssr ?? true,
         app: stxConfig.app || {},
         runtimeConfig: stxConfig.runtimeConfig,
@@ -5098,10 +5104,10 @@ function __stxOverlay(errs){
               // whether it exists by rendering it, then rendering it again
               // below, ran every server script on "/" twice per request and
               // threw the first page away.
-              let content: string | null | undefined
+              let rendered: string | null | undefined
               if (path === '/') {
-                content = await getRoute('/', reqCtx)
-                if (!content) {
+                rendered = await getRoute('/', reqCtx)
+                if (!rendered) {
                   // Try /home as default landing page
                   const homeContent = await getRoute('/home', reqCtx)
                   if (homeContent) {
@@ -5117,8 +5123,8 @@ function __stxOverlay(errs){
               }
 
               // Try to serve the requested page (lazy load on demand)
-              if (content === undefined)
-                content = await getRoute(path, reqCtx)
+              if (rendered === undefined)
+                rendered = await getRoute(path, reqCtx)
 
               // A page action asked for a redirect (#1847). 303 rather than 302:
               // it is the status that tells the browser to follow up with a GET,
@@ -5140,7 +5146,10 @@ function __stxOverlay(errs){
                 return redirectResponse
               }
 
-              if (content) {
+              if (rendered) {
+                const content = serveCssGroups && req.method !== 'HEAD'
+                  ? (await stxModule).reuseServeCssGroup(rendered, serveCssGroups, stxConfig.csp)
+                  : rendered
                 const responseStatus = reqCtx.responseStatus ?? 200
                 // SPA navigation: return only <main> content as fragment
                 const isSpaNav = req.headers.get(SPA_NAV_HEADER) === 'true'
@@ -5203,14 +5212,17 @@ function __stxOverlay(errs){
                   const withoutScripts = (html: string): string => html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
                   if (headMatch) {
                     const headContent = withoutScripts(headMatch[1])
-                    let styleMatch: RegExpExecArray | null
-                    const styleRe = /<style\b[^>]*>[\s\S]*?<\/style>/gi
-                    while ((styleMatch = styleRe.exec(headContent)) !== null) {
-                      if (styleMatch[0].includes('data-css')) {
+                    const styleRe = /<style\b[^>]*>[\s\S]*?<\/style>|<link\b[^>]*\bdata-css=(?:"(?:generated|group)"|'(?:generated|group)')[^>]*>/gi
+                    for (const [markup] of headContent.matchAll(styleRe)) {
+                      if (/^<link\b/i.test(markup)) {
+                        headStyles.push(markup)
+                        continue
+                      }
+                      if (markup.includes('data-css')) {
                         // Include Css utility CSS WITHOUT the Preflight reset.
                         // The initial page load already has Preflight — fragments only need
                         // new utility classes for the navigated page.
-                        const cssContent = styleMatch[0].replace(/<style[^>]*>/, '').replace(/<\/style>/, '')
+                        const cssContent = markup.replace(/<style[^>]*>/, '').replace(/<\/style>/, '')
                         // Strip everything before the first utility rule (after Preflight + CSS variables)
                         const hiddenRule = cssContent.indexOf('[hidden]')
                         if (hiddenRule !== -1) {
@@ -5222,13 +5234,7 @@ function __stxOverlay(errs){
                         }
                         continue
                       }
-                      headStyles.push(styleMatch[0])
-                    }
-
-                    const cssLinkRe = /<link\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>/gi
-                    let cssLinkMatch: RegExpExecArray | null
-                    while ((cssLinkMatch = cssLinkRe.exec(headContent)) !== null) {
-                      headStyles.push(cssLinkMatch[0])
+                      headStyles.push(markup)
                     }
                   }
 
