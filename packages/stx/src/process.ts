@@ -1065,13 +1065,14 @@ async function renderDirectives(
       // render, after the page content has been embedded. Without this guard the
       // page render injects first, the early-return in injectCss fires on
       // the outer render, and layout-only utility classes never get scanned.
+      const preservesFragmentStyles = options.emitStaticFragments && result.includes('data-stx-defer-fragment')
       if (isTopLevel && context.__stx_inject_css !== false) {
         // Component-dense pages need both duplicate scoped-style removal and
         // generated-CSS injection. Apply both edits in one forward rebuild;
         // separate calls materialised the whole document twice (#1945).
-        result = await injectCss(result, undefined, options.buildMode === 'serve', true, options.inlineGeneratedCssBytes)
+        result = await injectCss(result, undefined, options.buildMode === 'serve', !preservesFragmentStyles, options.inlineGeneratedCssBytes)
       }
-      else if (isTopLevel) {
+      else if (isTopLevel && !preservesFragmentStyles) {
         // Inner layout renders deliberately skip generated CSS, but still need
         // the same scoped-style deduplication contract.
         result = dedupeScopedStyles(result)
@@ -1080,7 +1081,7 @@ async function renderDirectives(
       // A component's styles must arrive before its markup is painted. Keep
       // their original cascade order, after the layout and generated reset.
       if (isTopLevel)
-        result = hoistDocumentStyles(result)
+        result = hoistDocumentStyles(result, options.emitStaticFragments)
 
       // Restore @@ escape placeholders to literal @ AFTER all directive processing
       result = result.replace(/\x00STX_ESCAPED_AT\x00/g, '@')

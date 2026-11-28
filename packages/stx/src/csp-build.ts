@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 
 import { join, relative } from 'node:path'
 import { generateCspHeader } from './csp'
 import { collectCspHashes, finalizeCspHashes, hashedCspDirectives } from './csp-hashes'
+import { staticFragmentPaths } from './static-fragments'
 import type { CspConfig } from './types'
 
 /** Run last: extraction, fingerprinting and HTML minification change hashes. */
@@ -20,7 +21,13 @@ export function finalizeStaticCsp(outDir: string, config?: Partial<CspConfig>): 
   // page authorizes the site's complete finite set of compiled script bytes.
   const scripts = new Set<string>()
   const styles = new Set<string>()
-  for (const html of pages.values()) {
+  const pageHtml = [...pages.values()]
+  const fragmentPaths = new Set(pageHtml.flatMap(staticFragmentPaths))
+  for (const path of fragmentPaths) {
+    const fragment: { html: string } = JSON.parse(readFileSync(join(outDir, path), 'utf8'))
+    pageHtml.push(fragment.html)
+  }
+  for (const html of pageHtml) {
     const hashes = collectCspHashes(html)
     for (const hash of hashes.scripts) scripts.add(hash)
     for (const hash of hashes.styles) styles.add(hash)

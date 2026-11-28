@@ -6,6 +6,7 @@ import { compileCspExpressionParts, emitCspGlobalAccessors } from './csp-express
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { splitByPipe } from './parser'
 import { escapeScriptBody } from './script-emit'
+import { staticFragmentRanges } from './static-fragments'
 
 const STRUCTURAL_ATTRIBUTE = /^(?:@|:|x-)(?:for|if|else-if|else)$/
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'])
@@ -114,6 +115,7 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
   // The x-data bridge and non-reactive event emitter have already lowered
   // their author strings into literal call arguments. Read those structurally,
   // rather than trying to recover JS with a regex after minification.
+  const fragments = emitIslandChunks ? staticFragmentRanges(html) : []
   for (const script of scanHtmlScriptElements(html)) {
     const attrs = Object.fromEntries(parseAttributes(script.attrs, { html: true }).map(attr => [attr.name, attr.value]))
     if (attrs.src || 'data-stx-runtime' in attrs || 'data-stx-router' in attrs) continue
@@ -125,6 +127,8 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     const owner = attrs['data-stx-owner']
     const externalIsland = emitIslandChunks && type === 'stx/island' && typeof owner === 'string'
       && attrs['data-stx-island'] === owner && eagerOwners.has(owner) && !cloneOwners.has(owner)
+      // Islands fetched with protected markup still use the inline CSP factory.
+      && !fragments.some(({ openEnd, closeStart }) => script.start >= openEnd && script.end <= closeStart)
     if (!externalIsland && (type === 'stx/island' || (typeof owner === 'string' && (!eagerOwners.has(owner) || cloneOwners.has(owner))))) {
       const key = createHash('sha256').update(text).digest('hex')
       setups.set(key, `function(){\n${text}\n}`)

@@ -115,6 +115,7 @@ way, as attributes on the host's views.
 | `searchable` | `true` | |
 | `searchPlaceholder` | `'Search'` | |
 | `storageKey` | | Remembers the last pane under `stx:settings:<key>`. |
+| `loadingPane`, `failedPane`, `retryPane` | English | Labels for loading, failure and retry on deferred panes. |
 | `presentation` | `'window'` | `window` fills a titlebar-less window and clears its buttons. `sheet` is a rounded panel inside another window. |
 | `sidebarWidth` | `226` | Pixels. |
 | `height` | viewport, or `min(640px, 90vh)` for a sheet | A CSS length. |
@@ -144,6 +145,26 @@ import { componentApi } from '@stacksjs/components/component-api'
 // From a menu item, a notification, a deep link:
 componentApi('settings').revealSetting('open-at-login')
 ```
+
+## Deferred panes in static builds
+
+Put `defer` on inactive panes that can load on first use.
+
+```html
+<SettingsPane id="appearance" title="Appearance" defer>
+  <SettingsGroup>
+    <SettingsRow setting="accent" label="Accent colour" keywords="theme" />
+  </SettingsGroup>
+</SettingsPane>
+```
+
+Keep one pane `active` so it renders at first paint. Static exports package
+the deferred pane's markup, component setup and styles in a same-origin asset.
+Search can find its row labels and keywords before the asset loads. A sidebar
+selection, search result, navigation row, or remembered pane loads the asset.
+A failed load offers a retry in the pane. Loaded panes stay mounted as you
+move between them. The development server and native AppKit host render the
+panes inline.
 
 ## Rows
 

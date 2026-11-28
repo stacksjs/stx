@@ -15,6 +15,7 @@ import path from 'node:path'
 import { extractVariables } from './variable-extractor'
 import { defaultConfig } from './config'
 import { processDirectives } from './process'
+import { emitStaticFragments } from './static-fragments'
 import type { StxOptions } from './types'
 
 export interface ViewBuildOptions {
@@ -162,6 +163,7 @@ export async function buildViews(options: ViewBuildOptions): Promise<BuildResult
     layoutsDir,
     partialsDir,
     debug,
+    emitStaticFragments: true,
   }
 
   // Determine which views to build
@@ -220,7 +222,7 @@ export async function buildViews(options: ViewBuildOptions): Promise<BuildResult
           + `written with the content they produce missing:\n  ${serverScriptFailures.join('\n  ')}`,
         )
       }
-      await Bun.write(outputPath, html)
+      await Bun.write(outputPath, await emitStaticFragments(html, outputDir))
       result.views.push(outputName)
     }
     catch (error) {

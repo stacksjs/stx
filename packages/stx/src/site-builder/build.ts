@@ -17,6 +17,7 @@ import { CONVENTIONAL_ASSET_OUTPUT, resolveConventionalAssetRoot } from '../asse
 import { externalizeSharedAssets } from '../build-externalize'
 import { finalizeStaticCsp } from '../csp-build'
 import { loadStxConfig } from '../config'
+import { emitStaticFragments } from '../static-fragments'
 import { externalizeRepeatedAssets } from '../build-externalize-repeated'
 import { fingerprintBuiltPages } from '../public-asset-fingerprints'
 import { stxPlugin } from '../bun-plugin'
@@ -108,7 +109,7 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
   const isolated = await buildIsolatingFailures(entrypoints, subset => Bun.build({
     entrypoints: subset,
     outdir: outDir,
-    plugins: [stxPlugin(componentOptions)],
+    plugins: [stxPlugin({ ...componentOptions, emitStaticFragments: true })],
     naming: { entry: '[name].[ext]' },
   }))
 
@@ -187,7 +188,7 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
       const targetFile = i18n ? localePathToFile(basePath, locale, i18n.defaultLocale) : file
       const targetPath = join(outDir, targetFile)
       mkdirSync(dirnameOf(targetPath), { recursive: true })
-      writeFileSync(targetPath, html)
+      writeFileSync(targetPath, await emitStaticFragments(html, outDir))
       renderedFiles.push(targetPath)
 
       // Default-locale: keep the original file name. Non-default: the

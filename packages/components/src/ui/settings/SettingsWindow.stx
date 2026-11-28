@@ -6,6 +6,9 @@ export const pane = $props.pane || ''
 export const searchable = $bool($props.searchable, true)
 export const searchPlaceholder = $props.searchPlaceholder || 'Search'
 export const storageKey = $props.storageKey || ''
+export const loadingPane = $props.loadingPane || 'Loading settings…'
+export const failedPane = $props.failedPane || 'Could not load this pane.'
+export const retryPane = $props.retryPane || 'Try again'
 /*
  * `window` is a window that is all Settings: it fills the viewport and leaves
  * room for the traffic lights. `sheet` is the same two columns inside a page.
@@ -169,6 +172,9 @@ onMount(() => {
       storageKey,
       storage: paneStorage,
       globalKeys: {{ globalKeys }},
+      loadingPane: {{ loadingPane }},
+      failedPane: {{ failedPane }},
+      retryPane: {{ retryPane }},
     }, callbacks)
   }
 

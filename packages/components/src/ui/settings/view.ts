@@ -9,6 +9,7 @@
  */
 import type { SettingsHistory, SettingsItemInfo, SettingsPaneInfo, SettingsRowInfo, SettingsSearchHit, SettingsTypeAhead } from './core'
 import type { SettingsTreeStorage } from './native'
+import { loadStaticFragment } from '../../utils/static-fragments'
 import { emptySettingsHistory, findSettingsPane, resolveSettingsPane, searchSettings, SETTINGS_HIGHLIGHT_MS, settingsCanGoBack, settingsCanGoForward, settingsHistoryBack, settingsHistoryCurrent, settingsHistoryForward, settingsHistoryVisit, settingsParentPane, settingsResultsAnnouncement, settingsRovingIndex, settingsSidebarPane, settingsStorageName, settingsTypeAheadAdd, settingsTypeAheadMatch } from './core'
 
 export interface SettingsWindowOptions {
@@ -27,6 +28,10 @@ export interface SettingsWindowOptions {
    * document, as in a window that is all Settings, or only inside the shell.
    */
   globalKeys?: boolean
+  /** Text shown while a deferred pane loads or after a request fails. */
+  loadingPane?: string
+  failedPane?: string
+  retryPane?: string
 }
 
 export interface SettingsPaneDetail {
@@ -59,6 +64,10 @@ export interface SettingsWindowCallbacks {
   onNavigate?: (detail: SettingsNavigateDetail) => void
 }
 
+interface SearchableRow extends SettingsRowInfo {
+  position: number
+}
+
 interface InertElement extends HTMLElement {
   __stx_inert_content?: boolean
 }
@@ -82,7 +91,9 @@ export class SettingsWindowView {
   private storageKey: string
   private readonly storage: SettingsTreeStorage | null
   private typed: SettingsTypeAhead | null = null
-  private hits: Array<{ hit: SettingsSearchHit, row: HTMLElement }> = []
+  private hits: Array<{ hit: SettingsSearchHit, row: SearchableRow }> = []
+  private queuedReveal: SearchableRow | null = null
+  private readonly fragmentDownloads = new AbortController()
   private highlighted: HTMLElement | null = null
   private highlightTimer: ReturnType<typeof setTimeout> | null = null
   private readonly disposers: Array<() => void> = []
@@ -99,7 +110,7 @@ export class SettingsWindowView {
   private readonly title: InertElement | null
   private readonly body: HTMLElement | null
 
-  constructor(private readonly root: HTMLElement, options: SettingsWindowOptions = {}, private readonly callbacks: SettingsWindowCallbacks = {}) {
+  constructor(private readonly root: HTMLElement, private readonly options: SettingsWindowOptions = {}, private readonly callbacks: SettingsWindowCallbacks = {}) {
     this.storageKey = options.storageKey || ''
     this.storage = options.storage ?? null
     if (!root.id)
@@ -159,12 +170,11 @@ export class SettingsWindowView {
   revealSetting(id: string): boolean {
     if (!id)
       return false
-    const row = this.rowElements().find(element => element.getAttribute('data-setting') === id)
-    const pane = row ? this.paneOf(row) : ''
-    if (!row || !pane)
+    const row = this.searchableRows().find(entry => entry.id === id)
+    if (!row)
       return false
-    this.open(pane)
-    this.reveal(row)
+    this.open(row.pane)
+    this.revealRow(row)
     return true
   }
 
@@ -192,6 +202,7 @@ export class SettingsWindowView {
   }
 
   destroy(): void {
+    this.fragmentDownloads.abort()
     for (const dispose of this.disposers) dispose()
     this.disposers.length = 0
     this.clearHighlight()
@@ -253,12 +264,27 @@ export class SettingsWindowView {
     }))
   }
 
-  private rowElements(): HTMLElement[] {
-    return this.all(ROW).filter(row => this.paneOf(row) !== '')
+  private rowElements(pane: HTMLElement): HTMLElement[] {
+    return this.all(ROW, pane).filter(element => element.closest(PANE) === pane)
   }
 
-  private paneOf(element: Element): string {
-    return element.closest(PANE)?.getAttribute('data-settings-pane') || ''
+  private searchableRows(): SearchableRow[] {
+    return this.paneElements().flatMap((pane) => {
+      const id = pane.getAttribute('data-settings-pane') || ''
+      if (!id)
+        return []
+      if (pane.hasAttribute('data-stx-fragment')) {
+        const entries: [string, string, string][] = JSON.parse(pane.getAttribute('data-stx-fragment-metadata') || '[]')
+        return entries.map(([setting, label, keywords], position) => ({ id: setting, label: label.trim(), keywords, pane: id, position }))
+      }
+      return this.rowElements(pane).map((row, position) => ({
+        id: row.getAttribute('data-setting') || '',
+        label: (row.getAttribute('data-label') || '').trim(),
+        keywords: row.getAttribute('data-keywords') || '',
+        pane: id,
+        position,
+      }))
+    })
   }
 
   private stored(): string {
@@ -381,6 +407,7 @@ export class SettingsWindowView {
     const changed = id !== this.current
     this.current = id
     if (changed) {
+      this.queuedReveal = null
       this.clearHighlight()
       // A different screen, not more of the one that was there.
       if (this.body)
@@ -394,6 +421,43 @@ export class SettingsWindowView {
       }
       this.store()
       this.callbacks.onPane?.({ id, title: info.title, parent: settingsParentPane(panes, id) })
+    }
+    if (target.hasAttribute('data-stx-fragment') && !target.hasChildNodes())
+      void this.loadPane(target)
+  }
+
+  private async loadPane(pane: HTMLElement): Promise<void> {
+    const status = document.createElement('p')
+    status.setAttribute('role', 'status')
+    status.textContent = this.options.loadingPane ?? 'Loading settings…'
+    // Replacing a focused Retry button must leave focus in its own pane.
+    if (pane.contains(document.activeElement)) {
+      pane.setAttribute('tabindex', '-1')
+      pane.focus({ preventScroll: true })
+    }
+    pane.replaceChildren(status)
+    pane.setAttribute('aria-busy', 'true')
+    const signal = this.fragmentDownloads.signal
+    try {
+      await loadStaticFragment(pane, signal)
+      const reveal = this.queuedReveal
+      if (reveal && this.current === reveal.pane && this.paneElement(reveal.pane) === pane) {
+        this.queuedReveal = null
+        this.revealRow(reveal)
+      }
+    }
+    catch {
+      if (signal.aborted || !pane.isConnected)
+        return
+      status.textContent = this.options.failedPane ?? 'Could not load this pane.'
+      const retry = document.createElement('button')
+      retry.type = 'button'
+      retry.textContent = this.options.retryPane ?? 'Try again'
+      retry.addEventListener('click', () => void this.loadPane(pane), { once: true })
+      pane.replaceChildren(status, retry)
+    }
+    finally {
+      pane.removeAttribute('aria-busy')
     }
   }
 
@@ -437,14 +501,8 @@ export class SettingsWindowView {
   // -------------------------------------------------------------------------
 
   private applySearch(report: boolean): void {
-    const rows = this.rowElements()
-    const index: SettingsRowInfo[] = rows.map(row => ({
-      id: row.getAttribute('data-setting') || '',
-      label: (row.getAttribute('data-label') || '').trim(),
-      keywords: row.getAttribute('data-keywords') || '',
-      pane: this.paneOf(row),
-    }))
-    const found = searchSettings(this.query, { panes: this.panes(), items: this.items(), rows: index })
+    const rows = this.searchableRows()
+    const found = searchSettings(this.query, { panes: this.panes(), items: this.items(), rows })
     const searching = found.query !== ''
 
     this.root.toggleAttribute('data-searching', searching)
@@ -507,10 +565,10 @@ export class SettingsWindowView {
 
   private chooseResult(position: number): void {
     const found = this.hits[position]
-    if (!found || !found.row.isConnected)
+    if (!found)
       return
     this.open(found.hit.pane)
-    this.reveal(found.row)
+    this.revealRow(found.row)
   }
 
   private clearSearch(): void {
@@ -522,6 +580,20 @@ export class SettingsWindowView {
   // -------------------------------------------------------------------------
   // Finding a row
   // -------------------------------------------------------------------------
+
+  private revealRow(hit: SearchableRow): void {
+    const pane = this.paneElement(hit.pane)
+    if (!pane)
+      return
+    if (pane.hasAttribute('data-stx-fragment')) {
+      this.queuedReveal = hit
+      return
+    }
+    const rows = this.rowElements(pane)
+    const row = hit.id ? rows.find(element => element.getAttribute('data-setting') === hit.id) : rows[hit.position]
+    if (row)
+      this.reveal(row)
+  }
 
   private reveal(row: HTMLElement): void {
     if (this.body) {

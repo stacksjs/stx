@@ -1081,6 +1081,9 @@ export interface StxConfig {
   /** Omit redundant CSP setup factories for islands the static build emits as chunks. */
   emitIslandChunks?: boolean
 
+  /** Preserve styles inside deferred hosts until the static build extracts their contents. */
+  emitStaticFragments?: boolean
+
   /**
    * Auto-generate document shell (<!DOCTYPE>, <html>, <head>, <body>) around output.
    * Set by serve paths to wrap page output. Not set for tests or programmatic usage.

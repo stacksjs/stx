@@ -1,4 +1,5 @@
 import { scanHtmlTags } from './html-masking'
+import { staticFragmentRanges } from './static-fragments'
 
 const protectedTags = new Set(['template', 'svg', 'noscript', 'math', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'])
 const styleBoundaryTags = new Set(['head', 'style', ...protectedTags])
@@ -15,17 +16,23 @@ const styleBoundaryTags = new Set(['head', 'style', ...protectedTags])
  * 727 KB for 72 KB of CSS (#2219). Once they all sit in the head, a later
  * identical copy changes nothing but the size of the page.
  */
-export function hoistDocumentStyles(html: string): string {
+export function hoistDocumentStyles(html: string, deferFragments = false): string {
   const tags = scanHtmlTags(html, styleBoundaryTags)
   const headClose = tags.find(tag => tag.closing && tag.name.toLowerCase() === 'head')
   if (!headClose)
     return html
 
+  const fragments = deferFragments ? staticFragmentRanges(html) : []
+  let fragmentIndex = 0
   let protectedDepth = 0
   const ranges: { start: number, end: number }[] = []
   for (let index = 0; index < tags.length; index++) {
     const tag = tags[index]
     if (tag.start < headClose.end)
+      continue
+    while (fragments[fragmentIndex]?.closeStart < tag.start)
+      fragmentIndex++
+    if (fragments[fragmentIndex]?.openEnd <= tag.start)
       continue
     const name = tag.name.toLowerCase()
     if (protectedTags.has(name)) {

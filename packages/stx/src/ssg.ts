@@ -60,6 +60,7 @@ import { fingerprintBuiltPages } from './public-asset-fingerprints'
 import { createRouter, type Route } from './router'
 import { processDirectives, injectRouterScript } from './process'
 import { extractIslandChunks, injectIslandChunkPrefetch } from './island-chunking'
+import { emitStaticFragments } from './static-fragments'
 import { loadStxConfig } from './config'
 import { generateLayoutTypes } from './layout-types'
 import { extractPageMetaFromSource } from './page-meta'
@@ -804,6 +805,7 @@ async function renderPage(
     // NODE_ENV, while retaining SSG's document and asset emission pipeline.
     minifyClient: true,
     emitIslandChunks,
+    emitStaticFragments: true,
     // Explicit overrides beat the loaded config, matching every other key here.
     ...(options.partialsDir ? { partialsDir: options.partialsDir } : {}),
     ...(options.componentsDir ? { componentsDir: options.componentsDir } : {}),
@@ -1487,6 +1489,10 @@ else {
               : path.join(cfg.outputDir, `${url}.html`)
           }
 
+          // Keep setup inside deferred page content with that content. Shared
+          // island chunks may be served before the page's session check.
+          html = await emitStaticFragments(html, cfg.outputDir)
+
           // Per-island chunking (#1746): when opted in, lift each island's
           // inline setup IIFE into a content-hashed chunk under _stx/islands/
           // and rewrite the page to reference it (fetched on the trigger). Runs
@@ -1513,11 +1519,12 @@ else {
               }
               manifestPages[url] = chunks.map(c => c.hash)
               html = chunkedHtml
-              // Optionally warm visible/idle island chunks via prefetch hints.
-              if (cfg.prefetchIslands)
-                html = injectIslandChunkPrefetch(html)
             }
           }
+
+          // Prefetch visible/idle islands in the initial document.
+          if (cfg.chunkIslands && cfg.prefetchIslands)
+            html = injectIslandChunkPrefetch(html)
 
           // Write file
           await fs.promises.mkdir(path.dirname(outputPath), { recursive: true })

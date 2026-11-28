@@ -9,7 +9,7 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
   function hydrateSubtree(container) {
     if (!container || !container.querySelectorAll) return;
     // 1. Run scoped setup scripts so their scopes register.
-    var scoped = container.querySelectorAll('script[data-stx-scoped]');
+    var scoped = container.querySelectorAll('script[data-stx-scoped]:not([type="stx/island"])');
     for (var i = 0; i < scoped.length; i++) {
       var old = scoped[i];
       if (old.__stx_ran) continue;
@@ -28,7 +28,13 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
     if (container.matches && container.matches('[data-stx-scope]')) scopeEls.push(container);
     container.querySelectorAll('[data-stx-scope]').forEach(function(el) { scopeEls.push(el); });
     scopeEls.forEach(function(el) {
-      if (el.__stx_disposers) return;
+      if (el.__stx_disposers || insideDeferredIsland(el)) return;
+      // The ordinary child walk skips scoped roots. An island has no
+      // registered scope until it wakes, but still needs its trigger armed.
+      if (el.hasAttribute('stx-hydrate') && !el.__stx_hydrated) {
+        processElement(el, resolveComponentCallerScope(el, componentScope));
+        return;
+      }
       var scopeId = el.getAttribute('data-stx-scope');
       var scopeVars = window.stx._scopes && window.stx._scopes[scopeId];
       if (!scopeVars) return;

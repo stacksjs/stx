@@ -6,8 +6,9 @@ import { SETTINGS_NATIVE } from './native-theme'
  * sidebar item carries; a pane with a `parent` is a sub-pane, reached by a
  * navigation row and not from the sidebar.
  *
- * Every pane is in the page from the start and all but one are hidden. The
- * shell shows the open one; `active` leaves this one showing before it has.
+ * The shell shows the open pane. `active` leaves it showing before the
+ * shell runs. In static web builds, `defer` moves an inactive pane's
+ * contents into an asset fetched when the pane opens.
  *
  * On a native host ($native) a pane is a scroll view of its own, so each pane
  * keeps its place when the window moves between them.
@@ -17,6 +18,7 @@ export const title = $props.title || paneId
 export const keywords = $props.keywords || ''
 export const parent = $props.parent || ''
 export const active = $bool($props.active)
+export const deferred = $bool($props.defer)
 export const role = parent ? 'region' : 'tabpanel'
 export const className = $props.className || ''
 export const T = SETTINGS_NATIVE
@@ -58,6 +60,11 @@ export const T = SETTINGS_NATIVE
     aria-label="{{ title }}"
     class="stx-settings-pane {{ className }}"
     hidden
+    @if(deferred)
+      data-stx-defer-fragment
+      data-stx-fragment-index="data-settings-row data-setting data-label data-keywords"
+      data-stx-fragment-index-boundary="data-stx-settings"
+    @endif
   >
     <slot />
   </section>

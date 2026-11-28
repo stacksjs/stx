@@ -28,6 +28,10 @@ export interface SettingsWindowProps {
   searchPlaceholder?: string
   /** Remembers the last pane under `stx:settings:<key>`: in local storage, which on a native host is the app's storage. */
   storageKey?: string
+  /** Status and action labels for deferred panes. */
+  loadingPane?: string
+  failedPane?: string
+  retryPane?: string
   /** `window` fills a titlebar-less window and clears its buttons; `sheet` is a rounded panel inside another window. Default `window`. */
   presentation?: 'window' | 'sheet'
   /** Pixels. Default 226. */
@@ -72,6 +76,8 @@ export interface SettingsPaneProps {
   parent?: string
   /** Render this pane visible before any script runs. Give it to the pane the window opens on. */
   active?: boolean
+  /** Fetch this inactive pane on first open in a static web build. */
+  defer?: boolean
   className?: string
 }
 

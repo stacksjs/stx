@@ -13,7 +13,7 @@ describe('signals hydration runtime boundary', () => {
 
   it('keeps dynamic script, scope, directive, and mount hydration together', () => {
     expect(SIGNALS_HYDRATION_RUNTIME).toContain('function hydrateSubtree(container)')
-    expect(SIGNALS_HYDRATION_RUNTIME).toContain("querySelectorAll('script[data-stx-scoped]')")
+    expect(SIGNALS_HYDRATION_RUNTIME).toContain(`querySelectorAll('script[data-stx-scoped]:not([type="stx/island"])')`)
     expect(SIGNALS_HYDRATION_RUNTIME).toContain('processElement(container)')
     expect(SIGNALS_HYDRATION_RUNTIME).toContain("window.dispatchEvent(new CustomEvent('stx:hydrated'")
   })

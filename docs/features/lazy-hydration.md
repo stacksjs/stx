@@ -201,8 +201,8 @@ for latency, and requires `chunkIslands`.
 > defers the *download* too. Still inline: the shared signals runtime, and
 > dev/SSR islands.
 >
-> ⚠️ The **inline** path (dev, SSR, or `chunkIslands: false`) executes the
-> deferred setup via `new Function(...)`, so a strict `script-src` CSP without
-> `'unsafe-eval'` blocks island hydration there — use `chunkIslands: true` for a
-> CSP-clean production build. Eager (`client="load"` / no `client`) components
-> are unaffected either way.
+> With CSP precompilation enabled, inline islands use a compiled setup factory.
+> Static builds with `chunkIslands: true` load eligible islands from same-origin
+> chunks when triggered. Cloned components and islands inside deferred
+> fragments keep their inline factories. Without CSP precompilation, inline
+> islands require `'unsafe-eval'`.
