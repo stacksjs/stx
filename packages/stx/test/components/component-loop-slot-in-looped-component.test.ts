@@ -48,7 +48,8 @@ function actionsFor(row) {
 it('binds slot content to the loop item, inside an outer loop and outside one', async () => {
   const app = await renderApp({
     'layouts/app.stx': layout(''),
-    'components/Button.stx': button,
+    'theme/macos.css': await Bun.file(new URL('../../../components/src/theme/macos.css', import.meta.url)).text(),
+    'components/button/Button.stx': button,
     'components/RowActions.stx': rowActions,
     'pages/probe.stx': page('app', pageSource),
   }, { '/probe': 'pages/probe.stx' })

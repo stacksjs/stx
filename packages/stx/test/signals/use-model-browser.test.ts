@@ -10,8 +10,9 @@ it('binds rendered default/named models, library components, and remounted insta
   const dir = createTempDir('stx-model-')
   const view = new WebView({ headless: true })
   try {
-    await Bun.write(join(dir, 'TextInput.stx'), Bun.file(resolve(import.meta.dir, '../../../components/src/ui/input/TextInput.stx')))
-    await Bun.write(join(dir, 'Switch.stx'), Bun.file(resolve(import.meta.dir, '../../../components/src/ui/switch/Switch.stx')))
+    const librarySource = resolve(import.meta.dir, '../../../components/src')
+    for (const file of ['ui/input/TextInput.stx', 'ui/switch/Switch.stx', 'theme/macos.css'])
+      await Bun.write(join(dir, file), Bun.file(join(librarySource, file)))
     await Bun.write(join(dir, 'Editor.stx'), `<script client>
 const text = useModel({ default: '' })
 const count = useModel('count', { default: 0 })

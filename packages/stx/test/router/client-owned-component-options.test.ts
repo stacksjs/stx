@@ -12,7 +12,8 @@ for (const buildMode of ['serve', 'compile']) {
     try {
       app = await renderApp({
         'layouts/default.stx': layout(''),
-        'components/Segments.stx': await Bun.file(path.join(import.meta.dir, '../../../components/src/ui/segmented-control/SegmentedControl.stx')).text(),
+        'theme/macos.css': await Bun.file(path.join(import.meta.dir, '../../../components/src/theme/macos.css')).text(),
+        'components/segmented-control/Segments.stx': await Bun.file(path.join(import.meta.dir, '../../../components/src/ui/segmented-control/SegmentedControl.stx')).text(),
         'views/settings.stx': page('default', `<script client>
 const locale = state('en')
 const unit = state('metric')

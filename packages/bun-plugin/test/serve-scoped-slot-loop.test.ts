@@ -16,7 +16,8 @@ it.each([
   let child: ReturnType<typeof Bun.spawn> | undefined
   let logs: Promise<string[]> | undefined
   try {
-    await Bun.write(path.join(dir, 'components/Button.stx'), Bun.file(path.join(import.meta.dir, '../../components/src/ui/button/Button.stx')))
+    await Bun.write(path.join(dir, 'theme/macos.css'), Bun.file(path.join(import.meta.dir, '../../components/src/theme/macos.css')))
+    await Bun.write(path.join(dir, 'components/button/Button.stx'), Bun.file(path.join(import.meta.dir, '../../components/src/ui/button/Button.stx')))
     await Bun.write(path.join(dir, 'components/Table.stx'), scopedActionsTable)
     await Bun.write(path.join(dir, 'views/control.stx'), scopedActionsCaller(false))
     await Bun.write(path.join(dir, 'views/actions.stx'), scopedActionsCaller())

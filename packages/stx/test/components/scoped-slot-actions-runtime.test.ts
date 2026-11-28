@@ -9,7 +9,8 @@ it.each(['default', 'compile'])('%s hydrates real Buttons in scoped row slots an
   const app = await renderApp({
     'layouts/app.stx': layout(''),
     'components/Table.stx': scopedActionsTable,
-    'components/Button.stx': await Bun.file(new URL('../../../components/src/ui/button/Button.stx', import.meta.url)).text(),
+    'theme/macos.css': await Bun.file(new URL('../../../components/src/theme/macos.css', import.meta.url)).text(),
+    'components/button/Button.stx': await Bun.file(new URL('../../../components/src/ui/button/Button.stx', import.meta.url)).text(),
     'pages/probe.stx': page('app', scopedActionsCaller()),
   }, { '/probe': 'pages/probe.stx' }, mode === 'compile' ? { buildMode: 'compile' } : {})
   try {

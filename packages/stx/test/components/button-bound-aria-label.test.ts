@@ -29,7 +29,8 @@ window.probe = { name, actions }
 it('names the button from a bound ariaLabel, and keeps following it', async () => {
   const app = await renderApp({
     'layouts/app.stx': layout(''),
-    'components/Button.stx': button,
+    'theme/macos.css': await Bun.file(new URL('../../../components/src/theme/macos.css', import.meta.url)).text(),
+    'components/button/Button.stx': button,
     'pages/probe.stx': page('app', source),
   }, { '/probe': 'pages/probe.stx' })
   try {
