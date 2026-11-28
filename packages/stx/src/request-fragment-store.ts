@@ -12,8 +12,14 @@ interface DocumentFragments {
   expiresAt: number
 }
 
+export interface RequestFragmentStore {
+  remember(request: Request, url: URL, fragments: ReadonlyMap<string, string>): string | undefined
+  respond(request: Request, url: URL): Response | undefined
+  clear(): void
+}
+
 /** Keep deferred content from a rendered document close to its original scope. */
-export function createRequestFragmentStore(csrfCookie: string) {
+export function createRequestFragmentStore(csrfCookie: string): RequestFragmentStore {
   const documents = new Map<string, DocumentFragments>()
   let bytes = 0
 

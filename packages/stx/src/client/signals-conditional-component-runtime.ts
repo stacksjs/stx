@@ -18,10 +18,6 @@ export const SIGNALS_CONDITIONAL_COMPONENT_RUNTIME = `  // A false :if detaches 
     root.querySelectorAll('[data-stx-scope]').forEach(function(scopeEl) { scopeEls.push(scopeEl); });
     scopeEls.forEach(function(scopeEl) {
       if (scopeEl.__stx_parent_props_bound) return;
-      // A deferred component will bind after the branch registers its scopes.
-      // Consuming props now can lose a nested caller that has yet to run.
-      var scopeId = scopeEl.getAttribute('data-stx-scope');
-      if (!window.stx._scopes || !window.stx._scopes[scopeId]) return;
       // A component inside a descendant loop cannot resolve its caller props
       // until bindFor creates the iteration scope. Binding it while the outer
       // conditional is being detached would consume expressions such as
@@ -37,6 +33,11 @@ export const SIGNALS_CONDITIONAL_COMPONENT_RUNTIME = `  // A false :if detaches 
         }
         current = current.parentElement || current.parentNode;
       }
+      // Loop expressions must be saved while the branch is still connected,
+      // even when the deferred component has no registered scope yet.
+      // Other deferred props bind after their caller's setup runs.
+      var scopeId = scopeEl.getAttribute('data-stx-scope');
+      if (!window.stx._scopes || !window.stx._scopes[scopeId]) return;
       scopeEl.__stx_parent_scope = resolveComponentCallerScope(scopeEl, callerScope);
       bindParentComponentProps(scopeEl, scopeEl.__stx_parent_scope);
     });

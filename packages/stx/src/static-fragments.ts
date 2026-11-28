@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import type { createRequestFragmentStore } from './request-fragment-store'
+import type { RequestFragmentStore } from './request-fragment-store'
 import { decodeHTMLAttribute, escapeAttribute } from 'entities'
 import { parseAttributes } from './component-processing'
 import { deferredFragmentHeader, deferredFragmentKey } from './fragment-protocol'
@@ -136,7 +136,7 @@ export async function emitStaticFragments(html: string, outputDir: string): Prom
 }
 
 /** Called after the owning route has rendered under its normal request policy. */
-export async function prepareRequestFragments(request: Request, url: URL, response: Response, store?: ReturnType<typeof createRequestFragmentStore>): Promise<Response> {
+export async function prepareRequestFragments(request: Request, url: URL, response: Response, store?: RequestFragmentStore): Promise<Response> {
   const requested = request.headers.get(deferredFragmentHeader)
   if (request.method !== 'GET' || response.status !== 200 || !response.body || response.bodyUsed
     || !response.headers.get('content-type')?.startsWith('text/html') || response.headers.has('content-encoding'))
