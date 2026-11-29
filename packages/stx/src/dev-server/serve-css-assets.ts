@@ -6,7 +6,7 @@ import { stateDir } from '../state-dir'
 // Keep the existing memory ceiling; evicted stylesheets remain on disk.
 const LIMIT = 256
 const assets = new Map<string, string>()
-const hashOf = (css: string): string => Bun.hash(css).toString(16).padStart(16, '0').slice(0, 16)
+export const cssServeAssetHash = (css: string): string => Bun.hash(css).toString(16).padStart(16, '0').slice(0, 16)
 // Like module-bundles, these URLs belong to the serving process's state dir,
 // independently of which app directory supplied the generator configuration.
 const fileFor = (hash: string): string => stateDir(process.cwd(), 'css-assets', `${hash}.css`)
@@ -19,7 +19,7 @@ function remember(file: string, css: string): void {
 
 /** Return a hash only after its bytes are durable; callers can otherwise inline. */
 export function registerCssServeAsset(css: string): string | undefined {
-  const hash = hashOf(css)
+  const hash = cssServeAssetHash(css)
   const file = fileFor(hash)
   if (assets.has(file)) {
     remember(file, css)
@@ -65,7 +65,7 @@ export function getCssServeAsset(hash: string): string | undefined {
     const css = fs.readFileSync(file, 'utf8')
     // Immutable URLs must never serve a partial or corrupted file under a
     // valid old hash. A cache hit can then fall back to a fresh render.
-    if (hashOf(css) !== hash) return undefined
+    if (cssServeAssetHash(css) !== hash) return undefined
     remember(file, css)
     return css
   }

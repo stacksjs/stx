@@ -1955,6 +1955,7 @@ export async function serve(options: ServeOptions): Promise<void> {
     ? await (await stxModule).loadServeCssGroups(nodePath.resolve(stxConfig.serveCssGroups))
     : undefined
   const serveCssGroupNames = serveCssGroups && new Set(serveCssGroups.keys())
+  const builtCssHashes = serveCssGroups && (await stxModule).serveCssGroupHashes(serveCssGroups)
   // Outside the state directory when the deploy says so. A release directory
   // is new on every deploy, and with the variants inside it every release
   // re-encoded every image before it could bind. Variants are named by content
@@ -4513,6 +4514,7 @@ function __stxOverlay(errs){
         // Compression at the boundary, so it covers all thirty-nine exits from
         // this handler rather than the one that happens to converge. Hot reload
         // streams over text/event-stream, which compressResponse never buffers.
+        let compression: { quality: number } | undefined
         return compressResponse(req, await (async () => {
           // Domain routes first, before anything else reads the path: the
           // root of a routed host is that page, for every step below —
@@ -4874,6 +4876,9 @@ function __stxOverlay(errs){
                 const content = stx.getCssServeAsset(cssAsset[1]!)
                 if (content === undefined)
                   return new Response('Css asset not found', { status: 404 })
+                // These bytes were fixed at build time. The compressed-body
+                // cache can reuse the denser representation across requests.
+                if (builtCssHashes?.has(cssAsset[1]!)) compression = { quality: 11 }
                 const headers = {
                   'Content-Type': 'text/css; charset=utf-8',
                   'Cache-Control': 'public, max-age=31536000, immutable',
@@ -5815,7 +5820,7 @@ function __stxOverlay(errs){
             _finalResp = await stx.prepareRequestFragments(req, documentUrl, _finalResp, fragmentStore)
           }
           return _finalResp
-        })())
+        })(), compression)
       },
     })
   }

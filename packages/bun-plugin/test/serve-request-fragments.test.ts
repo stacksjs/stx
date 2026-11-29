@@ -2,6 +2,7 @@ import { expect, it } from 'bun:test'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { brotliCompressSync, constants } from 'node:zlib'
 import { deferredDocumentHeader, deferredFragmentHeader } from '../../stx/src/fragment-protocol'
 import { loadServeCssGroups } from '../../stx/src/serve-css-groups'
 
@@ -154,7 +155,16 @@ await serve({
     const stylesheet = await fetch(base + shared)
     expect(stylesheet.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
     const plans = await loadServeCssGroups(join(root, 'artifacts/styles.json'))
-    expect(await stylesheet.text()).toBe(plans.get('workspace')?.base)
+    const builtCss = plans.get('workspace')!.base
+    expect(await stylesheet.text()).toBe(builtCss)
+    const encoded = await fetch(base + shared, { headers: { 'Accept-Encoding': 'br' } })
+    const compressed = brotliCompressSync(builtCss, { params: {
+      [constants.BROTLI_PARAM_QUALITY]: 11,
+      [constants.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(builtCss),
+    } })
+    expect(encoded.headers.get('Content-Encoding')).toBe('br')
+    expect(Number(encoded.headers.get('Content-Length'))).toBe(compressed.length)
+    expect(await encoded.text()).toBe(builtCss)
     const navigation = await fetch(`${base}/profile`, { headers: { 'X-STX-Router': 'true' } })
     expect(navigation.headers.get('X-STX-Fragment')).toBe('true')
     expect(links(await navigation.text())).toEqual([shared!, page!])

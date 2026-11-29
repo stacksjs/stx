@@ -4,7 +4,7 @@ import type { NamedCssGroupPlan } from './build-css-bundles'
 import type { CspConfig } from './types'
 import { namedCssGroup, readDocumentStyles, replaceDocumentStyles } from './build-css-bundles'
 import { planCssRemainder, splitTopLevelCss } from './build-share-css'
-import { getCssServeAsset, registerCssServeAsset } from './dev-server/serve-css-assets'
+import { cssServeAssetHash, getCssServeAsset, registerCssServeAsset } from './dev-server/serve-css-assets'
 import { allowsLocalStylesheets } from './serve-page-assets'
 
 function orderedSubset(values: readonly string[], full: readonly string[]): boolean {
@@ -50,6 +50,18 @@ export async function loadServeCssGroups(path: string): Promise<ReadonlyMap<stri
   if (data?.version !== 1 || !Array.isArray(data.groups) || !data.groups.every(entry))
     throw new Error(`Invalid STX stylesheet group artifact at ${path}. Rebuild the static styles before serving them.`)
   return new Map(data.groups)
+}
+
+/** Recognize generated assets eligible for stronger compression from build data. */
+export function serveCssGroupHashes(groups: ReadonlyMap<string, NamedCssGroupPlan>): ReadonlySet<string> {
+  const hashes = new Set<string>()
+  for (const { base, pages } of groups.values()) {
+    hashes.add(cssServeAssetHash(base))
+    for (const page of pages) {
+      if (page.css) hashes.add(cssServeAssetHash(page.css))
+    }
+  }
+  return hashes
 }
 
 /** The public link always identifies build bytes. Request-only rules stay inline. */
