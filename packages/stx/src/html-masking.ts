@@ -128,33 +128,33 @@ export function scanHtmlTags(html: string, names?: ReadonlySet<string>): HtmlTag
     const rawClose = RAW_TEXT_CLOSE.get(lower)
     if (!closing && (lower === 'script' || lower === 'style' || rawClose)) {
       const close = rawClose ?? (lower === 'script' ? SCRIPT_CLOSE : STYLE_CLOSE)
-      close.lastIndex = cursor
-      const found = close.exec(html)
-      if (!found) break
-      cursor = found.index
+      const closeStart = rawTextCloseStart(html, cursor, close)
+      if (closeStart === -1) break
+      cursor = closeStart
     }
   }
   return tags
 }
 
-// Sticky (`y`) open matchers anchor at `lastIndex` without slicing; global (`g`)
-// close matchers scan forward from `lastIndex`. This keeps maskAtElementPosition
-// O(n) overall instead of O(n²) (no per-`<` substring copy).
+// Skip the raw-text prefix with native string search before invoking the
+// tag-specific pattern. A script can be hundreds of KB before its first "</".
 const SCRIPT_OPEN = /<script\b[^>]*>/iy
 const SCRIPT_CLOSE = /<\/script\s*>/ig
 const STYLE_OPEN = /<style\b[^>]*>/iy
 const STYLE_CLOSE = /<\/style\s*>/ig
 
+function rawTextCloseStart(html: string, from: number, close: RegExp): number {
+  const prefix = html.indexOf('</', from)
+  if (prefix === -1) return -1
+  close.lastIndex = prefix
+  return close.exec(html)?.index ?? -1
+}
+
 function matchElement(html: string, i: number, open: RegExp, close: RegExp): number {
   open.lastIndex = i
-  const om = open.exec(html)
-  if (!om || om.index !== i)
+  if (!open.test(html) || rawTextCloseStart(html, open.lastIndex, close) === -1)
     return -1
-  close.lastIndex = open.lastIndex
-  const cm = close.exec(html)
-  if (!cm)
-    return -1
-  return cm.index + cm[0].length
+  return close.lastIndex
 }
 
 /** Matches a real `<script…>…</script>` element (through the first `</script>`). */
@@ -200,9 +200,7 @@ function matchOpaqueRegion(html: string, i: number): number {
   const close = second === 0x63 ? SCRIPT_CLOSE : STYLE_CLOSE
   open.lastIndex = i
   if (!open.test(html)) return -1
-  close.lastIndex = open.lastIndex
-  const found = close.exec(html)
-  return found ? close.lastIndex : html.length
+  return rawTextCloseStart(html, open.lastIndex, close) === -1 ? html.length : close.lastIndex
 }
 
 /**

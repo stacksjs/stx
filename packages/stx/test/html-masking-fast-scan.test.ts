@@ -31,6 +31,17 @@ describe('element-position mask scan', () => {
 })
 
 describe('selective HTML tag scans', () => {
+  it('uses the first raw-text close with mixed case and whitespace', () => {
+    const script = 'const tag = "</script-other><mark>"'
+    const html = '<script>' + script + '</ScRiPt \n><mark></script>'
+      + '<style>/* </style-other><mark> */</StYlE\t>'
+      + '<textarea></textarea-other><p></TEXTAREA >'
+
+    expect(markTokens(html)).toEqual(['<mark>'])
+    expect(scanHtmlScriptElements(html).map(token => html.slice(token.bodyStart, token.bodyEnd))).toEqual([script])
+    expect(scanHtmlTags(html).filter(tag => tag.name === 'p')).toEqual([])
+  })
+
   it('retains script boundaries while skipping raw text and quoted lookalikes', () => {
     const html = '<title><script>Title text</script></title>'
       + '<textarea><script>Editor text</script></textarea>'
