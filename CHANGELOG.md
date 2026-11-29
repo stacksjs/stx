@@ -1,5 +1,27 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.962...v0.2.963)
+
+## 🐛 Bug Fixes
+
+- **serve**: isolate the locale of concurrent renders ([b048bea](https://github.com/stacksjs/stx/commit/b048bea)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: skip scripts without public prop declarations ([04e2efa](https://github.com/stacksjs/stx/commit/04e2efa)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: avoid repeated composable lexical scans during SSR ([5624747](https://github.com/stacksjs/stx/commit/5624747)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: reuse unchanged sidebar space panels ([7f7e9e8](https://github.com/stacksjs/stx/commit/7f7e9e8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: cache cloak positions without retaining rendered pages ([132de02](https://github.com/stacksjs/stx/commit/132de02)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.963 ([0cd1b92](https://github.com/stacksjs/stx/commit/0cd1b92)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.961...HEAD)
 
 ## ✨ Features
