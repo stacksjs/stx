@@ -51,11 +51,11 @@ describe('Component scoping', () => {
     it('should capture template ref ownership when useRef is created', () => {
       const runtime = generateSignalsRuntimeDev()
 
-      // The owner is read once, when useRef runs, and so is its ref map: a
-      // later read goes to that map, never to whichever component
-      // `componentScope` points at by then (stacksjs/stacks#2793).
-      expect(runtime).toContain('var ownerScope = currentLifecycleScope() || componentScope')
-      expect(runtime).toContain('var ownerRefs = ownerScope.$refs || (ownerScope.$refs = {})')
+      // Setup captures the component's map, the active host's map, or the
+      // current page map. Later reads keep using that captured map.
+      expect(runtime).toContain('var ownerScope = currentLifecycleScope()')
+      expect(runtime).toContain('ownerScope.$refs || (ownerScope.$refs = {})')
+      expect(runtime).toContain('activeHostSetupRefs || (componentScope.$refs || (componentScope.$refs = {}))')
       expect(runtime).toContain('return ownerRefs[name] || null')
     })
   })
