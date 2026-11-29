@@ -15,6 +15,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { CONVENTIONAL_ASSET_OUTPUT, resolveConventionalAssetRoot } from '../asset-roots'
 import { externalizeSharedAssets } from '../build-externalize'
+import { externalizeStaticFragmentScripts } from '../build-externalize-fragments'
 import { finalizeStaticCsp } from '../csp-build'
 import { loadStxConfig } from '../config'
 import { emitStaticFragments } from '../static-fragments'
@@ -223,6 +224,9 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
       + `(${(repeated.bytesInlined / 1024).toFixed(1)}KB removed from HTML)`,
     )
   }
+
+  if (stxConfig.deferScripts)
+    externalizeStaticFragmentScripts(outDir, renderedFiles)
 
   // Public assets — copied last so they overwrite any same-named files
   if (existsSync(publicDir))

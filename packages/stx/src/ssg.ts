@@ -52,6 +52,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CONVENTIONAL_ASSET_OUTPUT, CONVENTIONAL_ASSET_ROOT, resolveConventionalAssetRoot } from './asset-roots'
 import { externalizeSharedAssets } from './build-externalize'
+import { externalizeStaticFragmentScripts } from './build-externalize-fragments'
 import { shareGeneratedCss } from './build-share-css'
 import { bundleNamedCssGroups, type NamedCssGroupPlan } from './build-css-bundles'
 import { writeServeCssGroups } from './serve-css-groups'
@@ -1741,6 +1742,9 @@ else {
         + `(${(repeated.bytesInlined / 1024).toFixed(1)}KB removed from HTML)`,
       )
     }
+
+    if (cfg.deferScripts)
+      externalizeStaticFragmentScripts(cfg.outputDir, result.pages.map(page => page.outputPath))
 
     // Copy public directory
     if (cfg.publicDir && fs.existsSync(cfg.publicDir)) {

@@ -92,7 +92,7 @@ ${calls}
  * scripts, async scripts and explicit pre-paint scripts are left intact. Authored
  * scripts that must execute during parsing opt out with `stx-inline`.
  */
-export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlResult {
+export function deferScripts(html: string, basePath = '/_stx', { scopedOnly = false, sharedScripts }: { scopedOnly?: boolean, sharedScripts?: ReadonlySet<string> } = {}): ExternalizeHtmlResult {
   // A shared page factory is loaded before its inline, request-specific
   // setup. Keep that execution order and keep the initial values in HTML.
   if (html.includes('data-stx-page-factory') && scanHtmlTags(html).some(tag =>
@@ -114,11 +114,12 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
   if (depth > 0) templates.push([start, html.length])
   const isInTemplate = (index: number) => templates.some(([start, end]) => index >= start && index < end)
   const scripts = scanHtmlScriptElements(html)
-  const grouped = groupFactoryCalls(html, scripts, isInTemplate)
+  const grouped = scopedOnly ? undefined : groupFactoryCalls(html, scripts, isInTemplate)
   let bytesInlined = 0
-  function externalize(attrs: string, body: string): string {
+  function externalize(attrs: string, body: string): string | undefined {
     const digest = createHash('sha256').update(body).digest()
     const filename = `modules.${digest.toString('hex').slice(0, 16)}.js`
+    if (sharedScripts && !sharedScripts.has(filename)) return undefined
     if (!seen.has(filename)) {
       seen.add(filename)
       assets.push({ filename, contents: body, contentType: 'text/javascript; charset=utf-8' })
@@ -126,10 +127,11 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
     return `<script${attrs} defer src="${basePath}/${filename}" data-stx-externalized integrity="sha256-${digest.toString('base64')}"></script>`
   }
   function rewriteScript(whole: string, attrs: string, body: string, index: number): string {
-    const group = grouped.get(index)
+    if (scopedOnly && !/(?:^|\s)data-stx-scoped(?:\s|=|$)/i.test(attrs)) return whole
+    const group = grouped?.get(index)
     if (group !== undefined) {
       bytesInlined += body.length
-      return group ? externalize(group.attributes, group.source) : ''
+      return group ? externalize(group.attributes, group.source) ?? whole : ''
     }
     if (/(?:^|\s)(?:async|defer|stx-inline)(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard)\b/i.test(attrs)) return whole
     const type = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
@@ -150,8 +152,10 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
     if (isInTemplate(index)) return whole
     if (hasSource) return `<script${attrs} defer>${body}</script>`
     if (!body.trim() || hasIntegrity) return whole
+    const asset = externalize(attrs, body)
+    if (!asset) return whole
     bytesInlined += body.length
-    return externalize(attrs, body)
+    return asset
   }
   let cursor = 0
   const output: string[] = []
@@ -164,4 +168,9 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
   }
   output.push(html.slice(cursor))
   return { html: output.join(''), assets, bytesInlined }
+}
+
+/** Fragment hydration executes scoped scripts, so leave other script tags as they are. */
+export function deferFragmentScripts(html: string, basePath: string, sharedScripts?: ReadonlySet<string>): ExternalizeHtmlResult {
+  return deferScripts(html, basePath, { scopedOnly: true, sharedScripts })
 }

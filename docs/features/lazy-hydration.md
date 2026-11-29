@@ -212,6 +212,8 @@ for latency, and requires `chunkIslands`.
 
 Mark a container with `data-stx-defer-fragment` to extract its rendered children during a static build. Keep the control that opens the fragment outside the marked container. The build preserves the container and gives it a `data-stx-fragment` URL. Request-rendered HTML keeps its children in place.
 
+With `deferScripts: true`, static fragments reference content-addressed files for their scoped scripts. The loader runs those scripts in order, and the static CSP manifest authorizes their integrity hashes. The files live beside the fragment JSON under `/_stx-fragments/`. If an app restricts access to its fragments, apply the same policy to that directory’s scripts.
+
 ```ts
 import { loadStaticFragment } from '@stacksjs/stx/static-fragment-client'
 

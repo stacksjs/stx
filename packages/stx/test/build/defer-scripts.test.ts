@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { deferScripts } from '../../src/build-defer-scripts'
+import { deferFragmentScripts, deferScripts } from '../../src/build-defer-scripts'
 
 test('template mentions in runtime strings and comments do not hide later setup', () => {
   const result = deferScripts('<script>// A <template :if> is inert\nwindow.runtimeReady=true;</script><!-- <template> --><script>window.setupReady=true;</script>')
@@ -61,6 +61,14 @@ test('shares one integrity-protected asset for eager component factory calls acr
     querySelector: (selector: string) => selector.includes('first') ? rootFirst : rootSecond,
   })
   expect(mounted).toEqual([['stx_button_second', ['Second']]])
+})
+
+test('defers only the scripts that fragment hydration runs', () => {
+  const inline = '<script>authorSetup()</script><script data-stx-scoped stx-inline>paint()</script>'
+  const result = deferFragmentScripts(`${inline}<script data-stx-scoped>fragmentSetup()</script>`, '/_stx-fragments')
+  expect(result.html.startsWith(inline)).toBe(true)
+  expect(result.html).toContain('data-stx-scoped defer src="/_stx-fragments/modules.')
+  expect(result.assets.map(asset => asset.contents)).toEqual(['fragmentSetup()'])
 })
 
 test('keeps a precompiled clone setup as an inert descriptor beside the component', () => {

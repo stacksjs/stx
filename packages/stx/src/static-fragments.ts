@@ -11,7 +11,7 @@ const marker = 'data-stx-defer-fragment'
 
 // Desktop agents may serve framework assets before authenticating the window.
 // These fragments carry page content and belong outside that asset namespace.
-const staticFragmentDirectory = '_stx-fragments'
+export const staticFragmentDirectory = '_stx-fragments'
 
 interface FragmentRange {
   openStart: number

@@ -33,7 +33,7 @@ export function collectCspHashes(html: string): { scripts: string[], styles: str
     // Both static extraction passes identify their own content-addressed scripts.
     // External scripts written by the author keep the caller's source policy.
     if ('data-stx-externalized' in attrs && typeof attrs.src === 'string'
-      && /^\/_stx\/(?:runtime|router|modules)\.[a-f0-9]{1,16}\.js$/.test(attrs.src)
+      && /^(?:\/_stx\/(?:runtime|router|modules)\.[a-f0-9]{1,16}|\/_stx-fragments\/modules\.[a-f0-9]{16})\.js$/.test(attrs.src)
       && typeof attrs.integrity === 'string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(attrs.integrity))
       scripts.add(`'${attrs.integrity}'`)
   }

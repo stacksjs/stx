@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openBrowserPage } from '../../../components/test/support/browser-page'
@@ -142,6 +143,131 @@ it.each(['static', 'served'] as const)('defers markup, styles, and reactive setu
     }
     finally {
       page.close()
+    }
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 90_000)
+
+it('shares deferred fragment scripts across SPA routes under hash-only CSP', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'stx-fragment-assets-'))
+  const src = resolve(import.meta.dir, '../../src')
+  try {
+    for (const directory of ['pages', 'components', 'layouts', 'partials']) mkdirSync(join(root, directory))
+    writeFileSync(join(root, 'stx.config.ts'), `export default {
+      deferScripts: true,
+      csp: { enabled: true, precompile: true, useHashes: true, addMetaTag: true,
+        directives: { 'default-src': ["'self'"], 'script-src': ["'none'"], 'style-src': ["'self'", "'report-sample'"] } }
+    }`)
+    writeFileSync(join(root, 'components/FragmentProbe.stx'), `
+      <script server>export const initial = $num($props.initial)</script>
+      <script client>
+        const count = state({{ initial }})
+        onMount(() => window.fragmentOrder.push('mount:' + count()))
+      </script>
+      <button id="count" @click="count.update(value => value + 1)" :text="count"></button>
+    `)
+    const shared = "window.fragmentOrder.push('shared fragment script');"
+    const source = (initial: number, other: string) => `<!doctype html><html><head><title>Fragments</title></head><body>
+      <script client>
+        import { loadStaticFragment } from ${JSON.stringify(join(src, 'static-fragment-client.ts'))}
+        const ready = state(true)
+        window.fragmentOrder ??= []
+        if (!window.fragmentErrors) {
+          window.fragmentErrors = []
+          window.fragmentViolations = []
+          window.addEventListener('securitypolicyviolation', event => window.fragmentViolations.push(event.violatedDirective))
+          window.addEventListener('error', event => window.fragmentErrors.push(event.message))
+          window.addEventListener('unhandledrejection', event => window.fragmentErrors.push(String(event.reason)))
+        }
+        async function showFragment() { await loadStaticFragment(document.getElementById('later')) }
+      </script>
+      <main data-stx-content>
+        <button id="show" disabled :disabled="!ready()" @click="showFragment()">Open</button>
+        <a id="next" href="${other}" data-stx-link>Change page</a>
+        <section id="later" data-stx-defer-fragment>
+          <script data-stx-scoped data-stx-run="always">${shared}</script>
+          <FragmentProbe initial="${initial}" />
+        </section>
+      </main>
+    </body></html>`
+    writeFileSync(join(root, 'pages/index.stx'), source(1, '/two'))
+    writeFileSync(join(root, 'pages/two.stx'), source(10, '/'))
+    writeFileSync(join(root, 'build.ts'), `import { generateStaticSite } from ${JSON.stringify(join(src, 'ssg.ts'))}
+      import { buildStaticSite } from ${JSON.stringify(join(src, 'site-builder/build.ts'))}
+      const ssg = await generateStaticSite({ pagesDir: 'pages', componentsDir: 'components', outputDir: 'dist', cache: false, sitemap: false, robots: false })
+      if (ssg.failedCount) process.exit(1)
+      await buildStaticSite({ name: 'Fragments', url: 'https://example.com', pagesDir: 'pages', outDir: 'site', spa: true })
+    `)
+    const build = Bun.spawnSync([process.execPath, 'run', 'build.ts'], { cwd: root })
+    expect({ exit: build.exitCode, err: build.stderr.toString() }).toEqual({ exit: 0, err: '' })
+    for (const output of ['dist', 'site']) {
+      const dir = join(root, output)
+      const html = readFileSync(join(dir, 'index.html'), 'utf8')
+      const manifest = JSON.parse(readFileSync(join(dir, '_stx/csp-manifest.json'), 'utf8'))
+      const fragmentScript = (name: string): { asset: string, assets: string[] } => {
+        const document = readFileSync(join(dir, name), 'utf8')
+        const fragment = document.match(/data-stx-fragment="([^"]+)"/)?.[1]
+        expect(fragment).toBeDefined()
+        const { html } = JSON.parse(readFileSync(join(dir, fragment!), 'utf8'))
+        expect(fragment).toBe(`/_stx-fragments/${createHash('sha256').update(html).digest('hex')}.json`)
+        expect(html).not.toContain('shared fragment script')
+        expect(html).toMatch(/<script[^>]*data-stx-owner="stx_fragment_probe_[^"]+"[^>]*>\(function/)
+        const assets = [...html.matchAll(/<script[^>]*src="(\/_stx-fragments\/modules\.[0-9a-f]+\.js)"[^>]*>/g)].map(match => match[1]!)
+        const asset = assets.find(url => readFileSync(join(dir, url), 'utf8').includes('shared fragment script'))
+        if (!asset) {
+          const scripts = assets.map(url => readFileSync(join(dir, url), 'utf8'))
+          throw new Error(`Missing shared fragment script in ${name} (${scripts.map(script => script.length)} bytes). Owner document has source: ${document.includes('shared fragment script')}`)
+        }
+        return { asset, assets }
+      }
+      const { asset, assets } = fragmentScript('index.html')
+      expect(fragmentScript('two.html')).toEqual({ asset, assets })
+      const files = readdirSync(join(dir, '_stx-fragments'))
+      expect(files.filter(file => file.endsWith('.json'))).toHaveLength(2)
+      expect(files.filter(file => file.endsWith('.js')).sort()).toEqual(assets.map(url => url.split('/').at(-1)!).sort())
+      const policy = manifest.header.split(';').find((part: string) => part.trimStart().startsWith('script-src '))
+      expect(policy).toContain("'sha256-")
+      expect(policy).not.toContain("'self'")
+      let sharedRequests = 0
+      const page = await openBrowserPage({
+        name: 'shared-fragment-' + output,
+        body: '',
+        transformHtml: () => html,
+        headers: () => ({ 'Content-Security-Policy': manifest.header }),
+        ready: 'window.fragmentOrder && document.querySelector("#show:not([disabled])")',
+        route(request) {
+          const url = new URL(request.url).pathname
+          if (url === '/') return undefined
+          if (url === asset) sharedRequests++
+          const file = join(dir, url === '/two' ? 'two.html' : url)
+          if (!existsSync(file)) return new Response(null, { status: 404 })
+          return new Response(Bun.file(file), { headers: { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': manifest.header } })
+        },
+      })
+      try {
+        expect(sharedRequests).toBe(0)
+        await page.run('window.fragmentDocumentReceipt = true; document.querySelector("#show").click()')
+        expect(await page.until('document.querySelector("#count")?.textContent === "1"')).toBe(true)
+        await page.run('document.querySelector("#count").click()')
+        expect(await page.json('return document.querySelector("#count").textContent')).toBe('2')
+        await page.run('document.querySelector("#next").click()')
+        expect(await page.until('location.pathname === "/two" && window.fragmentDocumentReceipt && document.querySelector("#later[data-stx-fragment]") && document.querySelector("#show:not([disabled])")')).toBe(true)
+        await page.run('document.querySelector("#show").click()')
+        const hydrated = await page.until('document.querySelector("#count")?.textContent === "10"')
+        if (!hydrated) {
+          const state = await page.json('return { count: document.querySelector("#count")?.textContent, path: document.querySelector("#later")?.getAttribute("data-stx-fragment"), order: window.fragmentOrder, errors: window.fragmentErrors, violations: window.fragmentViolations }')
+          throw new Error(`The second fragment did not hydrate: ${JSON.stringify(state)}`)
+        }
+        expect(await page.json('return window.fragmentOrder')).toEqual(['shared fragment script', 'mount:1', 'shared fragment script', 'mount:10'])
+        expect(sharedRequests).toBe(1)
+        expect(await page.json('return window.fragmentErrors')).toEqual([])
+        expect(await page.json('return window.fragmentViolations.filter(directive => directive.startsWith("script-src"))')).toEqual([])
+      }
+      finally {
+        page.close()
+      }
     }
   }
   finally {
