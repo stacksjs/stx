@@ -22,6 +22,30 @@ await activity.update({
 await activity.update(null) // ends this exact activity
 ```
 
+To leave a last word on the Lock Screen, end on a final state and say how long
+it stays:
+
+```ts
+await activity.end({
+  status: 'Order delivered at 12:27 PM',
+  detail: 'Tap to rate Lupes Burritos',
+  rating: { max: 5 },
+  actions: null,
+  dismissAfterSeconds: 30 * 60,
+})
+```
+
+Without `dismissAfterSeconds` the activity leaves at once. The final state is
+for that one ending: starting the activity again discards it.
+
+A staged activity (an order, a delivery, a booking) sets `steps` and `step`
+and shows `status` over `detail` with a segmented bar, `trailingText` in the
+compact island and up to two `actions`, each a link into the app. `detailAccent`
+leads the detail line in a tone of its own, and `rating` swaps the bar for
+stars. With `remoteUpdates: true` the host asks for a push token, read with the
+bridge's `pushToken(id)`, so a server can keep the activity current while the
+app is suspended.
+
 The controller serializes native work, coalesces pending updates, and ends a
 late start if the session stopped meanwhile. Replacing its application
 `activityId` ends the previous activity first. Identical states do not trigger

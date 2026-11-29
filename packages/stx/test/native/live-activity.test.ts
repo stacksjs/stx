@@ -9,7 +9,7 @@ function fake() {
     list: async () => [],
     start: async options => { calls.push(['start', options]); return { id: options.activityId + '-native' } },
     update: async (id, state) => { calls.push(['update', id, state]) },
-    end: async id => { calls.push(['end', id]) },
+    end: async (id, state) => { calls.push(state ? ['end', id, state] : ['end', id]) },
   }
   return { calls, bridge }
 }
@@ -83,5 +83,24 @@ describe('declarative native Live Activity', () => {
     bridge.start = async () => { throw new Error('Denied') }
     await createLiveActivity(bridge, error => errors.push(error)).update(first)
     expect(errors).toHaveLength(1)
+  })
+
+  it('ends on a final state that lingers, and forgets it when the activity starts again', async () => {
+    const { bridge, calls } = fake()
+    const live = createLiveActivity(bridge)
+    const staged: NativeLiveActivityOptions = { ...first, steps: 5, step: 4, trailingText: '3 min', actions: [{ label: 'Call', deepLink: 'app://call' }] }
+    await live.update(staged)
+    await live.end({ status: 'Delivered at 12:27 PM', rating: { max: 5 }, actions: null, dismissAfterSeconds: 1800 })
+    expect(calls[1]).toEqual(['end', 'session-1-native', { status: 'Delivered at 12:27 PM', rating: { max: 5 }, actions: null, dismissAfterSeconds: 1800 }])
+
+    // Nothing owned any more: a second ending has nothing to end.
+    await live.end({ status: 'Again' })
+    expect(calls).toHaveLength(2)
+
+    // A final state set while nothing runs must not leak into a later replacement.
+    await live.update(staged)
+    await live.update({ ...staged, activityId: 'session-2' })
+    expect(calls.slice(-3).map(call => call.slice(0, 2))).toEqual([['start', staged], ['end', 'session-1-native'], ['start', { ...staged, activityId: 'session-2' }]])
+    expect(calls.at(-2)).toHaveLength(2)
   })
 })
