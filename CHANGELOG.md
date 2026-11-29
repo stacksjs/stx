@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.967...v0.2.968)
+
+## ✨ Features
+
+- **stx**: end a Live Activity on a final state that lingers, and type staged activities ([8a9af59](https://github.com/stacksjs/stx/commit/8a9af59)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: defer missing-identifier retry allocations ([917b790](https://github.com/stacksjs/stx/commit/917b790)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.968 ([2a0019c](https://github.com/stacksjs/stx/commit/2a0019c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.966...v0.2.967)
 
 ## 🔧 Chores
