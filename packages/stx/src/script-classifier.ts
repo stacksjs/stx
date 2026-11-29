@@ -22,6 +22,10 @@ export interface ScriptClassification {
   attrs: string
 }
 
+interface LocatedScriptClassification extends ScriptClassification {
+  start: number
+}
+
 /**
  * Regex for detecting STX signals API usage in script content.
  * Matches: state(), derived(), effect(), batch(), ref(), reactive(),
@@ -93,13 +97,13 @@ const SCRIPT_PARTS = /^<script\b([^>]*)>([\s\S]*)<\/script\s*>$/i
  * Returns arrays of scripts grouped by type.
  */
 export function classifyAllScripts(content: string): {
-  signals: ScriptClassification[]
-  client: ScriptClassification[]
-  server: ScriptClassification[]
+  signals: LocatedScriptClassification[]
+  client: LocatedScriptClassification[]
+  server: LocatedScriptClassification[]
 } {
-  const signals: ScriptClassification[] = []
-  const client: ScriptClassification[] = []
-  const server: ScriptClassification[] = []
+  const signals: LocatedScriptClassification[] = []
+  const client: LocatedScriptClassification[] = []
+  const server: LocatedScriptClassification[] = []
 
   let i = 0
   while (i < content.length) {
@@ -119,7 +123,7 @@ export function classifyAllScripts(content: string): {
       const fullTag = content.slice(lt, scriptEnd)
       const parts = SCRIPT_PARTS.exec(fullTag)
       if (parts) {
-        const classification = classifyScript(parts[1], parts[2], fullTag)
+        const classification = { ...classifyScript(parts[1], parts[2], fullTag), start: lt }
 
         switch (classification.type) {
           case 'signals':

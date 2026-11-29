@@ -188,6 +188,7 @@ it('shares deferred fragment scripts across SPA routes under hash-only CSP', asy
         <a id="next" href="${other}" data-stx-link>Change page</a>
         <section id="later" data-stx-defer-fragment>
           <script data-stx-scoped data-stx-run="always">${shared}</script>
+          <script client>window.fragmentOrder.push('page:${initial}');</script>
           <FragmentProbe initial="${initial}" />
         </section>
       </main>
@@ -248,19 +249,21 @@ it('shares deferred fragment scripts across SPA routes under hash-only CSP', asy
       })
       try {
         expect(sharedRequests).toBe(0)
+        expect(await page.json('return window.fragmentOrder')).toEqual([])
         await page.run('window.fragmentDocumentReceipt = true; document.querySelector("#show").click()')
         expect(await page.until('document.querySelector("#count")?.textContent === "1"')).toBe(true)
         await page.run('document.querySelector("#count").click()')
         expect(await page.json('return document.querySelector("#count").textContent')).toBe('2')
         await page.run('document.querySelector("#next").click()')
         expect(await page.until('location.pathname === "/two" && window.fragmentDocumentReceipt && document.querySelector("#later[data-stx-fragment]") && document.querySelector("#show:not([disabled])")')).toBe(true)
+        expect(await page.json('return window.fragmentOrder')).toEqual(['shared fragment script', 'page:1', 'mount:1'])
         await page.run('document.querySelector("#show").click()')
         const hydrated = await page.until('document.querySelector("#count")?.textContent === "10"')
         if (!hydrated) {
           const state = await page.json('return { count: document.querySelector("#count")?.textContent, path: document.querySelector("#later")?.getAttribute("data-stx-fragment"), order: window.fragmentOrder, errors: window.fragmentErrors, violations: window.fragmentViolations }')
           throw new Error(`The second fragment did not hydrate: ${JSON.stringify(state)}`)
         }
-        expect(await page.json('return window.fragmentOrder')).toEqual(['shared fragment script', 'mount:1', 'shared fragment script', 'mount:10'])
+        expect(await page.json('return window.fragmentOrder')).toEqual(['shared fragment script', 'page:1', 'mount:1', 'shared fragment script', 'page:10', 'mount:10'])
         expect(sharedRequests).toBe(1)
         expect(await page.json('return window.fragmentErrors')).toEqual([])
         expect(await page.json('return window.fragmentViolations.filter(directive => directive.startsWith("script-src"))')).toEqual([])

@@ -3,6 +3,7 @@ import type { BunPlugin } from 'bun'
 import type { StxOptions } from './types'
 import fs from 'node:fs'
 import path from 'node:path'
+import { staticFragmentRanges } from './static-fragments'
 
 interface PluginRuntime {
   readMarkdownFile: typeof import('./assets').readMarkdownFile
@@ -297,7 +298,14 @@ export { content as default };
           // comments, so a comment that merely mentions a script tag no longer
           // produces a bogus span that the removal pass below would delete.
           const classified = classifyAllScripts(content)
-          const clientScripts: string[] = classified.client.map(s => s.fullTag)
+          const fragments = options.emitStaticFragments ? staticFragmentRanges(sfcTemplate?.content ?? content) : []
+          const templateStart = sfcTemplate?.openEnd ?? 0
+          // The normal directive pass compiles these scripts in place. Leave
+          // their only copy in the markup that the static fragment will own.
+          const clientScripts = classified.client.filter(({ start }) => {
+            const position = start - templateStart
+            return !fragments.some(({ openEnd, closeStart }) => position >= openEnd && position < closeStart)
+          }).map(script => script.fullTag)
           const serverScripts: string[] = classified.server.map(s => s.content)
           // signals scripts are intentionally left in `templateContent` for
           // processSignals — the removal loops below skip them
