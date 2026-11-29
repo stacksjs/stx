@@ -38,6 +38,21 @@ export const SIGNALS_SPA_LOAD_CONTROL_RUNTIME = `  // Re-initialize components a
   // scripts run. Null means no boundary was marked since the last stx:load (a
   // re-fire, an older router), and then the queue is drained as before.
   var departingDestroys = null;
+  //
+  // A load still waiting out its debounce at that boundary belongs to the
+  // page being left, and its markup is about to go. Left pending it ran
+  // against the INCOMING page's markup before that page's setup had arrived,
+  // fell back to the setup the page names (still on window from an earlier
+  // visit), and bound the new markup to that visit's state; the real load
+  // then made fresh state and found every element already bound. So it is
+  // dropped here, with the mounts queued for elements that are leaving. The
+  // destroy callbacks its scripts registered are departing like any other.
   function beginSwap() {
+    if (_stxLoadTimer) {
+      clearTimeout(_stxLoadTimer);
+      _stxLoadTimer = null;
+      mountQueue = [];
+      mountCallbacks.length = 0;
+    }
     departingDestroys = (departingDestroys || []).concat(destroyCallbacks.splice(0));
   }`
