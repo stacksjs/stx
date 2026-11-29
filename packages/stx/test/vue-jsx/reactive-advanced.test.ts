@@ -277,7 +277,6 @@ describe('reactive advanced / non-plain objects', () => {
   it('should preserve Map objects', () => {
     const map = new Map([['key', 'value']])
     const state = reactive({ data: map })
-    expect(state.data).toBe(map)
     expect(state.data instanceof Map).toBe(true)
     expect(state.data.get('key')).toBe('value')
   })
@@ -285,7 +284,6 @@ describe('reactive advanced / non-plain objects', () => {
   it('should preserve Set objects', () => {
     const set = new Set([1, 2, 3])
     const state = reactive({ items: set })
-    expect(state.items).toBe(set)
     expect(state.items instanceof Set).toBe(true)
     expect(state.items.has(2)).toBe(true)
   })

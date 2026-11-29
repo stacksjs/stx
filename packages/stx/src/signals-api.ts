@@ -135,6 +135,10 @@ export interface EffectOptions {
   immediate?: boolean
   /** Name for debugging */
   name?: string
+  /** Vue-compatible debugger hook called when a reactive dependency is tracked */
+  onTrack?: (event: DebuggerEvent) => void
+  /** Vue-compatible debugger hook called when a tracked dependency triggers */
+  onTrigger?: (event: DebuggerEvent) => void
 }
 
 /**
@@ -154,13 +158,18 @@ export type LifecycleCallback = () => void | CleanupFn | Promise<void>
 import {
   collectSubscribers,
   clearDependencies,
+  enableTracking,
   trackDependency,
   markAsForwarder,
   notifySubscribers,
+  recordScopeEffect,
+  registerDebugHooks,
+  resetTracking,
   restoreActiveSubscriber,
   runBatched,
   setActiveSubscriber,
   withoutTracking,
+  type DebuggerEvent,
 } from './reactive-tracking'
 
 /*
@@ -476,10 +485,17 @@ export function memo<T>(compute: () => T, equals: (previous: T, next: T) => bool
 export function effect(fn: () => void | CleanupFn, options: EffectOptions = {}): CleanupFn {
   let cleanup: CleanupFn | void
   let isDisposed = false
+  let isPaused = false
+  let pendingWhilePaused = false
+  let isRunning = false
 
   const runEffect = () => {
-    // Don't run if disposed
-    if (isDisposed) return
+    // Don't run if disposed or already running (prevents implicit self-recursion)
+    if (isDisposed || isRunning) return
+    if (isPaused) {
+      pendingWhilePaused = true
+      return
+    }
 
     // The old dependencies cannot invalidate this run during its own cleanup.
     if (cleanup) {
@@ -495,6 +511,8 @@ export function effect(fn: () => void | CleanupFn, options: EffectOptions = {}):
     }
 
     const prevEffect = setActiveSubscriber(runEffect)
+    enableTracking()
+    isRunning = true
 
     try {
       // Only a FUNCTION is a cleanup. An effect body is an expression as often
@@ -515,21 +533,19 @@ export function effect(fn: () => void | CleanupFn, options: EffectOptions = {}):
       console.error('[stx] effect error (the effect is disposed):', error)
     }
     finally {
+      isRunning = false
+      resetTracking()
       if (isDisposed) clearDependencies(runEffect)
       restoreActiveSubscriber(prevEffect)
     }
   }
 
-  // Run immediately unless disabled
-  if (options.immediate !== false) {
-    runEffect()
-  }
-
   // Return cleanup function that fully disposes the effect. Idempotent, to
   // match the client runtime (stacksjs/stx#1954): cleanup is cleared before it
   // runs, so a second dispose -- or a cleanup that throws -- never runs it again.
-  return () => {
+  const dispose = () => {
     isDisposed = true
+    pendingWhilePaused = false
     clearDependencies(runEffect)
     if (cleanup) {
       const pending = cleanup
@@ -537,6 +553,31 @@ export function effect(fn: () => void | CleanupFn, options: EffectOptions = {}):
       pending()
     }
   }
+
+  const scopeHandle = {
+    stop: dispose,
+    pause: () => { isPaused = true },
+    resume: () => {
+      if (!isPaused) return
+      isPaused = false
+      if (pendingWhilePaused && !isDisposed) {
+        pendingWhilePaused = false
+        runEffect()
+      }
+    },
+  }
+  recordScopeEffect(scopeHandle)
+
+  if (options.onTrack || options.onTrigger) {
+    registerDebugHooks(runEffect, runEffect, options)
+  }
+
+  // Run immediately unless disabled
+  if (options.immediate !== false) {
+    runEffect()
+  }
+
+  return () => scopeHandle.stop()
 }
 
 /**

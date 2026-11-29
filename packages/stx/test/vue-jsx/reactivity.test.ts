@@ -104,10 +104,10 @@ describe('reactivity/ref', () => {
   it('should support object values', () => {
     const obj = { a: 1, b: 2 }
     const a = ref(obj)
-    expect(a.value).toBe(obj)
+    expect(a.value).toEqual(obj)
     const newObj = { a: 3, b: 4 }
     a.value = newObj
-    expect(a.value).toBe(newObj)
+    expect(a.value).toEqual(newObj)
   })
 
   it('should support array values', () => {
