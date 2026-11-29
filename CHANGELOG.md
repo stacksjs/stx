@@ -1,5 +1,28 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.965...v0.2.966)
+
+## 🐛 Bug Fixes
+
+- **signals**: drop a page load the next swap overtook ([b4470a2](https://github.com/stacksjs/stx/commit/b4470a2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: know Bun's default Linux WebView is Chrome, so each flow starts fresh ([a044d14](https://github.com/stacksjs/stx/commit/a044d14)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: skip HTML masking scans for absent token types ([757d4d5](https://github.com/stacksjs/stx/commit/757d4d5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **stx**: flow expectations that hold on Chrome as well as WebKit ([664372d](https://github.com/stacksjs/stx/commit/664372d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.966 ([dcab0c3](https://github.com/stacksjs/stx/commit/dcab0c3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.964...v0.2.965)
 
 ## ✨ Features

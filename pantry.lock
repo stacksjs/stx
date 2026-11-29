@@ -1681,7 +1681,7 @@
     },
     "packages/vscode": {
       "name": "vscode-stx",
-      "version": "0.2.965",
+      "version": "0.2.966",
       "dependencies": {
         "@stacksjs/ts-css": "^0.3.7",
         "prettier": "^3.9.9"
