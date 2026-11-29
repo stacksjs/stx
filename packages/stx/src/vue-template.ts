@@ -752,25 +752,39 @@ export function processVueTemplate(template: string): string {
   // 3. Simple attribute transforms
   // 4. Content transforms (v-html, v-text)
 
+  // Each transform can scan the entire document. Pages that mix stx with a
+  // single Vue binding only need the passes whose directives are present.
   // Structural directives
-  result = transformVFor(result)
-  result = transformVIfChain(result)
-  result = transformVOnce(result)
+  if (result.includes('v-for'))
+    result = transformVFor(result)
+  if (result.includes('v-if'))
+    result = transformVIfChain(result)
+  if (result.includes('v-once'))
+    result = transformVOnce(result)
 
   // Binding directives
-  result = transformVBind(result)
-  result = transformVOn(result)
-  result = transformVModel(result)
-  result = transformVShow(result)
-  result = transformVSlot(result)
+  if (result.includes('v-bind:'))
+    result = transformVBind(result)
+  if (result.includes('v-on:'))
+    result = transformVOn(result)
+  if (result.includes('v-model'))
+    result = transformVModel(result)
+  if (result.includes('v-show'))
+    result = transformVShow(result)
+  if (result.includes('v-slot'))
+    result = transformVSlot(result)
 
   // Content directives
-  result = transformVHtml(result)
-  result = transformVText(result)
+  if (result.includes('v-html'))
+    result = transformVHtml(result)
+  if (result.includes('v-text'))
+    result = transformVText(result)
 
   // Attribute directives
-  result = transformVPre(result)
-  result = transformVMemo(result)
+  if (result.includes('v-pre'))
+    result = transformVPre(result)
+  if (result.includes('v-memo'))
+    result = transformVMemo(result)
 
   // v-cloak is left as-is — it's a CSS-based directive handled by the runtime
   // Just ensure the CSS is injected (done in signals runtime)
