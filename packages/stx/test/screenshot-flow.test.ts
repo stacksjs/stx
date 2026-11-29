@@ -88,6 +88,10 @@ beforeAll(() => {
         return Bun.sleep(700).then(() => new Response('three rows'))
       if (pathname === '/broken')
         return html(BROKEN)
+      // A browser asks for this on its own, and Chrome is watched closely
+      // enough to see it: a real site has one, so the fixture does too.
+      if (pathname === '/favicon.ico')
+        return new Response(null, { status: 204 })
       return new Response('nope', { status: 404 })
     },
   })
@@ -185,7 +189,9 @@ describe('screenshot flows (Bun WebView)', () => {
     const kinds = result.shots[0].problems.map(problem => problem.kind)
     expect(kinds).toContain('http')
     expect(kinds).toContain('console')
-    expect(result.shots[0].problems.find(problem => problem.kind === 'http')?.message).toContain('/missing answered 404')
+    // Chrome also sees the request the page made while loading (/early);
+    // the click's request is the one both backends must report.
+    expect(result.shots[0].problems.filter(problem => problem.kind === 'http').map(problem => problem.message).some(message => message.endsWith('/missing answered 404'))).toBe(true)
 
     const quiet = await captureFlow({ ...flow, name: 'broken-ignored' }, dir, { baseUrl, failOnProblems: true, ignoreProblem: () => false })
     expect(quiet.problems).toEqual([])
