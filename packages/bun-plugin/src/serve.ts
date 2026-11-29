@@ -2688,10 +2688,6 @@ function __stxOverlay(errs){
   const authHome = authConfig?.home ?? '/'
   const extraProtectedPrefixes = authConfig?.protectedPaths ?? []
 
-  /** Locale for the in-flight SSR pass (`/en/...` prefix). STX server scripts run in
-   *  a `new Function()` scope and do not inherit AsyncLocalStorage — inject `t`/`locale`
-   *  into the extractVariables context instead. */
-  let activeServeLocale: string | null = null
   /** Query string for the in-flight SSR pass — pagination/filter pages must not share htmlCache entries. */
   let activeServeSearch: string = ''
   /**
@@ -2733,10 +2729,10 @@ function __stxOverlay(errs){
    */
   let activeServeIp: string = ''
 
-  function injectServeLocaleContext(context: Record<string, any>) {
-    if (!activeServeLocale)
+  function injectServeLocaleContext(context: Record<string, unknown>, reqCtx?: ServeRequestContext) {
+    const loc = reqCtx?.locale
+    if (!loc)
       return
-    const loc = activeServeLocale
     context.locale = loc
     context.t = (key: string, values?: Record<string, unknown>) => {
       const translate = (globalThis as { t?: (k: string, v?: Record<string, unknown>, l?: string) => string }).t
@@ -2800,7 +2796,7 @@ function __stxOverlay(errs){
       cookieHeader: activeServeCookieHeader,
       cookies,
       ip,
-      locale: activeServeLocale,
+      locale: null,
       params: {},
     }
     context.__stxServeContext = full
@@ -2885,10 +2881,10 @@ function __stxOverlay(errs){
    * the visitor's own: no cookie, no header, no client address.
    */
   function urlCacheKey(filePath: string, reqCtx?: ServeRequestContext): string {
-    const locale = i18nConfig ? (activeServeLocale ?? i18nConfig.defaultLocale) : ''
+    const locale = i18nConfig ? (reqCtx?.locale ?? i18nConfig.defaultLocale) : ''
     const raw = reqCtx?.request?.url
     if (!raw)
-      return `${filePath}\0${locale}\0${activeServeHost || ''}\0${activeServeSearch || ''}`
+      return `${filePath}\0${locale}\0${reqCtx?.host ?? ''}\0${reqCtx?.search ?? ''}`
     try {
       const url = new URL(raw)
       const host = options.renderCacheHost ? (options.renderCacheHost(reqCtx!.request!) ?? '') : url.host
@@ -2935,7 +2931,7 @@ function __stxOverlay(errs){
       }
     }
 
-    const loc = i18nConfig ? (activeServeLocale ?? i18nConfig.defaultLocale) : ''
+    const loc = i18nConfig?.defaultLocale ?? ''
     const search = activeServeSearch || ''
     const host = activeServeHost || ''
     const cookies = activeServeCookieHeader
@@ -3483,7 +3479,7 @@ function __stxOverlay(errs){
     }
 
     const { processDirectives, extractVariables, defaultConfig, generateSpaShell, injectRouterScript } = await stxModule
-    injectServeLocaleContext(context)
+    injectServeLocaleContext(context, reqCtx)
     injectServeRequestContext(context, reqCtx)
     // Static routes have no dynamic segments — give server scripts the same
     // always-an-object `params` shape the dynamic path provides.
@@ -3975,7 +3971,7 @@ function __stxOverlay(errs){
       context.params = paramReads ? paramReads.params : paramsObj
 
       const { processDirectives, extractVariables, defaultConfig, injectRouterScript: injectRouter } = await stxModule
-      injectServeLocaleContext(context)
+      injectServeLocaleContext(context, reqCtx)
       // Dynamic ([param].stx-style) routes need the same query/host/cookies/
       // IP ambient context as static routes — this was missed when `host`
       // was first added (only the static-route path called
@@ -4626,7 +4622,6 @@ function __stxOverlay(errs){
           let mintedCsrfToken: string | null = null
 
           const _i18nResp: Response = await (async (): Promise<Response> => {
-            activeServeLocale = i18nLocale
             activeServeSearch = url.search
             activeServeHost = req.headers.get('host') || ''
             activeServeCookieHeader = req.headers.get('cookie') || ''
@@ -4663,7 +4658,7 @@ function __stxOverlay(errs){
               cookieHeader: activeServeCookieHeader,
               cookies: activeServeCookies,
               ip: activeServeIp,
-              locale: activeServeLocale,
+              locale: i18nLocale,
               params: {},
               method: (req.method || 'GET').toUpperCase(),
               request: req,
@@ -5739,7 +5734,6 @@ function __stxOverlay(errs){
 
             }
             finally {
-              activeServeLocale = null
               activeServeSearch = ''
               activeServeHost = ''
               activeServeCookieHeader = ''

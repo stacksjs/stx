@@ -19,8 +19,33 @@ beforeAll(async () => {
 <body><main><h1>{t:page.title}</h1></main></body></html>`)
   await Bun.write(path.join(directory, 'views/literal.stx'), `<!DOCTYPE html>
 <html><head><title>Literal &amp;lt; 100%</title></head><body><main>Literal</main></body></html>`)
+  await Bun.write(path.join(directory, 'views/request-locale.stx'), `<script server>
+const chosen = locale
+const scope = __stxServeContext.locale
+const translation = t('probe.title')
+const region = useRoute().query.region
+</script>
+<main data-locale="{{ chosen }}" data-scope="{{ scope }}" data-region="{{ region }}">{{ translation }}</main>`)
   await Bun.write(path.join(directory, 'driver.ts'), `import { serve } from ${JSON.stringify(serveSource)}
+const started = Promise.withResolvers()
+const released = Promise.withResolvers()
+globalThis.t = (_key, _values, locale) => ({ en: 'English', de: 'Deutsch', nl: 'Nederlands' })[locale]
 await serve({ patterns: ['views'], port: ${port}, imageWarmup: false,
+  onRequest: async (request) => {
+    const url = new URL(request.url)
+    if (url.pathname === '/fixture-started') {
+      await started.promise
+      return new Response('ready')
+    }
+    if (url.pathname === '/fixture-release') {
+      released.resolve()
+      return new Response('released')
+    }
+    if (url.searchParams.get('region') === 'wuppertal') {
+      started.resolve()
+      await released.promise
+    }
+  },
   i18n: { locales: ['en', 'de', 'nl'], defaultLocale: 'en', labels: {}, pickerSelector: '#lang-picker',
     translations: { en: { 'page.title': 'English & "quoted" <literal> 你好' }, de: { 'page.title': 'Deutsch & "zitiert" <literal> Grüß' } } }
 })`)
@@ -65,3 +90,16 @@ for (const [route, expected] of [
     expect(await fragment.text()).not.toContain('{t:page.title}')
   })
 }
+
+test('overlapping locale renders keep their script translation and route query', async () => {
+  const german = fetch(`${base}/de/request-locale?region=wuppertal`)
+  await fetch(`${base}/fixture-started`)
+  try {
+    const dutch = await fetch(`${base}/nl/request-locale?region=gescher`)
+    expect((await dutch.text()).match(/<main[^>]*>[^<]*/)?.[0]).toContain('data-locale="nl" data-scope="nl" data-region="gescher">Nederlands')
+  }
+  finally {
+    await fetch(`${base}/fixture-release`)
+  }
+  expect((await (await german).text()).match(/<main[^>]*>[^<]*/)?.[0]).toContain('data-locale="de" data-scope="de" data-region="wuppertal">Deutsch')
+})
