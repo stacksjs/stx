@@ -71,14 +71,14 @@ export interface ComponentTagMatch {
 }
 
 /**
- * Sticky tag-name matchers, one per pattern source.
+ * Component tag-name matchers, one per pattern source.
  *
  * `findComponentTags` tests every `<` in the document, and it used to do that
  * by slicing the whole remaining document and matching `^...` against the copy.
  * On a component-dense 237KB page that was 4,250 slices totalling 95MB in a
  * single render -- 89% of everything the render allocated, and the largest
- * single item behind stacksjs/stx#1945. A sticky match runs at an offset in the
- * original string and copies nothing.
+ * single item behind stacksjs/stx#1945. Searching the original string with
+ * the opening bracket in the pattern skips unrelated tags in one match.
  *
  * Compiling once per pattern instead of once per `<` takes a regex compile out
  * of the same loop. The three call sites pass module-level literals, so this
@@ -102,7 +102,7 @@ const tagNameMatchers = new Map<string, RegExp>()
 function tagNameMatcherFor(tagPattern: RegExp): RegExp {
   let matcher = tagNameMatchers.get(tagPattern.source)
   if (!matcher) {
-    matcher = new RegExp(`(${tagPattern.source})(?![\\w.:-])`, 'y')
+    matcher = new RegExp(`<(${tagPattern.source})(?![\\w.:-])`, 'g')
     tagNameMatchers.set(tagPattern.source, matcher)
   }
   return matcher
@@ -199,6 +199,7 @@ export function findComponentTags(
   skipTags?: Set<string> | ((tagName: string) => boolean),
 ): ComponentTagMatch[] {
   const matches: ComponentTagMatch[] = []
+  const matcher = tagNameMatcherFor(tagPattern)
   let pos = 0
 
   const shouldSkip = typeof skipTags === 'function'
@@ -208,31 +209,18 @@ export function findComponentTags(
       : undefined
 
   while (pos < html.length) {
-    // Find the start of a potential tag
-    const tagStart = html.indexOf('<', pos)
-    if (tagStart === -1)
-      break
-
-    // Check if this matches our tag pattern, at that offset in `html` itself.
-    const matcher = tagNameMatcherFor(tagPattern)
-    matcher.lastIndex = tagStart + 1
+    // Preserve our own cursor when the skip predicate calls this scanner.
+    matcher.lastIndex = pos
     const tagNameMatch = matcher.exec(html)
-
-    if (!tagNameMatch) {
-      pos = tagStart + 1
-      continue
-    }
-
+    if (!tagNameMatch) break
+    const tagStart = tagNameMatch.index
     const tagName = tagNameMatch[1]
 
     // Skip HTML tags - only advance past the opening tag, not the content
     if (shouldSkip && shouldSkip(tagName)) {
-      // Find the end of just the opening tag
-      let currentPos = tagStart + 1 + tagName.length
-      while (currentPos < html.length && html[currentPos] !== '>') {
-        currentPos++
-      }
-      pos = currentPos + 1 // Move past the '>'
+      const end = html.indexOf('>', tagStart + 1 + tagName.length)
+      if (end === -1) break
+      pos = end + 1
       continue
     }
 

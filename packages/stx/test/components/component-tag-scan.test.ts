@@ -9,7 +9,7 @@
  *
  * The behaviour that has to survive is pinned by the component suite at large;
  * what is pinned HERE is the risk the rewrite introduces and nothing else
- * covers: a sticky regex carries `lastIndex` between calls, and the matcher is
+ * covers: a shared regex carries `lastIndex` between calls, and the matcher is
  * now shared across calls rather than rebuilt per `<`. A stale index silently
  * skips tags near the start of the next document.
  */
@@ -46,6 +46,19 @@ describe('component tag scanning', () => {
     const tags = findComponentTags('<Badge />', PASCAL)
 
     expect(tags.map(t => t.tagName)).toEqual(['Badge'])
+  })
+
+  it('keeps scanning at the outer position when a skip predicate reuses the pattern', () => {
+    const html = '<header><DIV><Card /></DIV><Badge /></header>'
+    const tags = findComponentTags(html, PASCAL, (name) => {
+      expect(findComponentTags('<Inner />', PASCAL)[0].tagName).toBe('Inner')
+      return name === 'DIV'
+    })
+
+    expect(tags.map(tag => [tag.tagName, tag.startIndex])).toEqual([
+      ['Card', html.indexOf('<Card')],
+      ['Badge', html.indexOf('<Badge')],
+    ])
   })
 
   it('still refuses a prefix of a longer tag name', () => {
