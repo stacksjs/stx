@@ -147,3 +147,33 @@ it('keeps its panel within a small viewport when the trigger is near the footer'
   }
   finally { compact.close() }
 })
+
+it('localizes the picker and its clock validation when the locale changes', async () => {
+  const localized = await openBrowserPage({
+    name: 'date-time-localized',
+    ready: 'window.changePickerLocale && document.querySelector("[data-date-time-trigger]")',
+    body: `<script client>
+const locale = state('es-MX')
+window.changePickerLocale = value => locale.set(value)
+</script><DateTimePicker :locale="locale" value="2026-03-08T06:30:00Z" timeZone="America/New_York" />`,
+  })
+  try {
+    await localized.run('document.querySelector("[data-date-time-trigger]").click()')
+    expect(await localized.until('document.querySelector("[data-date-time-preset=hour]")')).toBe(true)
+    expect(await localized.json('return document.querySelector("[data-date-time-trigger]").getAttribute("aria-label")')).toBe('Programar')
+    expect(await localized.json('return document.querySelector("[data-date-time-preset=hour]").textContent')).toBe('En una hora')
+    expect(await localized.json('return document.querySelector("[data-date-time-cancel]").textContent')).toBe('Cancelar')
+    expect(await localized.json(`return Boolean(document.querySelector('[data-date-time-panel] button[aria-label="Mes anterior"]'))`)).toBe(true)
+    await localized.run(`const input = document.querySelector('[data-date-time-clock]');
+      input.value = '02:30'; input.dispatchEvent(new Event('input', { bubbles: true }))`)
+    expect(await localized.until('document.querySelector("[data-date-time-apply]").disabled')).toBe(true)
+    expect(await localized.json('return document.querySelector("[role=status]").textContent')).toContain('Esa hora puede no existir')
+    await localized.run('changePickerLocale("en-GB")')
+    expect(await localized.until('document.querySelector("[data-date-time-trigger]").getAttribute("aria-label") === "Schedule"')).toBe(true)
+    expect(await localized.json('return document.querySelector("[role=status]").textContent')).toContain('may not exist')
+    expect(await localized.errors()).toEqual([])
+  }
+  finally {
+    localized.close()
+  }
+})

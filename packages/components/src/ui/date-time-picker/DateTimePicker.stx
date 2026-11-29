@@ -1,4 +1,6 @@
 <script server>
+import { dateTimePickerText } from './date-time-picker-text'
+
 export const value = $props.value || null
 export const timeZone = $props.timeZone || 'UTC'
 export const locale = $props.locale || 'en-US'
@@ -9,10 +11,11 @@ export const disabled = $bool($props.disabled)
 export const clearable = $bool($props.clearable, true)
 const step = $num($props.minuteStep, 1)
 export const minuteStep = Number.isInteger(step) && step > 0 && 60 % step === 0 ? step : 1
-export const placeholder = $props.placeholder || 'Choose date and time'
-export const label = $props.label || 'Schedule'
-export const triggerLabel = label
-export const triggerPlaceholder = placeholder
+export const placeholder = $props.placeholder || ''
+export const label = $props.label || ''
+export const initialText = dateTimePickerText(locale)
+export const triggerLabel = label || initialText.label
+export const triggerPlaceholder = placeholder || initialText.placeholder
 export const instanceId = $uid
 export const rootClasses = `relative inline-block ${$props.className || ''}`.trim()
 export const triggerClasses = 'inline-flex items-center gap-2 rounded-control bg-field px-3 py-2 text-sm text-fg ring-1 ring-inset ring-line-strong hover:bg-field-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50'
@@ -21,10 +24,11 @@ export const panelClasses = 'absolute left-0 z-30 w-96 max-w-[calc(100vw-2rem)] 
 
 <script client>
 import { measureTooltipPosition, trackBrowserPopup, trackNativePopup } from '../../utils/tooltip-position'
+import { dateTimePickerText } from './date-time-picker-text'
 import { dateTimeFields, dateTimeInstant, dateTimePreset, dateTimeToIso, formatDateTime, validTimeZone } from './date-time'
 const emit = defineEmits()
 const instanceId = {{ instanceId }}
-const label = useReactiveProp('label', {{ label }})
+const customLabel = useReactiveProp('label', {{ label }})
 const rootRef = useRef('dateTimeRoot')
 const triggerRef = useRef('dateTimeTrigger')
 const value = useReactiveProp('value', {{ value }}, { parse: value => value })
@@ -35,7 +39,10 @@ const maximum = useReactiveProp('maxDate', {{ maxDate }}, { parse: value => valu
 const suggested = useReactiveProp('suggestedTime', {{ suggestedTime }}, { parse: value => value })
 const disabled = useReactiveProp('disabled', {{ disabled }})
 const clearable = useReactiveProp('clearable', {{ clearable }})
-const placeholder = useReactiveProp('placeholder', {{ placeholder }})
+const customPlaceholder = useReactiveProp('placeholder', {{ placeholder }})
+const text = derived(() => dateTimePickerText(locale()))
+const label = derived(() => customLabel() || text().label)
+const placeholder = derived(() => customPlaceholder() || text().placeholder)
 const minuteStep = useReactiveProp('minuteStep', {{ minuteStep }}, { parse: value => {
   const n = Number(value)
   return Number.isInteger(n) && n > 0 && 60 % n === 0 ? n : 1
@@ -94,20 +101,20 @@ const candidate = derived(() => {
   return dateTimeToIso(date, time, zone)
 })
 function boundsError(iso) {
-  if (!iso) return 'Choose a valid date and time. This clock time may not exist in the selected timezone.'
+  if (!iso) return text().invalidTime
   const minValue = minimum()
   const maxValue = maximum()
   const min = dateTimeInstant(minValue)
   const max = dateTimeInstant(maxValue)
-  if (minValue && !min) return 'The earliest allowed time is invalid.'
-  if (maxValue && !max) return 'The latest allowed time is invalid.' 
-  if (min && Date.parse(iso) < Date.parse(min)) return 'Choose a time at or after the earliest allowed time.'
-  if (max && Date.parse(iso) > Date.parse(max)) return 'Choose a time at or before the latest allowed time.'
+  if (minValue && !min) return text().invalidMinimum
+  if (maxValue && !max) return text().invalidMaximum
+  if (min && Date.parse(iso) < Date.parse(min)) return text().beforeMinimum
+  if (max && Date.parse(iso) > Date.parse(max)) return text().afterMaximum
   return ''
 }
 const error = derived(() => {
-  if (!validTimeZone(timeZone())) return 'Choose a valid workspace timezone.'
-  if (Number(draftTime().slice(3, 5)) % minuteStep() !== 0) return 'Choose a time matching the minute increment.'
+  if (!validTimeZone(timeZone())) return text().invalidTimezone
+  if (Number(draftTime().slice(3, 5)) % minuteStep() !== 0) return text().minuteIncrement
   return boundsError(candidate())
 })
 
@@ -215,21 +222,21 @@ defineExpose({ open, close })
     <span :text="displayValue">{{ triggerPlaceholder }}</span>
   </button>
   <div :if="isOpen" class="{{ panelClasses }}" role="dialog" data-native="Modal" visible="false" hidden :hidden="!isOpen()" :id="panelId" :aria-labelledby="titleId" :aria-describedby="zoneId" data-date-time-panel>
-    <h3 class="mb-2 text-sm font-semibold text-fg" :id="titleId" x-text="label">{{ label }}</h3>
-    <p class="mb-3 text-xs text-fg-muted" :id="zoneId">Timezone: <span x-text="timeZone"></span></p>
+    <h3 class="mb-2 text-sm font-semibold text-fg" :id="titleId" x-text="label">{{ triggerLabel }}</h3>
+    <p class="mb-3 text-xs text-fg-muted" :id="zoneId"><span :text="text().timezone">{{ initialText.timezone }}</span> <span x-text="timeZone"></span></p>
     <div class="mb-3 flex flex-wrap gap-2">
-      <button type="button" class="rounded-control bg-surface px-2 py-1 text-xs text-fg hover:bg-surface-hover" data-date-time-preset="hour" :disabled="presetDisabled('hour')" @click="choosePreset('hour')">In an hour</button>
-      <button type="button" class="rounded-control bg-surface px-2 py-1 text-xs text-fg hover:bg-surface-hover" data-date-time-preset="tomorrow" :disabled="presetDisabled('tomorrow')" @click="choosePreset('tomorrow')">Tomorrow morning</button>
-      <button :if="suggestion" type="button" class="rounded-control bg-surface px-2 py-1 text-xs text-fg hover:bg-surface-hover" data-date-time-preset="suggested" :disabled="presetDisabled('suggested')" @click="choosePreset('suggested')">Next best time</button>
+      <button type="button" class="rounded-control bg-surface px-2 py-1 text-xs text-fg hover:bg-surface-hover" data-date-time-preset="hour" :disabled="presetDisabled('hour')" @click="choosePreset('hour')" :text="text().hour">{{ initialText.hour }}</button>
+      <button type="button" class="rounded-control bg-surface px-2 py-1 text-xs text-fg hover:bg-surface-hover" data-date-time-preset="tomorrow" :disabled="presetDisabled('tomorrow')" @click="choosePreset('tomorrow')" :text="text().tomorrow">{{ initialText.tomorrow }}</button>
+      <button :if="suggestion" type="button" class="rounded-control bg-surface px-2 py-1 text-xs text-fg hover:bg-surface-hover" data-date-time-preset="suggested" :disabled="presetDisabled('suggested')" @click="choosePreset('suggested')" :text="text().suggested">{{ initialText.suggested }}</button>
     </div>
-    <Calendar :value="calendarValue()" :minDate="calendarMin()" :maxDate="calendarMax()" :locale="locale" @change.stop="onCalendarChange" className="max-w-none p-0 shadow-none" />
-    <label class="mt-3 block text-xs font-medium text-fg" :for="timeId">Time</label>
+    <Calendar :value="calendarValue()" :minDate="calendarMin()" :maxDate="calendarMax()" :locale="locale" previousMonthLabel="{{ initialText.previousMonth }}" nextMonthLabel="{{ initialText.nextMonth }}" :previousMonthLabel="text().previousMonth" :nextMonthLabel="text().nextMonth" @change.stop="onCalendarChange" className="max-w-none p-0 shadow-none" />
+    <label class="mt-3 block text-xs font-medium text-fg" :for="timeId" :text="text().time">{{ initialText.time }}</label>
     <input type="time" class="mt-1 w-full rounded-control bg-field px-3 py-2 text-sm text-fg ring-1 ring-line-strong focus:ring-2 focus:ring-accent" :id="timeId" data-date-time-clock x-model="draftTime" :step="minuteStep() * 60" :aria-invalid="error() ? 'true' : null" :aria-describedby="error() ? errorId : zoneId" @keydown.enter.prevent="apply()" />
     <p class="mt-2 text-xs text-danger-fg" :id="errorId" role="status" aria-live="polite" x-text="error"></p>
     <div class="mt-3 flex justify-end gap-2">
-      <button :if="clearable" type="button" class="mr-auto rounded-control px-3 py-2 text-sm text-fg-muted hover:bg-surface-hover" data-date-time-clear @click="clear()">Clear</button>
-      <button type="button" class="rounded-control px-3 py-2 text-sm text-fg hover:bg-surface-hover" data-date-time-cancel @click="close()">Cancel</button>
-      <button type="button" class="rounded-control bg-accent-solid px-3 py-2 text-sm text-accent-ink disabled:opacity-50" :disabled="!!error()" data-date-time-apply @click="apply()">Apply</button>
+      <button :if="clearable" type="button" class="mr-auto rounded-control px-3 py-2 text-sm text-fg-muted hover:bg-surface-hover" data-date-time-clear @click="clear()" :text="text().clear">{{ initialText.clear }}</button>
+      <button type="button" class="rounded-control px-3 py-2 text-sm text-fg hover:bg-surface-hover" data-date-time-cancel @click="close()" :text="text().cancel">{{ initialText.cancel }}</button>
+      <button type="button" class="rounded-control bg-accent-solid px-3 py-2 text-sm text-accent-ink disabled:opacity-50" :disabled="!!error()" data-date-time-apply @click="apply()" :text="text().apply">{{ initialText.apply }}</button>
     </div>
   </div>
 </div>

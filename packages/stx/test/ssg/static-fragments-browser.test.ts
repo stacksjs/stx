@@ -277,3 +277,81 @@ it('shares deferred fragment scripts across SPA routes under hash-only CSP', asy
     rmSync(root, { recursive: true, force: true })
   }
 }, 90_000)
+
+it('localizes a DateTimePicker in a built static fragment under CSP', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'stx-static-picker-locale-'))
+  const src = resolve(import.meta.dir, '../../src')
+  const componentsDir = resolve(import.meta.dir, '../../../components/src/ui')
+  try {
+    for (const dir of ['pages', 'components', 'partials', 'layouts']) mkdirSync(join(root, dir))
+    writeFileSync(join(root, 'stx.config.ts'), `export default {
+      csp: { enabled: true, precompile: true, useHashes: true, addMetaTag: true,
+        directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'report-sample'"] } }
+    }`)
+    writeFileSync(join(root, 'pages/index.stx'), `<!doctype html><html><head><title>Schedule</title></head><body>
+      <script client>
+        const visible = state(false)
+        window.scheduleRequested = visible
+        window.__errors = []
+        window.addEventListener('error', event => window.__errors.push(String(event.message)))
+        window.addEventListener('unhandledrejection', event => window.__errors.push(String(event.reason)))
+        window.addEventListener('securitypolicyviolation', event => window.__errors.push({ directive: event.violatedDirective, sample: event.sample }))
+      </script>
+      <main>
+        <button id="open-schedule" @click="visible.set(true)">Show schedule</button>
+        <section id="schedule" data-stx-defer-fragment>
+          <DateTimePicker locale="es-ES" label="Fecha de publicación" value="2026-03-08T06:30:00Z" timeZone="America/New_York" />
+        </section>
+      </main>
+    </body></html>`)
+    writeFileSync(join(root, 'build.ts'), `import { generateStaticSite } from ${JSON.stringify(join(src, 'ssg.ts'))}
+      const result = await generateStaticSite({ pagesDir: 'pages', componentsDir: ${JSON.stringify(componentsDir)}, outputDir: 'dist', cache: false, sitemap: false, robots: false })
+      if (result.failedCount) process.exit(1)
+    `)
+    const build = Bun.spawnSync([process.execPath, 'run', 'build.ts'], { cwd: root })
+    expect({ exit: build.exitCode, err: build.stderr.toString() }).toEqual({ exit: 0, err: '' })
+    const dist = join(root, 'dist')
+    const html = readFileSync(join(dist, 'index.html'), 'utf8')
+    expect(html).toMatch(/data-stx-fragment="\/_stx-fragments\/[a-f0-9]{64}\.json"/)
+    const manifest = JSON.parse(readFileSync(join(dist, '_stx/csp-manifest.json'), 'utf8'))
+    const { outputs } = await Bun.build({ entrypoints: [join(src, 'static-fragment-client.ts')], target: 'browser' })
+    const loader = await outputs[0]!.text()
+    const page = await openBrowserPage({
+      name: 'static-picker-browser',
+      body: '',
+      transformHtml: () => html,
+      headers: () => ({ 'Content-Security-Policy': manifest.header }),
+      ready: 'window.stx && window.scheduleRequested && document.querySelector("#schedule[data-stx-fragment]")',
+      route(request) {
+        const path = new URL(request.url).pathname
+        if (path === '/fragment-loader.js') return new Response(loader, { headers: { 'Content-Type': 'text/javascript' } })
+        if (path !== '/' && existsSync(join(dist, path))) return new Response(Bun.file(join(dist, path)))
+      },
+    })
+    try {
+      expect(await page.json('return !!document.querySelector("[data-date-time-trigger]")')).toBe(false)
+      const entryErrors = await page.errors()
+      await page.run('document.querySelector("#open-schedule").click()')
+      expect(await page.json('return scheduleRequested()')).toBe(true)
+      await page.json(`return (async () => {
+        const { loadStaticFragment } = await import('/fragment-loader.js')
+        await loadStaticFragment(document.querySelector('#schedule'))
+      })()`)
+      expect(await page.json(`return document.querySelector('[data-date-time-trigger]').getAttribute('aria-label')`)).toBe('Fecha de publicación')
+      await page.run(`document.querySelector('[data-date-time-trigger]').click()`)
+      expect(await page.until(`document.querySelector('[data-date-time-preset="tomorrow"]')?.textContent === 'Mañana por la mañana'`)).toBe(true)
+      expect(await page.json(`return document.querySelector('[data-date-time-apply]').textContent`)).toBe('Aplicar')
+      await page.run(`const clock = document.querySelector('[data-date-time-clock]');
+        clock.value = '02:30'; clock.dispatchEvent(new Event('input', { bubbles: true }))`)
+      expect(await page.until(`document.querySelector('[data-date-time-apply]').disabled`)).toBe(true)
+      expect(await page.json(`return document.querySelector('[data-date-time-panel] [role=status]').textContent`)).toContain('Esa hora puede no existir')
+      expect(await page.errors()).toEqual(entryErrors)
+    }
+    finally {
+      page.close()
+    }
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 90_000)
