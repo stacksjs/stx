@@ -29,8 +29,15 @@ import { scriptAttributes, scriptContainsCode } from './script-attributes'
 import { stripCommentsAndLiterals } from './strip-literals'
 
 const vueSetupApis = new Set([
-  'computed', 'inject', 'nextTick', 'onBeforeMount', 'onBeforeUnmount', 'onMounted',
-  'onUnmounted', 'provide', 'reactive', 'ref', 'useSlots', 'watch', 'watchEffect',
+  'computed', 'customRef', 'defineEmits', 'defineExpose', 'defineProps', 'defineSlots',
+  'effectScope', 'getCurrentInstance', 'getCurrentScope', 'hasInjectionContext',
+  'inject', 'isProxy', 'isReactive', 'isReadonly', 'isRef', 'isShallow', 'markRaw',
+  'mergeProps', 'nextTick', 'normalizeClass', 'normalizeStyle', 'onBeforeMount',
+  'onBeforeUnmount', 'onBeforeUpdate', 'onErrorCaptured', 'onMounted', 'onScopeDispose',
+  'onUnmounted', 'onUpdated', 'onWatcherCleanup', 'provide', 'proxyRefs', 'reactive',
+  'readonly', 'ref', 'shallowReactive', 'shallowReadonly', 'shallowRef', 'toRaw',
+  'toRef', 'toRefs', 'toValue', 'triggerRef', 'unref', 'useAttrs', 'useModel',
+  'useSlots', 'watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect', 'withDefaults',
 ])
 
 /** Resolve supported named Vue imports in .stx setup blocks through the STX client runtime. */
@@ -243,8 +250,9 @@ function removeDirective(attrs: string, directive: string): string {
  * Replace the attributes portion of a tag in the source HTML.
  */
 function replaceTagAttrs(html: string, parsed: ParsedTag, newAttrs: string): string {
+  const cleaned = newAttrs.trimEnd()
   const selfClose = parsed.selfClosing ? ' /' : ''
-  const newTag = `<${parsed.tag}${newAttrs}${selfClose}>`
+  const newTag = `<${parsed.tag}${cleaned}${selfClose}>`
   return html.slice(0, parsed.start) + newTag + html.slice(parsed.end)
 }
 
@@ -308,51 +316,87 @@ function transformVFor(html: string): string {
       continue
     }
 
-    // Parse v-for expression: "item in items" or "(item, index) in items" or "(value, key, index) in object"
-    const forMatch = vForValue.match(/^\s*\(?([^)]+)\)?\s+(?:in|of)\s+(.+)\s*$/)
+    // Parse v-for expression:
+    // - "item in items" / "(item) in items"
+    // - "(item, index) in items" / "item, index in items"
+    // - "(value, key, index) in object" / "value, key, index in object"
+    // - "({ id, name }, index) in items"
+    // - "n in 5" (numeric range)
+    const forMatch = vForValue.match(/^\s*([\s\S]+?)\s+(?:in|of)\s+([\s\S]+?)\s*$/)
     if (!forMatch) {
       searchFrom = tag.end
       continue
     }
 
-    const iterVars = forMatch[1].trim()
-    const collection = forMatch[2].trim()
+    let rawAlias = forMatch[1].trim()
+    if (rawAlias.startsWith('(') && rawAlias.endsWith(')')) {
+      rawAlias = rawAlias.slice(1, -1).trim()
+    }
+    let collection = forMatch[2].trim()
+    // Vue numeric range: `v-for="n in 5"` iterates 1..5
+    if (/^\d+$/.test(collection)) {
+      collection = `Array.from({ length: ${collection} }, (_, _i) => _i + 1)`
+    }
+
+    // Split top-level comma-separated alias parts (respecting `{ ... }` / `[ ... ]` destructuring)
+    const aliasParts: string[] = []
+    let depth = 0
+    let current = ''
+    for (let i = 0; i < rawAlias.length; i++) {
+      const ch = rawAlias[i]
+      if (ch === '{' || ch === '[' || ch === '(') depth++
+      else if (ch === '}' || ch === ']' || ch === ')') depth--
+      if (ch === ',' && depth === 0) {
+        aliasParts.push(current.trim())
+        current = ''
+      }
+      else {
+        current += ch
+      }
+    }
+    if (current.trim()) aliasParts.push(current.trim())
 
     // Convert Vue for syntax to stx foreach syntax
     let foreachExpr: string
-    if (iterVars.includes(',')) {
+    if (aliasParts.length >= 2) {
       // (item, index) in items → items as index => item
-      const parts = iterVars.split(',').map(s => s.trim())
-      const item = parts[0]
-      const index = parts[1]
-      foreachExpr = `${collection} as ${index} => ${item}`
+      const item = aliasParts[0]
+      const indexOrKey = aliasParts[1]
+      foreachExpr = `${collection} as ${indexOrKey} => ${item}`
     }
     else {
       // item in items → items as item
-      foreachExpr = `${collection} as ${iterVars}`
+      foreachExpr = `${collection} as ${aliasParts[0] || rawAlias}`
     }
 
     // Remove v-for from attributes
     const newAttrs = removeDirective(tag.attrs, 'v-for')
 
-    // Also check for :key and remove it (stx handles keys differently)
+    // Also check for :key / v-bind:key and remove it (stx handles keys differently)
     const cleanAttrs = removeDirective(newAttrs, ':key')
       .replace(/\s*v-bind:key="[^"]*"/g, '')
+      .replace(/\s*v-bind:key='[^']*'/g, '')
 
     // Get the element range
     const range = getElementRange(result, tag)
 
-    // Build the replacement: wrap the element in @foreach
-    const element = result.slice(range.outerStart, range.outerEnd)
-    // Rebuild element with cleaned attributes
-    const tagWithNewAttrs = replaceTagAttrs(element, {
-      ...tag,
-      start: 0,
-      end: tag.end - tag.start,
-    }, cleanAttrs)
+    // Unwrap <template v-for="..."> just like Vue (emits inner content without <template> wrapper)
+    const isTemplateWrapper = tag.tag === 'template' && cleanAttrs.trim() === ''
+    let bodyContent: string
+    if (isTemplateWrapper) {
+      bodyContent = range.innerHTML
+    }
+    else {
+      const element = result.slice(range.outerStart, range.outerEnd)
+      bodyContent = replaceTagAttrs(element, {
+        ...tag,
+        start: 0,
+        end: tag.end - tag.start,
+      }, cleanAttrs)
+    }
 
     const foreachPrefix = `@foreach(${foreachExpr})\n`
-    const replacement = `${foreachPrefix}${tagWithNewAttrs}\n@endforeach`
+    const replacement = `${foreachPrefix}${bodyContent}\n@endforeach`
 
     result = result.slice(0, range.outerStart) + replacement + result.slice(range.outerEnd)
     // Advance past the @foreach prefix so inner v-for directives are still found
@@ -365,7 +409,8 @@ function transformVFor(html: string): string {
 /**
  * Transform v-if/v-else-if/v-else chains into @if/@elseif/@else/@endif blocks.
  *
- * This handles consecutive sibling elements with v-if, v-else-if, v-else.
+ * This handles consecutive sibling elements with v-if, v-else-if, v-else
+ * (including `<template v-if>` wrappers, nested `v-if`, and comments between branches).
  */
 function transformVIfChain(html: string): string {
   let result = html
@@ -392,14 +437,21 @@ function transformVIfChain(html: string): string {
       parsedTag: ParsedTag
     }> = []
 
+    const formatBranchElement = (branchTag: ParsedTag, range: { outerStart: number, outerEnd: number, innerHTML: string }, cleanedAttrs: string): string => {
+      if (branchTag.tag === 'template' && cleanedAttrs.trim() === '') {
+        return range.innerHTML
+      }
+      return replaceTagAttrs(result.slice(range.outerStart, range.outerEnd), {
+        ...branchTag,
+        start: 0,
+        end: branchTag.end - branchTag.start,
+      }, cleanedAttrs)
+    }
+
     // First element (v-if)
     const ifRange = getElementRange(result, tag)
     const ifAttrs = removeDirective(tag.attrs, 'v-if')
-    const ifElement = replaceTagAttrs(result.slice(ifRange.outerStart, ifRange.outerEnd), {
-      ...tag,
-      start: 0,
-      end: tag.end - tag.start,
-    }, ifAttrs)
+    const ifElement = formatBranchElement(tag, ifRange, ifAttrs)
 
     chain.push({
       type: 'if',
@@ -410,17 +462,18 @@ function transformVIfChain(html: string): string {
       parsedTag: tag,
     })
 
-    // Look for consecutive v-else-if and v-else siblings
+    // Look for consecutive v-else-if and v-else siblings (skipping whitespace and HTML comments)
     let nextSearchPos = ifRange.outerEnd
     let chainContinues = true
 
     while (chainContinues) {
-      // Skip whitespace and newlines between siblings
-      const afterWhitespace = result.slice(nextSearchPos).match(/^\s*/)
-      const wsLength = afterWhitespace ? afterWhitespace[0].length : 0
+      // Skip whitespace, raw HTML comments, and stx's masked HTML comment tokens between branches
+      // eslint-disable-next-line no-control-regex
+      const trivia = result.slice(nextSearchPos).match(/^(?:\s|<!--[\s\S]*?-->|\x00STX_HTML_COMMENT_\d+\x00)*/)
+      const triviaLength = trivia ? trivia[0].length : 0
 
-      const nextTag = findNextOpenTag(result, nextSearchPos + wsLength)
-      if (!nextTag) {
+      const nextTag = findNextOpenTag(result, nextSearchPos + triviaLength)
+      if (!nextTag || nextTag.start !== nextSearchPos + triviaLength) {
         chainContinues = false
         break
       }
@@ -431,11 +484,7 @@ function transformVIfChain(html: string): string {
       if (elseIfValue !== null) {
         const elseIfRange = getElementRange(result, nextTag)
         const elseIfAttrs = removeDirective(nextTag.attrs, 'v-else-if')
-        const elseIfElement = replaceTagAttrs(result.slice(elseIfRange.outerStart, elseIfRange.outerEnd), {
-          ...nextTag,
-          start: 0,
-          end: nextTag.end - nextTag.start,
-        }, elseIfAttrs)
+        const elseIfElement = formatBranchElement(nextTag, elseIfRange, elseIfAttrs)
 
         chain.push({
           type: 'else-if',
@@ -450,11 +499,7 @@ function transformVIfChain(html: string): string {
       else if (hasElse) {
         const elseRange = getElementRange(result, nextTag)
         const elseAttrs = removeDirective(nextTag.attrs, 'v-else')
-        const elseElement = replaceTagAttrs(result.slice(elseRange.outerStart, elseRange.outerEnd), {
-          ...nextTag,
-          start: 0,
-          end: nextTag.end - nextTag.start,
-        }, elseAttrs)
+        const elseElement = formatBranchElement(nextTag, elseRange, elseAttrs)
 
         chain.push({
           type: 'else',
@@ -490,7 +535,8 @@ function transformVIfChain(html: string): string {
     const chainEnd = chain[chain.length - 1].outerEnd
 
     result = result.slice(0, chainStart) + replacement + result.slice(chainEnd)
-    searchFrom = chainStart + replacement.length
+    // Advance just past `@if(expr)\n` so nested `v-if` inside any branch is also transformed
+    searchFrom = chainStart + `@if(${chain[0].expr})\n`.length
   }
 
   return result
@@ -500,10 +546,9 @@ function transformVIfChain(html: string): string {
  * Transform v-show directives into @show attributes.
  */
 function transformVShow(html: string): string {
-  return html.replace(
-    /\bv-show="([^"]*)"/g,
-    '@show="$1"',
-  )
+  return html
+    .replace(/\bv-show="([^"]*)"/g, '@show="$1"')
+    .replace(/\bv-show='([^']*)'/g, "@show='$1'")
 }
 
 /**
@@ -568,8 +613,10 @@ function transformVModel(html: string): string {
  * Only the explicit `v-bind:attr` prefix form is transformed.
  */
 function transformVBind(html: string): string {
-  // Only transform explicit v-bind:attr="expr" → @bind:attr="expr"
-  return html.replace(/\bv-bind:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g, '@bind:$1="$2"')
+  // Only transform explicit v-bind:attr="expr" / v-bind:attr='expr' → @bind:attr="..."
+  return html
+    .replace(/\bv-bind:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g, '@bind:$1="$2"')
+    .replace(/\bv-bind:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*'([^']*)'/g, "@bind:$1='$2'")
 }
 
 /**
@@ -578,12 +625,14 @@ function transformVBind(html: string): string {
  */
 function transformVOn(html: string): string {
   // v-on:event="handler" → @event="handler"
-  return html.replace(/\bv-on:([a-zA-Z_][a-zA-Z0-9_.-]*)\s*=\s*"([^"]*)"/g, '@$1="$2"')
+  return html
+    .replace(/\bv-on:([a-zA-Z_][a-zA-Z0-9_.-]*)\s*=\s*"([^"]*)"/g, '@$1="$2"')
+    .replace(/\bv-on:([a-zA-Z_][a-zA-Z0-9_.-]*)\s*=\s*'([^']*)'/g, "@$1='$2'")
 }
 
 /**
  * Transform v-html directives.
- * Replaces element content with raw expression output.
+ * Replaces element content with raw expression output (including self-closing non-void elements).
  */
 function transformVHtml(html: string): string {
   let result = html
@@ -600,15 +649,14 @@ function transformVHtml(html: string): string {
       continue
     }
 
-    if (tag.selfClosing) {
+    if (VOID_ELEMENTS.has(tag.tag.toLowerCase())) {
       searchFrom = tag.end
       continue
     }
 
     const range = getElementRange(result, tag)
-    const newAttrs = removeDirective(tag.attrs, 'v-html')
-    const selfClose = tag.selfClosing ? ' /' : ''
-    const newElement = `<${tag.tag}${newAttrs}${selfClose}>{!! ${vHtmlValue} !!}</${tag.tag}>`
+    const newAttrs = removeDirective(tag.attrs, 'v-html').trimEnd()
+    const newElement = `<${tag.tag}${newAttrs}>{!! ${vHtmlValue} !!}</${tag.tag}>`
 
     result = result.slice(0, range.outerStart) + newElement + result.slice(range.outerEnd)
     searchFrom = range.outerStart + newElement.length
@@ -619,7 +667,7 @@ function transformVHtml(html: string): string {
 
 /**
  * Transform v-text directives.
- * Replaces element content with escaped expression output.
+ * Replaces element content with escaped expression output (including self-closing non-void elements).
  */
 function transformVText(html: string): string {
   let result = html
@@ -636,15 +684,14 @@ function transformVText(html: string): string {
       continue
     }
 
-    if (tag.selfClosing) {
+    if (VOID_ELEMENTS.has(tag.tag.toLowerCase())) {
       searchFrom = tag.end
       continue
     }
 
     const range = getElementRange(result, tag)
-    const newAttrs = removeDirective(tag.attrs, 'v-text')
-    const selfClose = tag.selfClosing ? ' /' : ''
-    const newElement = `<${tag.tag}${newAttrs}${selfClose}>{{ ${vTextValue} }}</${tag.tag}>`
+    const newAttrs = removeDirective(tag.attrs, 'v-text').trimEnd()
+    const newElement = `<${tag.tag}${newAttrs}>{{ ${vTextValue} }}</${tag.tag}>`
 
     result = result.slice(0, range.outerStart) + newElement + result.slice(range.outerEnd)
     searchFrom = range.outerStart + newElement.length
@@ -707,10 +754,9 @@ function transformVOnce(html: string): string {
  * Transform v-memo directives into data-stx-memo attributes.
  */
 function transformVMemo(html: string): string {
-  return html.replace(
-    /\bv-memo="([^"]*)"/g,
-    'data-stx-memo="$1"',
-  )
+  return html
+    .replace(/\bv-memo="([^"]*)"/g, 'data-stx-memo="$1"')
+    .replace(/\bv-memo='([^']*)'/g, "data-stx-memo='$1'")
 }
 
 /**
@@ -719,9 +765,12 @@ function transformVMemo(html: string): string {
  */
 function transformVSlot(html: string): string {
   // v-slot:name="props" → #name="props" (stx already handles #name)
-  return html.replace(/\bv-slot:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g, '#$1="$2"')
-    .replace(/\bv-slot:([a-zA-Z_][a-zA-Z0-9_-]*)(?=[\s>])/g, '#$1')
+  return html
+    .replace(/\bv-slot:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g, '#$1="$2"')
+    .replace(/\bv-slot:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*'([^']*)'/g, "#$1='$2'")
+    .replace(/\bv-slot:([a-zA-Z_][a-zA-Z0-9_-]*)(?=[\s>/])/g, '#$1')
     .replace(/\bv-slot\s*=\s*"([^"]*)"/g, '#default="$1"')
+    .replace(/\bv-slot\s*=\s*'([^']*)'/g, "#default='$1'")
 }
 
 // =============================================================================

@@ -8,7 +8,7 @@
  */
 
 import type { CustomDirective } from './types'
-import { setGlobalProvide } from './composition-api'
+import { runWithAppProvides, setGlobalProvide } from './composition-api'
 
 // =============================================================================
 // Types
@@ -25,10 +25,14 @@ export type StxPluginInput = StxAppPlugin | ((app: StxApp, ...options: any[]) =>
 
 /** The stx application instance */
 export interface StxApp {
+  /** Vue-compatible version string */
+  version: string
   /** Install a plugin */
   use(plugin: StxPluginInput, ...options: any[]): StxApp
   /** Provide a value globally to all components */
   provide<T>(key: string | symbol, value: T): StxApp
+  /** Execute a callback with this app as the active injection context (Vue 3.3+) */
+  runWithContext<T>(fn: () => T): T
   /** Register a global component */
   component(name: string, definition?: any): StxApp | any
   /** Register a global custom directive */
@@ -45,6 +49,8 @@ export interface StxApp {
   _directives: Map<string, any>
   /** Internal: installed plugins */
   _installedPlugins: Set<StxPluginInput>
+  /** Internal: app-scoped provides */
+  _provides: Map<string | symbol, unknown>
 }
 
 /** Application configuration */
@@ -91,6 +97,7 @@ export function createApp(_rootComponent?: any, _rootProps?: Record<string, any>
   const installedPlugins = new Set<StxPluginInput>()
   const components = new Map<string, any>()
   const directives = new Map<string, any>()
+  const provides = new Map<string | symbol, unknown>()
 
   const config: StxAppConfig = {
     globalProperties: {},
@@ -99,10 +106,12 @@ export function createApp(_rootComponent?: any, _rootProps?: Record<string, any>
   }
 
   const app: StxApp = {
+    version: '3.5.0-stx',
     config,
     _components: components,
     _directives: directives,
     _installedPlugins: installedPlugins,
+    _provides: provides,
 
     use(plugin: StxPluginInput, ...options: any[]) {
       if (installedPlugins.has(plugin)) {
@@ -122,8 +131,13 @@ export function createApp(_rootComponent?: any, _rootProps?: Record<string, any>
     },
 
     provide<T>(key: string | symbol, value: T) {
+      provides.set(key, value)
       setGlobalProvide(key, value)
       return app
+    },
+
+    runWithContext<T>(fn: () => T): T {
+      return runWithAppProvides(provides, fn)
     },
 
     component(name: string, definition?: any) {

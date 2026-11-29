@@ -13,6 +13,8 @@
  * @module composition-api
  */
 
+import { getCurrentInstance as getReactivityInstance } from './reactivity'
+
 // =============================================================================
 // Component Instance Tracking
 // =============================================================================
@@ -122,6 +124,37 @@ export function resetComponentState(): void {
 // provide() / inject()
 // =============================================================================
 
+/** Typed injection key (Vue 3 compatible) */
+export type InjectionKey<T> = symbol & { __type?: T }
+
+/** Global provide map (for app-level provides) */
+const globalProvides = new Map<string | symbol, unknown>()
+
+/** Stack of app-level provide contexts for app.runWithContext() */
+const appProvidesStack: Array<Map<string | symbol, unknown>> = []
+
+/**
+ * Run a callback with a specific app provides map active.
+ * @internal
+ */
+export function runWithAppProvides<T>(provides: Map<string | symbol, unknown>, fn: () => T): T {
+  appProvidesStack.push(provides)
+  try {
+    return fn()
+  }
+  finally {
+    appProvidesStack.pop()
+  }
+}
+
+/**
+ * Returns true if inject() can be used without warning about being called in
+ * the wrong place (inside component setup or app.runWithContext()).
+ */
+export function hasInjectionContext(): boolean {
+  return Boolean(currentInstance || getReactivityInstance() || appProvidesStack.length > 0)
+}
+
 /**
  * Provide a value for injection into descendant components.
  *
@@ -134,7 +167,7 @@ export function resetComponentState(): void {
  * @param key - Injection key (string or symbol)
  * @param value - The value to provide
  */
-export function provide<T>(key: string | symbol, value: T): void {
+export function provide<T>(key: InjectionKey<T> | string | symbol, value: T): void {
   if (currentInstance) {
     currentInstance.provides.set(key, value)
   }
@@ -145,19 +178,27 @@ export function provide<T>(key: string | symbol, value: T): void {
 }
 
 /**
- * Inject a value provided by an ancestor component.
+ * Inject a value provided by an ancestor component or app.
  *
- * ```ts
- * // Child component
- * const theme = inject('theme', 'light') // 'dark' if provided, 'light' as fallback
- * const user = inject<{ name: string }>('user')
- * ```
+ * Supports Vue's 3rd `treatDefaultAsFactory` argument so factory defaults
+ * like `inject('key', () => new Map(), true)` are invoked lazily only when missing.
  *
  * @param key - Injection key to look up
- * @param defaultValue - Fallback value if not provided by any ancestor
+ * @param defaultValue - Fallback value (or factory when treatDefaultAsFactory is true)
+ * @param treatDefaultAsFactory - Treat defaultValue function as a factory
  * @returns The injected value, or defaultValue if not found
  */
-export function inject<T>(key: string | symbol, defaultValue?: T): T | undefined {
+export function inject<T>(key: InjectionKey<T> | string | symbol): T | undefined
+export function inject<T>(key: InjectionKey<T> | string | symbol, defaultValue: T, treatDefaultAsFactory?: false): T
+export function inject<T>(key: InjectionKey<T> | string | symbol, defaultValue: T | (() => T), treatDefaultAsFactory: true): T
+export function inject<T>(
+  key: InjectionKey<T> | string | symbol,
+  defaultValue?: T | (() => T),
+  treatDefaultAsFactory = false,
+): T | undefined {
+  // Inside app.runWithContext(), check the active app provides first when not overridden by a child instance
+  const activeAppProvides = appProvidesStack[appProvidesStack.length - 1]
+
   // Walk up the instance tree
   let instance = currentInstance
   while (instance) {
@@ -167,16 +208,21 @@ export function inject<T>(key: string | symbol, defaultValue?: T): T | undefined
     instance = instance.parent
   }
 
+  if (activeAppProvides && activeAppProvides.has(key)) {
+    return activeAppProvides.get(key) as T
+  }
+
   // Check global provides
-  if (globalProvides.has(key)) {
+  if (!activeAppProvides && globalProvides.has(key)) {
     return globalProvides.get(key) as T
   }
 
-  return defaultValue
-}
+  if (treatDefaultAsFactory && typeof defaultValue === 'function') {
+    return (defaultValue as () => T)()
+  }
 
-/** Global provide map (for app-level provides) */
-const globalProvides = new Map<string | symbol, unknown>()
+  return defaultValue as T | undefined
+}
 
 /**
  * Set a global provide value (used by createApp().provide()).

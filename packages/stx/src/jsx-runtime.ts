@@ -52,9 +52,10 @@ const VOID_ELEMENTS = new Set([
 /** Boolean attributes where presence = true */
 const BOOLEAN_ATTRS = new Set([
   'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
-  'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
-  'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule', 'novalidate',
-  'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected',
+  'default', 'defer', 'disabled', 'disablepictureinpicture', 'disableremoteplayback',
+  'formnovalidate', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
+  'nomodule', 'novalidate', 'open', 'playsinline', 'readonly', 'required',
+  'reversed', 'selected',
 ])
 
 /** Map of JSX prop names to HTML attribute names */
@@ -96,14 +97,29 @@ const PROP_ALIASES: Record<string, string> = {
 // =============================================================================
 
 /**
- * Escape special HTML characters in text content.
+ * Escape special HTML characters in text content (Vue-compatible).
  */
-function escapeHtml(str: string): string {
-  return str
+export function escapeHtml(str: unknown): string {
+  return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/**
+ * Strip HTML comment open/close sequences safely (Vue-compatible).
+ */
+const commentStripRE = /^-?>|<!--|-->|--!>|<!-$/g
+export function escapeHtmlComment(src: string): string {
+  let prev: string
+  let result = src
+  do {
+    prev = result
+    result = result.replace(commentStripRE, '')
+  } while (result !== prev)
+  return result
 }
 
 /**
@@ -113,7 +129,11 @@ function escapeAttr(str: string): string {
   return str
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
 }
+
+const UNSAFE_ATTR_NAME_RE = /[\s"'<>\/=]/
 
 // =============================================================================
 // VNode Creation (called by Bun's JSX transpiler)
@@ -175,16 +195,205 @@ export const jsxDEV = jsx
 // Server-Side Rendering (renderToString)
 // =============================================================================
 
+const UNITLESS_STYLES = new Set([
+  'opacity', 'z-index', 'flex-grow', 'flex-shrink', 'order', 'font-weight',
+  'line-height', 'column-count', 'fill-opacity', 'stroke-opacity', 'zoom',
+  '-webkit-line-clamp', 'line-clamp',
+])
+
 /**
- * Render CSS style object to string.
+ * Strip CSS comments while preserving quoted strings and escaped characters.
  */
-function renderStyle(style: Record<string, any>): string {
-  return Object.entries(style)
+function stripCssComments(cssText: string): string {
+  let out = ''
+  let quote: string | null = null
+  for (let i = 0; i < cssText.length; i++) {
+    const ch = cssText[i]
+    if (quote) {
+      out += ch
+      if (ch === '\\' && i + 1 < cssText.length) {
+        out += cssText[++i]
+      }
+      else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '\\' && i + 1 < cssText.length) {
+      out += ch + cssText[++i]
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      out += ch
+      continue
+    }
+    if (ch === '/' && cssText[i + 1] === '*') {
+      const end = cssText.indexOf('*/', i + 2)
+      if (end === -1) break
+      i = end + 1
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
+const listDelimiterRE = /;(?![^(]*\))/g
+const propertyDelimiterRE = /:([^]+)/
+
+/**
+ * Parse a CSS inline style string into an object (Vue-compatible).
+ */
+export function parseStringStyle(cssText: string): Record<string, string> {
+  const ret: Record<string, string> = {}
+  const cleaned = stripCssComments(cssText)
+  for (const item of cleaned.split(listDelimiterRE)) {
+    if (!item) continue
+    const tmp = item.split(propertyDelimiterRE)
+    if (tmp.length > 1) {
+      const key = tmp[0].trim()
+      if (key) ret[key] = tmp[1].trim()
+    }
+  }
+  return ret
+}
+
+/**
+ * Stringify a normalized Vue style value into an inline CSS string (Vue-compatible).
+ */
+export function stringifyStyle(styles: string | Record<string, string | number | null | undefined> | undefined): string {
+  let ret = ''
+  if (!styles || typeof styles === 'string') {
+    return styles || ret
+  }
+  for (const key in styles) {
+    const value = styles[key]
+    if (typeof value === 'string' || typeof value === 'number') {
+      const normalizedKey = key.startsWith('--')
+        ? key
+        : key.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`)
+      ret += `${normalizedKey}:${value};`
+    }
+  }
+  return ret
+}
+
+/**
+ * Normalize a VNode props object's `class` and `style` fields (Vue-compatible).
+ */
+export function normalizeProps(props: Record<string, any> | null): Record<string, any> | null {
+  if (!props) return null
+  const { class: klass, style } = props
+  if (klass && typeof klass !== 'string') {
+    props.class = normalizeClass(klass)
+  }
+  if (style) {
+    props.style = normalizeStyle(style)
+  }
+  return props
+}
+
+/**
+ * Normalize a Vue class binding (string, object, or nested array) into a class string.
+ */
+export function normalizeClass(value: unknown): string {
+  let res = ''
+  if (typeof value === 'string') {
+    res = value
+  }
+  else if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const normalized = normalizeClass(value[i])
+      if (normalized) {
+        res += `${normalized} `
+      }
+    }
+  }
+  else if (typeof value === 'object' && value !== null) {
+    for (const [name, active] of Object.entries(value)) {
+      if (active) {
+        res += `${name} `
+      }
+    }
+  }
+  return res.trim()
+}
+
+/**
+ * Normalize a Vue style binding (string, object, or array) into a string or merged object.
+ */
+export function normalizeStyle(value: unknown): string | Record<string, string | number> | undefined {
+  if (Array.isArray(value)) {
+    const res: Record<string, string | number> = {}
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i]
+      const normalized = typeof item === 'string'
+        ? parseStringStyle(item)
+        : normalizeStyle(item)
+      if (normalized && typeof normalized === 'object') {
+        for (const key in normalized) {
+          res[key] = normalized[key]
+        }
+      }
+    }
+    return res
+  }
+  if (typeof value === 'string' || (typeof value === 'object' && value !== null)) {
+    return value as string | Record<string, string | number>
+  }
+  return undefined
+}
+
+/**
+ * Merge multiple VNode props objects with Vue-compatible handling for `class`, `style`, and `on*` listeners.
+ */
+export function mergeProps(...args: Array<Record<string, any> | null | undefined>): Record<string, any> {
+  const ret: Record<string, any> = {}
+  for (let i = 0; i < args.length; i++) {
+    const toMerge = args[i]
+    if (!toMerge) continue
+    for (const key in toMerge) {
+      if (key === 'class') {
+        if (ret.class !== toMerge.class) {
+          ret.class = normalizeClass([ret.class, toMerge.class])
+        }
+      }
+      else if (key === 'style') {
+        ret.style = normalizeStyle([ret.style, toMerge.style])
+      }
+      else if (/^on[A-Z]/.test(key)) {
+        const existing = ret[key]
+        const incoming = toMerge[key]
+        if (incoming && existing !== incoming && !(Array.isArray(existing) && existing.includes(incoming))) {
+          ret[key] = existing ? ([] as any[]).concat(existing, incoming) : incoming
+        }
+        else if (!(key in ret)) {
+          ret[key] = incoming
+        }
+      }
+      else if (key !== '') {
+        ret[key] = toMerge[key]
+      }
+    }
+  }
+  return ret
+}
+
+/**
+ * Render CSS style value (string, object, or array) to string.
+ */
+function renderStyle(style: string | Record<string, any> | Array<any>): string {
+  if (typeof style === 'string') return style
+  const normalized = Array.isArray(style) ? normalizeStyle(style) : style
+  if (!normalized) return ''
+  if (typeof normalized === 'string') return normalized
+  return Object.entries(normalized)
     .filter(([, v]) => v != null && v !== false)
     .map(([k, v]) => {
-      // Convert camelCase to kebab-case
-      const prop = k.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`)
-      const value = typeof v === 'number' && !prop.startsWith('--') && prop !== 'opacity' && prop !== 'z-index' && prop !== 'flex-grow' && prop !== 'flex-shrink' && prop !== 'order' && prop !== 'font-weight' && prop !== 'line-height'
+      // Preserve CSS custom properties (--var) and kebab-case properties
+      const prop = k.startsWith('--') ? k : k.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`)
+      const value = typeof v === 'number' && !prop.startsWith('--') && !UNITLESS_STYLES.has(prop)
         ? `${v}px`
         : String(v)
       return `${prop}: ${value}`
@@ -196,13 +405,7 @@ function renderStyle(style: Record<string, any>): string {
  * Render a class value (string, array, or object) to a class string.
  */
 function renderClass(value: any): string {
-  if (typeof value === 'string')
-    return value
-  if (Array.isArray(value))
-    return value.filter(Boolean).map(renderClass).join(' ')
-  if (typeof value === 'object' && value !== null)
-    return Object.entries(value).filter(([, v]) => v).map(([k]) => k).join(' ')
-  return ''
+  return normalizeClass(value)
 }
 
 /**
@@ -215,16 +418,26 @@ function renderAttributes(props: Record<string, any> | null): string {
   const parts: string[] = []
 
   for (const [key, value] of Object.entries(props)) {
-    // Skip internal props
-    if (key === 'key' || key === 'ref' || key === 'children' || key === 'innerHTML' || key === 'dangerouslySetInnerHTML')
+    // Skip internal / reserved props
+    if (
+      key === 'key' || key === 'ref' || key === 'ref_key' || key === 'ref_for'
+      || key === 'children' || key === 'innerHTML' || key === 'dangerouslySetInnerHTML'
+    ) {
       continue
+    }
 
     // Skip event handlers in SSR
-    if (key.startsWith('on') && typeof value === 'function')
+    if (key.startsWith('on') && (typeof value === 'function' || Array.isArray(value)))
       continue
 
-    // Resolve the actual attribute name
-    const attrName = PROP_ALIASES[key] || key
+    // Reject unsafe attribute names (Vue SSR XSS hardening)
+    if (UNSAFE_ATTR_NAME_RE.test(key)) {
+      console.warn(`Skipped rendering unsafe attribute name: ${key}`)
+      continue
+    }
+
+    // Resolve the actual attribute name (avoid Object.prototype collisions like `toString`)
+    const attrName = Object.prototype.hasOwnProperty.call(PROP_ALIASES, key) ? PROP_ALIASES[key] : key
 
     // Handle special cases
     if (attrName === 'class' || attrName === 'className') {
@@ -236,25 +449,42 @@ function renderAttributes(props: Record<string, any> | null): string {
     }
 
     if (attrName === 'style') {
-      const styleStr = typeof value === 'string' ? value : renderStyle(value)
+      const styleStr = renderStyle(value)
       if (styleStr) {
         parts.push(` style="${escapeAttr(styleStr)}"`)
       }
       continue
     }
 
-    // Boolean attributes
+    // Enumerated `hidden` attribute (supports hidden="until-found" as well as boolean)
+    if (attrName === 'hidden') {
+      if (value === true || value === '') {
+        parts.push(' hidden')
+      }
+      else if (typeof value === 'string') {
+        parts.push(` hidden="${escapeAttr(value)}"`)
+      }
+      else if (typeof value === 'number' && !Number.isNaN(value) && value !== 0) {
+        parts.push(' hidden')
+      }
+      continue
+    }
+
+    // Boolean attributes (empty string counts as true in HTML/Vue)
     if (BOOLEAN_ATTRS.has(attrName)) {
-      if (value) {
+      if (value === '' || Boolean(value)) {
         parts.push(` ${attrName}`)
       }
       continue
     }
 
-    // Regular attributes
-    if (value != null && value !== false) {
-      parts.push(` ${attrName}="${escapeAttr(String(value))}"`)
+    // Ignore non-renderable values (objects, arrays, functions)
+    if (value == null || value === false || typeof value === 'object' || typeof value === 'function') {
+      continue
     }
+
+    // Regular attributes
+    parts.push(` ${attrName}="${escapeAttr(String(value))}"`)
   }
 
   return parts.join('')
@@ -521,10 +751,73 @@ export function Portal(props: { to: string, children?: any }): VNode | string | 
  * )
  * ```
  */
-export function h(type: string | ComponentFunction | typeof Fragment, props?: Record<string, any> | null, ...children: any[]): VNode {
-  const { key, ref, ...restProps } = props || {} as any
+function isVNodeLike(value: unknown): value is VNode {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && 'type' in value
+    && 'props' in value
+    && Array.isArray((value as VNode).children),
+  )
+}
+
+/**
+ * Create a VNode using Vue's h() function syntax (supports 1, 2, or 3+ arguments).
+ *
+ * ```ts
+ * h('div')
+ * h('div', 'Hello')
+ * h('div', [h('span', 'A'), h('span', 'B')])
+ * h('div', { class: 'container' }, 'Hello')
+ * h('div', { class: 'container' }, h('h1', 'Title'), h('p', 'Body'))
+ * ```
+ */
+export function h(
+  type: string | ComponentFunction | typeof Fragment | Record<string, any>,
+  propsOrChildren?: any,
+  ...children: any[]
+): VNode {
+  const argCount = arguments.length
+
+  if (argCount === 1) {
+    return {
+      type: type as any,
+      props: {},
+      children: [],
+      key: undefined,
+      ref: undefined,
+    }
+  }
+
+  if (argCount === 2) {
+    const isPropsObject = propsOrChildren !== null
+      && typeof propsOrChildren === 'object'
+      && !Array.isArray(propsOrChildren)
+      && !isVNodeLike(propsOrChildren)
+
+    if (isPropsObject) {
+      const { key, ref, ...restProps } = propsOrChildren
+      return {
+        type: type as any,
+        props: Object.keys(restProps).length > 0 ? restProps : {},
+        children: [],
+        key: key ?? undefined,
+        ref: ref ?? undefined,
+      }
+    }
+
+    return {
+      type: type as any,
+      props: {},
+      children: normalizeChildren(propsOrChildren),
+      key: undefined,
+      ref: undefined,
+    }
+  }
+
+  const { key, ref, ...restProps } = (propsOrChildren || {}) as any
   return {
-    type,
+    type: type as any,
     props: Object.keys(restProps).length > 0 ? restProps : {},
     children: normalizeChildren(children.length === 1 ? children[0] : children),
     key: key ?? undefined,
