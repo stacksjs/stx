@@ -93,7 +93,15 @@ const transpiledServerScripts = renderMemo<string>(128)
  * but do not ask JSC to parse/allocate the same code object again (#1945).
  * The bounded memo is cleared with other dev render memos.
  */
-const compiledServerScripts = renderMemo<(...args: unknown[]) => Promise<Record<string, unknown>>>(64)
+const compiledServerScripts = renderMemo<{
+  run: (...args: unknown[]) => Promise<Record<string, unknown>>
+  propArgNames: string[]
+}>(64)
+
+const STX_SHADOWED_PROPS = new Set([
+  'async', 'module', 'exports', 'require', 'params',
+  'window', 'document', 'console', 'state', 'derived', 'effect',
+])
 
 /**
  * Extract declared variable names from converted CommonJS script.
@@ -1107,39 +1115,6 @@ catch {
       }
     }
 
-    // Expose each prop as a bare identifier (e.g. `car`, `rating`) in the
-    // outer scope of the script IIFE — so components can reference props
-    // directly without `const { car } = $props()` boilerplate. Skipped for
-    // prop names that collide with JS reserved words or built-in globals,
-    // and skipped when the script text already declares a same-named const
-    // (inner `const` legally shadows an outer param, but our convertToCommonJS
-    // pass may reorder declarations, so we play it safe).
-    // Only the stx-specific exclusions live here: engine bindings and globals a
-    // script would shadow. Whether JS accepts the name as a parameter at all is
-    // isUsableParamName's job -- this set used to carry its own copy of the
-    // reserved words and omitted the literals, so a prop named `true` was
-    // handed to new Function and threw before the script ran.
-    const stxShadowedNames = new Set([
-      'async', 'module', 'exports', 'require', 'params',
-      'window', 'document', 'console', 'state', 'derived', 'effect',
-    ])
-    const propArgNames: string[] = []
-    const propArgValues: unknown[] = []
-    for (const [key, value] of Object.entries(propsObj)) {
-      if (!isUsableParamName(key)) continue // JS rejects it as a parameter name
-      if (stxShadowedNames.has(key)) continue
-      // Skip names the script redeclares at the top level (shadowing would work,
-      // but convertToCommonJS rewrites may leave them at the same scope).
-      const redeclareRegex = new RegExp(`(?:^|[\\s;{])(?:const|let|var|function)\\s+${key}\\b`)
-      if (redeclareRegex.test(convertedScript)) continue
-      propArgNames.push(key)
-      propArgValues.push(value)
-    }
-
-    // Extract variable names that need to be re-synced after async operations
-    const varNames = extractDeclaredVariableNames(convertedScript)
-    const reSyncCode = varNames.map(name => `module.exports.${name} = typeof ${name} !== 'undefined' ? ${name} : module.exports.${name};`).join('\n        ')
-
     // Ensure `params` is always defined for dynamic route pages — even when
     // the page is pre-built with no request in flight. Without this, any
     // `<script server>` that writes `const id = params?.id ?? ...` throws
@@ -1159,24 +1134,34 @@ catch {
       scriptContextValues.push(filteredContextValues[i])
     }
 
-    // Positionally paired with the argument list below — see
-    // STX_ENGINE_BINDING_NAMES. Values change per render, but this signature
-    // and source stay unchanged for an unchanged component/page.
-    const scriptParams = [...STX_ENGINE_BINDING_NAMES, ...propArgNames, ...scriptContextKeys]
-    // Wrap in async IIFE to support top-level await; re-sync variables at end
-    // to capture any async reassignments.
-    const scriptBody = `return (async () => {
+    const eligiblePropNames = [...propsKeys].filter(key =>
+      isUsableParamName(key) && !STX_SHADOWED_PROPS.has(key))
+    // Both lists contain only identifiers. Keep their order and their boundary
+    // because a name can move between context and props on the next render.
+    const compileKey = contentKey(convertedScript, eligiblePropNames.join(','), scriptContextKeys.join(','))
+    let compiled = compiledServerScripts.get(compileKey)
+    if (!compiled) {
+      // Expose props as bare identifiers unless the source already declares
+      // that name. Conversion may move declarations into the same scope.
+      const propArgNames = eligiblePropNames.filter(key => {
+        const redeclareRegex = new RegExp(`(?:^|[\\s;{])(?:const|let|var|function)\\s+${key}\\b`)
+        return !redeclareRegex.test(convertedScript)
+      })
+      const varNames = extractDeclaredVariableNames(convertedScript)
+      const reSyncCode = varNames.map(name => `module.exports.${name} = typeof ${name} !== 'undefined' ? ${name} : module.exports.${name};`).join('\n        ')
+      const scriptBody = `return (async () => {
         ${convertedScript}
         ${reSyncCode}
         return module.exports
       })()`
-    const compileKey = contentKey(scriptBody, scriptParams.join('\0'))
-    let scriptFn = compiledServerScripts.get(compileKey)
-    if (!scriptFn) {
+      const scriptParams = [...STX_ENGINE_BINDING_NAMES, ...propArgNames, ...scriptContextKeys]
       // eslint-disable-next-line no-new-func
-      scriptFn = new Function(...scriptParams, scriptBody) as (...args: unknown[]) => Promise<Record<string, unknown>>
-      compiledServerScripts.set(compileKey, scriptFn)
+      const run = new Function(...scriptParams, scriptBody) as (...args: unknown[]) => Promise<Record<string, unknown>>
+      compiled = { run, propArgNames }
+      compiledServerScripts.set(compileKey, compiled)
     }
+    const { run: scriptFn, propArgNames } = compiled
+    const propArgValues = propArgNames.map(key => propsObj[key])
     const hostRuntimeConfig = (context.__stx_options as StxOptions | undefined)?.runtimeConfig
     if (hostRuntimeConfig || /\buse(?:Server)?RuntimeConfig\b/.test(jsContent))
       await prepareRuntimeConfig(context, filePath, hostRuntimeConfig)

@@ -27,6 +27,24 @@ describe('compiled server script reuse', () => {
     expect([first.value, second.value]).toEqual([12, 43])
   })
 
+  it('uses fresh props and context even when a binding changes where it comes from', async () => {
+    const script = `
+      const local = 10
+      let value = left + right + local
+      await Promise.resolve()
+      value += count
+    `
+    const first: Record<string, unknown> = { props: { left: 1, local: 100, true: 0 }, right: 2, count: 3 }
+    const second: Record<string, unknown> = { props: { left: 4, local: 200, true: 1 }, right: 5, count: 6 }
+    const third: Record<string, unknown> = { props: { right: 8 }, left: 7, count: 9 }
+
+    await extractVariables(script, first, fixture)
+    await extractVariables(script, second, fixture)
+    await extractVariables(script, third, fixture)
+
+    expect([first.value, second.value, third.value]).toEqual([16, 25, 34])
+  })
+
   it('compiles changed source instead of reusing the old function', async () => {
     const first: Record<string, unknown> = { number: 2 }
     const second: Record<string, unknown> = { number: 2 }
