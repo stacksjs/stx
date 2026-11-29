@@ -13,8 +13,8 @@
  * `../../stx/src`, never the package entry: `@stacksjs/stx` resolves to
  * packages/stx/dist, a build that lags the source.
  */
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { readFileSync } from 'node:fs'
 import { Window } from 'very-happy-dom'
 import { processDirectives } from '../../../stx/src/process'
 
