@@ -66,6 +66,11 @@ export const SIGNALS_MANIFEST_HYDRATION_RUNTIME = `  /**
     var destroyStart = destroyCallbacks.length;
     var outerSink = activeDestroySink;
     activeDestroySink = null;
+    // The screen's setup and manifest bindings share one page-owned ref map.
+    // Component setup continues to use the ref map of its own element scope.
+    var hostRefs = {};
+    var priorHostRefs = activeHostSetupRefs;
+    activeHostSetupRefs = hostRefs;
     var values;
     // The setup's own effects end with the host, as its bindings do.
     var endSetupEffects = beginEffects();
@@ -73,11 +78,13 @@ export const SIGNALS_MANIFEST_HYDRATION_RUNTIME = `  /**
     try { values = typeof setup === 'function' ? setup() : setup; }
     finally {
       activeDestroySink = outerSink;
+      activeHostSetupRefs = priorHostRefs;
       disposeSetupEffects = endSetupEffects();
     }
     var localMountHooks = mountCallbacks.splice(mountStart);
     var localDestroyHooks = destroyCallbacks.splice(destroyStart);
-    var scope = mergeTemplateScopes({ $refs: {} }, values);
+    var scope = mergeTemplateScopes({ $refs: hostRefs }, values);
+    if (root) root.__stx_page_scope = scope;
     var disposeEffects = trackEffects(function() {
       processFromManifest(root, scope, manifest, resolvedNodes);
     });
@@ -103,6 +110,7 @@ export const SIGNALS_MANIFEST_HYDRATION_RUNTIME = `  /**
       disposeSetupEffects();
       disposeSubtreeEffects(root);
       disposeSubtreeScopes(root);
+      if (root && root.__stx_page_scope === scope) delete root.__stx_page_scope;
       var hooks = localDestroyHooks.splice(0, localDestroyHooks.length);
       for (var i = 0; i < hooks.length; i++) {
         try { hooks[i](); }

@@ -3,14 +3,18 @@ export const SIGNALS_REF_RUNTIME = `  // =======================================
   // Template Refs (useRef)
   // ==========================================================================
 
+  var activeHostSetupRefs = null;
+
   function useRef(name) {
     // A ref belongs to the component scope that created it. Capturing that
     // owner now is essential: componentScope is a mutable compatibility
     // fallback and changes while the rest of the page hydrates. Reading it
     // from the getter made an early component resolve refs from whichever
     // component happened to hydrate last.
-    var ownerScope = currentLifecycleScope() || componentScope;
-    var ownerRefs = ownerScope.$refs || (ownerScope.$refs = {});
+    var ownerScope = currentLifecycleScope();
+    var ownerRefs = ownerScope
+      ? ownerScope.$refs || (ownerScope.$refs = {})
+      : activeHostSetupRefs || (componentScope.$refs || (componentScope.$refs = {}));
 
     // Callable, as well as .current / .value.
     //
