@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.963...v0.2.964)
+
+## ✨ Features
+
+- **stx**: screenshot flows that walk a user story in one browser session ([94bea5f](https://github.com/stacksjs/stx/commit/94bea5f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: skip unrelated tags during component scans ([448d7b7](https://github.com/stacksjs/stx/commit/448d7b7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: skip absent Vue directives during rendering ([5432afd](https://github.com/stacksjs/stx/commit/5432afd)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: skip raw-text prefixes before closing-tag scans ([ee10d57](https://github.com/stacksjs/stx/commit/ee10d57)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([stacksjs/harness#44](https://github.com/stacksjs/harness/issues/44))
+
+## 🔧 Chores
+
+- release v0.2.964 ([7b4ac5f](https://github.com/stacksjs/stx/commit/7b4ac5f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⏪ Reverts
+
+- restore the previous stx raw-text scan ([e7e266f](https://github.com/stacksjs/stx/commit/e7e266f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([stacksjs/harness#44](https://github.com/stacksjs/harness/issues/44))
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.962...v0.2.963)
 
 ## 🐛 Bug Fixes
