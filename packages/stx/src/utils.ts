@@ -667,6 +667,8 @@ function extractVariableNames(code: string): string[] {
 
 /** Project the public macro, never the body of a browser script, into SSR. */
 function applyPublicProps(componentContent: string, ctx: Record<string, unknown>, supplied: Record<string, unknown>): void {
+  if (!componentContent.includes('defineProps')) return
+
   for (const script of scanHtmlScriptElements(componentContent)) {
     const attrs = scriptAttributes(script.attrs)
     if (['server', 'src', 'component', 'stx:component'].some(name => attrs.has(name)) || !scriptContainsCode(attrs)) continue

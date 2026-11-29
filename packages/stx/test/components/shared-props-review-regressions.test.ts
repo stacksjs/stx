@@ -3,6 +3,7 @@ import { afterAll, expect, test } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { processDirectives } from '../../src/process'
+import { parsePropsDeclaration } from '../../src/props-declaration'
 import { buildComponentLibrary } from '../../src/component-library'
 import { createTempDir } from '../../src/temp-dir'
 const root = createTempDir('stx-standards-props-')
@@ -82,4 +83,14 @@ test('SSR reads own prototype-named overrides and safely projects a prototype-se
   const component = `<script>const { constructor: ctor = 'ctor-default', toString: text = 'text-default', label: __proto__ = 'own-alias' } = defineProps<{ constructor?: string, toString?: string, label?: string }>()</script><script server>const ownAlias = __proto__</script><template><p>{{ ctor }}|{{ text }}|{{ ownAlias }}</p></template>`
   const html = await render('OwnNames', component, '<OwnNames/><OwnNames constructor="" toString="override" label="provided"/><OwnNames :constructor="undefined" :toString="undefined"/>')
   expect([...html.matchAll(/<p>(.*?)<\/p>/g)].map(match => match[1])).toEqual(['ctor-default|text-default|own-alias', '|override|provided', 'ctor-default|text-default|own-alias'])
+})
+
+test('public props preserve source offsets across comments and leave literal text intact', () => {
+  const statement = `const /*😀 binding*/ { label = '/* literal */' } = /* initializer */
+defineProps<{ label?: string }>()`
+  const source = `// const fake = defineProps(['fake'])\r\n${statement}\r\n// trailing comment`
+  const props = parsePropsDeclaration(source)
+  expect(props?.text).toBe(statement)
+  expect(props?.propNames).toEqual(['label'])
+  expect(props?.defaults.label).toBe("'/* literal */'")
 })

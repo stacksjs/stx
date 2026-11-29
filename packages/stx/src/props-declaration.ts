@@ -6,11 +6,16 @@ import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 
 function withoutComments(source: string): string {
   const tokens = new Tokenizer(source, 'javascript').tokenize()
-  let code = source
-  for (const token of tokens.reverse()) {
-    if (token.type === 'COMMENT') code = code.slice(0, token.start) + token.value.replace(/[^\r\n]/g, ' ') + code.slice(token.end)
+  const chunks: string[] = []
+  let cursor = 0
+  for (const token of tokens) {
+    if (token.type !== 'COMMENT') continue
+    chunks.push(source.slice(cursor, token.start), token.value.replace(/[^\r\n]/g, ' '))
+    cursor = token.end
   }
-  return code
+  if (!chunks.length) return source
+  chunks.push(source.slice(cursor))
+  return chunks.join('')
 }
 
 /**
@@ -209,6 +214,8 @@ interface PropsDeclaration {
  * `[object Object]`.
  */
 export function parsePropsDeclaration(source: string): PropsDeclaration | null {
+  if (!source.includes('defineProps')) return null
+
   // Share the binding lexer with the client compiler. Nested functions, quoted
   // examples and comments cannot declare a component's public props.
   const code = withoutComments(source)
