@@ -1,4 +1,6 @@
-<script server>
+<script server cache>
+// The panel and its descendants read only their props. Cache each panel so
+// changes in one space do not rebuild unchanged panels in the same sidebar.
 import { resolveSidebarTheme } from './themes'
 
 // One scene of a swipeable sidebar: a pinned grid, a title, the rows, and the

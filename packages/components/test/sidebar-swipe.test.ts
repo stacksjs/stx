@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { renderView } from '../../stx/src/build-views'
 import {
@@ -145,16 +147,17 @@ describe('Sidebar spaces — native velocity', () => {
 })
 
 describe('Sidebar spaces — server-rendered focus containment', () => {
-  const SPACE = join(import.meta.dir, '../src/ui/sidebar/SidebarSpace.stx')
+  const componentsDir = join(import.meta.dir, '../src/ui/sidebar')
+  const space = join(componentsDir, 'SidebarSpace.stx')
 
   async function renderSpace(active: boolean): Promise<string> {
-    const html = await renderView(SPACE, {
+    const html = await renderView(space, {
       id: 'dev',
       label: 'Development',
       active,
       sections: [],
       pinned: [],
-    })
+    }, { componentsDir })
     return html.slice(html.indexOf('<section'), html.indexOf('>', html.indexOf('<section')) + 1)
   }
 
@@ -168,5 +171,35 @@ describe('Sidebar spaces — server-rendered focus containment', () => {
 
   it('leaves the active space focusable', async () => {
     expect(await renderSpace(true)).not.toMatch(/\binert\b/)
+  })
+
+  it('preserves rows, focus and action bindings when a sibling panel changes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'stx-sidebar-cache-'))
+    try {
+      const page = join(dir, 'page.stx')
+      await writeFile(page, `<main>
+        <SidebarSpace id="primary" :label="primaryTitle" :active="true" />
+        <SidebarSpace id="dev" label="Development" :sections="sections" :action="action" />
+      </main>`)
+      const options = { componentsDir, buildMode: 'serve' as const }
+      const props = {
+        primaryTitle: 'Home',
+        sections: [{ id: 'threads', items: [{ id: 'task', label: 'Open task', href: '/task' }] }],
+        action: { id: 'create', label: 'Create thread' },
+      }
+      await renderView(page, props, options)
+      const updated = { ...props, primaryTitle: 'New home' }
+      const reused = await renderView(page, updated, options)
+      const cold = await renderView(page, updated, { ...options, componentRenderCacheBytes: 0 })
+
+      expect(reused).toBe(cold)
+      expect(reused).toContain('aria-label="New home"')
+      expect(reused).toContain('href="/task"')
+      expect(reused).toContain('data-space-action="create"')
+      expect(reused.match(/<section\b[^>]*data-space-id="dev"[^>]*>/)?.[0]).toMatch(/\binert\b/)
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
