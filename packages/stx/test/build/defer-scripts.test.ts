@@ -34,6 +34,35 @@ test('deduplicates identical setup and supports a custom asset base', () => {
   expect(result.html.match(/src="\/assets\//g)).toHaveLength(2)
 })
 
+test('shares one integrity-protected asset for eager component factory calls across markup', () => {
+  const firstCall = 'window.__stxComponentFactories["435878c55a1da733"]("stx_button_first", /*stx-values*/["First"]);'
+  const secondCall = 'window.__stxComponentFactories["435878c55a1da733"]("stx_button_second",["Second"]);'
+  const input = `<main><!-- A comment with <script> markup. --><button data-stx-scope="stx_button_first">First</button>
+    <script data-stx-csp-script data-stx-scoped data-stx-run="always" data-stx-owner="stx_button_first" client>${firstCall}</script>
+    <section><button data-stx-scope="stx_button_second">Second</button>
+    <script data-stx-csp-script data-stx-scoped data-stx-run="always" data-stx-owner="stx_button_second" client>${secondCall}</script></section></main>`
+  const result = deferScripts(input)
+
+  expect(result.assets).toHaveLength(1)
+  const asset = result.assets[0]!
+  expect(asset.contents).toContain(firstCall)
+  expect(asset.contents).toContain(secondCall)
+  expect(asset.contents.indexOf(firstCall)).toBeLessThan(asset.contents.indexOf(secondCall))
+  expect(result.html.match(/data-stx-externalized/g)).toHaveLength(1)
+  expect(result.html).toContain(`integrity="sha256-${createHash('sha256').update(asset.contents).digest('base64')}"`)
+  expect(result.html).toContain('<button data-stx-scope="stx_button_second">Second</button>')
+  expect(result.html).toContain('<!-- A comment with <script> markup. -->')
+
+  const mounted: Array<[string, string[]]> = []
+  const rootFirst = { __stx_disposers: () => {} }
+  const rootSecond = {}
+  const run = new Function('window', 'document', asset.contents)
+  run({ __stxComponentFactories: { '435878c55a1da733': (owner: string, values: string[]) => mounted.push([owner, values]) } }, {
+    querySelector: (selector: string) => selector.includes('first') ? rootFirst : rootSecond,
+  })
+  expect(mounted).toEqual([['stx_button_second', ['Second']]])
+})
+
 test('keeps a precompiled clone setup as an inert descriptor beside the component', () => {
   const attrs = 'data-stx-scoped data-stx-owner="scope" data-stx-csp-setup="factory"'
   const setup = 'window.setup()'

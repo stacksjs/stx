@@ -1246,13 +1246,13 @@ function routerSource(): string {
     var el=source;
     if(typeof source==='string')el=new DOMParser().parseFromString('<scr'+'ipt '+source+'></scr'+'ipt>','text/html').querySelector('script');
     var attrs={};
-    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run'].forEach(function(name){
+    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group'].forEach(function(name){
       if(hasAttr(el,name))attrs[name]=name==='nonce'?(el.nonce||readAttr(el,name)||''):(readAttr(el,name)||'');
     });
     return attrs;
   }
   function isRoutedSetupScript(attrs){
-    return attrs&&('data-stx-page-setup' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always'));
+    return attrs&&('data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always'));
   }
   function loadExternalScript(src,base,attrs){
     var key=externalScriptKey(src,base);
@@ -2714,8 +2714,10 @@ else {
 
       // Collect head dependencies and page setup outside the swapped content.
       // The component prep already removed and queued the scripts it owns.
+      // A factory group can start in the layout and include incoming scopes.
+      // Its per-owner check still leaves the retained roots alone.
       var outsideExternalScripts=[];
-      doc.querySelectorAll('head script[src],body script[data-stx-page-setup][src]').forEach(function(s){
+      doc.querySelectorAll('head script[src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
         if(hasAttr(s,'data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).

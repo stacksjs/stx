@@ -2657,7 +2657,11 @@ export async function renderComponentWithSlot(
         // page-keyed on purpose) or is still here and already bound. Running
         // it anyway built a second instance: setup and its side effects on
         // every navigation, for markup still bound to the first.
-        return `${vendorStyleTags}<script data-stx-scoped data-stx-run="always" data-stx-owner="${scopeId}"${attrs}>${escapeScriptBody(wrappedContent)}</script>`
+        // Code that reads its own script element needs the original tag,
+        // even when the factory definition is shared by several instances.
+        const requiresScriptElement = factoryId && /\bcurrentScript\b/.test(factoryBody)
+        const position = requiresScriptElement ? ' data-stx-script-position' : ''
+        return `${vendorStyleTags}<script data-stx-scoped data-stx-run="always" data-stx-owner="${scopeId}"${position}${attrs}>${escapeScriptBody(wrappedContent)}</script>`
       }))
 
       // Emit setup immediately after its root. The browser still executes it

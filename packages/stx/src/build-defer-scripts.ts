@@ -1,6 +1,86 @@
 import { createHash } from 'node:crypto'
+import { parseExpressionAt } from 'acorn'
 import type { ExternalizeHtmlResult } from './build-externalize'
-import { scanHtmlTags } from './html-masking'
+import { tagAttributes } from './document-tags'
+import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
+import { staticFragmentRanges } from './static-fragments'
+
+const factoryCall = /^window\.__stxComponentFactories\["[a-f\d]{16}"\]\("([\w-]+)"(?:,\s*(?:\/\*stx-values\*\/\s*)?([\s\S]+))?\);$/
+const factoryAttributes = new Set(['client', 'data-stx-csp-script', 'data-stx-scoped', 'data-stx-run', 'data-stx-owner'])
+const templateTags = new Set(['template'])
+
+/** Combine consecutive eager calls while leaving authored code and fragment boundaries in place. */
+function groupFactoryCalls(
+  html: string,
+  scripts: ReturnType<typeof scanHtmlScriptElements>,
+  isInTemplate: (index: number) => boolean,
+): Map<number, { attributes: string, source: string } | null> {
+  const grouped = new Map<number, { attributes: string, source: string } | null>()
+  if (!html.includes('window.__stxComponentFactories[')) return grouped
+  const fragments = staticFragmentRanges(html)
+  const pending: Array<{ start: number, scope: string, source: string }> = []
+  let region: number | undefined
+  let csp = false
+
+  function flush(): void {
+    if (pending.length > 1) {
+      const calls = pending.map(({ scope, source }) =>
+        `run(${JSON.stringify(`[data-stx-scope="${scope}"]`)}, () => { ${source} });`,
+      ).join('\n')
+      grouped.set(pending[0]!.start, {
+        attributes: ` data-stx-scoped data-stx-run="always" data-stx-factory-group${csp ? ' data-stx-csp-script' : ''}`,
+        // Navigation can keep the layout while replacing a page scope. Apply
+        // the owner check per call, just as the router does for single scripts.
+        source: `(function() {
+function run(selector, setup) {
+  const root = document.querySelector(selector);
+  if (!root || typeof root.__stx_disposers === 'function') return;
+  try { setup(); }
+  catch (error) { console.error('[stx] component setup failed', error); }
+}
+${calls}
+})();`,
+      })
+      for (const call of pending.slice(1)) grouped.set(call.start, null)
+    }
+    pending.length = 0
+  }
+
+  for (const script of scripts) {
+    if (!script.attrs.includes('data-stx-owner') || isInTemplate(script.start)) {
+      flush()
+      continue
+    }
+    const attrs = tagAttributes(script.attrs)
+    const source = html.slice(script.bodyStart, script.bodyEnd).trim()
+    const match = 'data-stx-scoped' in attrs && attrs['data-stx-run'] === 'always'
+      && Object.keys(attrs).every(name => factoryAttributes.has(name)) ? factoryCall.exec(source) : null
+    if (!match || match[1] !== attrs['data-stx-owner']) {
+      flush()
+      continue
+    }
+    if (match[2]) {
+      // The minifier removes the values marker and can emit object keys
+      // without quotes. Require one complete array expression in either form.
+      try {
+        const values = parseExpressionAt(match[2], 0, { ecmaVersion: 'latest' })
+        if (values.type !== 'ArrayExpression' || values.end !== match[2].length) {
+          flush()
+          continue
+        }
+      }
+      catch { flush(); continue }
+    }
+    const nextRegion = fragments.find(({ openEnd, closeStart }) => script.start >= openEnd && script.end <= closeStart)?.openEnd
+    const nextCsp = 'data-stx-csp-script' in attrs
+    if (region !== nextRegion || csp !== nextCsp) flush()
+    region = nextRegion
+    csp = nextCsp
+    pending.push({ start: script.start, scope: match[1]!, source })
+  }
+  flush()
+  return grouped
+}
 
 /**
  * Defer a document's classic scripts together, retaining their execution order.
@@ -25,18 +105,32 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
   const templates: [number, number][] = []
   let depth = 0
   let start = 0
-  // Runtime source and HTML comments can mention <template> without opening
-  // an inert subtree. Consume raw-text elements before counting real tags.
-  for (const match of html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>|<!--[\s\S]*?-->|<\/?template\b[^>]*>/gi)) {
-    if (!/^<\/?template\b/i.test(match[0])) continue
-    if (match[0].startsWith('</')) {
-      if (depth > 0 && --depth === 0) templates.push([start, match.index! + match[0].length])
+  for (const tag of scanHtmlTags(html, templateTags)) {
+    if (tag.closing) {
+      if (depth > 0 && --depth === 0) templates.push([start, tag.end])
     }
-    else if (depth++ === 0) start = match.index!
+    else if (depth++ === 0) start = tag.start
   }
   if (depth > 0) templates.push([start, html.length])
+  const isInTemplate = (index: number) => templates.some(([start, end]) => index >= start && index < end)
+  const scripts = scanHtmlScriptElements(html)
+  const grouped = groupFactoryCalls(html, scripts, isInTemplate)
   let bytesInlined = 0
-  const output = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (whole, attrs: string, body: string, index: number) => {
+  function externalize(attrs: string, body: string): string {
+    const digest = createHash('sha256').update(body).digest()
+    const filename = `modules.${digest.toString('hex').slice(0, 16)}.js`
+    if (!seen.has(filename)) {
+      seen.add(filename)
+      assets.push({ filename, contents: body, contentType: 'text/javascript; charset=utf-8' })
+    }
+    return `<script${attrs} defer src="${basePath}/${filename}" data-stx-externalized integrity="sha256-${digest.toString('base64')}"></script>`
+  }
+  function rewriteScript(whole: string, attrs: string, body: string, index: number): string {
+    const group = grouped.get(index)
+    if (group !== undefined) {
+      bytesInlined += body.length
+      return group ? externalize(group.attributes, group.source) : ''
+    }
     if (/(?:^|\s)(?:async|defer|stx-inline)(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard)\b/i.test(attrs)) return whole
     const type = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
     if (type && !['', 'text/javascript', 'application/javascript'].includes((type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim())) return whole
@@ -53,17 +147,21 @@ export function deferScripts(html: string, basePath = '/_stx'): ExternalizeHtmlR
       bytesInlined += body.length
       return `<script${descriptor} type="application/stx-pending"></script>`
     }
-    if (templates.some(([start, end]) => index >= start && index < end)) return whole
+    if (isInTemplate(index)) return whole
     if (hasSource) return `<script${attrs} defer>${body}</script>`
     if (!body.trim() || hasIntegrity) return whole
-    const digest = createHash('sha256').update(body).digest()
-    const filename = `modules.${digest.toString('hex').slice(0, 16)}.js`
-    if (!seen.has(filename)) {
-      seen.add(filename)
-      assets.push({ filename, contents: body, contentType: 'text/javascript; charset=utf-8' })
-    }
     bytesInlined += body.length
-    return `<script${attrs} defer src="${basePath}/${filename}" data-stx-externalized integrity="sha256-${digest.toString('base64')}"></script>`
-  })
-  return { html: output, assets, bytesInlined }
+    return externalize(attrs, body)
+  }
+  let cursor = 0
+  const output: string[] = []
+  for (const script of scripts) {
+    const whole = html.slice(script.start, script.end)
+    const replacement = rewriteScript(whole, script.attrs, html.slice(script.bodyStart, script.bodyEnd), script.start)
+    if (replacement === whole) continue
+    output.push(html.slice(cursor, script.start), replacement)
+    cursor = script.end
+  }
+  output.push(html.slice(cursor))
+  return { html: output.join(''), assets, bytesInlined }
 }

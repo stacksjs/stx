@@ -1,4 +1,6 @@
 import { expect, it } from 'bun:test'
+import { WebView } from 'bun'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,15 +15,38 @@ it('runs the owning route and its session checks before serving a named region',
   socket.stop(true)
   const base = `http://127.0.0.1:${port}`
   let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined
+  let browser: WebView | undefined
   try {
-    await Bun.write(join(root, 'stx.config.ts'), 'export default { serveDeferredFragments: true, deferScripts: true }')
+    await Bun.write(join(root, 'stx.config.ts'), `export default {
+      serveDeferredFragments: true, deferScripts: true, componentsDir: 'components',
+      csp: { enabled: true, precompile: true, useHashes: true, addMetaTag: true,
+        directives: { 'default-src': ["'self'"], 'script-src': ["'none'"], 'style-src': ["'self'", "'unsafe-inline'"] } },
+    }`)
+    await Bun.write(join(root, 'components/FragmentCount.stx'), `<script server>
+      export const elementId = String($props.elementId)
+      export const initial = Number($props.initial)
+    </script><script client>
+      const count = state({{ initial }})
+      onMount(() => { window.counterMounts = (window.counterMounts ?? 0) + 1 })
+    </script><button id="{{ elementId }}" @click="count.update(value => value + 1)" x-text="count"></button>`)
     await Bun.write(join(root, 'views/index.stx'), `<script server>
       const sessionLabel = __stxServeContext.sessionLabel
       const rendered = crypto.randomUUID()
     </script>
+    <script client>
+      import { loadStaticFragment } from ${JSON.stringify(join(import.meta.dir, '../../stx/src/static-fragment-client.ts'))}
+      window.loadChannels = () => loadStaticFragment(document.querySelector('#channels'))
+      window.cspViolations = []
+      window.addEventListener('securitypolicyviolation', event => window.cspViolations.push(event.violatedDirective))
+    </script>
     <!doctype html><html><head><title>Workspace</title><style data-stx-public-style>.setting{color:green}</style></head><body><main>
       <output id="rendered">{{ rendered }}</output>
-      <section data-stx-defer-fragment="channels"><p id="private" data-rendered="{{ rendered }}">Channel for {{ sessionLabel }}</p><style>#private { color: navy; }</style></section>
+      <FragmentCount elementId="initial-counter" initial="1" />
+      <section id="channels" data-stx-defer-fragment="channels">
+        <p id="private" data-rendered="{{ rendered }}">Channel for {{ sessionLabel }}</p><style>#private { color: navy; }</style>
+        <FragmentCount elementId="first-counter" initial="4" />
+        <div><FragmentCount elementId="second-counter" initial="9" /></div>
+      </section>
       <section data-stx-defer-fragment><p>Static-only region</p></section>
       <section data-stx-defer-fragment="duplicate">One</section>
       <section data-stx-defer-fragment="duplicate">Two</section>
@@ -31,7 +56,11 @@ import { serve } from ${JSON.stringify(join(import.meta.dir, '../src/serve.ts'))
 import * as stx from ${JSON.stringify(join(import.meta.dir, '../../stx/src/index.ts'))}
 serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWarmup: false, watch: false,
   onRequest(request) {
-    const cookie = request.headers.get('cookie')?.split(';')[0]
+    if (new URL(request.url).pathname === '/fixture-login')
+      return new Response(null, { status: 302, headers: {
+        Location: '/?view=channels&sort=name', 'Set-Cookie': 'session=first; Path=/; HttpOnly; SameSite=Strict',
+      } })
+    const cookie = request.headers.get('cookie')?.split(';').map(value => value.trim()).find(value => value.startsWith('session='))
     if (cookie !== 'session=first' && cookie !== 'session=second')
       return new Response('Sign in', { status: 401 })
     return { sessionLabel: cookie.slice('session='.length) }
@@ -55,6 +84,7 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     expect(html).toContain('data-stx-fragment="request:channels"')
     expect(html).toContain('data-stx-fragment-source="/?view=channels&amp;sort=name"')
     expect(html).not.toContain('id="private"')
+    expect(html).not.toContain('data-stx-factory-group')
     expect(html).not.toContain('#private { color: navy; }')
     expect(html).toContain('Static-only region')
     expect(html).toContain('>Two</section>')
@@ -84,6 +114,17 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     expect(ownedHtml).toContain('Channel for first')
     expect(ownedHtml).toContain('<style>#private { color: navy; }</style>')
     expect(ownedHtml).toContain(`data-rendered="${rendered}"`)
+    const [group] = [...ownedHtml.matchAll(/<script\b[^>]*\bdata-stx-factory-group\b[^>]*>/g)]
+    expect(ownedHtml.match(/\bdata-stx-factory-group\b/g)).toHaveLength(1)
+    const asset = group?.[0].match(/src="([^"]+)"/)?.[1]
+    expect(asset).toBeDefined()
+    const digest = createHash('sha256').update(await (await fetch(base + asset!)).text()).digest('base64')
+    expect(group?.[0]).toContain(`integrity="sha256-${digest}"`)
+    let policy = ''
+    new HTMLRewriter().on('meta[data-stx-csp-policy]', { element(element) { policy = element.getAttribute('content') ?? '' } }).transform(html)
+    const scriptPolicy = policy.split(';').find(directive => directive.trimStart().startsWith('script-src '))
+    expect(scriptPolicy).toContain(`'sha256-${digest}'`)
+    expect(scriptPolicy).not.toMatch(/'self'|'unsafe-inline'|'unsafe-eval'/)
     const other = await fetch(pageUrl, { headers: { cookie: 'session=second', ...fragment } })
     const otherHtml = (await other.json()).html as string
     expect(otherHtml).toContain('Channel for second')
@@ -94,8 +135,28 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
     const ambiguous = await fetch(pageUrl, { headers: { ...first, [deferredFragmentHeader]: 'duplicate' } })
     expect(ambiguous.status).toBe(404)
     expect(ambiguous.headers.get('cache-control')).toBe('private, no-store')
+
+    const backend = process.platform === 'darwin' ? { type: 'webkit' as const } : { type: 'chrome' as const, url: false as const }
+    browser = new WebView({ headless: true, backend })
+    await browser.navigate(base + '/fixture-login')
+    async function waitFor(view: WebView, expression: string): Promise<boolean> {
+      for (let i = 0; i < 200; i++) {
+        if (await view.evaluate(`Boolean(${expression})`)) return true
+        await Bun.sleep(25)
+      }
+      return false
+    }
+    expect(await waitFor(browser, 'window.loadChannels && document.querySelector("#initial-counter")?.textContent === "1" && !document.querySelector("#first-counter")')).toBe(true)
+    await browser.evaluate('window.loadChannels()')
+    expect(await waitFor(browser, 'document.querySelector("#first-counter")?.textContent === "4" && document.querySelector("#second-counter")?.textContent === "9"')).toBe(true)
+    await browser.evaluate('window.loadChannels()')
+    expect(await browser.evaluate('window.counterMounts')).toBe(3)
+    await browser.evaluate('document.querySelector("#second-counter").click()')
+    expect(await waitFor(browser, 'document.querySelector("#first-counter")?.textContent === "4" && document.querySelector("#second-counter")?.textContent === "10"')).toBe(true)
+    expect(await browser.evaluate('JSON.stringify(window.cspViolations)')).toBe('[]')
   }
   finally {
+    browser?.close()
     child?.kill()
     await child?.exited
     await rm(root, { recursive: true, force: true })
