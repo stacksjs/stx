@@ -153,6 +153,19 @@ describe('elements with nothing to cloak', () => {
     expect(out).toContain('<p x-cloak>{<b>x</b>{ name }<i>x</i>}</p>')
   })
 
+  it('reuses cloak positions for the same document and handles changed offsets in a new request', () => {
+    const text = 'request text'.repeat(3000)
+    const first = `<main>${text}<p>{{ label }}</p><button :if="count > 0">{{ send }}</button></main>`
+    const second = `<main><p>{{ label }}</p>${text}<button :if="count > 0">{{ send }}</button></main>`
+    const firstExpected = `<main>${text}<p x-cloak>{{ label }}</p><button :if="count > 0" x-cloak>{{ send }}</button></main>`
+    const secondExpected = `<main><p x-cloak>{{ label }}</p>${text}<button :if="count > 0" x-cloak>{{ send }}</button></main>`
+
+    expect(first.length).toBe(second.length)
+    expect(addCloakToUnresolvedExpressions(first)).toBe(firstExpected)
+    expect(addCloakToUnresolvedExpressions(second)).toBe(secondExpected)
+    expect(addCloakToUnresolvedExpressions(first)).toBe(firstExpected)
+  })
+
   it('does not treat braces inside attributes or client scripts as own text', () => {
     const html = '<main title="{{ attr }}"><script>const marker = "{{ client }}"</script><p>Ready</p></main>'
 

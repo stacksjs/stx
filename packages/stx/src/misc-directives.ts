@@ -489,40 +489,43 @@ function ownTextContainsMustache(html: string, contentStart: number): boolean {
  * `ownTextContainsMustache` for why that scoping is the fix rather than a refinement. An
  * element carrying `x-no-cloak` is left visible regardless.
  */
-/**
- * Remembered by the markup (#1945). A pure function of it, run once per
- * processDirectives pass -- the page and every component and partial in it --
- * and each run walks every candidate element's own text. A page renders the
- * same markup again on the next request, so the answer is too. Inputs under
- * 1KB are redone, being cheaper than a lookup.
- */
-const cloakedByMarkup = renderMemo<string>(256)
+// A cache hit saves the own-text walk (#1945). Store insertion positions so
+// request-specific markup and its backing strings can be freed after render.
+const cloakPositions = renderMemo<number[]>(256, {
+  maxBytes: 1024 * 1024,
+  sizeOf: positions => 32 + positions.length * 8,
+})
 
 export function addCloakToUnresolvedExpressions(html: string): string {
-  if (html.length < 1024)
-    return addCloakToUnresolvedExpressionsUncached(html)
-  const key = contentKey(html)
-  const known = cloakedByMarkup.get(key)
-  if (known !== undefined)
-    return known
-  const cloaked = addCloakToUnresolvedExpressionsUncached(html)
-  cloakedByMarkup.set(key, cloaked)
-  return cloaked
+  const key = html.length >= 1024 ? contentKey(html) : undefined
+  let positions = key === undefined ? undefined : cloakPositions.get(key)
+  if (positions === undefined) {
+    positions = findUnresolvedCloakPositions(html)
+    if (key !== undefined) cloakPositions.set(key, positions)
+  }
+  if (!positions.length) return html
+
+  let result = ''
+  let offset = 0
+  for (const position of positions) {
+    result += html.slice(offset, position) + ' x-cloak>'
+    offset = position + 1
+  }
+  return result + html.slice(offset)
 }
 
-function addCloakToUnresolvedExpressionsUncached(html: string): string {
+function findUnresolvedCloakPositions(html: string): number[] {
   // A full preflight is cheaper than the nested own-text walk on assembled
   // documents, but not on tiny component fragments. Keep those on the normal
   // path; this threshold changes only how we decide, never what we cloak.
   if (html.length >= 32 * 1024 && !mightContainOwnTextMustache(html))
-    return html
+    return []
 
   // Add x-cloak to elements whose text content contains {{ }} expressions.
   // We parse tag boundaries carefully to avoid breaking attributes that contain ">".
   const tagNames = 'div|span|p|h[1-6]|td|th|li|a|button|label|section|article|header|footer|main|nav|aside|dd|dt|figcaption|summary|caption|blockquote|pre|code|em|strong|small|sub|sup|time|mark|abbr|cite|q|s|u|b|i'
   const tagStartRe = new RegExp(`<(${tagNames})\\b`, 'gi')
-  let result = ''
-  let lastIndex = 0
+  const positions: number[] = []
   let tagMatch: RegExpExecArray | null
 
   // eslint-disable-next-line no-cond-assign
@@ -570,15 +573,11 @@ function addCloakToUnresolvedExpressionsUncached(html: string): string {
     // This element's own text only. A mustache in a DESCENDANT belongs to the
     // descendant; cloaking the ancestor hides content that has nothing to do
     // with the expression.
-    if (ownTextContainsMustache(html, tagCloseIdx + 1)) {
-      // Insert x-cloak before the closing >
-      result += html.slice(lastIndex, tagCloseIdx) + ' x-cloak>'
-      lastIndex = tagCloseIdx + 1
-    }
+    if (ownTextContainsMustache(html, tagCloseIdx + 1))
+      positions.push(tagCloseIdx)
   }
 
-  result += html.slice(lastIndex)
-  return result
+  return positions
 }
 
 // Reactive conditional / visibility directives whose elements flash their

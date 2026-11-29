@@ -18,6 +18,7 @@
  */
 
 import fs from 'node:fs'
+import type { LRUCacheOptions } from './performance-utils'
 import { LRUCache } from './performance-utils'
 
 /** A file an artifact was built from, and its mtime when it was read. */
@@ -29,8 +30,8 @@ export interface DepSnapshot {
 const memos: Array<{ clear: () => void }> = []
 
 /** A bounded memo that `clearRenderMemos` knows about. */
-export function renderMemo<V>(maxSize: number): LRUCache<string, V> {
-  const memo = new LRUCache<string, V>(maxSize)
+export function renderMemo<V>(maxSize: number, options?: LRUCacheOptions<V>): LRUCache<string, V> {
+  const memo = new LRUCache<string, V>(maxSize, options)
   memos.push(memo)
   return memo
 }
