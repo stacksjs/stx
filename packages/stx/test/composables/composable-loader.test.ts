@@ -293,6 +293,44 @@ describe('a later page\'s composables arrive on navigation', () => {
 // right for `state`/`derived` (runtime globals) and wrong for anything else:
 // `import { contextMenu } from '@stacksjs/desktop/browser'` became a bare
 // `contextMenu.show(...)` that threw a ReferenceError only when it ran.
+describe('composable reachability memoization', () => {
+  it('separates identical script references across directories with different exports', async () => {
+    const first = createTempDir('stx-composable-exports-first-')
+    const second = createTempDir('stx-composable-exports-second-')
+    try {
+      await Bun.write(path.join(first, 'values.ts'), "export const firstFixtureValue = 'first-fixture'\n")
+      await Bun.write(path.join(second, 'values.ts'), "export const secondFixtureValue = 'second-fixture'\n")
+      const sharedScript = ['globalThis.output = firstFixtureValue ?? secondFixtureValue']
+      const firstOutput = await getComposableScript(first, '<main>First page</main>', sharedScript)
+      const secondOutput = await getComposableScript(second, '<main>Second page</main>', sharedScript)
+
+      expect(firstOutput).toContain('first-fixture')
+      expect(secondOutput).toContain('second-fixture')
+    }
+    finally {
+      clearComposableCache()
+      await fs.promises.rm(first, { recursive: true, force: true })
+      await fs.promises.rm(second, { recursive: true, force: true })
+    }
+  })
+
+  it('finds leading dollar signs in script and template composable names', async () => {
+    const dir = createTempDir('stx-composable-dollar-')
+    try {
+      await Bun.write(path.join(dir, 'value.ts'), "export const $fixtureValue = 'dollar-fixture'\n")
+      const scriptOutput = await getComposableScript(dir, '<script>$fixtureValue;</script>')
+      const expressionOutput = await getComposableScript(dir, '<main :text="$fixtureValue"></main>')
+
+      expect(scriptOutput).toContain('dollar-fixture')
+      expect(expressionOutput).toContain('dollar-fixture')
+    }
+    finally {
+      clearComposableCache()
+      await fs.promises.rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('composables that import packages and helpers', () => {
   let root: string
   let dir: string

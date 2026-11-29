@@ -185,27 +185,16 @@ export async function listComposableModules(composablesDir?: string | string[]):
  *
  * Returns `null` when there is nothing to load, so callers can skip injection.
  */
-/** Word-boundary test for one identifier, with regex metacharacters escaped. */
-function mentions(text: string, name: string): boolean {
-  return new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text)
-}
-
 /**
- * Which of `names` a text mentions, by the same word-boundary rule as
- * `mentions`, reading the text once.
- *
- * One regex per exported name over the whole rendered page was ~120ms a
- * request on hq.training's coach calendar (~520KB of page against a few
- * hundred composable exports), the largest single cost of serving it. A
- * name made only of word characters is mentioned exactly when it is one of
- * the text's maximal word runs, so a set of those runs answers every such
- * name at once; any other name (one with a `$`) keeps the regex.
+ * Pick possible composable references in one text scan. The lexical analysis
+ * handles scopes and property access. For names outside the ASCII identifier
+ * set, accept substring matches so this first pass cannot rule them out.
  */
 function mentionedNames(text: string, names: Iterable<string>): Set<string> {
-  const words = new Set(text.match(/\w+/g))
+  const words = new Set(text.match(/[\w$]+/g))
   const found = new Set<string>()
   for (const name of names) {
-    if (/^\w+$/.test(name) ? words.has(name) : mentions(text, name))
+    if (/^[\w$]+$/.test(name) ? words.has(name) : text.includes(name))
       found.add(name)
   }
   return found
@@ -244,12 +233,14 @@ function mentionedNames(text: string, names: Iterable<string>): Set<string> {
  * Kept, whatever the scope analysis says: names destructured from
  * `window.__composables` (what `import { x } from '@composables'` compiles to)
  * and named imports from '@composables', which resolve to the composable.
- * Remembered per text, since the same bundles are scanned for every page.
  */
-const usesByText = renderMemo<Set<string>>(64)
-function composableUses(text: string, names: ReadonlySet<string>): Set<string> {
-  const key = contentKey(text, names.size)
-  const remembered = usesByText.get(key)
+const usesByScript = renderMemo<Set<string>>(256)
+// A page can have hundreds of small binding expressions. Keep their churn
+// from pushing the much costlier shared scripts out of the cache.
+const usesByExpression = renderMemo<Set<string>>(64)
+function composableUses(text: string, names: ReadonlySet<string>, memo: typeof usesByScript): Set<string> {
+  const key = contentKey(text, JSON.stringify([...names].sort()))
+  const remembered = memo.get(key)
   if (remembered) return remembered
   let used: Set<string>
   try {
@@ -268,7 +259,7 @@ function composableUses(text: string, names: ReadonlySet<string>): Set<string> {
       if (name && names.has(name)) used.add(name)
     }
   }
-  usesByText.set(key, used)
+  memo.set(key, used)
   return used
 }
 
@@ -290,7 +281,6 @@ function isScriptType(type: string | undefined): boolean {
  * copy of it (and everything it imports) on every page, beside the one in the
  * registry. Data (`application/ld+json`) is neither markup nor script.
  */
-const pageUsesByScript = renderMemo<Set<string>>(256)
 function pageUses(page: string, names: Iterable<string>): Set<string> {
   const all = new Set(names)
   let markup = ''
@@ -311,17 +301,13 @@ function pageUses(page: string, names: Iterable<string>): Set<string> {
     // Most scripts name no composable; only those are parsed.
     const candidates = mentionedNames(body, all)
     if (candidates.size === 0) continue
-    const key = contentKey(body, [...candidates].sort().join(','))
-    let uses = pageUsesByScript.get(key)
-    if (!uses) {
-      uses = composableUses(body, candidates)
-      pageUsesByScript.set(key, uses)
-    }
-    for (const name of uses) used.add(name)
+    for (const name of composableUses(body, candidates, usesByScript)) used.add(name)
   }
   markup += page.slice(last)
   for (const expression of extractTemplateExpressions(markup)) {
-    for (const name of composableUses(expression.code, all)) used.add(name)
+    const candidates = mentionedNames(expression.code, all)
+    if (candidates.size === 0) continue
+    for (const name of composableUses(expression.code, candidates, usesByExpression)) used.add(name)
   }
   return used
 }
@@ -344,7 +330,7 @@ function selectReachable(
   const allNames = new Set(fileForName.keys())
   const filesUsedBy = (text: string): string[] => {
     const found: string[] = []
-    for (const name of composableUses(text, allNames))
+    for (const name of composableUses(text, allNames, usesByScript))
       found.push(fileForName.get(name)!)
     return found
   }
@@ -637,5 +623,7 @@ export function clearComposableCache(): void {
   clearSourceSignatures()
   _scannedComposables.clear()
   reachableByPage.clear()
+  usesByScript.clear()
+  usesByExpression.clear()
   _cachedDirs.clear()
 }
