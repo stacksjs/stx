@@ -1,5 +1,64 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.961...HEAD)
+
+## ✨ Features
+
+- **stx**: reuse built stylesheet groups for served pages ([a932aac](https://github.com/stacksjs/stx/commit/a932aac)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2272](https://github.com/stacksjs/stx/issues/2272))
+- **stx**: serve deferred regions through their owning route ([4f1e4fc](https://github.com/stacksjs/stx/commit/4f1e4fc)) _(by Chris <chris@stacksjs.com>)_ ([#2267](https://github.com/stacksjs/stx/issues/2267))
+- **stx**: bundle styles for named static CSS groups ([f97f715](https://github.com/stacksjs/stx/commit/f97f715)) _(by Chris <chris@stacksjs.com>)_ ([#2270](https://github.com/stacksjs/stx/issues/2270))
+- **stx**: expose the deferred static fragment loader ([4af2526](https://github.com/stacksjs/stx/commit/4af2526)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **router**: support full-page navigation for individual documents ([1b5b010](https://github.com/stacksjs/stx/commit/1b5b010)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **settings**: load inactive panes from static assets ([59ff21d](https://github.com/stacksjs/stx/commit/59ff21d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2247](https://github.com/stacksjs/stx/issues/2247))
+
+## 🐛 Bug Fixes
+
+- **stx**: retain eager signals scripts on island pages ([7f258d7](https://github.com/stacksjs/stx/commit/7f258d7)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: preserve nested loop props during deferred hydration ([09f4568](https://github.com/stacksjs/stx/commit/09f4568)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **signals**: keep deferred refs in their owning scope ([a9a8cd2](https://github.com/stacksjs/stx/commit/a9a8cd2)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2273](https://github.com/stacksjs/stx/issues/2273))
+- **stx**: preserve stylesheet sharing and CSP in served views ([a29ebda](https://github.com/stacksjs/stx/commit/a29ebda)) _(by Chris <chris@stacksjs.com>)_ ([#2271](https://github.com/stacksjs/stx/issues/2271))
+- **stx**: preserve runtime use in inline event handlers ([1d5742a](https://github.com/stacksjs/stx/commit/1d5742a)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2269](https://github.com/stacksjs/stx/issues/2269))
+- **stx**: ignore runtime API names in page prose ([e0bc12d](https://github.com/stacksjs/stx/commit/e0bc12d)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2269](https://github.com/stacksjs/stx/issues/2269))
+- **stx**: share document styles across reactive templates ([b7584cc](https://github.com/stacksjs/stx/commit/b7584cc)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2268](https://github.com/stacksjs/stx/issues/2268))
+- **signals**: release replaced conditional template scopes ([3c2596b](https://github.com/stacksjs/stx/commit/3c2596b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **signals**: recognize deferred component events before caller setup ([9515ac8](https://github.com/stacksjs/stx/commit/9515ac8)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **router**: load deferred setup outside the swap container ([a01104d](https://github.com/stacksjs/stx/commit/a01104d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **signals**: bind deferred props after scopes register ([9a7e4c7](https://github.com/stacksjs/stx/commit/9a7e4c7)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: hydrate deferred scopes across route swaps ([da26fac](https://github.com/stacksjs/stx/commit/da26fac)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: expose Button disclosure and toggle state ([f892408](https://github.com/stacksjs/stx/commit/f892408)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2264](https://github.com/stacksjs/stx/issues/2264), [stacksjs/postline#144](https://github.com/stacksjs/postline/issues/144))
+- **ssg**: authorize deferred scripts by asset hash ([dbad3c8](https://github.com/stacksjs/stx/commit/dbad3c8)) _(by Chris <chris@stacksjs.com>)_ ([#2262](https://github.com/stacksjs/stx/issues/2262))
+- **components**: render schedule trigger before hydration ([4cff473](https://github.com/stacksjs/stx/commit/4cff473)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2258](https://github.com/stacksjs/stx/issues/2258))
+- **ssg**: emit deferred island chunks under CSP ([696a7bf](https://github.com/stacksjs/stx/commit/696a7bf)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2258](https://github.com/stacksjs/stx/issues/2258))
+- parse server script attributes before executing templates ([ee95d78](https://github.com/stacksjs/stx/commit/ee95d78)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- render inert as a boolean server attribute ([4a7316d](https://github.com/stacksjs/stx/commit/4a7316d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: defer fragment factories and compiled bindings ([39e40c5](https://github.com/stacksjs/stx/commit/39e40c5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: compress built stylesheet groups more densely ([5955929](https://github.com/stacksjs/stx/commit/5955929)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: keep request fragment styles with deferred controls ([3f6d087](https://github.com/stacksjs/stx/commit/3f6d087)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2272](https://github.com/stacksjs/stx/issues/2272))
+- **stx**: serve public component styles from immutable assets ([b819cbf](https://github.com/stacksjs/stx/commit/b819cbf)) _(by Chris <chris@stacksjs.com>)_ ([#2271](https://github.com/stacksjs/stx/issues/2271))
+- **stx**: reuse deferred markup from its owning document ([8111da5](https://github.com/stacksjs/stx/commit/8111da5)) _(by Chris <chris@stacksjs.com>)_ ([#2267](https://github.com/stacksjs/stx/issues/2267))
+- **stx**: minify generated component factory scopes ([958503c](https://github.com/stacksjs/stx/commit/958503c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: share Mac theme styles across panes ([9345e14](https://github.com/stacksjs/stx/commit/9345e14)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: omit duplicate CSP setup from inert templates ([604b8a7](https://github.com/stacksjs/stx/commit/604b8a7)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 💄 Styles
+
+- **test**: format the shared component fixture ([8afaad0](https://github.com/stacksjs/stx/commit/8afaad0)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **stx**: include shared styles in the form browser fixture ([80c77db](https://github.com/stacksjs/stx/commit/80c77db)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: verify shared styles in visual fixtures ([2358064](https://github.com/stacksjs/stx/commit/2358064)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: keep shared Mac styles in fixtures ([62b2f95](https://github.com/stacksjs/stx/commit/62b2f95)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: include shared styles in component fixtures ([07dec71](https://github.com/stacksjs/stx/commit/07dec71)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.960...v0.2.961)
 
 ## ✨ Features
