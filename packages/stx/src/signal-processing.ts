@@ -24,6 +24,8 @@ import { stripCommentsAndLiterals } from './strip-literals'
 import { extractExports, scopeObject } from './client-scope-bindings'
 import { LRUCache } from './performance-utils'
 import { requiresAsyncBody } from './module-syntax'
+import { contentKey, renderMemo } from './render-memo'
+import { scriptAttributes, scriptContainsCode } from './script-attributes'
 export { extractExports } from './client-scope-bindings'
 
 // Counter for unique signal setup function names (avoids Date.now() collisions)
@@ -295,6 +297,13 @@ function hasTopLevelElseBranch(content: string): boolean {
   return false
 }
 
+// Only the declarations depend on the script body. Nearby markup and inherited
+// component bindings can change on every render.
+const signalDeclarations = renderMemo<readonly string[]>(64, {
+  maxBytes: 1024 * 1024,
+  sizeOf: names => names.reduce((bytes, name) => bytes + 32 + 2 * name.length, 32),
+})
+
 /**
  * Collect the names of signals declared locally in a template's client `<script>`
  * blocks — `const open = state(false)`, `let count = derived(...)`, etc. Used to
@@ -310,16 +319,21 @@ export function extractClientSignalNames(template: string, context?: Record<stri
   const inherited = context?.__stx_client_signal_names
   // Components pass their client declarations separately after extracting scripts.
   const names = new Set<string>(Array.isArray(inherited) ? inherited.filter(name => typeof name === 'string') : [])
-  // Non-server, non-src <script> blocks only — same gating as usesSignalsInScript.
-  const scriptRe = /<script\b(?![^>]*\bserver\b)(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi
-  const declRe = /\b(?:const|let|var)\s+([a-zA-Z_$][\w$]*)\s*=\s*(?:state|derived|computed|ref|reactive|signal|useModel)\s*(?:<[^>]*>)?\s*\(/g
-  let scriptMatch: RegExpExecArray | null
-  while ((scriptMatch = scriptRe.exec(template)) !== null) {
-    const body = scriptMatch[1]
-    let declMatch: RegExpExecArray | null
-    while ((declMatch = declRe.exec(body)) !== null) {
-      names.add(declMatch[1])
+  for (const { attrs, body } of scanScriptTags(template)) {
+    if (!body) continue
+    const attributes = scriptAttributes(attrs)
+    if (attributes.has('server') || attributes.has('src') || !scriptContainsCode(attributes)) continue
+
+    const key = body.length >= 4096 ? contentKey(body) : null
+    let declared = key !== null ? signalDeclarations.get(key) : undefined
+    if (declared === undefined) {
+      declared = Array.from(
+        body.matchAll(/\b(?:const|let|var)\s+([a-zA-Z_$][\w$]*)\s*=\s*(?:state|derived|computed|ref|reactive|signal|useModel)\s*(?:<[^>]*>)?\s*\(/g),
+        match => match[1],
+      )
+      if (key !== null) signalDeclarations.set(key, declared)
     }
+    for (const name of declared) names.add(name)
   }
   return names
 }

@@ -11,7 +11,31 @@
 
 import { describe, expect, it } from 'bun:test'
 import { defaultConfig } from '../src/config'
-import { convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, findMarkupIndexOutsideScripts, parseLoopExpression, processScriptSetup, processSignals } from '../src/signal-processing'
+import { convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, extractClientSignalNames, findMarkupIndexOutsideScripts, parseLoopExpression, processScriptSetup, processSignals } from '../src/signal-processing'
+
+describe('client signal declarations', () => {
+  it('reads authored script elements and resolves actual script attribute names', () => {
+    const template = `
+      <!-- <script>const comment = state()</script> -->
+      <div title="<script>const attribute = state()</script>"></div>
+      <script data-description="server">const visible = state()</script>
+      <script server>const serverOnly = state()</script>
+      <script src="/module.js">const external = state()</script>
+      <script type="application/json">"const dataValue = state()"</script>
+    `
+
+    expect([...extractClientSignalNames(template)]).toEqual(['visible'])
+  })
+
+  it('reuses large script declarations with fresh component bindings', () => {
+    const body = `/*${'x'.repeat(4096)}*/ const visible = state(false)`
+    const first = extractClientSignalNames(`<script>${body}</script><p>First render</p>`, { __stx_client_signal_names: ['first'] })
+    first.add('callerMutation')
+    const later = extractClientSignalNames(`<script>${body}</script><p>Later render</p>`, { __stx_client_signal_names: ['later'] })
+
+    expect([...later]).toEqual(['later', 'visible'])
+  })
+})
 
 describe('parseLoopExpression', () => {
   it('parses Blade-style "items as item"', () => {
