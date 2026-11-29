@@ -1290,8 +1290,10 @@ function wrapWithMissingIdentifierRetry(
   const MAX_RETRIES = 8
   const missingRe = /^(\w+) is not defined$/
   let func = initialFunc
-  const extraParams: string[] = []
-  const knownNames = new Set(filteredKeys)
+  // Most evaluations resolve all bindings on their first call. Allocate the
+  // retry state only after the expression actually reads a missing identifier.
+  let extraParams: string[] | undefined
+  let knownNames: Set<string> | undefined
 
   return (...args: unknown[]): unknown => {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -1307,6 +1309,7 @@ function wrapWithMissingIdentifierRetry(
           return undefined
         }
         const missingName = match[1]
+        knownNames ??= new Set(filteredKeys)
         if (knownNames.has(missingName) || RESERVED_PARAM_NAMES.has(missingName) || DANGEROUS_IDENTIFIERS.has(missingName)) {
           // Already tried adding this name (or it's not a valid param name)
           // and it's STILL missing — avoid looping forever.
@@ -1314,6 +1317,7 @@ function wrapWithMissingIdentifierRetry(
         }
         onMissingIdentifier?.(missingName)
         knownNames.add(missingName)
+        extraParams ??= []
         extraParams.push(missingName)
         if (onRebuild)
           onRebuild(extraParams)
