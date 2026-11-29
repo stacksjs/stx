@@ -30,8 +30,8 @@ export const backdropClass = $props.backdropClass || 'bg-neutral-500/75 dark:bg-
 const positionClasses = {
   right: 'inset-y-0 right-0 pl-10 sm:pl-16',
   left: 'inset-y-0 left-0 pr-10 sm:pr-16',
-  top: 'inset-x-0 top-0 pb-10',
-  bottom: 'inset-x-0 bottom-0 pt-10',
+  top: 'inset-x-0 top-0 pb-12',
+  bottom: 'inset-x-0 bottom-0 pt-12',
 }
 
 /*
@@ -65,24 +65,30 @@ const widthClasses = {
 }
 
 const width = widthClasses[size] || widthClasses.md
+const isSheet = position === 'top' || position === 'bottom'
 
+// Full-width drawers reserve three rem outside the panel for the close control.
+const sheetSize = 'flex max-h-[min(90dvh,calc(100dvh_-_3rem))] w-full flex-col'
 const sizeClasses = {
   right: `${width} w-screen`,
   left: `${width} w-screen`,
-  top: 'max-h-[90vh] w-full',
-  bottom: 'max-h-[90vh] w-full',
+  top: sheetSize,
+  bottom: sheetSize,
 }
 
 const closeButtonPosition = {
-  right: 'left-0 -ml-8 sm:-ml-10',
-  left: 'right-0 -mr-8 sm:-mr-10',
-  top: 'right-0 -mr-8',
-  bottom: 'right-0 -mr-8',
+  right: 'top-0 left-0 -ml-8 pt-4 pr-2 sm:-ml-10 sm:pr-4',
+  left: 'top-0 right-0 -mr-8 pt-4 pr-2 sm:-mr-10 sm:pr-4',
+  top: 'top-full right-0 px-2',
+  bottom: 'bottom-full right-0 px-2',
 }
 
 export const containerClasses = `pointer-events-none fixed ${positionClasses[position] || positionClasses.right} flex max-w-full`.trim()
 export const panelClasses = `pointer-events-auto relative ${sizeClasses[position] || sizeClasses.right} ${className}`.trim()
-export const closeButtonClasses = `absolute top-0 ${closeButtonPosition[position] || closeButtonPosition.right} flex pt-4 pr-2 sm:pr-4`.trim()
+export const closeButtonClasses = `absolute flex ${closeButtonPosition[position] || closeButtonPosition.right}`.trim()
+const closeControlClasses = isSheet
+  ? 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-panel text-fg hover:opacity-90'
+  : 'rounded-control text-neutral-300 hover:text-white'
 
 /*
  * Which slide-in to run, decided here rather than in the stylesheet.
@@ -239,10 +245,12 @@ defineExpose({
           <div class="{{ closeButtonClasses }}">
             <button
               type="button"
-              class="relative rounded-control text-neutral-300 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              class="relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {{ closeControlClasses }}"
               @click="close()"
             >
-              <span class="absolute -inset-2.5"></span>
+              @if (!isSheet)
+                <span class="absolute -inset-2.5"></span>
+              @endif
               <span class="sr-only">Close panel</span>
               <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
