@@ -274,6 +274,44 @@ describe('a page that cannot be loaded', () => {
     expect(window.document.querySelector('main [data-stx-retry]')).not.toBeNull()
   })
 
+  it('shows the page the server answered a missing address with, and keeps it out of the cache', async () => {
+    const seen: any[] = []
+    let asked = 0
+    const { window, navigations } = install(page('Home'), () => {
+      asked++
+      const answer = fragment('<h1>Nothing lives here</h1>')
+      return new Response(answer.body, { status: 404, headers: answer.headers })
+    })
+    window.addEventListener('stx:navigate-error', (e: any) => seen.push(e.detail.status))
+    await window.stxRouter.navigate('/b')
+    await sleep(200)
+    expect(main(window)).toBe('Nothing lives here')
+    expect(window.location.pathname).toBe('/b')
+    expect(window.document.querySelector('[data-stx-retry]')).toBeNull()
+    expect(seen).toEqual([])
+    expect(navigations).toEqual([])
+
+    // A page that is missing now may exist a moment later: ask again.
+    await window.stxRouter.navigate('/')
+    await window.stxRouter.navigate('/b')
+    expect(asked).toBe(3)
+  })
+
+  it('hands a missing address the server answered without an stx page to the browser', async () => {
+    const { window, navigations } = install(page('Home'), () => new Response('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain' } }))
+    await window.stxRouter.navigate('/b')
+    expect(navigations).toEqual(['/b'])
+    expect(window.document.querySelector('[data-stx-retry]')).toBeNull()
+  })
+
+  it('still offers a retry when the server asks to be asked again', async () => {
+    for (const status of [408, 429, 500, 502]) {
+      const { window } = install(page('Home'), () => new Response('<h1>later</h1>', { status, headers: { 'Content-Type': 'text/html', 'X-STX-Fragment': 'true' } }))
+      await window.stxRouter.navigate('/b')
+      expect(window.document.querySelector('main [data-stx-retry]')).not.toBeNull()
+    }
+  })
+
   it('leaves the drawing to a page that cancels stx:navigate-error', async () => {
     const { window } = install(page('Home'), () => { throw new TypeError('offline') })
     window.addEventListener('stx:navigate-error', (e: any) => e.preventDefault())

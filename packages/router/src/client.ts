@@ -1684,7 +1684,7 @@ function routerSource(): string {
         log('[router] cache hit but layout changed — fetching full page');
         return routerFetch(url,{'Accept':'text/html'}).then(function(r){
           if(leaveOrigin(r))return null;
-          if(!r.ok)throw httpError(r.status);
+          if(!r.ok){if(!isAnswer(r))throw httpError(r.status);evictCache(targetPath)}
           return r.text();
         }).then(function(html){
           if(html===null||stale())return false;
@@ -1718,7 +1718,8 @@ else {
       return routerFetch(url,wantsFragment?{'X-STX-Router':'true','Accept':'text/html'}:{'Accept':'text/html'},ctx.fresh).then(function(r){
         if(stale())return null;
         if(leaveOrigin(r))return null;
-        if(!r.ok)throw httpError(r.status);
+        if(!r.ok&&!isAnswer(r))throw httpError(r.status);
+        var keep=r.ok;
         // A route guard answered with a redirect and fetch followed it
         // transparently, so r.ok is the DESTINATION's 200 and this markup
         // belongs to r.url — not to the path that was requested. Without
@@ -1752,18 +1753,18 @@ else {
           return routerFetch(url,{'Accept':'text/html'},ctx.fresh).then(function(fullRes){
             log('[router] full page fetched:',fullRes.status,'ok:',fullRes.ok);
             if(leaveOrigin(fullRes))return null;
-            if(!fullRes.ok)throw httpError(fullRes.status);
+            if(!fullRes.ok&&!isAnswer(fullRes))throw httpError(fullRes.status);
             return fullRes.text().then(function(html){
               log('[router] full page html length:',html.length);
-              return{html:html,isFragment:false,layout:newLayout,layoutGroup:newGroup,title:newTitle};
+              return{html:html,isFragment:false,layout:newLayout,layoutGroup:newGroup,title:newTitle,keep:keep&&fullRes.ok};
             });
           });
         }
-        return r.text().then(function(html){return{html:html,isFragment:isFragment,layout:newLayout,layoutGroup:newGroup,title:newTitle,containerAttrs:newCAttrs,runtime:newRuntime}});
+        return r.text().then(function(html){return{html:html,isFragment:isFragment,layout:newLayout,layoutGroup:newGroup,title:newTitle,containerAttrs:newCAttrs,runtime:newRuntime,keep:keep}});
       }).then(function(result){
         if(!result||stale())return false;
         if(result.isFragment)result.html=fragmentMarker(result.runtime)+result.html;
-        if(o.cache)setCache(targetPath,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
+        if(o.cache&&result.keep)setCache(targetPath,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
         var loading=beforeSwap(result.html,url);
         return loading?loading.then(function(ok){
           if(ok||stale())return result;
@@ -1785,6 +1786,17 @@ else {
     }
   }
   function httpError(status){var err=new Error(String(status));err.status=status;return err}
+  // ── A page the server answered with, under a status that is not 2xx ──
+  // 404, 403, 410 and their kin are the server's ANSWER for this address:
+  // its not-found page, its "you may not see this". Asking again gets the
+  // same answer, so "Try again" under a missing page was a lie -- and it hid
+  // the page the app wrote for exactly this. The body is swapped in like any
+  // other (a body that is no stx page is handed to the browser by swap), and
+  // never cached: what is missing now may exist a moment later.
+  //
+  // Not the statuses that mean "ask me again": 408, 425, 429 and every 5xx
+  // keep the retry, because there a retry is the truth.
+  function isAnswer(r){var s=r.status;return s>=400&&s<500&&s!==408&&s!==425&&s!==429}
 
   // ── A screen that could not be loaded ──
   // Shown in the routed container (in a screen of its own when screens are
