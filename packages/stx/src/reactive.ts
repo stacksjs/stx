@@ -161,6 +161,15 @@ function extractAttributeValue(attributesStr: string, attrName: string): string 
   return null
 }
 
+function hasAttributeName(attributesStr: string, attrName: string): boolean {
+  const attributes = /(?:^|\s)([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g
+  for (const match of attributesStr.matchAll(attributes)) {
+    if (match[1].toLowerCase() === attrName.toLowerCase())
+      return true
+  }
+  return false
+}
+
 /** Opening elements with x-data, ignoring tag-like text and quoted greater-than signs. */
 function reactiveOpeningTags(template: string): ParsedElement[] {
   const tags: ParsedElement[] = []
@@ -168,7 +177,7 @@ function reactiveOpeningTags(template: string): ParsedElement[] {
   scanAtElementPosition(template, (html, index) => {
     opening.lastIndex = index
     const match = opening.exec(html)
-    if (!match || !extractAttributeValue(match[2], 'x-data')) return -1
+    if (!match || !hasAttributeName(match[2], 'x-data')) return -1
     tags.push({ fullMatch: match[0], tagName: match[1], attributes: match[2], startIndex: index, endIndex: opening.lastIndex })
     return opening.lastIndex
   })
@@ -182,9 +191,9 @@ function findReactiveScopes(template: string): ReactiveScope[] {
   const scopes: ReactiveScope[] = []
 
   for (const { fullMatch, tagName, attributes: attributesStr, startIndex } of reactiveOpeningTags(template)) {
-    // Extract x-data value
-    const stateExpr = extractAttributeValue(attributesStr, 'x-data')
-    if (!stateExpr) continue
+    // Extract x-data value (bare `x-data` or `x-data=""` defaults to '{}')
+    const rawStateExpr = extractAttributeValue(attributesStr, 'x-data')
+    const stateExpr = rawStateExpr && rawStateExpr.trim() ? rawStateExpr : '{}'
 
     const scopeId = `__stx_scope_${scopeCounter++}`
 
@@ -513,26 +522,42 @@ window.__stx_reactive = (function() {
   // Initialize an x-data scope: parse state, run init(), register into window.stx._scopes,
   // then let the signals runtime handle all directive processing (x-for, x-text, :bind, etc.)
   function initScope(scopeEl, initialState, bindings, refs, initExpr, deferInit) {
-    // Parse initial state (may contain methods including async init())
+    // Parse initial state (may contain methods including async init(), and may reference $el)
+    var exprSource = (initialState && String(initialState).trim()) ? initialState : '{}';
     var state;
     try {
-      state = window.__STX_CSP__ ? window.__STX_CSP__.run('return (' + initialState + ')', {}, [], window) : new Function('return (' + initialState + ')')();
+      state = window.__STX_CSP__
+        ? window.__STX_CSP__.run('return (' + exprSource + ')', { $el: scopeEl }, [scopeEl], scopeEl)
+        : new Function('$el', 'return (' + exprSource + ')').call(scopeEl, scopeEl);
     } catch (e) {
       console.error('[stx-reactive] Invalid x-data:', initialState, e);
       return;
     }
+    if (!state || typeof state !== 'object') state = {};
 
-    // Build $refs object
+    // Build mutable $refs object pre-populated from DOM x-ref attributes within this scope
     var $refs = {};
+    if (scopeEl.getAttribute) {
+      var selfRef = scopeEl.getAttribute('x-ref') || scopeEl.getAttribute(':ref') || scopeEl.getAttribute('data-stx-ref');
+      if (selfRef) $refs[selfRef] = scopeEl;
+    }
+    if (scopeEl.querySelectorAll) {
+      scopeEl.querySelectorAll('[x-ref], [data-stx-ref]').forEach(function(refEl) {
+        var rName = refEl.getAttribute('x-ref') || refEl.getAttribute('data-stx-ref');
+        if (rName && !(rName in $refs)) $refs[rName] = refEl;
+      });
+    }
     for (var name in refs) {
-      if (Object.prototype.hasOwnProperty.call(refs, name)) {
-        (function(refName, refId) {
-          Object.defineProperty($refs, refName, {
-            get: function() { return document.getElementById(refId); }
-          });
-        })(name, refs[name]);
+      if (Object.prototype.hasOwnProperty.call(refs, name) && !(name in $refs)) {
+        var found = document.getElementById(refs[name]);
+        if (found) $refs[name] = found;
       }
     }
+
+    var $dispatch = function(eventName, detail, opts) {
+      var init = Object.assign({ bubbles: true, composed: true, cancelable: true, detail: detail }, opts || {});
+      return scopeEl.dispatchEvent(new CustomEvent(eventName, init));
+    };
 
     // Extract init method from state if present (Alpine.js convention)
     var initMethod = state.init;
@@ -577,15 +602,35 @@ window.__stx_reactive = (function() {
     // Create a proxy context that auto-unwraps signals and writes back through them.
     // Methods get 'this' bound to this proxy so this.foo = bar triggers reactivity.
     var ctx = {};
+    var $watch = function(propPath, cb) {
+      var getter = function() {
+        var parts = String(propPath).split('.');
+        var cur = ctxProxy;
+        for (var pi = 0; pi < parts.length; pi++) {
+          if (cur == null) return undefined;
+          cur = cur[parts[pi]];
+        }
+        return cur;
+      };
+      return stx.watch(getter, function(next, prev) {
+        cb.call(ctxProxy, next, prev);
+      }, { flush: 'sync' });
+    };
     var ctxProxy = new Proxy(ctx, {
       get: function(target, prop) {
         if (prop === '$refs') return $refs;
         if (prop === '$el') return scopeEl;
         if (prop === '$nextTick') return function(fn) { requestAnimationFrame(fn); };
+        if (prop === '$dispatch') return $dispatch;
+        if (prop === '$watch') return $watch;
         if (prop === Symbol.unscopables) return undefined;
         if (!(prop in signalState)) {
           var owner = stx._scopeForBinding(scopeEl, prop);
-          return owner ? owner[prop] : undefined;
+          var ownerVal = owner ? owner[prop] : undefined;
+          if (ownerVal && typeof ownerVal === 'function' && (ownerVal._isSignal || ownerVal._isDerived)) {
+            return ownerVal();
+          }
+          return ownerVal;
         }
         var s = signalState[prop];
         if (!s) return undefined;
@@ -611,6 +656,13 @@ window.__stx_reactive = (function() {
           console.warn('[stx-reactive] cannot assign to ' + String(prop) + ': it is a getter in x-data, so its value comes from what it reads. Give it a setter, or make it a plain property.');
           return true;
         }
+        if (!(prop in signalState)) {
+          var owner = stx._scopeForBinding(scopeEl, prop);
+          if (owner && owner[prop] && typeof owner[prop] === 'function' && owner[prop]._isSignal) {
+            owner[prop].set(value);
+            return true;
+          }
+        }
         var s = signalState[prop];
         if (rawState[prop] && s && typeof s === 'function') {
           s.value = value; // write through signal — triggers effects
@@ -620,13 +672,13 @@ window.__stx_reactive = (function() {
         return true;
       },
       has: function(target, prop) {
-        return prop in signalState || prop === '$refs' || prop === '$el' || prop === '$nextTick' || !!stx._scopeForBinding(scopeEl, prop);
+        return prop in signalState || prop === '$refs' || prop === '$el' || prop === '$nextTick' || prop === '$dispatch' || prop === '$watch' || !!stx._scopeForBinding(scopeEl, prop);
       },
       ownKeys: function() {
-        return Object.keys(signalState).concat(['$refs', '$el', '$nextTick']);
+        return Object.keys(signalState).concat(['$refs', '$el', '$nextTick', '$dispatch', '$watch']);
       },
       getOwnPropertyDescriptor: function(target, prop) {
-        if (prop in signalState || prop === '$refs' || prop === '$el' || prop === '$nextTick') {
+        if (prop in signalState || prop === '$refs' || prop === '$el' || prop === '$nextTick' || prop === '$dispatch' || prop === '$watch') {
           return { configurable: true, enumerable: true, writable: true, value: ctxProxy[prop] };
         }
         return undefined;
@@ -669,6 +721,8 @@ window.__stx_reactive = (function() {
     scopeVars.$refs = $refs;
     scopeVars.$el = scopeEl;
     scopeVars.$nextTick = function(fn) { requestAnimationFrame(fn); };
+    scopeVars.$dispatch = $dispatch;
+    scopeVars.$watch = $watch;
 
     // Register scope — merge with any existing vars from partial signal scripts
     if (!stx._scopes) stx._scopes = {};
@@ -684,7 +738,7 @@ window.__stx_reactive = (function() {
       if (initMethod) {
         maybePromise = initMethod.call(ctxProxy);
       }
-      if (initExpr) {
+      if (initExpr && initExpr.trim()) {
         try {
           var result;
           if (window.__STX_CSP__) result = window.__STX_CSP__.run('reactive:' + initExpr, ctxProxy, [], ctxProxy);
@@ -730,15 +784,28 @@ window.__stx_reactive = (function() {
         // through it (so foo = bar triggers signal.set()) instead of treating
         // each state key as a local function parameter — bare assignments
         // would otherwise just rebind the local and never reach the signal.
+        // Shadow $el/$event/$dispatch per event target so $el points to the
+        // current element rather than the enclosing x-data root.
+        var targetEl = $el || scopeEl;
+        var execScope = new Proxy(ctxProxy, {
+          has: function(target, key) { return key === '$event' || key === '$el' || key === '$dispatch' || key in target; },
+          get: function(target, key) {
+            if (key === '$event') return $event;
+            if (key === '$el') return targetEl;
+            if (key === '$dispatch') {
+              return function(evtName, detail, opts) {
+                var init = Object.assign({ bubbles: true, composed: true, cancelable: true, detail: detail }, opts || {});
+                return targetEl.dispatchEvent(new CustomEvent(evtName, init));
+              };
+            }
+            return target[key];
+          },
+          set: function(target, key, value) { target[key] = value; return true; }
+        });
         if (window.__STX_CSP__) {
-          var scope = new Proxy(ctxProxy, {
-            has: function(target, key) { return key === '$event' || key === '$el' || key in target; },
-            get: function(target, key) { return key === '$event' ? $event : key === '$el' ? $el : target[key]; },
-            set: function(target, key, value) { target[key] = value; return true; }
-          });
-          window.__STX_CSP__.run('reactive:' + stmt, scope, [$event, $el], ctxProxy);
+          window.__STX_CSP__.run('reactive:' + stmt, execScope, [$event, targetEl], execScope);
         }
-        else { var fn = new Function('$event', '$el', 'with(this){' + stmt + ';}'); fn.call(ctxProxy, $event, $el); }
+        else { var fn = new Function('$event', '$el', 'with(this){' + stmt + ';}'); fn.call(execScope, $event, targetEl); }
       } catch (e) {
         console.warn('[stx-reactive] execute error:', e);
       }
@@ -1187,6 +1254,7 @@ function finalizeTemplate(template: string, scopes: ReactiveScope[]): string {
    */
   output = output.replace(/\s*x-data\s*=\s*"([^"]*)"/g, ' data-stx-xdata="$1"')
   output = output.replace(/\s*x-data\s*=\s*'([^']*)'/g, " data-stx-xdata='$1'")
+  output = output.replace(/(\s)x-data(?=[\s>\/])/g, '$1data-stx-xdata="{}"')
   output = output.replace(/\s*x-init\s*=\s*"([^"]*)"/g, ' data-stx-xinit="$1"')
   output = output.replace(/\s*x-init\s*=\s*'([^']*)'/g, " data-stx-xinit='$1'")
 
@@ -1200,5 +1268,5 @@ function finalizeTemplate(template: string, scopes: ReactiveScope[]): string {
  * Check if a template contains reactive directives
  */
 export function hasReactiveDirectives(template: string): boolean {
-  return /x-data\s*=\s*["']/.test(template)
+  return /\bx-data(?:\s*=\s*["']|[\s>\/])/.test(template)
 }

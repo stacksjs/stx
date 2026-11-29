@@ -58,10 +58,14 @@ export const SIGNALS_CLASS_RUNTIME = `  function bindClass(el, expr, passedScope
         // Object form { "cls-a cls-b": cond } — keys may contain multiple
         // whitespace-separated classes; classList.add/remove can't accept
         // those as a single token (throws DOMException), so split each key.
-        Object.keys(value).forEach(cls => {
-          const tokens = cls.split(/\\s+/).filter(Boolean);
-          if (value[cls]) tokens.forEach(t => el.classList.add(t));
-          else tokens.forEach(t => el.classList.remove(t));
+        // Remove falsy classes BEFORE adding truthy classes so overlapping keys
+        // (e.g. { 'foo bar a': true, 'foo bar b': false }) keep shared truthy tokens.
+        const keys = Object.keys(value);
+        keys.forEach(cls => {
+          if (!value[cls]) cls.split(/\\s+/).filter(Boolean).forEach(t => el.classList.remove(t));
+        });
+        keys.forEach(cls => {
+          if (value[cls]) cls.split(/\\s+/).filter(Boolean).forEach(t => el.classList.add(t));
         });
       }
 else if (Array.isArray(value)) {

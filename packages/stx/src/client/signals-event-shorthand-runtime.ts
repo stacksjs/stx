@@ -36,8 +36,10 @@ export const SIGNALS_EVENT_SHORTHAND_RUNTIME = `  // ===========================
       return null;
     }
 
-    // Handle += and -= operators: "count += 5"
-    const assignMatch = trimmed.match(/^(\\w+)\\s*([+\\-*\\/])=\\s*(.+)$/);
+    // Handle += and -= operators: "count += 5" (single statement only)
+    const assignMatch = !trimmed.includes(';') && !trimmed.includes('\\n')
+      ? trimmed.match(/^(\\w+)\\s*([+\\-*\\/])=\\s*(.+)$/)
+      : null;
     if (assignMatch) {
       const [, varName, op, valueExpr] = assignMatch;
       const signal = scope[varName];
@@ -58,8 +60,10 @@ export const SIGNALS_EVENT_SHORTHAND_RUNTIME = `  // ===========================
       return null;
     }
 
-    // Handle simple assignment: "count = 5" or "visible = false"
-    const simpleAssignMatch = trimmed.match(/^(\\w+)\\s*=\\s*(.+)$/);
+    // Handle simple assignment: "count = 5" or "visible = false" (single statement only)
+    const simpleAssignMatch = !trimmed.includes(';') && !trimmed.includes('\\n')
+      ? trimmed.match(/^(\\w+)\\s*=\\s*(.+)$/)
+      : null;
     if (simpleAssignMatch && !trimmed.includes('==') && !trimmed.includes('=>')) {
       const [, varName, valueExpr] = simpleAssignMatch;
       const signal = scope[varName];

@@ -28,7 +28,7 @@ export const SIGNALS_HOST_RUNTIME = `  // ── Host ──
       observer.observe(node, { childList: true, subtree: true });
       return function() { active = false; observer.disconnect(); };
     },
-    setText: function(node, value) { node.textContent = value; },
+    setText: function(node, value) { node.textContent = value == null ? '' : String(value); },
     setMarkup: function(node, value) { node.innerHTML = value == null ? '' : value; },
     setAttribute: function(node, name, value) {
       if (value === false) { node.removeAttribute(name); return; }
@@ -216,7 +216,17 @@ export const SIGNALS_HOST_RUNTIME = `  // ── Host ──
       }
       var was = node.style.display !== 'none';
       node.__stx_visible = visible;
-      node.style.display = visible ? node.__stx_display : 'none';
+      if (visible) {
+        if (node.__stx_display) {
+          if (node.style.display !== node.__stx_display) node.style.display = node.__stx_display;
+        }
+        else if (node.style.display) {
+          if (typeof node.style.removeProperty === 'function') node.style.removeProperty('display');
+          else node.style.display = '';
+        }
+      } else {
+        node.style.display = 'none';
+      }
       return was;
     },
 

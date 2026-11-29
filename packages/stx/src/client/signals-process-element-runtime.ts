@@ -206,6 +206,20 @@ else if (part) {
     if (el.nodeType !== Node.ELEMENT_NODE) return;
     if (isForeignToLoopRow(el, scope)) return;
 
+    // Alpine x-ignore / x-ignore.self directives
+    if (el.hasAttribute && el.hasAttribute('x-ignore')) return;
+    if (el.hasAttribute && el.hasAttribute('x-ignore.self')) {
+      if (!skipChildren && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') {
+        Array.from(el.childNodes).forEach(function(child) {
+          if (child.nodeType !== Node.ELEMENT_NODE) { processElement(child, scope); return; }
+          if (child.tagName === 'SCRIPT' || child.__stx_scope) return;
+          if (child.hasAttribute && child.hasAttribute('data-stx-scope')) return;
+          processElement(child, scope);
+        });
+      }
+      return;
+    }
+
     // <stx-link> handling removed — StxLink builtin now produces <a> directly
     // with data-stx-link attribute. The router handles SPA click interception.
 
@@ -376,11 +390,19 @@ catch (e2) {
       // Dynamic attribute binding: @bind:attr, x-bind:attr, :attr, OR x-attr
       // x-attr (e.g. x-class, x-style, x-href, x-src) is the canonical binding prefix.
       // :attr still works for backward compat but is reserved for structural directives.
-      // x-text, x-html, x-model, x-show, x-if, x-for, x-cloak, x-ref, x-data are
-      // handled by their own code paths below — exclude them here.
-      if (name.startsWith('@bind:') || name.startsWith('x-bind:')
+      // x-text, x-html, x-model, x-show, x-if, x-for, x-cloak, x-ref, x-data, x-on:*,
+      // x-bind:class, x-bind:style, x-ignore are handled by their own code paths below.
+      if (name === '@class' || name === ':class' || name === 'x-class' || name === 'x-bind:class') {
+        bindClass(el, value, scope, attributesVisible);
+        el.removeAttribute(name);
+      }
+      else if (name === '@style' || name === ':style' || name === 'x-style' || name === 'x-bind:style') {
+        bindStyle(el, value, scope, attributesVisible);
+        el.removeAttribute(name);
+      }
+      else if (name.startsWith('@bind:') || name.startsWith('x-bind:')
           || (name.startsWith(':') && !name.startsWith('::') && !DIRECTIVE_NAMES[name.slice(1).split('.')[0]] && !EVENT_RE.test(name.slice(1)))
-          || (name.startsWith('x-') && !X_HANDLED[name.split('.')[0]] && !X_HANDLED[name])) {
+          || (name.startsWith('x-') && !name.startsWith('x-on:') && name !== 'x-ignore' && name !== 'x-ignore.self' && !X_HANDLED[name.split('.')[0]] && !X_HANDLED[name])) {
         let attrName = name.startsWith('@bind:') ? name.slice(6) : name.startsWith('x-bind:') ? name.slice(7) : name.startsWith('x-') ? name.slice(2) : name.slice(1);
         if (el.namespaceURI === SVG_NS && SVG_ATTR_CASE[attrName]) attrName = SVG_ATTR_CASE[attrName];
         var parentBindingNames = __stxWords(el.getAttribute && el.getAttribute('data-stx-parent-bindings') || '');
@@ -399,14 +421,6 @@ catch (e2) {
           const v = evalAttrExpr(value, bindingScope);
           applyBoundAttribute(el, attrName, v, attributesVisible, urlWarning);
         });
-        el.removeAttribute(name);
-      }
-else if (name === '@class' || name === ':class' || name === 'x-class') {
-        bindClass(el, value, scope, attributesVisible);
-        el.removeAttribute(name);
-      }
-else if (name === '@style' || name === ':style' || name === 'x-style') {
-        bindStyle(el, value, scope, attributesVisible);
         el.removeAttribute(name);
       }
 else if (name === '@text' || name === ':text' || name === 'x-text') {
@@ -451,15 +465,22 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
         // Also fill a same-named signal declared in the script block, so the
         // documented ref() + x-ref pair works and reading the signal returns
         // the element. Without this the signal stayed empty and every read of
-        // it silently returned undefined.
+        // it silently returned undefined. Only populate when the signal is
+        // currently empty (null/undefined) or already holds an Element, so an
+        // x-data data property (e.g. { foo: 'bar' }) sharing a name with
+        // x-ref="foo" is not overwritten with the DOM node.
         var refTarget = refScope[value];
         if (refTarget && typeof refTarget === 'function' && refTarget._isSignal && typeof refTarget.set === 'function') {
-          refTarget.set(el);
+          var currentRefVal = typeof refTarget.peek === 'function' ? refTarget.peek() : refTarget();
+          if (currentRefVal == null || (typeof currentRefVal === 'object' && currentRefVal.nodeType === 1)) {
+            refTarget.set(el);
+          }
         }
       }
-      else if (name.startsWith('@') || name.startsWith(':')) {
-        // Event handlers: @click, :click, @submit.prevent, :keydown.enter, etc.
-        const parts = name.slice(1).split('.');
+      else if (name.startsWith('@') || name.startsWith(':') || name.startsWith('x-on:')) {
+        // Event handlers: @click, :click, x-on:click, @submit.prevent, :keydown.enter, etc.
+        const rawEvent = name.startsWith('x-on:') ? name.slice(5) : name.slice(1);
+        const parts = rawEvent.split('.');
         // HTML folds attribute names to lowercase; the forwarding metadata
         // retains the declared event spelling (e.g. update:modelValue).
         const parentEventNames = __stxWords(el.getAttribute && el.getAttribute('data-stx-parent-events') || '');
@@ -695,48 +716,63 @@ else {
         // Only the names the handler mentions. A page's scope holds
         // hundreds; reading, testing and declaring every one of them on
         // each click or hover cost far more than the handler itself.
+        var handlerScope = Object.assign({}, eventCapturedScope, {
+          $el: el,
+          $dispatch: function(evtName, detail, opts) {
+            var init = Object.assign({ bubbles: true, composed: true, cancelable: true, detail: detail }, opts || {});
+            return el.dispatchEvent(new CustomEvent(evtName, init));
+          },
+        });
         var handlerNames = __stxNamesIn(value).filter(function(k) {
-          return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k) && (k in eventCapturedScope);
+          return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k) && (k in handlerScope);
         });
         var hasSignals = handlerNames.some(function(k) {
-          var v = eventCapturedScope[k];
+          var v = handlerScope[k];
           return v && typeof v === 'function' && (v._isSignal || v._isDerived);
         });
-        // Only use signal read/write proxy for DIRECT assignment expressions
-        // like "count = count + 1" or "open = !open". Function calls like
-        // "openModal()" handle their own signal.set() internally — the writeback
-        // would RESET signals to their pre-handler values.
-        var isDirectAssignment = hasSignals && /^[a-zA-Z_$]\\w*\\s*=/.test(value.trim()) && !value.trim().startsWith('==');
+        // Detect any direct assignment, compound assignment, or ++/-- mutation of a signal
+        // (including inside multi-statement handlers or callbacks like $nextTick(() => { x = ... })).
+        // Pure method calls like "openModal()" stay on the non-mutating path so they handle
+        // their own signal.set() calls without unintended writebacks.
+        var isDirectAssignment = hasSignals && handlerNames.some(function(k) {
+          var v = handlerScope[k];
+          if (!(v && typeof v === 'function' && v._isSignal)) return false;
+          var re = new RegExp('(?:\\\\+\\\\+|--)[\\\\s]*\\\\b' + k + '\\\\b|\\\\b' + k + '\\\\b[\\\\s]*(?:\\\\+\\\\+|--|[+\\\\-*/%&|^]?=(?!=))');
+          return re.test(value);
+        });
         if (window.__STX_CSP__ && hasSignals) {
-          __stxCompiledHandler(value, eventCapturedScope, handlerEvent, handlerNames, isDirectAssignment);
+          __stxCompiledHandler(value, handlerScope, handlerEvent, handlerNames, isDirectAssignment);
         } else if (isDirectAssignment) {
-          var getVars = handlerNames.map(function(k) {
-            return 'var ' + k + ' = __s["' + k + '"] && typeof __s["' + k + '"] === "function" && (__s["' + k + '"]._isSignal || __s["' + k + '"]._isDerived) ? __s["' + k + '"]() : __s["' + k + '"]';
-          }).join(';');
-          var setVars = handlerNames.filter(function(k) {
-            var v = eventCapturedScope[k];
-            return v && typeof v === 'function' && v._isSignal;
-          }).map(function(k) {
-            return 'if(' + k + ' !== __s["' + k + '"]()) __s["' + k + '"].set(' + k + ')';
-          }).join(';');
-          var body = getVars + ';' + value + ';' + setVars;
-          var fn2 = __stxCompile(['__s', '$event'], body);
-          fn2(eventCapturedScope, handlerEvent);
+          var writeProxy = new Proxy(handlerScope, {
+            has: function(t, k) { return k !== Symbol.unscopables && (k === '$event' || k in t); },
+            get: function(t, k) {
+              if (k === '$event') return handlerEvent;
+              var v = t[k];
+              if (v && typeof v === 'function' && ((v._isSignal && !v._isStxLoopItem) || v._isDerived)
+                && (expressionCallsSignal(value, String(k)) || expressionUsesSignalApi(value, String(k)))) {
+                return v;
+              }
+              if (v && typeof v === 'function' && (v._isSignal || v._isDerived)) return v();
+              return v;
+            },
+            set: function(t, k, nextVal) {
+              var v = t[k];
+              if (v && typeof v === 'function' && v._isSignal && typeof v.set === 'function') {
+                v.set(nextVal);
+                return true;
+              }
+              t[k] = nextVal;
+              return true;
+            },
+          });
+          var fn2 = __stxCompile(['__scope__', '$event'], 'with(__scope__){' + value + '}');
+          fn2(writeProxy, handlerEvent);
         } else if (hasSignals) {
           // Function calls with signals in scope keep any signal used through
           // its object API as a raw signal function, and unwrap the rest for
           // primitive reads.
           var unwrapVars = handlerNames.map(function(k) {
-            var v = eventCapturedScope[k];
-            // A :for item is a signal only as an implementation detail, so
-            // that keyed rows can update in place. Its \`.value\` is a field
-            // on the item, never the signal compatibility API — the same
-            // rule createAutoUnwrapProxy states for binding expressions.
-            // Without the carve-out, expressionUsesSignalApi sees
-            // \`option.value\` and hands the handler the raw signal, so a
-            // handler like \`pick(option.value)\` receives the whole item.
-            // It is not an error, so it lands silently: the wrong value is
-            // stored and only surfaces much later.
+            var v = handlerScope[k];
             if (v && typeof v === 'function' && ((v._isSignal && !v._isStxLoopItem) || v._isDerived)
               && (expressionCallsSignal(value, k) || expressionUsesSignalApi(value, k))) {
               return 'var ' + k + ' = __s["' + k + '"]';
@@ -744,10 +780,10 @@ else {
             return 'var ' + k + ' = __s["' + k + '"] && typeof __s["' + k + '"] === "function" && (__s["' + k + '"]._isSignal || __s["' + k + '"]._isDerived) ? __s["' + k + '"]() : __s["' + k + '"]';
           }).join(';');
           var fn3 = __stxCompile(['__s', '$event'], unwrapVars + ';' + value);
-          fn3(eventCapturedScope, handlerEvent);
+          fn3(handlerScope, handlerEvent);
         } else {
-          var fn = __stxCompileScoped(eventCapturedScope, ['$event'], value);
-          fn(...__stxArgs(fn, eventCapturedScope), handlerEvent);
+          var fn = __stxCompileScoped(handlerScope, ['$event'], value);
+          fn(...__stxArgs(fn, handlerScope), handlerEvent);
         }
       }
 catch (e) {
