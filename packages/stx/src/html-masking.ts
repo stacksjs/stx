@@ -206,6 +206,17 @@ function matchOpaqueRegion(html: string, i: number): number {
 }
 
 /**
+ * A known matcher needs its opening token somewhere in the document. A match
+ * may still be inside an attribute or raw text, so positives use the full scan.
+ */
+function mayContainToken(html: string, match: TokenMatcher): boolean {
+  if (match === matchHtmlComment) return html.includes('<!--')
+  if (match === matchScriptElement) return /<script\b/i.test(html)
+  if (match === matchStyleElement) return /<style\b/i.test(html)
+  return true
+}
+
+/**
  * Find tokens that begin where an HTML element can actually start.
  *
  * The walk also treats comments and script/style raw-text bodies as opaque, so
@@ -213,6 +224,10 @@ function matchOpaqueRegion(html: string, i: number): number {
  * only needs the first match can stop the scan there.
  */
 export function scanAtElementPosition(html: string, match: TokenMatcher, { firstOnly = false } = {}): ElementPositionToken[] {
+  return mayContainToken(html, match) ? scanMatchingTokens(html, match, firstOnly) : []
+}
+
+function scanMatchingTokens(html: string, match: TokenMatcher, firstOnly = false): ElementPositionToken[] {
   const tokens: ElementPositionToken[] = []
   let i = 0
   const n = html.length
@@ -422,6 +437,7 @@ export function maskAtElementPosition(
    */
   cacheKey?: string,
 ): { output: string, tokens: string[] } {
+  if (!mayContainToken(html, match)) return { output: html, tokens: [] }
   const memo = cacheKey === undefined ? undefined : memoFor(html, 'mask')
   const key = memo ? `${cacheKey}\u0000${html}` : ''
   if (memo) {
@@ -432,7 +448,7 @@ export function maskAtElementPosition(
       return { output: hit.output, tokens: hit.tokens.slice() }
   }
 
-  const matches = scanAtElementPosition(html, match)
+  const matches = scanMatchingTokens(html, match)
   if (matches.length === 0)
     return { output: html, tokens: [] }
 

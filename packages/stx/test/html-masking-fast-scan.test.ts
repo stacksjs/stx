@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, scanHtmlScriptElements } from '../src/html-masking'
+import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement, mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, scanHtmlScriptElements } from '../src/html-masking'
 
 function markTokens(html: string): string[] {
   return scanAtElementPosition(html, (source, i) =>
@@ -7,6 +7,21 @@ function markTokens(html: string): string[] {
 }
 
 describe('element-position mask scan', () => {
+  it('keeps ordinary markup unchanged when masking known token types', () => {
+    const html = '<main><div title="plain text">Ready</div></main>'.repeat(80)
+    for (const match of [matchHtmlComment, matchScriptElement, matchStyleElement]) {
+      expect(scanAtElementPosition(html, match)).toEqual([])
+      expect(maskAtElementPosition(html, match, () => 'MASKED', 'fixture')).toEqual({ output: html, tokens: [] })
+    }
+  })
+
+  it('still scans markup boundaries when a known token could be present', () => {
+    const html = '<div title="<SCRIPT>fake</SCRIPT>"><SCRIPT>real</SCRIPT><STYLE>body{}</STYLE><!-- note --></div>'
+    expect(scanAtElementPosition(html, matchScriptElement).map(item => item.token)).toEqual(['<SCRIPT>real</SCRIPT>'])
+    expect(scanAtElementPosition(html, matchStyleElement).map(item => item.token)).toEqual(['<STYLE>body{}</STYLE>'])
+    expect(scanAtElementPosition(html, matchHtmlComment).map(item => item.token)).toEqual(['<!-- note -->'])
+  })
+
   it('finds only real element positions across long text', () => {
     const html = `<div title="<mark>">${'plain text '.repeat(1000)}<mark></div>`
 
