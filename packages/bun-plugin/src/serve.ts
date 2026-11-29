@@ -374,6 +374,14 @@ export interface ServeRequestContext {
    * a session cookie is not set on success only.
    */
   actionCookies?: string[]
+  /**
+   * What the render cache did for this request, for `Server-Timing`: `hit`
+   * (served a kept render), `miss` (rendered and could have been served from
+   * the cache) or `bypass` (the cache is on but this request may not use it,
+   * such as one carrying a session cookie or `no-store`). Unset when the cache
+   * is off.
+   */
+  renderCache?: 'hit' | 'miss' | 'bypass'
   /** Extra keys merged from a non-Response `onRequest` return (app-owned). */
   [key: string]: unknown
 }
@@ -386,6 +394,23 @@ export interface ServeRequestContext {
  * is the name every double-submit implementation in this ecosystem uses.
  */
 export const CSRF_COOKIE = 'X-CSRF-Token'
+
+/**
+ * The `Server-Timing` value for a page response: what the render cache did
+ * and how long the server spent on the page, or undefined when the render
+ * cache is off.
+ *
+ * It is the only way to tell from outside whether a page came from the cache:
+ * the body is identical either way, and a client's own timing mixes in the
+ * network and its own load (a busy machine can add a second to a static
+ * file). `curl -sI <url> | grep -i server-timing` answers it on a live site,
+ * and browser devtools show it beside the request's timing.
+ */
+export function renderServerTiming(renderCache: ServeRequestContext['renderCache'], ms: number): string | undefined {
+  if (!renderCache)
+    return undefined
+  return `stx-render;desc="${renderCache}";dur=${Math.max(0, ms).toFixed(1)}`
+}
 
 /**
  * The answer to a request whose URL cannot be parsed, or null for any other.
@@ -3461,10 +3486,13 @@ function __stxOverlay(errs){
         if (reqCtx) {
           reqCtx.responseStatus = cachedEntry.status
           reqCtx.responseHeaders = cachedEntry.headers
+          reqCtx.renderCache = 'hit'
         }
         return cachedEntry.html
       }
     }
+    if (reqCtx && ENABLE_HTML_CACHE)
+      reqCtx.renderCache ??= cacheKey === undefined ? 'bypass' : 'miss'
 
     // Extract server script bodies for variable extraction, and remove only
     // server scripts from the template. Client scripts (including <script client>
@@ -3922,6 +3950,7 @@ function __stxOverlay(errs){
         if (reqCtx) {
           reqCtx.responseStatus = cachedEntry.status
           reqCtx.responseHeaders = cachedEntry.headers
+          reqCtx.renderCache = 'hit'
         }
         return cachedEntry.html
       }
@@ -3933,10 +3962,13 @@ function __stxOverlay(errs){
         if (reqCtx) {
           reqCtx.responseStatus = cachedEntry.status
           reqCtx.responseHeaders = cachedEntry.headers
+          reqCtx.renderCache = 'hit'
         }
         return fillRouteParams(cachedEntry.html, paramsObj)
       }
     }
+    if (reqCtx && ENABLE_HTML_CACHE)
+      reqCtx.renderCache ??= urlKey === undefined && !cacheShell ? 'bypass' : 'miss'
 
     let releaseShell: (() => void) | undefined
     if (cacheShell) {
@@ -4663,6 +4695,7 @@ function __stxOverlay(errs){
               method: (req.method || 'GET').toUpperCase(),
               request: req,
             }
+            const renderStartedAt = performance.now()
             try {
 
               // Handle CORS preflight
@@ -5417,6 +5450,7 @@ function __stxOverlay(errs){
                       ...spaNavVaryHeaders(),
                       'Cache-Control': FRAGMENT_CACHE_CONTROL,
                       ...corsHeaders,
+                      ...(reqCtx.renderCache && { 'Server-Timing': renderServerTiming(reqCtx.renderCache, performance.now() - renderStartedAt)! }),
                     },
                   })
                 }
@@ -5492,6 +5526,10 @@ function __stxOverlay(errs){
                 // session (#1927). `append`, since several are legitimate.
                 for (const cookie of reqCtx.actionCookies ?? [])
                   pageHeaders.append('Set-Cookie', cookie)
+                // Appended, so a page's own Server-Timing entries survive.
+                const renderTiming = renderServerTiming(reqCtx.renderCache, performance.now() - renderStartedAt)
+                if (renderTiming)
+                  pageHeaders.append('Server-Timing', renderTiming)
                 // The document a router asked for from another layout says
                 // which layout it is, as a fragment would, and which build drew
                 // it, so the router's skew check reads the same thing either way.

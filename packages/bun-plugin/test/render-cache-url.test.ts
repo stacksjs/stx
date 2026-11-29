@@ -142,6 +142,24 @@ describe('render cache keyed by address', () => {
     expect(marker(await get('/post/second?via=host', { 'x-site': 'other.example' }))).not.toBe(warmed)
   })
 
+  test('each page response says in Server-Timing whether the render cache answered it', async () => {
+    const timing = async (pathname: string, headers: Record<string, string> = {}) => {
+      const response = await fetch(`${BASE}${pathname}`, { headers })
+      await response.arrayBuffer()
+      return response.headers.get('server-timing') ?? ''
+    }
+    const shape = /^stx-render;desc="(hit|miss|bypass)";dur=\d+(?:\.\d)?$/
+    const first = await timing('/?timing=1')
+    expect(first).toMatch(shape)
+    expect(first).toContain('desc="miss"')
+    expect(await timing('/?timing=1')).toContain('desc="hit"')
+    expect(await timing('/post/first?timing=1')).toContain('desc="miss"')
+    expect(await timing('/post/first?timing=1')).toContain('desc="hit"')
+    // A request the application keeps out of the cache says so, rather than
+    // reading as a miss that a warm-up should have prevented.
+    expect(await timing('/?timing=1', { cookie: 'session=abc' })).toContain('desc="bypass"')
+  })
+
   test('a page that opts out renders for each request', async () => {
     expect(marker(await get('/account'))).not.toBe(marker(await get('/account')))
   })
