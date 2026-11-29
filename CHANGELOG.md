@@ -1,5 +1,32 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.964...v0.2.965)
+
+## ✨ Features
+
+- **serve**: Server-Timing says whether the render cache answered a page ([7365054](https://github.com/stacksjs/stx/commit/7365054)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **router**: show the page the server answered a missing address with ([392d65e](https://github.com/stacksjs/stx/commit/392d65e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: reuse client signal declarations across renders ([170ac9b](https://github.com/stacksjs/stx/commit/170ac9b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: reuse server script prop binding plans ([fcc8fc7](https://github.com/stacksjs/stx/commit/fcc8fc7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **stx**: run the flow tests on the backend the platform has ([a2c4581](https://github.com/stacksjs/stx/commit/a2c4581)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.965 ([389f6b0](https://github.com/stacksjs/stx/commit/389f6b0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.963...v0.2.964)
 
 ## ✨ Features
