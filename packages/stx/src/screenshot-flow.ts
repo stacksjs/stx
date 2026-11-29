@@ -121,7 +121,8 @@ export interface FlowOptions {
   /** Encoder quality for `jpeg` and `webp`, 0 to 100. */
   quality?: number
   /**
-   * WebView backend. macOS defaults to system WebKit; elsewhere use 'chrome'.
+   * WebView backend. macOS defaults to system WebKit; everywhere else to
+   * 'chrome', as `Bun.WebView` does.
    *
    * The two differ in how much of a page they can watch. Chrome is observed
    * over the DevTools protocol from the first byte: every response, every
@@ -223,9 +224,16 @@ const STANDARD_CHROME_PATHS = [
 ]
 
 /** The backend to hand `Bun.WebView`, and whether it speaks the DevTools protocol. */
-export function resolveFlowBackend(backend: FlowBackend | undefined, env: Record<string, string | undefined> = process.env): { backend: unknown, chrome: boolean } {
-  if (backend === undefined)
-    return { backend: undefined, chrome: false }
+export function resolveFlowBackend(backend: FlowBackend | undefined, env: Record<string, string | undefined> = process.env, platform: string = process.platform): { backend: unknown, chrome: boolean } {
+  // Bun's default is system WebKit on macOS and Chrome everywhere else. That
+  // Chrome is one browser per process whose views share a profile, so it has
+  // to be known as Chrome here: otherwise a flow is never cleared and starts
+  // signed in as whoever the previous flow in the process was.
+  if (backend === undefined) {
+    if (platform === 'darwin')
+      return { backend: undefined, chrome: false }
+    backend = 'chrome'
+  }
   const type = typeof backend === 'string' ? backend : backend.type
   if (type !== 'chrome')
     return { backend, chrome: false }

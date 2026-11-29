@@ -214,7 +214,10 @@ describe('screenshot flows (Bun WebView)', () => {
   })
 
   it('resolves a Chrome backend that always spawns its own browser', () => {
-    expect(resolveFlowBackend(undefined)).toEqual({ backend: undefined, chrome: false })
+    expect(resolveFlowBackend(undefined, {}, 'darwin')).toEqual({ backend: undefined, chrome: false })
+    // Bun's default elsewhere is a Chrome whose views share one profile, so
+    // the flow must know it is Chrome to start each one as a new visitor.
+    expect(resolveFlowBackend(undefined, { BUN_CHROME_PATH: '/opt/chrome' }, 'linux')).toEqual({ backend: { type: 'chrome', url: false }, chrome: true })
     expect(resolveFlowBackend('webkit')).toEqual({ backend: 'webkit', chrome: false })
     expect(resolveFlowBackend({ type: 'chrome', path: '/opt/chrome' }, {})).toEqual({ backend: { type: 'chrome', url: false, path: '/opt/chrome' }, chrome: true })
     expect(resolveFlowBackend('chrome', { BUN_CHROME_PATH: '/opt/chrome' })).toEqual({ backend: { type: 'chrome', url: false }, chrome: true })
