@@ -103,6 +103,12 @@ afterAll(() => {
 const chromeBackend = resolveFlowBackend('chrome').backend as { path?: string }
 const hasChrome = Boolean(chromeBackend.path || process.env.BUN_CHROME_PATH || existsSync('/Applications/Google Chrome.app'))
 
+// WebKit is the system's own on macOS and does not exist anywhere else, where
+// the flow runs on whatever backend the platform's default resolves to.
+const backends: Array<'webkit' | 'chrome' | undefined> = process.platform === 'darwin'
+  ? ['webkit', ...(hasChrome ? ['chrome' as const] : [])]
+  : [undefined]
+
 /** PNG height lives in bytes 20-23 (big-endian) of the IHDR chunk. */
 function pngHeight(file: string): number {
   const bytes = readFileSync(file)
@@ -252,9 +258,9 @@ describe('screenshot flows (Bun WebView)', () => {
     // The sign-in flow left `who` in storage. A second flow in the same
     // process must not inherit it, on either backend.
     const flow = defineFlow({ name: 'fresh', steps: [{ goto: '/account' }, { waitForText: 'Hello nobody', timeoutMs: 3000 }, { shot: 'account' }] })
-    for (const backend of hasChrome ? ['webkit', 'chrome'] as const : ['webkit'] as const) {
-      await captureFlow({ ...signIn, name: `visitor-one-${backend}` }, dir, { baseUrl, backend })
-      const result = await captureFlow({ ...flow, name: `visitor-two-${backend}` }, dir, { baseUrl, backend })
+    for (const backend of backends) {
+      await captureFlow({ ...signIn, name: `visitor-one-${backend ?? 'default'}` }, dir, { baseUrl, backend })
+      const result = await captureFlow({ ...flow, name: `visitor-two-${backend ?? 'default'}` }, dir, { baseUrl, backend })
       expect(result.shots).toHaveLength(1)
     }
   }, 90_000)
@@ -264,8 +270,8 @@ describe('screenshot flows (Bun WebView)', () => {
       name: 'idle',
       steps: [{ goto: '/slow' }, { waitForIdle: 300 }, { waitUntil: 'document.getElementById("list").textContent === "three rows"' , timeoutMs: 100 }, { shot: 'slow' }],
     })
-    for (const backend of hasChrome ? ['webkit', 'chrome'] as const : ['webkit'] as const) {
-      const result = await captureFlow({ ...flow, name: `idle-${backend}` }, dir, { baseUrl, backend })
+    for (const backend of backends) {
+      const result = await captureFlow({ ...flow, name: `idle-${backend ?? 'default'}` }, dir, { baseUrl, backend })
       expect(result.shots).toHaveLength(1)
     }
   }, 60_000)
