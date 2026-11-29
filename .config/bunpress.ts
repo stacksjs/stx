@@ -67,6 +67,7 @@ export default {
             { text: 'Performance', link: '/guide/performance' },
             { text: 'Security', link: '/guide/security' },
             { text: 'Testing', link: '/guide/testing' },
+            { text: 'Screenshots', link: '/guide/screenshots' },
             { text: 'Deployment', link: '/guide/deployment' },
           ],
         },

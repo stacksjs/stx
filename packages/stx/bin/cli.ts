@@ -2546,6 +2546,58 @@ catch (error) {
       }
     })
 
+  cli
+    .command('screenshot:flow <file>', 'Walk the user flows a module exports in one browser session each, capturing every shot')
+    .option('--out <dir>', 'Output directory', { default: 'screenshots' })
+    .option('--base-url <url>', 'Origin that relative goto paths resolve against')
+    .option('--only <names>', 'Comma-separated flow names to run')
+    .option('--width <px>', 'Viewport width for flows that do not set their own', { default: '1280' })
+    .option('--height <px>', 'Viewport height for flows that do not set their own', { default: '800' })
+    .option('--timeout <ms>', 'How long any one step may take', { default: '15000' })
+    .option('--format <fmt>', 'Image format: png | jpeg | webp', { default: 'png' })
+    .option('--quality <n>', 'Encoder quality for jpeg and webp, 0 to 100')
+    .option('--backend <name>', 'WebView backend: webkit (macOS, default) | chrome')
+    .option('--color-scheme <scheme>', 'Emulate prefers-color-scheme: light | dark (chrome backend)')
+    .option('--scale <n>', 'Device pixel ratio of the images (chrome backend)')
+    .option('--strict', 'Fail when a page reports an error, a rejected promise, a console.error or a 4xx/5xx response')
+    .action(async (file: string, options: any) => {
+      const { captureFlows, FlowError } = await import('../src/screenshot-flow')
+      try {
+        const loaded = await import(path.resolve(file))
+        const exported = loaded.default ?? loaded.flows
+        const all = Array.isArray(exported) ? exported : exported ? [exported] : []
+        if (all.length === 0)
+          throw new Error(`${file} exports no flows; export default a flow or an array of flows`)
+        const only = options.only ? new Set(String(options.only).split(',').map((name: string) => name.trim())) : undefined
+        const flows = only ? all.filter((flow: any) => only.has(flow.name)) : all
+        if (flows.length === 0)
+          throw new Error(`no flow is named ${options.only}; ${file} has ${all.map((flow: any) => flow.name).join(', ')}`)
+
+        const results = await captureFlows(flows, options.out, {
+          baseUrl: options.baseUrl,
+          viewport: { width: Number.parseInt(options.width, 10), height: Number.parseInt(options.height, 10) },
+          timeoutMs: Number.parseInt(options.timeout, 10),
+          format: options.format,
+          quality: options.quality === undefined ? undefined : Number.parseInt(options.quality, 10),
+          backend: options.backend,
+          colorScheme: options.colorScheme,
+          scale: options.scale === undefined ? undefined : Number.parseFloat(options.scale),
+          failOnProblems: Boolean(options.strict),
+          onShot: shot => console.log(`📸 ${shot.output} (${(shot.bytes / 1024).toFixed(0)} KB)`),
+        })
+
+        const shots = results.reduce((count, result) => count + result.shots.length, 0)
+        const problems = results.flatMap(result => result.problems)
+        for (const problem of problems)
+          console.warn(`⚠️  [${problem.kind}] ${problem.message} (${problem.url})`)
+        console.log(`\n✨ Captured ${shots} shot(s) across ${results.length} flow(s) to ${options.out}/`)
+      }
+      catch (error: any) {
+        console.error(error instanceof FlowError ? error.message : `Screenshot flow failed: ${error.message}`)
+        process.exit(1)
+      }
+    })
+
   cli.command('version', 'Show the version of the CLI').action(() => {
     console.log(version)
   })
@@ -3021,7 +3073,16 @@ else {
   // right, they are aliases of `init` and `interactive`; deriving from command
   // names alone would break both, which is the trap in the issue's own
   // suggested fix.
-  const knownCommands = cli.commands.flatMap(command => [command.name, ...(command.aliasNames ?? [])])
+  //
+  // The invoked name is the first word of rawName, not `name`. For a
+  // namespaced command (`story:test`, `build:native`) the CLI library keeps
+  // only the part after the colon in `name`, so a list built from `name`
+  // alone knew `test` and `native` but refused the commands as they are
+  // typed, and every namespaced command was unreachable.
+  const knownCommands = cli.commands.flatMap((command) => {
+    const invoked = String((command as { rawName?: string }).rawName ?? '').split(' ')[0]
+    return [invoked, command.name, ...(command.aliasNames ?? [])]
+  })
     .filter((name): name is string => Boolean(name))
 
   const args = process.argv.slice(2)

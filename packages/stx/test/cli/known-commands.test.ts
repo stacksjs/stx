@@ -49,6 +49,16 @@ describe('aliases survive the derivation', () => {
   })
 })
 
+describe('namespaced commands are reachable as they are typed', () => {
+  it('accepts build:native, story:test and screenshot:flow', async () => {
+    // The CLI library keeps only the part after the colon as a command's
+    // name, so a gate derived from names knew `native`, `test` and `flow` and
+    // refused all three of these.
+    for (const command of ['build:native', 'story:test', 'screenshot:flow'])
+      expect(await accepts(command)).toBe(true)
+  })
+})
+
 describe('the gate is still a gate', () => {
   it('rejects something that is neither a command nor a path', async () => {
     expect(await accepts('definitely-not-a-command')).toBe(false)
