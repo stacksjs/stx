@@ -150,6 +150,8 @@ function routerSource(): string {
   function qsa(sel){return document.querySelectorAll(sel)}
   function ce(tag){return document.createElement(tag)}
   function dhead(){return document.head}
+  function readAttr(element,name){return element.getAttribute(name)}
+  function hasAttr(element,name){return element.hasAttribute(name)}
 
   // ── Scroll position ──
   // Forward navigation goes to the top, or to the hash. Back and forward return
@@ -196,7 +198,7 @@ function routerSource(): string {
   // inside its own box rather than the window lost its place on Back exactly
   // the way the window used to. Keyed by the attribute's value, or by order
   // for an unnamed one.
-  function scrollerKey(el,i){return el.getAttribute('data-stx-scroll')||('#'+i)}
+  function scrollerKey(el,i){return readAttr(el,'data-stx-scroll')||('#'+i)}
   function innerScroll(root){
     var m=null;
     if(root&&root.querySelectorAll)root.querySelectorAll('[data-stx-scroll]').forEach(function(el,i){
@@ -389,7 +391,7 @@ function routerSource(): string {
   // "no information", never "mismatch", so statically hosted output (no headers)
   // and older servers behave exactly as before.
   var buildMeta=qs(BUILD_META);
-  var loadedBuild=buildMeta?(buildMeta.getAttribute('content')||''):'';
+  var loadedBuild=buildMeta?(readAttr(buildMeta,'content')||''):'';
   window.__stxBuild=loadedBuild;
   function isBuildSkew(incoming){
     return !!(loadedBuild&&incoming&&incoming!==loadedBuild);
@@ -432,7 +434,7 @@ function routerSource(): string {
   function nameTransitionContainer(){
     var named=getContainer();
     qsa('['+VT_NAME+']').forEach(function(el){if(el!==named)el.removeAttribute(VT_NAME)});
-    if(named&&!named.hasAttribute(VT_NAME))named.setAttribute(VT_NAME,'');
+    if(named&&!hasAttr(named,VT_NAME))named.setAttribute(VT_NAME,'');
   }
   // And it comes off again when the transition is over. A view-transition-name
   // makes its element a stacking context, so a container left named kept
@@ -762,15 +764,15 @@ function routerSource(): string {
   function pageMetadataTag(node){
     var tag=node.tagName.toLowerCase(),out;
     if(tag==='meta'){
-      var kind=node.hasAttribute('property')?'property':'name';
-      var name=(node.getAttribute(kind)||'').toLowerCase();
+      var kind=hasAttr(node,'property')?'property':'name';
+      var name=(readAttr(node,kind)||'').toLowerCase();
       if(name!=='description'&&!/^(og|twitter):[\\w:]+$/.test(name))return null;
-      out=ce('meta');out.setAttribute(kind,name);out.setAttribute('content',node.getAttribute('content')||'');return out;
+      out=ce('meta');out.setAttribute(kind,name);out.setAttribute('content',readAttr(node,'content')||'');return out;
     }
     if(tag==='link'){
-      var rel=(node.getAttribute('rel')||'').toLowerCase(),lang=node.getAttribute('hreflang');
+      var rel=(readAttr(node,'rel')||'').toLowerCase(),lang=readAttr(node,'hreflang');
       if(rel!=='canonical'&&!(rel==='alternate'&&lang))return null;
-      out=ce('link');out.setAttribute('rel',rel);out.setAttribute('href',node.getAttribute('href')||'');
+      out=ce('link');out.setAttribute('rel',rel);out.setAttribute('href',readAttr(node,'href')||'');
       if(rel==='alternate')out.setAttribute('hreflang',lang);return out;
     }
     return null;
@@ -804,7 +806,7 @@ function routerSource(): string {
     // silently return {} there — so the whole container-attrs path, header to
     // element, had no test coverage at all while #1947 sat in it.
     if(src&&src.getAttributeNames){
-      src.getAttributeNames().forEach(function(n){map[n]=src.getAttribute(n)});
+      src.getAttributeNames().forEach(function(n){map[n]=readAttr(src,n)});
     }
     else if(src&&src.attributes){
       Array.prototype.forEach.call(src.attributes,function(a){map[a.name]=a.value});
@@ -813,7 +815,7 @@ function routerSource(): string {
   }
   function setContainerAttrs(el,map){
     if(!el)return;
-    var prev=(el.getAttribute('data-stx-cattrs')||'').split(',');
+    var prev=(readAttr(el,'data-stx-cattrs')||'').split(',');
     prev.forEach(function(n){if(n&&!(n in map))el.removeAttribute(n)});
     var names=[];
     for(var k in map){
@@ -938,7 +940,7 @@ function routerSource(): string {
   // no component script does -- they read __stxModules.
   var REGISTRY_TEXT=/__stxModuleBundles/;
   function isModuleRegistryScript(s){
-    return !!s&&((s.hasAttribute&&s.hasAttribute('data-stx-modules'))||REGISTRY_TEXT.test(s.textContent||''));
+    return !!s&&((s.hasAttribute&&hasAttr(s,'data-stx-modules'))||REGISTRY_TEXT.test(s.textContent||''));
   }
   // The page's composables (resources/functions and friends), published as
   // globals its templates call. Each page ships the ones it reaches, so the
@@ -949,7 +951,7 @@ function routerSource(): string {
   // the same place: after a component that calls one, it was too late.
   var COMPOSABLES_TEXT=/__stxComposableBundles/;
   function isComposablesScript(s){
-    return !!s&&((s.hasAttribute&&(s.hasAttribute('data-stx-composables')||s.hasAttribute('data-stx-framework-composables')))||COMPOSABLES_TEXT.test(s.textContent||''));
+    return !!s&&((s.hasAttribute&&(hasAttr(s,'data-stx-composables')||hasAttr(s,'data-stx-framework-composables')))||COMPOSABLES_TEXT.test(s.textContent||''));
   }
   /*
    * What the block wrap below would otherwise hide (stacksjs/stx#2041).
@@ -1008,7 +1010,7 @@ function routerSource(): string {
   // root, but its own :if/:src stayed raw. Only on a routed visit, which is
   // when a store already holds the rows, so it read as a timing bug.
   function hasLoopAttr(el){
-    return el.hasAttribute('@for')||el.hasAttribute(':for')||el.hasAttribute('x-for');
+    return hasAttr(el,'@for')||hasAttr(el,':for')||hasAttr(el,'x-for');
   }
   function loopOwnsScopedScript(script,code){
     if(!script)return false;
@@ -1017,8 +1019,8 @@ function routerSource(): string {
     }
     var root=script.previousSibling;
     while(root&&((root.nodeType===3&&!(root.textContent||'').trim())||root.nodeType===8))root=root.previousSibling;
-    if(!root||root.nodeType!==1||!root.hasAttribute('data-stx-scope')||!hasLoopAttr(root))return false;
-    var scopeId=root.getAttribute('data-stx-scope');
+    if(!root||root.nodeType!==1||!hasAttr(root,'data-stx-scope')||!hasLoopAttr(root))return false;
+    var scopeId=readAttr(root,'data-stx-scope');
     return !!scopeId&&code.indexOf(scopeId)!==-1;
   }
   // A script inside an :if (or :else) template runs when the branch is
@@ -1036,13 +1038,13 @@ function routerSource(): string {
     root.querySelectorAll('template').forEach(function(template){
       if(hasLoopAttr(template)||!template.content)return;
       template.content.querySelectorAll('script[type="application/stx-pending"][data-stx-route-script]').forEach(function(script){
-        if(script.hasAttribute('data-stx-scoped')&&loopOwnsScopedScript(script,script.textContent||''))return;
-        slots[script.getAttribute('data-stx-route-script')]=true;
+        if(hasAttr(script,'data-stx-scoped')&&loopOwnsScopedScript(script,script.textContent||''))return;
+        slots[readAttr(script,'data-stx-route-script')]=true;
         // A new element, not the placeholder untyped: a script parsed by
         // innerHTML is marked as already run, and so is every clone of it.
         var live=script.ownerDocument.createElement('script');
         var names=script.getAttributeNames?script.getAttributeNames():Array.prototype.map.call(script.attributes,function(a){return a.name});
-        names.forEach(function(name){if(name!=='type')live.setAttribute(name,script.getAttribute(name))});
+        names.forEach(function(name){if(name!=='type')live.setAttribute(name,readAttr(script,name))});
         live.textContent=script.textContent;
         script.parentNode.replaceChild(live,script);
       });
@@ -1091,7 +1093,7 @@ function routerSource(): string {
       ||(html.indexOf('_cleanupContainer')!==-1&&html.indexOf('signals runtime loading')!==-1);
   }
   function isSignalsRuntimeScript(script,code){
-    return !!(script&&script.hasAttribute&&script.hasAttribute('data-stx-runtime'))
+    return !!(script&&script.hasAttribute&&hasAttr(script,'data-stx-runtime'))
       ||(code.indexOf('_cleanupContainer')!==-1&&code.indexOf('signals runtime loading')!==-1)
       ||code.indexOf("'use strict';var cloakStyle")!==-1;
   }
@@ -1106,7 +1108,7 @@ function routerSource(): string {
   // is never loaded into a running page. The attrs form is for the fragment
   // path, which sees a tag as text.
   function isSharedClientScript(el){
-    return !!(el&&el.hasAttribute&&(el.hasAttribute('data-stx-runtime')||el.hasAttribute('data-stx-router')));
+    return !!(el&&el.hasAttribute&&(hasAttr(el,'data-stx-runtime')||hasAttr(el,'data-stx-router')));
   }
   function isSharedClientScriptAttrs(attrs){
     return /(?:^|\\s)data-stx-(?:runtime|router)(?:[\\s=]|$)/i.test(attrs||'');
@@ -1245,7 +1247,7 @@ function routerSource(): string {
     if(typeof source==='string')el=new DOMParser().parseFromString('<scr'+'ipt '+source+'></scr'+'ipt>','text/html').querySelector('script');
     var attrs={};
     if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run'].forEach(function(name){
-      if(el.hasAttribute(name))attrs[name]=name==='nonce'?(el.nonce||el.getAttribute(name)||''):(el.getAttribute(name)||'');
+      if(hasAttr(el,name))attrs[name]=name==='nonce'?(el.nonce||readAttr(el,name)||''):(readAttr(el,name)||'');
     });
     return attrs;
   }
@@ -1380,7 +1382,7 @@ function routerSource(): string {
   // Record scripts from the initial page load
   qsa('script').forEach(function(s){
     var text=s.textContent||'';
-    if(s.hasAttribute('src'))rememberExternalScript(s.getAttribute('src'));
+    if(hasAttr(s,'src'))rememberExternalScript(readAttr(s,'src'));
     else if(text.trim())executedScriptHashes[hashScript(text)]=1;
   });
   function cacheKey(url){
@@ -1406,17 +1408,17 @@ function routerSource(): string {
   }
   function getCurrentLayoutGroup(){
     var meta=qs(LAYOUT_GROUP_META);
-    if(meta&&meta.getAttribute('content'))return meta.getAttribute('content');
+    if(meta&&readAttr(meta,'content'))return readAttr(meta,'content');
     var layout=qs(LAYOUT_META);
-    return defaultLayoutGroup(layout?layout.getAttribute('content'):'');
+    return defaultLayoutGroup(layout?readAttr(layout,'content'):'');
   }
   function getDocLayoutGroup(doc,layout){
     var meta=doc&&doc.querySelector?doc.querySelector(LAYOUT_GROUP_META):null;
-    return meta&&meta.getAttribute('content')?meta.getAttribute('content'):defaultLayoutGroup(layout||'');
+    return meta&&readAttr(meta,'content')?readAttr(meta,'content'):defaultLayoutGroup(layout||'');
   }
   function checkLayoutChange(newLayout,targetUrl,newGroup){
     var currentLayout=qs(LAYOUT_META);
-    var curLayoutName=currentLayout?currentLayout.getAttribute('content'):'';
+    var curLayoutName=currentLayout?readAttr(currentLayout,'content'):'';
     var curGroup=getCurrentLayoutGroup();
     var nextGroup=newGroup||defaultLayoutGroup(newLayout);
     log('[router] layout check: current='+curLayoutName+'('+curGroup+') new='+(newLayout||'')+'('+nextGroup+')');
@@ -1530,7 +1532,7 @@ function routerSource(): string {
   }
   function haveLayoutHeaders(h){
     var m=qs(LAYOUT_META);
-    h['X-STX-Have-Layout']=m&&m.getAttribute('content')||'';
+    h['X-STX-Have-Layout']=m&&readAttr(m,'content')||'';
     h['X-STX-Have-Layout-Group']=getCurrentLayoutGroup();
   }
   function navigate(url,pushState,force){
@@ -1831,12 +1833,12 @@ else {
     navCtxNext={direction:'replace',fresh:true};
     navigate(url,'replace',true);
   }
-  function retryShown(){var root=activeRoot();var el=root&&root.querySelector?root.querySelector('[data-stx-retry]'):null;return el?el.getAttribute('data-stx-retry'):''}
+  function retryShown(){var root=activeRoot();var el=root&&root.querySelector?root.querySelector('[data-stx-retry]'):null;return el?readAttr(el,'data-stx-retry'):''}
   document.addEventListener('click',function(e){
     var b=e.target&&e.target.closest?e.target.closest('[data-stx-retry-button]'):null;
     if(!b)return;
     var holder=b.closest('[data-stx-retry]');
-    if(holder)navigate(holder.getAttribute('data-stx-retry'),'replace',true);
+    if(holder)navigate(readAttr(holder,'data-stx-retry'),'replace',true);
   });
   window.addEventListener('online',function(){var u=retryShown();if(u)navigate(u,'replace',true)});
 
@@ -1940,7 +1942,7 @@ else {
     if(!target||!target.focus)return;
     // The container is not naturally focusable. tabindex="-1" makes it
     // programmatically focusable without inserting it into the tab order.
-    if(!target.hasAttribute('tabindex')){target.setAttribute('tabindex','-1');target.setAttribute('data-stx-route-focus','')}
+    if(!hasAttr(target,'tabindex')){target.setAttribute('tabindex','-1');target.setAttribute('data-stx-route-focus','')}
     // preventScroll because scroll position is already decided just above —
     // focusing would otherwise fight scrollToTop and the hash scrollIntoView.
     try{target.focus({preventScroll:true})}catch(e){try{target.focus()}catch(e2){}}
@@ -1959,7 +1961,7 @@ else {
   function findGeneratedCss(abs){
     var found=null;
     qsa('head link[data-css][href]').forEach(function(link){
-      if(new URL(link.getAttribute('href'),location.href).href!==abs)return;
+      if(new URL(readAttr(link,'href'),location.href).href!==abs)return;
       // Collapse duplicates, so moving one copy to the end can never leave an
       // older copy of the same sheet behind to fight it.
       if(found){link.parentNode.removeChild(link);return}
@@ -2016,7 +2018,7 @@ else {
       // Keep these handlers after a timeout too: an abandoned prefetch
       // must still hold its sheet whenever the download finishes.
       link.onload=function(){
-        if(link.sheet&&link.hasAttribute('data-stx-css-pending'))link.sheet.disabled=true;
+        if(link.sheet&&hasAttr(link,'data-stx-css-pending'))link.sheet.disabled=true;
         link.onload=null;link.onerror=null;finish(false);
       };
       link.onerror=function(){link.onload=null;link.onerror=null;finish(true)};
@@ -2130,17 +2132,17 @@ else {
   function findPageCss(abs){
     var found=null;
     qsa('head '+PAGE_CSS_LINK).forEach(function(link){
-      try{if(!found&&new URL(link.getAttribute('href'),location.href).href===abs)found=link}catch(e){}
+      try{if(!found&&new URL(readAttr(link,'href'),location.href).href===abs)found=link}catch(e){}
     });
     return found;
   }
   // A sheet this path added goes live under the media its page declared. One
   // the document already had is left exactly as it was.
   function activateCss(link,media){
-    if(!link||!link.hasAttribute('data-stx-css-pending'))return;
+    if(!link||!hasAttr(link,'data-stx-css-pending'))return;
     link.removeAttribute('data-stx-css-pending');
     // A prefetch may have declared this same URL under a different media.
-    if(link.getAttribute('media')!==media){
+    if(readAttr(link,'media')!==media){
       if(media)link.setAttribute('media',media);else link.removeAttribute('media');
     }
     if(link.sheet)link.sheet.disabled=false;
@@ -2158,19 +2160,19 @@ else {
     var pending=[];
     links.forEach(function(decl){
       var abs,link;
-      try{abs=new URL(decl.getAttribute('href'),new URL(base,location.href)).href}catch(e){return}
+      try{abs=new URL(readAttr(decl,'href'),new URL(base,location.href)).href}catch(e){return}
       link=findPageCss(abs);
       if(!link){
         link=ce('link');
         ['crossorigin','integrity','media'].forEach(function(name){
-          if(decl.hasAttribute(name))link.setAttribute(name,decl.getAttribute(name));
+          if(hasAttr(decl,name))link.setAttribute(name,readAttr(decl,name));
         });
         link.setAttribute('rel','stylesheet');
         link.setAttribute('href',abs);
         holdCss(link);
       }
       pending.push(link.__stxCssReady);
-      if(live)activateCss(link,decl.getAttribute('media'));
+      if(live)activateCss(link,readAttr(decl,'media'));
     });
     return allCss(pending);
   }
@@ -2472,7 +2474,7 @@ else {
     // Full documents carry the build id as a meta rather than a header, and
     // this path also serves cached HTML, so check here too (#1772).
     var docBuildMeta=doc.querySelector(BUILD_META);
-    var docBuild=docBuildMeta?(docBuildMeta.getAttribute('content')||''):'';
+    var docBuild=docBuildMeta?(readAttr(docBuildMeta,'content')||''):'';
     if(isBuildSkew(docBuild)){reloadForSkew(url,docBuild);return Promise.resolve(false)}
     // Same hand-off as the fragment path, for the same reason (#1809, #1839).
     // A full document DOES carry the destination's runtime — and this path
@@ -2499,9 +2501,9 @@ else {
     var docCssBase;
     try{docCssBase=new URL(url,location.href).href}catch(e){docCssBase=location.href}
     var docCssHrefs=[];
-    doc.querySelectorAll('head link[data-css][href]').forEach(function(l){docCssHrefs.push(l.getAttribute('href'))});
+    doc.querySelectorAll('head link[data-css][href]').forEach(function(l){docCssHrefs.push(readAttr(l,'href'))});
     var docCssGroup=Array.from(doc.head.querySelectorAll(CSS_GROUP),function(node){
-      return node.tagName==='LINK'?{href:node.getAttribute('href')}:{css:node.textContent};
+      return node.tagName==='LINK'?{href:readAttr(node,'href')}:{css:node.textContent};
     });
 
     function doSwap(){
@@ -2515,7 +2517,7 @@ else {
       // (nav, footer) outside <main> still need their utility classes
       var curCss=qs('head style[data-css]');
       var newCss=null;
-      newStyles.forEach(function(s){if(s.getAttribute('data-css'))newCss=s});
+      newStyles.forEach(function(s){if(readAttr(s,'data-css'))newCss=s});
 
       if(curCss&&newCss){
         var merged=mergeCss(curCss.textContent||'',newCss.textContent||'');
@@ -2524,7 +2526,7 @@ else {
 
       var incoming=[];
       newStyles.forEach(function(s){
-        if(!keepIds[s.id]&&!s.getAttribute('data-css')&&!s.hasAttribute('data-stx-css-group')){
+        if(!keepIds[s.id]&&!readAttr(s,'data-css')&&!hasAttr(s,'data-stx-css-group')){
           var ns=ce('style');
           ns.textContent=s.textContent;
           ns.setAttribute('data-stx-incoming','');
@@ -2537,13 +2539,13 @@ else {
       if(!curCss&&newCss){
         var ns=ce('style');
         ns.textContent=newCss.textContent;
-        ns.setAttribute('data-css',newCss.getAttribute('data-css'));
+        ns.setAttribute('data-css',readAttr(newCss,'data-css'));
         dhead().appendChild(ns);
       }
 
       // Remove old styles (except persistent ones, css, and incoming)
       curStyles.forEach(function(s){
-        if(!keepIds[s.id]&&!s.hasAttribute('data-stx-incoming')&&!s.hasAttribute('data-css')&&!s.hasAttribute('data-stx-css-group'))s.remove();
+        if(!keepIds[s.id]&&!hasAttr(s,'data-stx-incoming')&&!hasAttr(s,'data-css')&&!hasAttr(s,'data-stx-css-group'))s.remove();
       });
 
       incoming.forEach(function(s){s.removeAttribute('data-stx-incoming')});
@@ -2565,17 +2567,17 @@ else {
       try{docBase=new URL(url,location.href).href}catch(e){docBase=location.href}
       var linkSel='link[rel="stylesheet"],link[rel="preconnect"]';
       var curLinks={};
-      qsa('head '+linkSel).forEach(function(l){var h=l.getAttribute('href');if(h)curLinks[new URL(h,location.href).href]=1});
+      qsa('head '+linkSel).forEach(function(l){var h=readAttr(l,'href');if(h)curLinks[new URL(h,location.href).href]=1});
       doc.querySelectorAll('head '+linkSel).forEach(function(l){
-        var href=l.getAttribute('href');
+        var href=readAttr(l,'href');
         if(!href)return;
         // Generated utility sheets are not additive-only: promoteGeneratedCss
         // below also reorders them.
-        if(l.hasAttribute('data-css'))return;
+        if(hasAttr(l,'data-css'))return;
         var abs=new URL(href,docBase).href;
         // Present, but possibly still held unapplied by a fragment navigation
         // or a prefetch that never swapped; this page makes it live.
-        if(curLinks[abs]){activateCss(findPageCss(abs),l.getAttribute('media'));return}
+        if(curLinks[abs]){activateCss(findPageCss(abs),readAttr(l,'media'));return}
         curLinks[abs]=1;
         var nl=ce('link');
         Array.from(l.attributes).forEach(function(a){nl.setAttribute(a.name,a.value)});
@@ -2583,7 +2585,7 @@ else {
       });
       // After every other stylesheet link, so the destination's complete
       // utility sheet is last in the cascade.
-      var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return link.getAttribute('href')});
+      var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return readAttr(link,'href')});
       promoteGeneratedCss(docGeneratedCss,docBase);
       applyCssGroup(docCssGroup,docBase);
 
@@ -2597,7 +2599,7 @@ else {
       if(newBody){
         var newMeta=doc.querySelector(LAYOUT_META);
         var curMeta=qs(LAYOUT_META);
-        var curLayout=curMeta?curMeta.getAttribute('content'):'';
+        var curLayout=curMeta?readAttr(curMeta,'content'):'';
         // The server's answer wins over the document's metas. We are only here
         // because checkLayoutChange already said the group changed, based on
         // exactly these headers — re-deriving from metas and disagreeing meant
@@ -2613,14 +2615,14 @@ else {
         // about a document the headers said had changed.
         var newLayout=declaredLayout&&declaredLayout.layout
           ? declaredLayout.layout
-          : (newMeta?newMeta.getAttribute('content'):'');
+          : (newMeta?readAttr(newMeta,'content'):'');
         var curGroup=getCurrentLayoutGroup();
         var newGroup=declaredLayout&&declaredLayout.group
           ? declaredLayout.group
           : getDocLayoutGroup(doc,newLayout);
         isLayoutChange=curGroup!==newGroup||!!(curLayout&&newLayout&&curLayout!==newLayout);
       }
-      var incomingSetupName=newBody?(newBody.getAttribute('data-stx')||''):'';
+      var incomingSetupName=newBody?(readAttr(newBody,'data-stx')||''):'';
       // Scripts assigned through innerHTML are inert. Preserve executable
       // scripts as placeholders so re-execution keeps document.currentScript
       // beside the component template it owns.
@@ -2630,23 +2632,23 @@ else {
       function prepareRoutedBodyScripts(root){
         if(!root)return;
         root.querySelectorAll('script').forEach(function(s){
-          if(s.hasAttribute('data-stx-before-runtime')){s.remove();return}
+          if(hasAttr(s,'data-stx-before-runtime')){s.remove();return}
           var text=s.textContent||'';
           // Not discarded: queued against docBase, so a relative src resolves
           // against the page being navigated to rather than the current URL.
           // The runtime and router are dropped, not queued: see isSharedClientScript.
-          if(s.hasAttribute('src')){if(!isSharedClientScript(s))routedExternalScripts.push({src:s.getAttribute('src'),attrs:externalScriptAttributes(s)});s.remove();return}
-          var type=(s.getAttribute('type')||'').trim().toLowerCase();
+          if(hasAttr(s,'src')){if(!isSharedClientScript(s))routedExternalScripts.push({src:readAttr(s,'src'),attrs:externalScriptAttributes(s)});s.remove();return}
+          var type=(readAttr(s,'type')||'').trim().toLowerCase();
           var executable=!type||type==='text/javascript'||type==='application/javascript'||type==='module';
           if(!executable||!text.trim())return;
           if(isSignalsRuntimeScript(s,text)||text.indexOf('__stxRouter')!==-1){s.remove();return}
           // Loop-owned component setup stays inert with its code, as the
           // fragment path leaves it: bindFor runs it per row.
-          if(s.hasAttribute('data-stx-scoped')&&loopOwnsScopedScript(s,text)){s.setAttribute('type','application/stx-pending');return}
+          if(hasAttr(s,'data-stx-scoped')&&loopOwnsScopedScript(s,text)){s.setAttribute('type','application/stx-pending');return}
           var slot='document-'+(++routedBodyScriptId);
           var setupName=generatedSetupName(text);
           if(setupName)incomingSetupName=setupName;
-          routedBodyScripts.push({text:text,runAlways:true,slot:slot,setupName:setupName,run:s.getAttribute('data-stx-run')||'',owner:s.getAttribute('data-stx-owner')||'',registry:isModuleRegistryScript(s),composables:isComposablesScript(s),csp:s.hasAttribute('data-stx-csp-script'),module:type==='module',moduleJob:s.getAttribute('data-stx-module-job')||''});
+          routedBodyScripts.push({text:text,runAlways:true,slot:slot,setupName:setupName,run:readAttr(s,'data-stx-run')||'',owner:readAttr(s,'data-stx-owner')||'',registry:isModuleRegistryScript(s),composables:isComposablesScript(s),csp:hasAttr(s,'data-stx-csp-script'),module:type==='module',moduleJob:readAttr(s,'data-stx-module-job')||''});
           s.textContent='';
           s.setAttribute('type','application/stx-pending');
           s.setAttribute('data-stx-route-script',slot);
@@ -2670,16 +2672,16 @@ else {
         // Copying only adds. data-stx names the page setup that stx:load falls
         // back to when no _latestSetup is set, so the outgoing page's name left
         // behind on a destination without one ran the page being left.
-        if(!newBody.hasAttribute('data-stx'))document.body.removeAttribute('data-stx');
+        if(!hasAttr(newBody,'data-stx'))document.body.removeAttribute('data-stx');
         // Update layout meta tag
         var oldMeta=qs(LAYOUT_META);
         var freshMeta=doc.querySelector(LAYOUT_META);
-        if(oldMeta&&freshMeta)oldMeta.setAttribute('content',freshMeta.getAttribute('content')||'');
-        else if(freshMeta){var m=ce('meta');m.name='stx-layout';m.content=freshMeta.getAttribute('content')||'';dhead().appendChild(m)}
+        if(oldMeta&&freshMeta)oldMeta.setAttribute('content',readAttr(freshMeta,'content')||'');
+        else if(freshMeta){var m=ce('meta');m.name='stx-layout';m.content=readAttr(freshMeta,'content')||'';dhead().appendChild(m)}
         var oldGroupMeta=qs(LAYOUT_GROUP_META);
         var freshGroupMeta=doc.querySelector(LAYOUT_GROUP_META);
-        if(oldGroupMeta&&freshGroupMeta)oldGroupMeta.setAttribute('content',freshGroupMeta.getAttribute('content')||'');
-        else if(freshGroupMeta){var gm=ce('meta');gm.name='stx-layout-group';gm.content=freshGroupMeta.getAttribute('content')||'';dhead().appendChild(gm)}
+        if(oldGroupMeta&&freshGroupMeta)oldGroupMeta.setAttribute('content',readAttr(freshGroupMeta,'content')||'');
+        else if(freshGroupMeta){var gm=ce('meta');gm.name='stx-layout-group';gm.content=readAttr(freshGroupMeta,'content')||'';dhead().appendChild(gm)}
         // Update container reference for script execution below
         currentContent=qs(containerSel)||qs('main')||document.body;
       } else {
@@ -2702,10 +2704,10 @@ else {
       // The component prep already removed and queued the scripts it owns.
       var outsideExternalScripts=[];
       doc.querySelectorAll('head script[src],body script[data-stx-page-setup][src]').forEach(function(s){
-        if(s.hasAttribute('data-stx-before-runtime')||isSharedClientScript(s))return;
+        if(hasAttr(s,'data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
-        var src=new URL(s.getAttribute('src'),docBase).href;
+        var src=new URL(readAttr(s,'src'),docBase).href;
         outsideExternalScripts.push({src:src,attrs:externalScriptAttributes(s)});
       });
 
@@ -2728,13 +2730,13 @@ else {
         // :model="email" showed "[object HTMLInputElement]".
         doc.querySelectorAll('head script').forEach(function(s){
           var text=s.textContent||'';
-          if(s.hasAttribute('src')||s.hasAttribute('data-stx-before-runtime'))return;
+          if(hasAttr(s,'src')||hasAttr(s,'data-stx-before-runtime'))return;
           if(!text.trim())return;
           if(isSignalsRuntimeScript(s,text))return;
-          if(isModuleRegistryScript(s)||isComposablesScript(s))addScript(text,true,'','',s.type==='module',s.getAttribute('data-stx-module-job'),isModuleRegistryScript(s),isComposablesScript(s),s.hasAttribute('data-stx-csp-script'));
+          if(isModuleRegistryScript(s)||isComposablesScript(s))addScript(text,true,'','',s.type==='module',readAttr(s,'data-stx-module-job'),isModuleRegistryScript(s),isComposablesScript(s),hasAttr(s,'data-stx-csp-script'));
           // Server route params live in the head. A layout change clears the
           // previous params too, so carry this handoff before the page mounts.
-          else if(s.hasAttribute('data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,s.hasAttribute('data-stx-csp-script'));
+          else if(hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,hasAttr(s,'data-stx-csp-script'));
         });
       } else {
         // Collect page scripts from <head> AND <body> (outside container).
@@ -2745,7 +2747,7 @@ else {
         scripts.forEach(function(entry){var t=entry.text;if(t.indexOf('__stx_setup_')!==-1)seenSetups[t]=1});
         doc.querySelectorAll('script').forEach(function(s){
           var text=s.textContent||'';
-          if(s.hasAttribute('src')||s.hasAttribute('data-stx-before-runtime'))return;
+          if(hasAttr(s,'src')||hasAttr(s,'data-stx-before-runtime'))return;
           if(!text.trim())return;
           // Skip signals runtime and router (they contain __stx_setup references but aren't setup functions)
           if(isSignalsRuntimeScript(s,text))return;
@@ -2754,7 +2756,7 @@ else {
           // Code only, as prepareRoutedBodyScripts takes it. A layout island's
           // type="stx/island" script is hydrated by its own trigger, and one
           // collected here was set up on every navigation, the trigger or not.
-          var scriptType=(s.getAttribute('type')||'').trim().toLowerCase();
+          var scriptType=(readAttr(s,'type')||'').trim().toLowerCase();
           if(scriptType&&scriptType!=='text/javascript'&&scriptType!=='application/javascript'&&scriptType!=='module')return;
           // A component with no scope root has no root for the owner check,
           // so its script is marked data-stx-instance instead. Out here it
@@ -2762,16 +2764,16 @@ else {
           // its instance running; running it again set up a second one, and a
           // stx.mount wrapper re-run from here mounted onto the container, the
           // incoming page's content (#1958). Fragments leave these out.
-          if(s.hasAttribute('data-stx-instance'))return;
+          if(hasAttr(s,'data-stx-instance'))return;
           var registry=isModuleRegistryScript(s);
           var composables=isComposablesScript(s);
-          if(!registry&&!composables&&text.indexOf('__stx_setup_')===-1&&!s.hasAttribute('data-stx-scoped')&&!s.hasAttribute('data-stx-page')&&!s.hasAttribute('data-stx-route-params'))return;
+          if(!registry&&!composables&&text.indexOf('__stx_setup_')===-1&&!hasAttr(s,'data-stx-scoped')&&!hasAttr(s,'data-stx-page')&&!hasAttr(s,'data-stx-route-params'))return;
           var key=text;
           if(seenSetups[key])return;
           seenSetups[key]=1;
           // A layout component outside the container carries its owner, so
           // execScripts skips it when it stayed on the page (#1958).
-          addScript(text,true,'',s.getAttribute('data-stx-owner')||'',s.type==='module',s.getAttribute('data-stx-module-job'),registry,composables,s.hasAttribute('data-stx-csp-script'));
+          addScript(text,true,'',readAttr(s,'data-stx-owner')||'',s.type==='module',readAttr(s,'data-stx-module-job'),registry,composables,hasAttr(s,'data-stx-csp-script'));
         });
       }
       // Component setup scripts also assign window.stx._latestSetup. Run the
@@ -2828,7 +2830,7 @@ else {
       // data-reduced-motion, which exist only on the live page.
       if(doc.documentElement){
         var curRoot=document.documentElement,incRoot=doc.documentElement;
-        var tokens=function(el,attr){var v=el.getAttribute(attr);return v?v.split(/\\s+/).filter(Boolean):[]};
+        var tokens=function(el,attr){var v=readAttr(el,attr);return v?v.split(/\\s+/).filter(Boolean):[]};
         var prevCls=tokens(curRoot,'data-stx-html-class'),nextCls=tokens(incRoot,'data-stx-html-class');
         prevCls.forEach(function(c){if(nextCls.indexOf(c)===-1)curRoot.classList.remove(c)});
         nextCls.forEach(function(c){curRoot.classList.add(c)});
@@ -2837,7 +2839,7 @@ else {
 
         var prevNames=tokens(curRoot,'data-stx-html-attrs'),nextNames=tokens(incRoot,'data-stx-html-attrs');
         prevNames.forEach(function(n){if(nextNames.indexOf(n)===-1)curRoot.removeAttribute(n)});
-        nextNames.forEach(function(n){var v=incRoot.getAttribute(n);if(v!==null)curRoot.setAttribute(n,v)});
+        nextNames.forEach(function(n){var v=readAttr(incRoot,n);if(v!==null)curRoot.setAttribute(n,v)});
         if(nextNames.length)curRoot.setAttribute('data-stx-html-attrs',nextNames.join(' '));
         else curRoot.removeAttribute('data-stx-html-attrs');
       }
@@ -2974,15 +2976,15 @@ else {
   // pushed screen, since neither tab's own URL is on screen.
   function markTab(id){
     tabLinks().forEach(function(a){
-      if(tabId(a.getAttribute('href')||'')===id)a.setAttribute('data-stx-nav-current','');
+      if(tabId(readAttr(a,'href')||'')===id)a.setAttribute('data-stx-nav-current','');
       else a.removeAttribute('data-stx-nav-current');
     });
   }
   function hostAttrString(host){
     var out=[];
     if(host&&host.getAttributeNames)host.getAttributeNames().forEach(function(n){
-      if(n==='data-stx-cattrs'||n==='data-stx-route-focus'||n==='data-stx-animating'||(n==='tabindex'&&host.hasAttribute('data-stx-route-focus')))return;
-      out.push(n+'="'+escAttr(host.getAttribute(n))+'"');
+      if(n==='data-stx-cattrs'||n==='data-stx-route-focus'||n==='data-stx-animating'||(n==='tabindex'&&hasAttr(host,'data-stx-route-focus')))return;
+      out.push(n+'="'+escAttr(readAttr(host,n))+'"');
     });
     return encodeURIComponent(out.join(' '));
   }
@@ -3111,7 +3113,7 @@ else {
     eachEntry(function(e){
       if(!e.el)return;
       Array.prototype.forEach.call(e.el.querySelectorAll('[data-stx-scope]'),function(node){
-        var id=node.getAttribute('data-stx-scope');
+        var id=readAttr(node,'data-stx-scope');
         if(!ids[id])return;
         var next=id+'-r'+(++retagSeq);
         node.setAttribute('data-stx-scope',next);
@@ -3457,7 +3459,7 @@ else {
   function swipeBlocked(target){
     var host=getContainer();
     for(var n=target;n&&n.nodeType===1&&n!==host;n=n.parentNode){
-      if(n.hasAttribute('data-stx-no-swipe'))return true;
+      if(hasAttr(n,'data-stx-no-swipe'))return true;
       var cs=null;
       try{cs=getComputedStyle(n)}catch(e){}
       if(!cs)continue;
@@ -3701,7 +3703,7 @@ else {
     if(!root||!root.querySelectorAll)return;
     root.querySelectorAll('[data-stx-link][href]').forEach(function(a){
       if(a.__stxSeen)return;
-      var p=a.getAttribute('data-stx-prefetch');
+      var p=readAttr(a,'data-stx-prefetch');
       if(p==='false'||p==='hover'||p==='none')return;
       a.__stxSeen=1;
       sightObserver.observe(a);
@@ -3716,11 +3718,11 @@ else {
   // opt-out or a non-navigational scheme.
   function isRouterExcluded(link){
     if(!link)return true;
-    var href=link.getAttribute('href');
+    var href=readAttr(link,'href');
     if(!href)return true;
     if(href.startsWith('http')||href.startsWith('#')||href.startsWith('mailto:')||href.startsWith('tel:')||href.startsWith('javascript:'))return true;
     if(link.target==='_blank')return true;
-    if(link.hasAttribute('data-stx-no-router')||link.hasAttribute('data-no-router')||link.hasAttribute('download'))return true;
+    if(hasAttr(link,'data-stx-no-router')||hasAttr(link,'data-no-router')||hasAttr(link,'download'))return true;
     return false;
   }
 
@@ -3755,7 +3757,7 @@ else {
   // interceptAllLinks. Only reached for anchors the author did not mark.
   function shouldIntercept(link){
     if(isRouterExcluded(link))return false;
-    var href=link.getAttribute('href');
+    var href=readAttr(link,'href');
     if(href.startsWith('?'))return true;
     if(href===location.pathname)return false;
     if(!getContainer())return false;
@@ -3799,20 +3801,20 @@ else {
     // A marked link still has to clear the opt-out set. It used to skip it
     // entirely, so data-no-router on a [data-stx-link] anchor was silently
     // ignored and an OAuth redirect got claimed by the router.
-    if(link&&isRouterExcluded(link)){log('[router] excluded:',link.getAttribute('href'));return}
+    if(link&&isRouterExcluded(link)){log('[router] excluded:',readAttr(link,'href'));return}
     if(!link&&o.interceptAllLinks){
       var anchor=e.target.closest('a[href]');
       if(anchor&&shouldIntercept(anchor))link=anchor;
     }
     if(!link){return}
-    var href=link.getAttribute('href');
+    var href=readAttr(link,'href');
     log('[router] click intercepted:',href,'container:',!!getContainer(),'defaultPrevented:',e.defaultPrevented);
     e.preventDefault();
     e.stopPropagation();
     log('[router] navigating to:',href);
     // A tab: its own stack, never a back entry (selectTab).
-    if(link.getAttribute('data-stx-nav')==='tab'||link.hasAttribute('data-native-tab')){selectTab(href);return}
-    instantNext=link.getAttribute('data-stx-transition')==='none';
+    if(readAttr(link,'data-stx-nav')==='tab'||hasAttr(link,'data-native-tab')){selectTab(href);return}
+    instantNext=readAttr(link,'data-stx-transition')==='none';
     navigate(withCurrentLocale(href));
   });
 
@@ -3829,8 +3831,8 @@ else {
   // starts happening on upgrade (#1863).
   function formAttrOf(form,submitter,submitterAttr,formAttr){
     // A submit button overrides the form: formaction / formmethod / formenctype.
-    var v=submitter&&submitter.getAttribute?submitter.getAttribute(submitterAttr):null;
-    return (v!==null&&v!==undefined)?v:form.getAttribute(formAttr);
+    var v=submitter&&submitter.getAttribute?readAttr(submitter,submitterAttr):null;
+    return (v!==null&&v!==undefined)?v:readAttr(form,formAttr);
   }
 
   function formTargetUrl(form,submitter){
@@ -3843,7 +3845,7 @@ else {
 
   function formExcluded(form,submitter){
     if(!form||form.tagName!=='FORM')return true;
-    if(form.hasAttribute('data-stx-no-router')||form.hasAttribute('data-no-router'))return true;
+    if(hasAttr(form,'data-stx-no-router')||hasAttr(form,'data-no-router'))return true;
     // A form aimed at another browsing context is not this page's navigation.
     if(form.target&&form.target!=='_self')return true;
     try{
@@ -3931,7 +3933,7 @@ else {
     if(e.defaultPrevented)return;
     var form=e.target;
     if(!form||form.tagName!=='FORM')return;
-    if(!form.hasAttribute('data-stx-form')&&!form.hasAttribute('data-stx-link')&&!o.interceptForms)return;
+    if(!hasAttr(form,'data-stx-form')&&!hasAttr(form,'data-stx-link')&&!o.interceptForms)return;
     var submitter=e.submitter||null;
     if(formExcluded(form,submitter))return;
     // Without a container there is nothing to swap into, so a native submit is
@@ -4031,14 +4033,14 @@ else {
     // router is not allowed to claim still fired a real GET at it — a
     // logout or OAuth URL was requested on hover alone.
     if(isRouterExcluded(link))return;
-    var href=withCurrentLocale(link.getAttribute('href'));
+    var href=withCurrentLocale(readAttr(link,'href'));
     var key=cacheKey(href);
     if(cache[key]&&!fresh){if(!glance)loadModuleRegistries(cache[key],href);return}
     if(prefetching[key]){
       if(!glance){promotePrefetch(key,false);prefetching[key].then(function(){if(cache[key])loadModuleRegistries(cache[key],href)})}
       return;
     }
-    var eager=link.getAttribute('data-stx-prefetch')==='eager';
+    var eager=readAttr(link,'data-stx-prefetch')==='eager';
     var wantsFragment=shouldUseFragmentResponse();
     prefetching[key]=queuePrefetch(key,function(){
       // Charged here, where the job is dequeued, and not where the link came
@@ -4324,19 +4326,19 @@ else {
     qsa('nav, #mobileNav, [data-stx-nav]:not(a)').forEach(function(nav){
       var states=[];
       Array.prototype.forEach.call(nav.querySelectorAll('a[href]'),function(a){
-        if(done.has(a)||!a.hasAttribute('data-stx-link'))return;
+        if(done.has(a)||!hasAttr(a,'data-stx-link'))return;
         done.add(a);
-        var st=linkState(a.getAttribute('href'),a.getAttribute('data-stx-active-match'));
+        var st=linkState(readAttr(a,'href'),readAttr(a,'data-stx-active-match'));
         if(st)states.push({a:a,st:st});
       });
       var kept=null;
-      if(nav.hasAttribute('data-stx-sticky-active')&&!states.some(function(x){return x.st.exact})){
+      if(hasAttr(nav,'data-stx-sticky-active')&&!states.some(function(x){return x.st.exact})){
         kept=states.filter(function(x){return x.a.hasAttribute('data-stx-nav-current')})[0]||null;
       }
       states.forEach(function(x){
         var a=x.a,st=x.st;
         var on=kept?a===kept.a:(st.exact||st.matched);
-        var ac=a.getAttribute('data-stx-active-class')||'active';
+        var ac=readAttr(a,'data-stx-active-class')||'active';
         ac.split(' ').forEach(function(cls){if(cls){if(on)a.classList.add(cls);else a.classList.remove(cls)}});
         if(on)a.setAttribute('data-stx-nav-current','');else a.removeAttribute('data-stx-nav-current');
       });
@@ -4357,10 +4359,10 @@ else {
     // Update active classes on <stx-link> elements (and legacy data-stx-link)
     var links=qsa('[data-stx-link]');
     links.forEach(function(link){
-      var st=linkState(link.getAttribute('to')||link.getAttribute('href')||'',link.getAttribute('data-stx-active-match'));
+      var st=linkState(readAttr(link,'to')||readAttr(link,'href')||'',readAttr(link,'data-stx-active-match'));
       if(!st)return;
-      var ac=link.getAttribute('active-class')||link.getAttribute('data-stx-active-class')||'active';
-      var eac=link.getAttribute('exact-active-class')||link.getAttribute('data-stx-exact-active-class')||'exact-active';
+      var ac=readAttr(link,'active-class')||readAttr(link,'data-stx-active-class')||'active';
+      var eac=readAttr(link,'exact-active-class')||readAttr(link,'data-stx-exact-active-class')||'exact-active';
       ac.split(' ').forEach(function(cls){if(cls)link.classList.remove(cls)});
       eac.split(' ').forEach(function(cls){if(cls)link.classList.remove(cls)});
       if(st.exact)eac.split(' ').forEach(function(cls){if(cls)link.classList.add(cls)});
@@ -4388,7 +4390,7 @@ else {
   // values - step, location, date, time - are still left alone, because those
   // ARE the page using the attribute for something else.
   function markCurrent(link,isExact){
-    var now=link.getAttribute('aria-current');
+    var now=readAttr(link,'aria-current');
     if(isExact){
       if(now!=='page')link.setAttribute('aria-current','page');
       return;
