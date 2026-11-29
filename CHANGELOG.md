@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.966...v0.2.967)
+
+## 🔧 Chores
+
+- release v0.2.967 ([0033bd6](https://github.com/stacksjs/stx/commit/0033bd6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.965...v0.2.966)
 
 ## 🐛 Bug Fixes
