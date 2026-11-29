@@ -69,11 +69,13 @@ it.each(['static', 'served'] as const)('defers markup, styles, and reactive setu
     const fragment = html.match(/data-stx-fragment="([^"]+)"/)?.[1]
     expect(fragment).toMatch(/^\/_stx-fragments\/[a-f0-9]{64}\.json$/)
     expect(html).not.toContain('Deferred preference')
+    expect(html).not.toContain('count.update(previous => previous + 1)')
     expect(html).not.toContain('rgb(23, 45, 67)')
     expect(html.slice(0, html.indexOf('</head>'))).toContain('--fragment-border: 7px')
     expect(html.match(/--fragment-border:\s*7px/g)).toHaveLength(1)
     const artifact = JSON.parse(readFileSync(join(dist, fragment!), 'utf8')).html
     expect(artifact).toContain('Deferred preference')
+    expect(artifact).toContain('data-stx-csp data-stx-modules data-stx-csp-script data-stx-scoped')
     expect(artifact).not.toContain('data-stx-shared-style')
     expect(artifact).toContain('stx-hydrate="interaction"')
     expect(artifact).toContain('type="stx/island"')

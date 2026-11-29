@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createTempDir } from '../../src/temp-dir'
 import { processDirectives } from '../../src/process'
+import { extractStaticFragments } from '../../src/static-fragments'
 import { expect, test } from 'bun:test'
 import { initializeComponentClientFactories, injectComponentClientFactories, registerComponentClientFactory } from '../../src/component-client-factories'
 
@@ -46,6 +47,31 @@ test.each([1, 2])('minifies factory-local names while preserving the registry an
   for (const script of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))
     new Function('window', script[1]!)(host)
   expect(host.runs).toEqual(Array.from({ length: count }, (_unused, instanceValue) => ({ componentIdentifier: `root${instanceValue}`, instanceValue })))
+})
+
+test('a factory used only by one deferred fragment travels with its instances', () => {
+  const context = {}
+  initializeComponentClientFactories(context)
+  const onlyInCalendar = 'function(scope) { window.calendarRuns.push(scope) }'
+  const shared = 'function(scope) { window.sharedRuns.push(scope) }'
+  const invoke = (body: string, scope: string) => {
+    const id = registerComponentClientFactory(context, body)
+    return `<script data-stx-scoped>window.__stxComponentFactories[${JSON.stringify(id)}](${JSON.stringify(scope)});</script>`
+  }
+  const page = `<div data-stx-defer-fragment="calendar">
+    <template>${invoke(onlyInCalendar, 'previous')}</template>
+    ${invoke(onlyInCalendar, 'next')}${invoke(shared, 'inside')}
+  </div>${invoke(shared, 'outside')}`
+  const full = injectComponentClientFactories(page, context, false, true)
+  const { html, assets } = extractStaticFragments(full)
+  expect(html).not.toContain(onlyInCalendar)
+  expect(html).toContain(shared)
+  expect(assets).toHaveLength(1)
+  const fragment = assets[0]!.html
+  expect(fragment).toContain(onlyInCalendar)
+  expect(fragment).not.toContain(shared)
+  expect(fragment.indexOf('data-stx-component-factories')).toBeLessThan(fragment.indexOf('<template>'))
+  expect(fragment.indexOf('data-stx-component-factories')).toBeGreaterThanOrEqual(0)
 })
 
 test('a removed server branch cannot remove the shared component prelude', async () => {

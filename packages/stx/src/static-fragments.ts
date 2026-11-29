@@ -14,6 +14,7 @@ const marker = 'data-stx-defer-fragment'
 const staticFragmentDirectory = '_stx-fragments'
 
 interface FragmentRange {
+  openStart: number
   openEnd: number
   closeStart: number
   key?: string
@@ -31,7 +32,7 @@ export function staticFragmentRanges(html: string): FragmentRange[] {
     return []
 
   const ranges: FragmentRange[] = []
-  let boundary: { name: string, end: number, depth: number, index?: FragmentRange['index'], key?: string } | undefined
+  let boundary: { name: string, start: number, end: number, depth: number, index?: FragmentRange['index'], key?: string } | undefined
   let templateDepth = 0
   for (const tag of scanHtmlTags(html)) {
     const name = tag.name.toLowerCase()
@@ -41,7 +42,7 @@ export function staticFragmentRanges(html: string): FragmentRange[] {
       if (tag.closing) {
         boundary.depth--
         if (boundary.depth === 0) {
-          ranges.push({ openEnd: boundary.end, closeStart: tag.start, index: boundary.index, key: boundary.key })
+          ranges.push({ openStart: boundary.start, openEnd: boundary.end, closeStart: tag.start, index: boundary.index, key: boundary.key })
           boundary = undefined
         }
       }
@@ -61,7 +62,7 @@ export function staticFragmentRanges(html: string): FragmentRange[] {
         const stop = attrs['data-stx-fragment-index-boundary']
         const index = selector && fields.length ? { selector, fields, boundary: typeof stop === 'string' ? stop : undefined } : undefined
         const key = attrs[marker]
-        boundary = { name, end: tag.end, depth: 1, index, key: typeof key === 'string' && deferredFragmentKey.test(key) ? key : undefined }
+        boundary = { name, start: tag.start, end: tag.end, depth: 1, index, key: typeof key === 'string' && deferredFragmentKey.test(key) ? key : undefined }
       }
     }
   }

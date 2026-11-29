@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { scanAtElementPosition } from './html-masking'
+import { scanAtElementPosition, scanHtmlScriptElements } from './html-masking'
 import { escapeScriptBody } from './script-emit'
+import { staticFragmentRanges } from './static-fragments'
 
 export const COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY = '__stx_component_client_factories'
 
@@ -61,6 +62,7 @@ export function injectComponentClientFactories(
   html: string,
   context: Record<string, unknown>,
   minify = false,
+  deferFragments = false,
 ): string {
   const registry = registryFrom(context)
   if (!registry?.size)
@@ -123,24 +125,6 @@ export function injectComponentClientFactories(
   if (repeatedFactories.length === 0)
     return applyFactoryEdits(html, edits)
 
-  // Each definition is isolated (stacksjs/stx#1773, D4). These all share one
-  // <script>, so a single throw while evaluating one factory body aborted the
-  // element and every LATER component in it silently never registered — the
-  // component then renders completely dead (literal moustaches, stuck :show)
-  // with nothing pointing at the component that actually broke. One try/catch
-  // per factory contains the blast radius to the one that failed and names it.
-  const definitions = repeatedFactories
-    .map(([id, factory]) => `  try { factories[${JSON.stringify(id)}] = factories[${JSON.stringify(id)}] || ${factory.body}; }\n`
-      + `  catch (e) { console.error('[stx] component factory ' + ${JSON.stringify(id)} + ' failed to register; instances of it will not hydrate.', e); }`)
-    .join('\n')
-  const registration = emitFactoryScript(`(function() {
-  const factories = window.__stxComponentFactories = window.__stxComponentFactories || {};
-${definitions}
-})();`, minify)
-  const prelude = `<script data-stx-scoped data-stx-run="always" data-stx-component-factories>
-${registration}
-</script>`
-
   // The first invocation can be inside an inert <template>. Its shared
   // definitions must execute even when that branch never mounts, because
   // later active instances use them too. Place the prelude before the first
@@ -154,11 +138,46 @@ ${registration}
     }
     return -1
   })
-  edits.push({
-    start: insertionPoint ?? 0,
-    end: insertionPoint ?? 0,
-    replacement: `${prelude}\n`,
-  })
+
+  const locations = new Map<string, { start: number, instances: number }>()
+  const fragments = deferFragments ? staticFragmentRanges(html) : []
+  const eagerStart = insertionPoint ?? 0
+  const eagerFragment = fragments.find(fragment => eagerStart >= fragment.openEnd && eagerStart < fragment.closeStart)
+  if (fragments.length) {
+    for (const script of scanHtmlScriptElements(html)) {
+      if (!script.attrs.includes('data-stx-scoped')) continue
+      const invocation = /^\s*window\.__stxComponentFactories\["([a-f0-9]{16})"\]\(/.exec(html.slice(script.bodyStart, script.bodyEnd))
+      if (!invocation) continue
+      const id = invocation[1]!
+      const start = fragments.find(fragment => script.start >= fragment.openEnd && script.end <= fragment.closeStart)?.openEnd ?? -1
+      const location = locations.get(id)
+      locations.set(id, { start: !location || location.start === start ? start : -1, instances: (location?.instances ?? 0) + 1 })
+    }
+  }
+
+  const definitions = new Map<number, string[]>()
+  for (const [id, factory] of repeatedFactories) {
+    const location = locations.get(id)
+    // Definitions shared by several hosts must be available whichever loads first.
+    const start = location && location.start >= 0 && location.instances === factory.instances ? location.start : eagerFragment?.openStart ?? eagerStart
+    const group = definitions.get(start) ?? []
+    const key = JSON.stringify(id)
+    // A failed registration must leave the rest of the components usable (#1773).
+    group.push(`  try { factories[${key}] = factories[${key}] || ${factory.body}; }\n`
+      + `  catch (e) { console.error('[stx] component factory ' + ${key} + ' failed to register; instances of it will not hydrate.', e); }`)
+    definitions.set(start, group)
+  }
+  for (const [start, group] of definitions) {
+    const registration = emitFactoryScript(`(function() {
+  const factories = window.__stxComponentFactories = window.__stxComponentFactories || {};
+${group.join('\n')}
+})();`, minify)
+    edits.push({
+      start,
+      end: start,
+      replacement: `<script data-stx-scoped data-stx-run="always" data-stx-component-factories>\n${registration}\n</script>\n`,
+    })
+  }
   return applyFactoryEdits(html, edits)
 }
 

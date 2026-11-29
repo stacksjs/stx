@@ -1112,7 +1112,7 @@ async function renderDirectives(
         if (options.csp?.enabled && options.csp.precompile) {
           try {
             const { precompileCspBindings } = await import('./csp-precompile')
-            result = precompileCspBindings(result, minifiesClientCode(options.buildMode, options.minifyClient), options.emitIslandChunks)
+            result = precompileCspBindings(result, minifiesClientCode(options.buildMode, options.minifyClient), options.emitIslandChunks, deferredStyles)
           }
           catch (error) { throw new StxValidationError('CSP precompilation failed: ' + String(error)) }
         }
@@ -2288,7 +2288,7 @@ async function processOtherDirectives(
   // definitions only after those branches are resolved, or their prelude goes
   // away with that instance and later live components cannot hydrate.
   if (context.__stxProcessingDepth === 1)
-    output = injectComponentClientFactories(output, context, !opts._nativeHostAttrs && minifiesClientCode(opts.buildMode, opts.minifyClient))
+    output = injectComponentClientFactories(output, context, !opts._nativeHostAttrs && minifiesClientCode(opts.buildMode, opts.minifyClient), opts.emitStaticFragments || opts.serveDeferredFragments)
 
   // @status(code) — the page's own HTTP status.
   //
