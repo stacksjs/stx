@@ -78,11 +78,23 @@ describe('image pass off the serving thread', () => {
     const outputDir = join(tempDir, `out-${label}`)
 
     let longestStall = 0
-    let last = performance.now()
+    const began = performance.now()
+    let last = began
+    let lastHeap = process.memoryUsage().heapUsed
+    // Every stall worth a look, so a failure on a runner we cannot reproduce
+    // on says where it came from (#2294): its offset into the pass tells worker
+    // start-up (early) from result delivery (at the end), and a heap that
+    // shrank across it points at a collection.
+    const stalls: Array<{ at: number, ms: number, heapDeltaKB: number }> = []
     const ticker = setInterval(() => {
       const now = performance.now()
-      longestStall = Math.max(longestStall, now - last)
+      const heap = process.memoryUsage().heapUsed
+      const gap = now - last
+      if (gap > 40)
+        stalls.push({ at: Math.round(last - began), ms: Math.round(gap), heapDeltaKB: Math.round((heap - lastHeap) / 1024) })
+      longestStall = Math.max(longestStall, gap)
       last = now
+      lastHeap = heap
     }, 5)
 
     const [derived, delivery] = await Promise.all([
@@ -90,6 +102,7 @@ describe('image pass off the serving thread', () => {
       prepareImageDelivery(publicDir, outputDir, { offThread }),
     ])
     clearInterval(ticker)
+    const took = Math.round(performance.now() - began)
 
     const variants = (await readdir(join(outputDir, '_stx', 'images'))).sort()
     const variantBytes = await Promise.all(variants.map(name => readFile(join(outputDir, '_stx', 'images', name))))
@@ -104,6 +117,7 @@ describe('image pass off the serving thread', () => {
       transparent: keys.map(key => isTransparentImage(key)),
       warmed: placeholdersWarmed(),
       longestStall,
+      timeline: `pass took ${took}ms; stalls over 40ms (ms into the pass + length, heap change): ${stalls.map(stall => `${stall.at}+${stall.ms}ms ${stall.heapDeltaKB}KB`).join(', ') || 'none'}`,
     }
   }
 
@@ -129,7 +143,7 @@ describe('image pass off the serving thread', () => {
     // The serving thread only received the finished catalog. In-thread, a
     // single encode of the 900px noise image holds the loop for hundreds of
     // milliseconds; any request waiting on it waits that long per `await`.
-    expect(offThread.longestStall).toBeLessThan(150)
+    expect(offThread.longestStall, `off-thread ${offThread.timeline}`).toBeLessThan(150)
     expect(inThread.longestStall).toBeGreaterThan(offThread.longestStall)
   })
 
