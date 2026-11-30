@@ -20,9 +20,9 @@
  * ```
  */
 import type { BundleIdentity, BundleTrustPolicy, BundleTrustResult, UpdateManifest, UpdateProgress, UpdaterConfig } from 'craft-native'
+import process from 'node:process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { AutoUpdater, canReplaceBundle, clearQuarantine, extractBundle, generateUpdateManifest, readBundleIdentity, swapBundle, verifyBundleTrust } from 'craft-native'
 
@@ -310,15 +310,15 @@ export async function createSelfUpdater(options: SelfUpdaterOptions): Promise<Au
 // =============================================================================
 
 export type SelfUpdateState =
-  | 'unavailable'
-  | 'idle'
-  | 'checking'
-  | 'current'
-  | 'available'
-  | 'downloading'
-  | 'installing'
-  | 'installed'
-  | 'error'
+| 'unavailable'
+| 'idle'
+| 'checking'
+| 'current'
+| 'available'
+| 'downloading'
+| 'installing'
+| 'installed'
+| 'error'
 
 /**
  * Status object directly compatible with `<SettingsUpdateRow :status="..." />`
