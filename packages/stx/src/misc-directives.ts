@@ -589,8 +589,14 @@ function findUnresolvedCloakPositions(html: string): number[] {
 // element-attribute forms (e.g. `<div @if="…">`); the Blade `@if(...)`
 // control-flow directive is resolved server-side long before this pass and
 // never survives as an attribute.
+// `:for` too: before hydration the loop element is the row template, with no
+// item yet, so a styled card painted as one empty box and was then replaced by
+// the real rows (#2283). Each rendered row drops the cloak once it is bound.
 const CONDITIONAL_DIRECTIVE_RE
-  = /(?:^|\s)(?::else-if|:if|:else|:show|x-else-if|x-if|x-else|x-show|@if|@show)(?:=|\s|\/|>|$)/
+  = /(?:^|\s)(?::else-if|:if|:else|:show|:for|x-else-if|x-if|x-else|x-show|x-for|@if|@show|@for)(?:=|\s|\/|>|$)/
+// A <template> never paints, so its loop needs no cloak; its conditionals keep
+// theirs, as before.
+const LOOP_ONLY_RE = /(?:^|\s)(?::else-if|:if|:else|:show|x-else-if|x-if|x-else|x-show|@if|@show)(?:=|\s|\/|>|$)/
 
 /**
  * Add x-cloak to every element carrying a reactive conditional / visibility
@@ -680,6 +686,7 @@ export function addCloakToConditionalDirectives(html: string): string {
     if (NO_CLOAK_RE.test(attrSpan)) continue
     if (/(?:^|\s)x-cloak(?:=|\s|\/|>|$)/.test(attrSpan)) continue
     if (!CONDITIONAL_DIRECTIVE_RE.test(attrSpan)) continue
+    if (tagName === 'template' && !LOOP_ONLY_RE.test(attrSpan)) continue
 
     // Self-closing tags end in "/>" — insert x-cloak before the trailing slash.
     const isSelfClosing = html[tagCloseIdx - 1] === '/'

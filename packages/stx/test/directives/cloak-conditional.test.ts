@@ -122,3 +122,25 @@ describe('inline cloak <style> in SSR head (#1736)', () => {
     })
   })
 })
+
+describe('addCloakToConditionalDirectives — loop templates (#2283)', () => {
+  it.each([
+    `<div :for="order in orders()" class="p-6 rounded-xl shadow"><h2>{{ order.name }}</h2></div>`,
+    `<li x-for="(item, i) in items">x</li>`,
+    `<li @for="item in items">x</li>`,
+  ])('stamps x-cloak on the row template: %s', (html) => {
+    expect(addCloakToConditionalDirectives(html)).toMatch(/^<[a-z]+ [^>]* x-cloak>/)
+  })
+
+  it('honours x-no-cloak and does not take @foreach or :format for a loop', () => {
+    expect(addCloakToConditionalDirectives(`<div :for="x in xs" x-no-cloak>x</div>`)).not.toContain('x-cloak')
+    expect(addCloakToConditionalDirectives(`<div :format="a">x</div>`)).not.toContain('x-cloak')
+    expect(addCloakToConditionalDirectives(`<div data-x="@foreach">x</div>`)).not.toContain('x-cloak')
+  })
+})
+
+describe('addCloakToConditionalDirectives — template loops (#2283)', () => {
+  it('leaves a <template :for> alone, since a template never paints', () => {
+    expect(addCloakToConditionalDirectives(`<template :for="row in rows"><tr></tr></template>`)).toBe(`<template :for="row in rows"><tr></tr></template>`)
+  })
+})

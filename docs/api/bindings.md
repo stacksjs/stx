@@ -257,6 +257,16 @@ The runtime removes the `x-cloak` attribute after processing. Pair with CSS:
 |-----------|------|-------------|
 | `x-cloak` | `boolean` (no value) | Removed by runtime after element is processed |
 
+You rarely write it yourself. The server stamps `x-cloak` on every element
+carrying `:if`, `:else-if`, `:else`, `:show` or `:for` (and their `x-` and `@`
+forms), so a false branch or an unbound loop row never paints before the runtime
+binds it. Each rendered `:for` row drops the cloak once it is bound. Write
+`x-no-cloak` to keep an element visible.
+
+`:hidden` is not cloaked, because the right first state depends on the
+expression. When an element should start hidden, say so in the markup as well:
+`<aside hidden :hidden="!open()">`.
+
 ## x-bind (generic attribute binding)
 
 Any `x-bind:attr` or shorthand `:attr` dynamically sets an HTML attribute.
