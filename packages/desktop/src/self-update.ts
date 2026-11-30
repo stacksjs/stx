@@ -19,7 +19,9 @@
  * const update = await updater.checkForUpdates()
  * ```
  */
-import type { BundleIdentity, BundleTrustPolicy, BundleTrustResult, UpdateManifest, UpdaterConfig } from 'craft-native'
+import type { BundleIdentity, BundleTrustPolicy, BundleTrustResult, UpdateManifest, UpdateProgress, UpdaterConfig } from 'craft-native'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { AutoUpdater, canReplaceBundle, clearQuarantine, extractBundle, generateUpdateManifest, readBundleIdentity, swapBundle, verifyBundleTrust } from 'craft-native'
@@ -301,4 +303,391 @@ export async function createSelfUpdater(options: SelfUpdaterOptions): Promise<Au
     macos: { ...macos, teamId, bundleIdentifier },
     relaunch: options.relaunch ?? (target => relaunchBundle({ appPath: target, quit: quitLauncher, quitDelayMs: 250, waitForPid: process.ppid })),
   })
+}
+
+// =============================================================================
+// High-level self-update controller (feeds <SettingsUpdateRow> directly)
+// =============================================================================
+
+export type SelfUpdateState =
+  | 'unavailable'
+  | 'idle'
+  | 'checking'
+  | 'current'
+  | 'available'
+  | 'downloading'
+  | 'installing'
+  | 'installed'
+  | 'error'
+
+/**
+ * Status object directly compatible with `<SettingsUpdateRow :status="..." />`
+ * in `@stacksjs/components`.
+ */
+export interface SelfUpdateStatus {
+  currentVersion: string
+  state: SelfUpdateState
+  selfUpdating: boolean
+  reason?: string
+  version?: string
+  notes?: string
+  publishedAt?: string
+  progress?: number
+  error?: string
+  lastCheckedAt?: string
+  repository?: string
+  teamId?: string | null
+}
+
+export interface SelfUpdateControllerOptions {
+  /** GitHub `owner/repo`, e.g. `stacksjs/remote-desk`. */
+  repository: string
+  /** Fallback version when running outside a packaged `.app` bundle. */
+  currentVersion: string
+  /** Optional display name for diagnostics. */
+  appName?: string
+  /** Optional custom bundle path (defaults to `bundlePathForExecutable()`). */
+  appPath?: string | null
+  /** Optional manifest asset name (defaults to `update.json`). */
+  manifestAsset?: string
+  /** Optional custom fetch implementation (handy in tests). */
+  fetchFn?: typeof fetch
+}
+
+export interface SelfUpdateController {
+  getStatus: () => Promise<SelfUpdateStatus>
+  check: () => Promise<SelfUpdateStatus>
+  downloadAndInstall: () => Promise<SelfUpdateStatus>
+  relaunch: () => Promise<SelfUpdateStatus>
+}
+
+/** Compare two semver-like strings (`"0.3.7"` vs `"0.3.6"`). Returns >0 if `a > b`. */
+export function compareVersions(a: string, b: string): number {
+  const clean = (v: string) => v.trim().replace(/^v/i, '').split('-')[0].split('.').map(n => Number.parseInt(n, 10) || 0)
+  const pa = clean(a)
+  const pb = clean(b)
+  const len = Math.max(pa.length, pb.length, 3)
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (diff !== 0)
+      return diff
+  }
+  return 0
+}
+
+function readBundleShortVersion(bundle: string | null, fallback: string): string {
+  if (bundle) {
+    try {
+      const plist = fs.readFileSync(path.join(bundle, 'Contents/Info.plist'), 'utf8')
+      const match = plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/)
+      if (match?.[1])
+        return match[1].trim()
+    }
+    catch {}
+  }
+  return fallback.trim().replace(/^v/i, '') || '0.0.0'
+}
+
+/**
+ * Stateful self-update controller backed by `@stacksjs/desktop`'s
+ * `createSelfUpdater` (Craft AutoUpdater + SHA-256 + Apple Team ID check +
+ * atomic bundle swap) when running from a packaged `.app`, and live GitHub
+ * release version checking when running from source.
+ */
+export function createSelfUpdateController(options: SelfUpdateControllerOptions): SelfUpdateController {
+  const bundle = options.appPath !== undefined ? options.appPath : bundlePathForExecutable()
+  const manifestAsset = options.manifestAsset ?? UPDATE_MANIFEST_ASSET
+  const fetchImpl = options.fetchFn ?? fetch
+
+  function nonBundleReason(): string | undefined {
+    if (process.platform !== 'darwin')
+      return 'In-app bundle replacement is currently available on macOS.'
+    if (!bundle)
+      return 'Running from source. Install the packaged .app to self-update automatically.'
+    if (!canReplaceBundle(bundle))
+      return `${path.dirname(bundle)} is not writable by this user, so the app cannot replace itself.`
+    return undefined
+  }
+
+  let state: SelfUpdateStatus = {
+    currentVersion: readBundleShortVersion(bundle, options.currentVersion),
+    state: 'idle',
+    selfUpdating: !nonBundleReason(),
+    reason: nonBundleReason(),
+    repository: options.repository,
+    teamId: null,
+  }
+
+  let updater: AutoUpdater | null = null
+  let updaterPromise: Promise<AutoUpdater> | null = null
+
+  async function ensureUpdater(): Promise<AutoUpdater> {
+    if (updater)
+      return updater
+    if (updaterPromise)
+      return updaterPromise
+
+    updaterPromise = createSelfUpdater({
+      repository: options.repository,
+      manifestAsset,
+      currentVersion: readBundleShortVersion(bundle, options.currentVersion),
+      appPath: bundle ?? undefined,
+      autoDownload: false,
+      autoInstall: false,
+    }).then((instance) => {
+      instance.on('download-progress', (progress: UpdateProgress) => {
+        if (progress.phase === 'downloading') {
+          state = {
+            ...state,
+            state: 'downloading',
+            progress: Math.max(0, Math.min(1, (progress.percent ?? 0) / 100)),
+          }
+        }
+      })
+      instance.on('update-downloaded', () => {
+        state = { ...state, state: 'installing', progress: 1 }
+      })
+      instance.on('error', (error: unknown) => {
+        state = {
+          ...state,
+          state: 'error',
+          error: error instanceof Error ? error.message : String(error),
+        }
+      })
+      updater = instance
+      return instance
+    }).catch((error) => {
+      updaterPromise = null
+      throw error
+    })
+
+    return updaterPromise
+  }
+
+  async function checkGitHubFallback(currentVersion: string): Promise<SelfUpdateStatus> {
+    const checkedAt = new Date().toISOString()
+    const reason = nonBundleReason()
+
+    // 1. Try the release update.json manifest first
+    try {
+      const manifestRes = await fetchImpl(githubLatestAssetUrl(options.repository, manifestAsset), {
+        headers: { Accept: 'application/json' },
+      })
+      if (manifestRes.ok) {
+        const manifest = await manifestRes.json() as Partial<UpdateManifest>
+        const latest = String(manifest.version || '').trim().replace(/^v/i, '')
+        if (latest && compareVersions(latest, currentVersion) > 0) {
+          return {
+            currentVersion,
+            state: 'available',
+            selfUpdating: !reason,
+            reason,
+            version: latest,
+            notes: typeof manifest.releaseNotes === 'string' ? manifest.releaseNotes : undefined,
+            lastCheckedAt: checkedAt,
+            repository: options.repository,
+            teamId: state.teamId,
+          }
+        }
+        return {
+          currentVersion,
+          state: 'current',
+          selfUpdating: !reason,
+          reason,
+          lastCheckedAt: checkedAt,
+          repository: options.repository,
+          teamId: state.teamId,
+        }
+      }
+    }
+    catch {}
+
+    // 2. Fall back to GitHub Releases API for latest tag
+    try {
+      const apiRes = await fetchImpl(`https://api.github.com/repos/${options.repository}/releases/latest`, {
+        headers: {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': `${options.appName || options.repository}-updater`,
+        },
+      })
+      if (apiRes.status === 404) {
+        return {
+          currentVersion,
+          state: 'current',
+          selfUpdating: !reason,
+          reason,
+          lastCheckedAt: checkedAt,
+          repository: options.repository,
+          teamId: state.teamId,
+        }
+      }
+      if (!apiRes.ok) {
+        return {
+          currentVersion,
+          state: 'error',
+          selfUpdating: !reason,
+          reason,
+          error: `GitHub Releases returned HTTP ${apiRes.status}.`,
+          lastCheckedAt: checkedAt,
+          repository: options.repository,
+          teamId: state.teamId,
+        }
+      }
+      const release = await apiRes.json() as { tag_name?: string, body?: string, published_at?: string }
+      const latest = String(release.tag_name || '').trim().replace(/^v/i, '')
+      if (latest && compareVersions(latest, currentVersion) > 0) {
+        return {
+          currentVersion,
+          state: 'available',
+          selfUpdating: !reason,
+          reason,
+          version: latest,
+          notes: typeof release.body === 'string' ? release.body.slice(0, 1200) : undefined,
+          publishedAt: release.published_at,
+          lastCheckedAt: checkedAt,
+          repository: options.repository,
+          teamId: state.teamId,
+        }
+      }
+      return {
+        currentVersion,
+        state: 'current',
+        selfUpdating: !reason,
+        reason,
+        lastCheckedAt: checkedAt,
+        repository: options.repository,
+        teamId: state.teamId,
+      }
+    }
+    catch (error) {
+      return {
+        currentVersion,
+        state: 'error',
+        selfUpdating: !reason,
+        reason,
+        error: error instanceof Error ? error.message : 'Could not reach GitHub Releases.',
+        lastCheckedAt: checkedAt,
+        repository: options.repository,
+        teamId: state.teamId,
+      }
+    }
+  }
+
+  return {
+    async getStatus(): Promise<SelfUpdateStatus> {
+      const currentVersion = readBundleShortVersion(bundle, options.currentVersion)
+      const reason = nonBundleReason()
+      if (bundle && state.teamId === null) {
+        try {
+          const id = await readBundleIdentity(bundle)
+          state = { ...state, teamId: id.teamId }
+        }
+        catch {}
+      }
+      state = { ...state, currentVersion, selfUpdating: !reason, reason }
+      return { ...state }
+    },
+
+    async check(): Promise<SelfUpdateStatus> {
+      if (state.state === 'checking' || state.state === 'downloading' || state.state === 'installing')
+        return { ...state }
+
+      const currentVersion = readBundleShortVersion(bundle, options.currentVersion)
+      const reason = nonBundleReason()
+      state = { ...state, currentVersion, state: 'checking', selfUpdating: !reason, reason, error: undefined }
+
+      if (!reason && bundle) {
+        try {
+          const instance = await ensureUpdater()
+          const info = await instance.checkForUpdates()
+          const failure = instance.getLastError()
+          const checkedAt = new Date().toISOString()
+          if (!info && failure) {
+            // Fall back to GitHub Releases API if update.json isn't published yet
+            state = await checkGitHubFallback(currentVersion)
+            return { ...state }
+          }
+          if (info && compareVersions(info.version, currentVersion) > 0) {
+            state = {
+              ...state,
+              currentVersion,
+              state: 'available',
+              selfUpdating: true,
+              version: info.version,
+              notes: info.releaseNotes ?? undefined,
+              progress: 0,
+              error: undefined,
+              lastCheckedAt: checkedAt,
+            }
+            return { ...state }
+          }
+          state = {
+            ...state,
+            currentVersion,
+            state: 'current',
+            selfUpdating: true,
+            error: undefined,
+            lastCheckedAt: checkedAt,
+          }
+          return { ...state }
+        }
+        catch (error) {
+          state = {
+            ...state,
+            state: 'error',
+            error: error instanceof Error ? error.message : String(error),
+            lastCheckedAt: new Date().toISOString(),
+          }
+          return { ...state }
+        }
+      }
+
+      state = await checkGitHubFallback(currentVersion)
+      return { ...state }
+    },
+
+    async downloadAndInstall(): Promise<SelfUpdateStatus> {
+      const reason = nonBundleReason()
+      if (reason || !bundle) {
+        state = {
+          ...state,
+          selfUpdating: false,
+          reason: reason ?? 'Not running from a packaged .app bundle.',
+          state: 'unavailable',
+        }
+        return { ...state }
+      }
+
+      if (state.state === 'downloading' || state.state === 'installing' || state.state === 'installed')
+        return { ...state }
+
+      state = { ...state, state: 'downloading', progress: 0, error: undefined }
+      void ensureUpdater().then(async (instance) => {
+        await instance.downloadUpdate()
+        state = { ...state, state: 'installing', progress: 1 }
+        await instance.installUpdate(false)
+        state = { ...state, state: 'installed', progress: 1 }
+      }).catch((error) => {
+        state = {
+          ...state,
+          state: 'error',
+          error: error instanceof Error ? error.message : String(error),
+        }
+      })
+
+      return { ...state }
+    },
+
+    async relaunch(): Promise<SelfUpdateStatus> {
+      if (bundle) {
+        relaunchBundle({
+          appPath: bundle,
+          quit: quitLauncher,
+          quitDelayMs: 600,
+          waitForPid: process.ppid,
+        })
+      }
+      return { ...state }
+    },
+  }
 }

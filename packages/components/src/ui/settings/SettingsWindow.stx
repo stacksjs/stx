@@ -79,6 +79,8 @@ const noResults = state(false)
 const searchFocus = state(false)
 let stopCommands = null
 let unregister = null
+let paneChannel = null
+let stopDrag = null
 
 /*
  * The last open pane, kept under `stx:settings:<key>`: local storage in a
@@ -167,8 +169,17 @@ onMount(() => {
     unregister = registerComponentApi(settingsId, api)
   }
   else {
+    let initialPane = asText(openPane())
+    if (!initialPane && typeof location !== 'undefined') {
+      try {
+        const fromQuery = new URLSearchParams(location.search).get('pane')
+        if (fromQuery) initialPane = fromQuery
+      }
+      catch {}
+    }
+
     settings = new SettingsWindowView(root, {
-      pane: asText(openPane()),
+      pane: initialPane,
       storageKey,
       storage: paneStorage,
       globalKeys: {{ globalKeys }},
@@ -176,6 +187,32 @@ onMount(() => {
       failedPane: {{ failedPane }},
       retryPane: {{ retryPane }},
     }, callbacks)
+
+    if (typeof BroadcastChannel === 'function') {
+      try {
+        paneChannel = new BroadcastChannel(`stx:settings-window:${storageKey || 'settings'}`)
+        paneChannel.onmessage = (event) => {
+          const target = typeof event.data === 'string' ? event.data : event.data?.pane
+          if (target && settings) settings.showPane(asText(target))
+        }
+      }
+      catch {}
+    }
+
+    if ({{ globalKeys }}) {
+      const onMouseDown = (event) => {
+        if (event.button !== 0) return
+        const drag = globalThis.craft?.window?.startDrag
+        if (typeof drag !== 'function') return
+        const target = event.target
+        if (!(target instanceof Element)) return
+        if (!target.closest('[data-settings-toolbar], [data-settings-sidebar]')) return
+        if (target.closest('a, button, input, select, textarea, label, [role="tab"], [data-settings-item]')) return
+        drag.call(globalThis.craft.window)
+      }
+      root.addEventListener('mousedown', onMouseDown)
+      stopDrag = () => root.removeEventListener('mousedown', onMouseDown)
+    }
   }
 
   // The first run finds the pane the view just opened, which may be a stored
@@ -189,8 +226,12 @@ onMount(() => {
 onDestroy(() => {
   if (stopCommands) stopCommands()
   if (unregister) unregister()
+  if (stopDrag) stopDrag()
+  if (paneChannel) { try { paneChannel.close() } catch {} }
   stopCommands = null
   unregister = null
+  stopDrag = null
+  paneChannel = null
   if (settings) settings.destroy()
   settings = null
 })

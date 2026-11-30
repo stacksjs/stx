@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { bundlePathForExecutable, createGitHubUpdateManifest, createSelfUpdater, githubLatestAssetUrl, githubReleaseAssetUrl, relaunchBundle } from '../src/self-update'
+import { bundlePathForExecutable, compareVersions, createGitHubUpdateManifest, createSelfUpdateController, createSelfUpdater, githubLatestAssetUrl, githubReleaseAssetUrl, relaunchBundle } from '../src/self-update'
 import { createTempDir } from '../../stx/src/temp-dir'
 
 describe('GitHub release URLs', () => {
@@ -146,5 +146,72 @@ describe('relaunchBundle', () => {
     // what is under test is that `quit` replaces `process.exit`.
     relaunchBundle({ appPath: undefined, quit: () => { quit++ } })
     expect(quit).toBe(1)
+  })
+})
+
+describe('compareVersions', () => {
+  it('compares semver strings with or without leading v', () => {
+    expect(compareVersions('0.3.7', '0.3.6')).toBeGreaterThan(0)
+    expect(compareVersions('v1.0.0', '0.9.9')).toBeGreaterThan(0)
+    expect(compareVersions('0.1.0', 'v0.1.0')).toBe(0)
+    expect(compareVersions('0.1.0', '0.2.0')).toBeLessThan(0)
+  })
+})
+
+describe('createSelfUpdateController', () => {
+  it('checks GitHub manifest and reports available updates cleanly in dev mode', async () => {
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/update.json')) {
+        return new Response(JSON.stringify({ version: '0.2.0', releaseNotes: 'Faster relay' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('Not found', { status: 404 })
+    }) as typeof fetch
+
+    const ctrl = createSelfUpdateController({
+      repository: 'stacksjs/remote-desk',
+      currentVersion: '0.1.0',
+      appName: 'Remote Desk',
+      appPath: null,
+      fetchFn: fakeFetch,
+    })
+
+    const initial = await ctrl.getStatus()
+    expect(initial.state).toBe('idle')
+    expect(initial.selfUpdating).toBe(false)
+
+    const checked = await ctrl.check()
+    expect(checked.state).toBe('available')
+    expect(checked.version).toBe('0.2.0')
+    expect(checked.notes).toBe('Faster relay')
+    expect(checked.selfUpdating).toBe(false)
+    expect(checked.lastCheckedAt).toBeTruthy()
+  })
+
+  it('falls back to GitHub Releases API when update.json is absent', async () => {
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/update.json'))
+        return new Response('Not found', { status: 404 })
+      return new Response(JSON.stringify({ tag_name: 'v0.1.0', body: 'Initial release' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }) as typeof fetch
+
+    const ctrl = createSelfUpdateController({
+      repository: 'stacksjs/vpn',
+      currentVersion: '0.1.0',
+      appName: 'VPN',
+      appPath: null,
+      fetchFn: fakeFetch,
+    })
+
+    const checked = await ctrl.check()
+    expect(checked.state).toBe('current')
+    expect(checked.currentVersion).toBe('0.1.0')
   })
 })

@@ -203,3 +203,61 @@ export const nativeWindow: NativeWindow = {
   setSize: (width: number, height: number) => call(ns => ns.setSize?.(width, height)),
   setAppearance: (appearance: WindowAppearance) => call(ns => ns.setAppearance?.(appearance)),
 }
+
+export interface SettingsWindowOptions {
+  /** Route or URL of the standalone Settings page. Defaults to `'/settings'`. */
+  url?: string
+  /** Optional pane id to select immediately (passed via `?pane=` and BroadcastChannel). */
+  pane?: string
+  /** Window name Craft keys on so repeated Cmd+, brings the window forward. Defaults to `'settings'`. */
+  name?: string
+  /** Window title. Defaults to `'Settings'`. */
+  title?: string
+  /** Matches `<SettingsWindow storageKey="...">` so an already-open window switches panes live. */
+  storageKey?: string
+  width?: number
+  height?: number
+  minWidth?: number
+  minHeight?: number
+}
+
+/**
+ * Open Settings as its own macOS System Settings window (or bring the existing
+ * one forward). Uses Apple System Settings proportions (715x640, min 660x460),
+ * hidden titlebar, vibrant window material, and shared persistent storage.
+ *
+ * When a `pane` is given and the window is already open, notifies it over
+ * `BroadcastChannel('stx:settings-window:<storageKey>')` so `<SettingsWindow>`
+ * switches straight to that pane without reloading.
+ */
+export function openSettingsWindow(options: SettingsWindowOptions = {}): Promise<{ name: string }> {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1'
+  const resolved = new URL(options.url ?? '/settings', origin)
+  if (options.pane)
+    resolved.searchParams.set('pane', options.pane)
+
+  const name = options.name ?? 'settings'
+  return nativeWindow.open({
+    name,
+    title: options.title ?? 'Settings',
+    url: resolved.toString(),
+    width: options.width ?? 715,
+    height: options.height ?? 640,
+    minWidth: options.minWidth ?? 660,
+    minHeight: options.minHeight ?? 460,
+    titlebarHidden: true,
+    webWindowMaterial: true,
+    chromeControls: false,
+    persistentStorage: true,
+  }).then((opened) => {
+    if (options.pane && typeof BroadcastChannel === 'function') {
+      try {
+        const channel = new BroadcastChannel(`stx:settings-window:${options.storageKey || 'settings'}`)
+        channel.postMessage({ pane: options.pane })
+        channel.close()
+      }
+      catch {}
+    }
+    return opened
+  })
+}

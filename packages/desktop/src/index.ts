@@ -244,8 +244,10 @@ export {
   bundlePathForExecutable,
   canReplaceBundle,
   clearQuarantine,
+  compareVersions,
   createGitHubUpdateManifest,
   createGitHubUpdater,
+  createSelfUpdateController,
   createSelfUpdater,
   extractBundle,
   generateUpdateManifest,
@@ -268,6 +270,10 @@ export type {
   GitHubUpdaterOptions,
   PlatformUpdate,
   RelaunchOptions,
+  SelfUpdateController,
+  SelfUpdateControllerOptions,
+  SelfUpdateState,
+  SelfUpdateStatus,
   SelfUpdaterOptions,
   UpdateManifest,
   UpdaterConfig,
@@ -521,8 +527,8 @@ export type { PrintingAPI, PrintToPDFResult } from './printing'
 export { nativeAutoLaunch } from './native-autolaunch'
 export { nativeTray } from './native-tray'
 export type { NativeAutoLaunchAPI } from './native-autolaunch'
-export { nativeWindow } from './native-window'
-export type { NativeWindow, NativeWindowOptions, WindowAppearance } from './native-window'
+export { nativeWindow, openSettingsWindow } from './native-window'
+export type { NativeWindow, NativeWindowOptions, SettingsWindowOptions, WindowAppearance } from './native-window'
 
 // =============================================================================
 // Touch Bar (legacy macOS hardware)
