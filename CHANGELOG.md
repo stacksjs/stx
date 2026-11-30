@@ -1,5 +1,22 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.973...v0.2.974)
+
+## 🐛 Bug Fixes
+
+- **stx**: preserve external script tags and resolve hoisted monorepo icon sets ([812cef7](https://github.com/stacksjs/stx/commit/812cef7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: retain component attributes after raw-text blocks ([68853db](https://github.com/stacksjs/stx/commit/68853db)) _(by Chris <chris@stacksjs.com>)_
+- **stx**: honor raw-text opening tag boundaries ([5565ed1](https://github.com/stacksjs/stx/commit/5565ed1)) _(by Chris <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.974 ([a3b55ea](https://github.com/stacksjs/stx/commit/a3b55ea)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.972...v0.2.973)
 
 ## 🐛 Bug Fixes
