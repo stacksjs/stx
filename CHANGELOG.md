@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.981...v0.2.982)
+
+## 🐛 Bug Fixes
+
+- **native**: map accessibility-action event and refresh Drawer visual snapshot ([6a9a9ec](https://github.com/stacksjs/stx/commit/6a9a9ec)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.982 ([7e495fd](https://github.com/stacksjs/stx/commit/7e495fd)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.980...v0.2.981)
 
 ## ✨ Features
