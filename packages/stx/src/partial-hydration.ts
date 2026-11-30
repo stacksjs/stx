@@ -355,11 +355,11 @@ export function processPartialHydrationDirectives(
   context: Record<string, unknown> = {},
   _filePath?: string
 ): string {
-  let result = template
-  let hasIslands = false
+  // All strategies use this prefix. Skip seven replacement scans when the
+  // template cannot contain a partial hydration directive.
+  if (!/@client:/i.test(template)) return template
 
-  // Check if any client directives exist before processing
-  const hasClientDirectives = /@client:(load|idle|visible|media|only|hover|event)/i.test(template)
+  let result = template
 
   // Process @client:load
   result = processClientDirective(result, 'load', context)
@@ -382,11 +382,8 @@ export function processPartialHydrationDirectives(
   // Process @client:event
   result = processClientDirective(result, 'event', context)
 
-  // Detect if islands were generated
-  hasIslands = hasClientDirectives && result !== template
-
-  // Inject unified hydration runtime once if islands are present
-  if (hasIslands) {
+  // Inject the shared runtime once if a directive produced an island.
+  if (result !== template) {
     result += '\n' + generateHydrationBootstrap()
   }
 

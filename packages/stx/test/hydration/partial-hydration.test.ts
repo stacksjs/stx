@@ -151,6 +151,15 @@ describe('processPartialHydrationDirectives', () => {
     })
   })
 
+  it('processes mixed-case directives and leaves unknown or unfinished directives alone', () => {
+    expect(processPartialHydrationDirectives('@ClIeNt:LoAd<div>Ready</div>@EnDcLiEnT'))
+      .toContain('data-strategy="load"')
+    const unfinished = '@client:load<div>Ready</div>'
+    const unknown = '@client:unsupported<div>Ready</div>@endclient'
+    expect(processPartialHydrationDirectives(unfinished)).toBe(unfinished)
+    expect(processPartialHydrationDirectives(unknown)).toBe(unknown)
+  })
+
   describe('no directives', () => {
     it('should return template unchanged when no directives present', () => {
       const input = '<div><p>No islands here</p></div>'
