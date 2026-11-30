@@ -1,5 +1,32 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.974...v0.2.975)
+
+## 🐛 Bug Fixes
+
+- **serve**: refresh conventional assets before serving a cached copy ([577def7](https://github.com/stacksjs/stx/commit/577def7)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2282](https://github.com/stacksjs/stx/issues/2282))
+- **ssg**: build a custom 404 as a whole document ([6fb0b2b](https://github.com/stacksjs/stx/commit/6fb0b2b)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2277](https://github.com/stacksjs/stx/issues/2277))
+- **stx**: cloak :for row templates before hydration ([7637a15](https://github.com/stacksjs/stx/commit/7637a15)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2283](https://github.com/stacksjs/stx/issues/2283))
+- **components**: forward x-show and the other runtime x- directives to a file component's root ([4f69c02](https://github.com/stacksjs/stx/commit/4f69c02)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2281](https://github.com/stacksjs/stx/issues/2281))
+
+## ⚡ Performance Improvements
+
+- **stx**: scan environment block branches together ([92d1d9f](https://github.com/stacksjs/stx/commit/92d1d9f)) _(by Chris <chris@stacksjs.com>)_
+- **stx**: skip unused partial hydration passes ([fa7ca74](https://github.com/stacksjs/stx/commit/fa7ca74)) _(by Chris <chris@stacksjs.com>)_
+- **stx**: reuse script boundaries within a render ([8ea0537](https://github.com/stacksjs/stx/commit/8ea0537)) _(by Chris <chris@stacksjs.com>)_
+- **stx**: discover Vue template directives in one pass ([ff7627a](https://github.com/stacksjs/stx/commit/ff7627a)) _(by Chris <chris@stacksjs.com>)_
+- **stx**: avoid character arrays when masking template regions ([85d7036](https://github.com/stacksjs/stx/commit/85d7036)) _(by Chris <chris@stacksjs.com>)_
+- **stx**: reuse component package resolution within a render ([b30bdee](https://github.com/stacksjs/stx/commit/b30bdee)) _(by Chris <chris@stacksjs.com>)_
+
+## ✅ Tests
+
+- **offline**: let the first-install retry succeed on WebKit ([f6f6846](https://github.com/stacksjs/stx/commit/f6f6846)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2265](https://github.com/stacksjs/stx/issues/2265))
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.973...v0.2.974)
 
 ## 🐛 Bug Fixes
