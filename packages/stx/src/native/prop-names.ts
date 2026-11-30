@@ -5,16 +5,16 @@ const NATIVE_PROP_NAMES = [
   // A drawing's attributes: `viewbox` from the HTML parser, `stroke-width`
   // from a template, both read as one spelling by the renderers.
   ...SVG_PROP_NAMES,
-  'accessibilityHidden', 'accessibilityHint', 'accessibilityLabel', 'accessibilityRole', 'accessibilityState', 'accessibilityValue',
+  'accessibilityActions', 'accessibilityHidden', 'accessibilityHint', 'accessibilityLabel', 'accessibilityLanguage', 'accessibilityRole', 'accessibilityState', 'accessibilityValue',
   'barStyle', 'activeOpacity', 'alwaysBounceHorizontal', 'alwaysBounceVertical', 'animationType', 'autoCapitalize',
   'autoComplete', 'autoCorrect', 'autoFocus', 'contentContainerStyle', 'currentTime', 'defaultSource', 'defaultValue',
   'ellipsizeMode', 'hidesWhenStopped', 'hitSlop', 'imageStyle', 'initialNumToRender',
-  'ios_backgroundColor', 'keyboardDismissMode', 'keyboardShouldPersistTaps', 'keyboardType',
+  'ios_backgroundColor', 'ios_solid', 'keyboardDismissMode', 'keyboardShouldPersistTaps', 'keyboardType',
   'keyboardVerticalOffset', 'keyExtractor', 'listRole', 'maxLength', 'mostRecentEventCount', 'maximumDate', 'maximumTrackTintColor', 'maximumValue',
   'maxToRenderPerBatch', 'minimumDate', 'minimumTrackTintColor', 'minimumValue', 'minuteInterval', 'numberOfLines',
   'numColumns', 'objectFit', 'objectPosition', 'onEndReachedThreshold', 'pageIndex', 'pagingEnabled', 'passwordRules', 'placeholderTextColor', 'pointerEvents',
   'presentationStyle', 'sheetDetents', 'selectedDetent', 'grabberVisible', 'tintColor', 'clearButtonMode', 'nonModal', 'dismissOnOutsideTap',
-  'pressRetentionOffset', 'progressBackgroundColor', 'progressViewOffset', 'refreshControl', 'resizeMode',
+  'pressFeedback', 'pressRetentionOffset', 'progressBackgroundColor', 'progressViewOffset', 'refreshControl', 'resizeMode',
   'returnKeyType', 'scrollEnabled', 'scrollTarget', 'secureTextEntry', 'selectedValue', 'selectionColor',
   'showsHorizontalScrollIndicator', 'showsVerticalScrollIndicator',
   'stickyHeaderIndices', 'swipeDirection', 'swipeEnabled', 'swipeOpen', 'swipeReveal', 'testID', 'textContentType', 'thumbColor', 'thumbTintColor', 'titleColor', 'trackColor',
@@ -47,8 +47,8 @@ const NATIVE_PROP_NAMES = [
  */
 export const NATIVE_BOOLEAN_PROPS = new Set([
   'alwaysBounceHorizontal', 'alwaysBounceVertical', 'animating', 'autoCorrect', 'autoFocus', 'autoplay', 'autoPlay', 'bounces', 'controls', 'disabled', 'draggable', 'dropInside',
-  'editable', 'hidesWhenStopped', 'horizontal', 'loop', 'multiline', 'muted', 'pagingEnabled', 'paused',
-  'refreshing', 'scrollEnabled', 'secureTextEntry', 'selectTextOnFocus', 'showsHorizontalScrollIndicator',
+  'editable', 'hidesWhenStopped', 'horizontal', 'indeterminate', 'inverted', 'ios_solid', 'loop', 'multiline', 'muted', 'pagingEnabled', 'paused',
+  'refreshing', 'scrollEnabled', 'secureTextEntry', 'selectable', 'selectTextOnFocus', 'showsHorizontalScrollIndicator',
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
   'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen',

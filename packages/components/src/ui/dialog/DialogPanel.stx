@@ -51,7 +51,7 @@ export const nativeGrabberClasses = `self-center h-[5px] w-9 shrink-0 rounded-fu
 </script>
 
 <script client>
-const systemSheet = typeof craft !== 'undefined' && craft.platform === 'ios' && craft.capabilities.nativePlatformControls === true
+const systemSheet = typeof craft !== 'undefined' && ['ios', 'android'].includes(craft.platform) && craft.capabilities.nativePlatformControls === true
 </script>
 
 @if($native)

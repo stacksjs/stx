@@ -712,8 +712,8 @@ export interface ModalProps extends BaseProps {
   /** Presentation style (iOS) */
   presentationStyle?: 'fullScreen' | 'pageSheet' | 'formSheet' | 'overFullScreen'
   /** Sheet resting sizes. iOS presents a UISheetPresentationController. */
-  sheetDetents?: Array<'medium' | 'large'>
-  selectedDetent?: 'medium' | 'large'
+  sheetDetents?: Array<'fit' | 'medium' | 'large'>
+  selectedDetent?: 'fit' | 'medium' | 'large'
   grabberVisible?: boolean
   /** Transparent background */
   transparent?: boolean

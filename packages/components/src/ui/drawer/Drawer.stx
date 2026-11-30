@@ -130,7 +130,7 @@ export const drawerInstanceId = $uid
 // A nested overlay's close belongs to that overlay, never this drawer.
 const emit = defineEmits(['close'])
 const drawerInstanceId = {{ drawerInstanceId }}
-const systemSheet = typeof craft !== 'undefined' && craft.platform === 'ios' && craft.capabilities.nativePlatformControls === true
+const systemSheet = typeof craft !== 'undefined' && ['ios', 'android'].includes(craft.platform) && craft.capabilities.nativePlatformControls === true
 // useReactiveProp lets the parent drive `open` via signals
 // (`:open="drawerOpen()"`) instead of the prop being captured once.
 // See stacksjs/stx#1704.

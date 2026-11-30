@@ -140,6 +140,25 @@ describe.each(['ios', 'android'] as const)('shared overlays on %s', (platform) =
     expect(phone.context.probe.filters()).toBe(false)
     expect(modal.props.visible).toBe(false)
   })
+
+  it('supports content-sized fit detents and hides the fallback grabber when the native host provides platform controls', async () => {
+    const customSource = source
+      .replace('<Dialog testID="confirm"', '<Dialog :sheetDetents="[\'fit\']" selectedDetent="fit" testID="confirm"')
+      .replace('<Drawer testID="filters"', '<Drawer :sheetDetents="[\'fit\', \'large\']" testID="filters"')
+    const { code } = await compileNativeScreen(customSource)
+    const phone = mountNativeScreen(code, 'Screen', { platform, capabilities: ['nativePlatformControls'] })
+    phone.context.probe.confirm.set(true)
+    phone.context.probe.filters.set(true)
+    await phone.settle()
+    const dialog = phone.byTestID('confirm')!
+    const drawer = phone.byTestID('filters')!
+    expect(dialog.props.sheetDetents).toEqual(['fit'])
+    expect(dialog.props.selectedDetent).toBe('fit')
+    expect(drawer.props.sheetDetents).toEqual(['fit', 'large'])
+    const panel = phone.find(node => node.style.borderTopLeftRadius === 10 && node.style.paddingBottom === 34)!
+    const grabber = panel.children[0] as typeof panel
+    expect(grabber.style.display).toBe('none')
+  })
 })
 
 describe('shared overlays on the web', () => {
