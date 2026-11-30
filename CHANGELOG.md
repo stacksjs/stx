@@ -1,5 +1,26 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.979...HEAD)
+
+## 🐛 Bug Fixes
+
+- **components**: localize DateTimePicker text and validation ([8ff9325](https://github.com/stacksjs/stx/commit/8ff9325)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2285](https://github.com/stacksjs/stx/issues/2285))
+- **stx**: keep authored client setup in static fragments ([c261417](https://github.com/stacksjs/stx/commit/c261417)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2287](https://github.com/stacksjs/stx/issues/2287))
+- **csp**: group eager component factory invocations ([fad8371](https://github.com/stacksjs/stx/commit/fad8371)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2276](https://github.com/stacksjs/stx/issues/2276))
+
+## ⚡ Performance Improvements
+
+- **stx**: share scripts across static deferred fragments ([b6466f5](https://github.com/stacksjs/stx/commit/b6466f5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2284](https://github.com/stacksjs/stx/issues/2284))
+
+## 🔧 Chores
+
+- release v0.2.980 ([20facdd](https://github.com/stacksjs/stx/commit/20facdd)) _(by Chris <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.978...v0.2.979)
 
 ## ✨ Features
