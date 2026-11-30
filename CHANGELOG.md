@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.980...v0.2.981)
+
+## ✨ Features
+
+- **native**: support fit sheet detents, restore Craft prop names, and hide Android duplicate grabbers ([5e6895a](https://github.com/stacksjs/stx/commit/5e6895a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.981 ([e80f684](https://github.com/stacksjs/stx/commit/e80f684)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.979...HEAD)
 
 ## 🐛 Bug Fixes
