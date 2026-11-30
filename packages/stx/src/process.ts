@@ -77,6 +77,7 @@ import { applyHtmlAttrs, cloakStyleFragment, ensureDocumentShell, hasDocumentShe
 // Extracted modules
 import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, convertServerLoopAttributesToDirectives, preEvalLiteralReactiveIfs, processSignals } from './signal-processing'
 import { processComponents } from './component-renderer'
+import { withComponentResolutionMemos } from './component-resolution'
 import { processInlineAssets } from './inline-assets'
 import { addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, processJsonDirective, processMemoDirective, processOnceDirective, processRefAttributes } from './misc-directives'
 import { scriptAttributes } from './script-attributes'
@@ -722,7 +723,9 @@ export function processDirectives(
   options: StxOptions,
   dependencies: Set<string>,
 ): Promise<string> {
-  return withHtmlMaskMemos(() => renderDirectives(template, context, filePath, options, dependencies))
+  return withComponentResolutionMemos(() => withHtmlMaskMemos(
+    () => renderDirectives(template, context, filePath, options, dependencies),
+  ))
 }
 
 async function renderDirectives(

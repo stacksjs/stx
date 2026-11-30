@@ -16,7 +16,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { packageComponentDirs, resolveComponentFileSync } from '../../src/component-resolution'
+import { packageComponentDirs, resolveComponentFileSync, withComponentResolutionMemos } from '../../src/component-resolution'
 import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
 import { clearComponentCache } from '../../src/utils'
@@ -88,6 +88,26 @@ describe('packageComponentDirs', () => {
     // The renderer only has a root when one is configured; a dependency is the
     // case that can still be recognised without it.
     expect(packageComponentDirs(join(pkg, 'dist', 'ConversationListItem.stx'))).toContain(join(pkg, 'src', 'ui'))
+  })
+
+  it('reuses manifest roots within a render and reads edits for the next render', async () => {
+    const isolated = join(app, 'node_modules', '@scope', 'editable')
+    const manifest = join(isolated, 'package.json')
+    const first = join(isolated, 'dist', 'First.stx')
+    const second = join(isolated, 'nested', 'Second.stx')
+    write(manifest, '{"stx":{"components":["./before"]}}')
+
+    await withComponentResolutionMemos(async () => {
+      expect(packageComponentDirs(first)).toEqual([join(isolated, 'dist'), join(isolated, 'before')])
+      write(manifest, '{"stx":{"components":["./after"]}}')
+      await withComponentResolutionMemos(async () => {
+        expect(packageComponentDirs(second)).toEqual([join(isolated, 'nested'), join(isolated, 'before')])
+      })
+    })
+
+    await withComponentResolutionMemos(async () => {
+      expect(packageComponentDirs(first)).toEqual([join(isolated, 'dist'), join(isolated, 'after')])
+    })
   })
 
   it('stays silent for a rootless file outside node_modules', () => {

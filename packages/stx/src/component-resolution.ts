@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -156,6 +157,26 @@ export function owningPackageRoot(fromFile: string, projectRoot?: string): strin
 /** Conventional component roots inside a package that declares none. */
 const PACKAGE_COMPONENT_DIRS = ['src/ui', 'src/components', 'components', 'dist']
 
+const componentResolution = new AsyncLocalStorage<{
+  active: boolean
+  directories: Map<string, readonly string[]>
+  packageRoots: Map<string, readonly string[]>
+}>()
+
+/** Keep repeated package discovery in the render that observed the manifests. */
+export function withComponentResolutionMemos<T>(render: () => Promise<T>): Promise<T> {
+  if (componentResolution.getStore()?.active) return render()
+  const memo = { active: true, directories: new Map<string, readonly string[]>(), packageRoots: new Map<string, readonly string[]>() }
+  return componentResolution.run(memo, async () => {
+    try { return await render() }
+    finally {
+      memo.active = false
+      memo.directories.clear()
+      memo.packageRoots.clear()
+    }
+  })
+}
+
 /**
  * Where a tag written INSIDE a package should look first (stacksjs/stx#2170).
  *
@@ -178,31 +199,41 @@ const PACKAGE_COMPONENT_DIRS = ['src/ui', 'src/components', 'components', 'dist'
  * Otherwise the conventional roots are tried, plus the directory holding the
  * file itself, which is what a flat package needs.
  */
-export function packageComponentDirs(fromFile: string, projectRoot?: string): string[] {
+export function packageComponentDirs(fromFile: string, projectRoot?: string): readonly string[] {
   const resolved = path.resolve(fromFile)
-  // Without a known project root, "the nearest package.json" would be the app's
-  // own for an app file, and this would start ranking a page's own directory
-  // above the configured one. An installed dependency is the one case that can
-  // be recognised without that root, so it is the only one taken.
-  if (!projectRoot && !resolved.split(path.sep).includes('node_modules'))
-    return []
-  const pkg = owningPackageRoot(resolved, projectRoot)
-  if (!pkg)
-    return []
-  let declared: string[] = []
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')) as { stx?: { components?: unknown } }
-    const listed = manifest.stx?.components
-    if (Array.isArray(listed))
-      declared = listed.filter((entry): entry is string => typeof entry === 'string')
+  const active = componentResolution.getStore()
+  if (!active?.active) return readPackageComponentDirs(resolved, projectRoot)
+  // Ownership depends on the referencing directory, not the name of its file.
+  const key = `${projectRoot ? path.resolve(projectRoot) : ''}\0${path.dirname(resolved)}`
+  const cached = active.directories.get(key)
+  if (cached) return cached
+  const directories = readPackageComponentDirs(resolved, projectRoot, active.packageRoots)
+  active.directories.set(key, directories)
+  return directories
+}
+
+function readPackageComponentDirs(fromFile: string, projectRoot?: string, packageRoots?: Map<string, readonly string[]>): readonly string[] {
+  // Without a known project root, only node_modules identifies a dependency.
+  if (!projectRoot && !fromFile.split(path.sep).includes('node_modules')) return []
+  const pkg = owningPackageRoot(fromFile, projectRoot)
+  if (!pkg) return []
+  let roots = packageRoots?.get(pkg)
+  if (!roots) {
+    let declared: string[] = []
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')) as { stx?: { components?: unknown } }
+      const listed = manifest.stx?.components
+      if (Array.isArray(listed))
+        declared = listed.filter((entry): entry is string => typeof entry === 'string')
+    }
+    catch {
+      // An unreadable or malformed manifest means no declared roots.
+    }
+    roots = (declared.length ? declared : PACKAGE_COMPONENT_DIRS).map(entry => path.resolve(pkg, entry))
+    packageRoots?.set(pkg, roots)
   }
-  catch {
-    // An unreadable or malformed manifest just means no declared roots.
-  }
-  const roots = declared.length ? declared : PACKAGE_COMPONENT_DIRS
-  // The file's own directory first: a flat package keeps its components beside
-  // whatever references them.
-  return [path.dirname(path.resolve(fromFile)), ...roots.map(entry => path.resolve(pkg, entry))]
+  // The file's own directory is first for flat packages with sibling files.
+  return [path.dirname(fromFile), ...roots]
 }
 
 /** The renderer and editor walk exactly the same ordered file candidates. */
