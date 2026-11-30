@@ -63,6 +63,12 @@ const FILLS = `<!doctype html><html><body style="margin:0">
   <footer style="height:80px"><button id="deep" onclick="this.textContent = 'clicked'">Deep</button></footer>
 </body></html>`
 
+// A request that starts after the page has loaded and finishes inside the
+// quiet window, then renders its answer a little after that window ends.
+const LATE = `<!doctype html><html><body><p id="answer">loading</p><script>
+  setTimeout(() => fetch('/quick').then(r => r.text()).then(text => setTimeout(() => { document.getElementById('answer').textContent = text }, 150)), 50)
+</script></body></html>`
+
 let server: ReturnType<typeof Bun.serve>
 let baseUrl = ''
 let dir = ''
@@ -82,6 +88,10 @@ beforeAll(() => {
         return html(FILLS)
       if (pathname === '/slow')
         return html(SLOW)
+      if (pathname === '/late')
+        return html(LATE)
+      if (pathname === '/quick')
+        return Bun.sleep(200).then(() => new Response('answered'))
       if (pathname === '/events')
         return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('data: hello\n\n')) } }), { headers: { 'content-type': 'text/event-stream' } })
       if (pathname === '/rows')
@@ -281,6 +291,20 @@ describe('screenshot flows (Bun WebView)', () => {
     })
     for (const backend of backends) {
       const result = await captureFlow({ ...flow, name: `idle-${backend ?? 'default'}` }, dir, { baseUrl, backend })
+      expect(result.shots).toHaveLength(1)
+    }
+  }, 60_000)
+
+  // The DOM was quiet for the whole window and nothing was pending at its end,
+  // but a request had finished inside it and its answer was still about to
+  // render: the shot caught "loading" (#2291).
+  it('waits out a request that finishes inside the quiet window', async () => {
+    const flow = defineFlow({
+      name: 'late',
+      steps: [{ goto: '/late' }, { waitForIdle: 300 }, { waitUntil: 'document.getElementById("answer").textContent === "answered"', timeoutMs: 100 }, { shot: 'late' }],
+    })
+    for (const backend of backends) {
+      const result = await captureFlow({ ...flow, name: `late-${backend ?? 'default'}` }, dir, { baseUrl, backend })
       expect(result.shots).toHaveLength(1)
     }
   }, 60_000)

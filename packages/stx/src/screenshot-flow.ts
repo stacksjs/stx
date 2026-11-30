@@ -257,7 +257,9 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 const PROBLEM_HOOK = `(() => {
   if (window.__stxFlow) return true
   const problems = []
-  const state = { problems, inflight: 0 }
+  // activity counts every start and every finish, so a wait can tell a
+  // request that came and went inside its quiet window from none at all.
+  const state = { problems, inflight: 0, activity: 0 }
   window.__stxFlow = state
   const push = (kind, message) => problems.push({ kind, message: String(message).slice(0, 500), url: location.href })
   addEventListener('error', (event) => {
@@ -275,6 +277,7 @@ const PROBLEM_HOOK = `(() => {
   if (typeof nativeFetch === 'function') {
     window.fetch = async function (...args) {
       state.inflight++
+      state.activity++
       try {
         const response = await nativeFetch.apply(this, args)
         if (response.status >= 400) {
@@ -286,6 +289,7 @@ const PROBLEM_HOOK = `(() => {
       }
       finally {
         state.inflight--
+        state.activity++
       }
     }
   }
@@ -468,6 +472,11 @@ export async function captureFlow(flow: ScreenshotFlow, outDir: string, opts: Fl
   /** Requests Chrome has sent and not yet finished, by protocol id. */
   const inflight = new Set<string>()
   const requestNames = new Map<string, string>()
+  // Every request that started or finished, as the page-side hook counts them.
+  let networkActivity = 0
+  const settle = (id: string): void => {
+    if (inflight.delete(id)) networkActivity++
+  }
   /** Origins this flow has already been to. */
   const visited = new Set<string>()
 
@@ -517,6 +526,10 @@ export async function captureFlow(flow: ScreenshotFlow, outDir: string, opts: Fl
       await view.resize(w, h)
   }
 
+  /** Requests started or finished so far: the protocol's count on Chrome, the page's own on WebKit. */
+  const requestActivity = async (): Promise<number> =>
+    chrome ? networkActivity : Number(await view.evaluate('window.__stxFlow ? window.__stxFlow.activity : 0'))
+
   /**
    * Watch the page over the DevTools protocol. Installed before the first
    * navigation, so nothing a page does while loading is missed.
@@ -530,11 +543,13 @@ export async function captureFlow(flow: ScreenshotFlow, outDir: string, opts: Fl
       // A stream is open for as long as the page is; it is never "in flight".
       // So is a blob: or data: URL, which is a worker or an inline asset being
       // read out of memory and never reports that it finished loading.
-      if (event.data.type !== 'EventSource' && event.data.type !== 'WebSocket' && /^https?:/i.test(event.data.request.url))
+      if (event.data.type !== 'EventSource' && event.data.type !== 'WebSocket' && /^https?:/i.test(event.data.request.url)) {
         inflight.add(event.data.requestId)
+        networkActivity++
+      }
     })
     view.addEventListener('Network.loadingFinished', (event: any) => {
-      inflight.delete(event.data.requestId)
+      settle(event.data.requestId)
     })
     view.addEventListener('Network.responseReceived', (event: any) => {
       const { status, url } = event.data.response
@@ -543,12 +558,12 @@ export async function captureFlow(flow: ScreenshotFlow, outDir: string, opts: Fl
       // And an event stream read with fetch is open for as long as the page
       // is, like the EventSource it stands in for.
       if (status >= 400 || event.data.response.mimeType === 'text/event-stream')
-        inflight.delete(event.data.requestId)
+        settle(event.data.requestId)
       if (status >= 400)
         protocolProblems.push({ kind: 'http', message: `${requests.get(event.data.requestId) ?? url} answered ${status}`, url: currentUrl })
     })
     view.addEventListener('Network.loadingFailed', (event: any) => {
-      inflight.delete(event.data.requestId)
+      settle(event.data.requestId)
       // Cancelled is what leaving a page does to its requests, not a failure.
       if (event.data.canceled || event.data.errorText === 'net::ERR_ABORTED')
         return
@@ -646,9 +661,14 @@ export async function captureFlow(flow: ScreenshotFlow, outDir: string, opts: Fl
               const waitingOn = chrome ? [...inflight].map(id => requestNames.get(id) ?? id).slice(0, 5).join(', ') : ''
               throw new Error(`the page was still busy after ${timeoutMs}ms${waitingOn ? `, waiting on ${waitingOn}` : ''}`)
             }
+            // Quiet means the DOM and the network over the same interval: a
+            // request that finished inside the DOM's quiet window may still be
+            // about to render its answer, so the window has to see no request
+            // start or finish at all, not just none pending at its end (#2291).
+            const before = await requestActivity()
             await withTimeout(view.evaluate(domQuietExpression(quietMs)), left + quietMs, 'waiting for the document to stop changing')
             const busy = chrome ? inflight.size : Number(await view.evaluate('window.__stxFlow ? window.__stxFlow.inflight : 0'))
-            if (busy === 0)
+            if (busy === 0 && await requestActivity() === before)
               break
             await sleep(50)
           }
