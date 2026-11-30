@@ -899,15 +899,40 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
     const shortcuts = (cssConfig.shortcuts || (userConfig as any).shortcuts || {}) as Record<string, string>
     const usedShortcuts = Object.keys(shortcuts).filter(name => classes.has(name) || safelist.includes(name))
 
-    // Generate safelist classes
-    for (const cls of safelist) {
-      if (!shortcuts[cls])
-        generator.generate(cls)
+    const originalCwd = process.cwd()
+    let iconRoot = originalCwd
+    if (orderedClasses.some(c => /(?:^|:)i-[a-z0-9-]+-[a-z0-9-]+/.test(c))) {
+      let dir = resolveRoot
+      while (true) {
+        if (fs.existsSync(path.join(dir, 'node_modules', '@iconify-json'))
+          || fs.existsSync(path.join(dir, 'node_modules', '@iconify', 'json'))) {
+          iconRoot = dir
+          break
+        }
+        const parent = path.dirname(dir)
+        if (parent === dir) break
+        dir = parent
+      }
     }
 
-    for (const className of orderedClasses) {
-      if (!shortcuts[className])
-        generator.generate(className)
+    const chdirForIcons = iconRoot !== originalCwd
+    if (chdirForIcons)
+      process.chdir(iconRoot)
+    try {
+      // Generate safelist classes
+      for (const cls of safelist) {
+        if (!shortcuts[cls])
+          generator.generate(cls)
+      }
+
+      for (const className of orderedClasses) {
+        if (!shortcuts[className])
+          generator.generate(className)
+      }
+    }
+    finally {
+      if (chdirForIcons)
+        process.chdir(originalCwd)
     }
 
     let shortcutCSS = ''

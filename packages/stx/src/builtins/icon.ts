@@ -89,14 +89,19 @@ export function resolveCollectionPath(prefix: string): string | null {
   // relative to THIS module, so it happily returns a collection vendored
   // inside stx's own dependencies even when the app never installed one —
   // which silently renders a different icon set than the app declared.
-  const cwd = process.cwd()
-  for (const candidate of [
-    `${cwd}/node_modules/@iconify-json/${prefix}/icons.json`,
-    `${cwd}/pantry/@iconify-json/${prefix}/icons.json`,
-    `${cwd}/node_modules/@iconify/json/json/${prefix}.json`,
-    `${cwd}/pantry/@iconify/json/json/${prefix}.json`,
-  ]) {
-    if (existsSync(candidate)) return candidate
+  let dir = process.cwd()
+  while (true) {
+    for (const candidate of [
+      `${dir}/node_modules/@iconify-json/${prefix}/icons.json`,
+      `${dir}/pantry/@iconify-json/${prefix}/icons.json`,
+      `${dir}/node_modules/@iconify/json/json/${prefix}.json`,
+      `${dir}/pantry/@iconify/json/json/${prefix}.json`,
+    ]) {
+      if (existsSync(candidate)) return candidate
+    }
+    const parent = dir.replace(/\/[^/]+$/, '') || '/'
+    if (parent === dir) break
+    dir = parent
   }
 
   for (const specifier of [

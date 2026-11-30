@@ -117,9 +117,16 @@ function parseTemplate(content: string): {
     const fullScript = scriptMatch[0]
 
     const isServerScript = scriptAttributes(attrs).has('server')
-    const isSignalsScript = usesSignalsAPI(scriptContent)
+    const isExternalScript = /\bsrc\s*=/i.test(attrs)
+    const isSignalsScript = !isExternalScript && usesSignalsAPI(scriptContent)
 
-    if (isSignalsScript) {
+    if (isExternalScript) {
+      // External script tags (e.g. `<script type="module" src="/tray.js">`) stay
+      // verbatim in the template; extracting them into `clientScripts` would drop
+      // them when their inline body is empty.
+      continue
+    }
+    else if (isSignalsScript) {
       signalsScripts.push(fullScript)
     }
     else if (isServerScript) {
