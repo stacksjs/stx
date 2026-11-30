@@ -5567,6 +5567,13 @@ function __stxOverlay(errs){
               // Try to serve build artifacts (chunk files, CSS, etc.) from the
               // state directory
               if (path.startsWith('/chunk-') || path.endsWith('.js') || path.endsWith('.css')) {
+                // The state directory holds the last session's copy of
+                // resources/assets. Refresh it before looking there, or an
+                // edited stylesheet is served stale after a restart: this
+                // lookup answered before the asset branch below ever copied
+                // the current files (#2282).
+                if (path.startsWith('/assets/') || path.startsWith('/resources/assets/'))
+                  await ensureAssets()
                 try {
                   const buildFile = Bun.file(stateDir(process.cwd(), path))
                   if (await buildFile.exists()) {
