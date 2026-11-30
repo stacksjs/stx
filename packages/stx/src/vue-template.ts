@@ -801,38 +801,44 @@ export function processVueTemplate(template: string): string {
   // 3. Simple attribute transforms
   // 4. Content transforms (v-html, v-text)
 
+  // The transforms move authored bindings and emit stx syntax. One discovery
+  // pass selects the transforms without scanning the full page for each name.
+  const directives = new Set<string>()
+  for (const match of result.matchAll(/v-(?:for|if|once|bind:|on:|model|show|slot|html|text|pre|memo)/g))
+    directives.add(match[0])
+
   // Each transform can scan the entire document. Pages that mix stx with a
   // single Vue binding only need the passes whose directives are present.
   // Structural directives
-  if (result.includes('v-for'))
+  if (directives.has('v-for'))
     result = transformVFor(result)
-  if (result.includes('v-if'))
+  if (directives.has('v-if'))
     result = transformVIfChain(result)
-  if (result.includes('v-once'))
+  if (directives.has('v-once'))
     result = transformVOnce(result)
 
   // Binding directives
-  if (result.includes('v-bind:'))
+  if (directives.has('v-bind:'))
     result = transformVBind(result)
-  if (result.includes('v-on:'))
+  if (directives.has('v-on:'))
     result = transformVOn(result)
-  if (result.includes('v-model'))
+  if (directives.has('v-model'))
     result = transformVModel(result)
-  if (result.includes('v-show'))
+  if (directives.has('v-show'))
     result = transformVShow(result)
-  if (result.includes('v-slot'))
+  if (directives.has('v-slot'))
     result = transformVSlot(result)
 
   // Content directives
-  if (result.includes('v-html'))
+  if (directives.has('v-html'))
     result = transformVHtml(result)
-  if (result.includes('v-text'))
+  if (directives.has('v-text'))
     result = transformVText(result)
 
   // Attribute directives
-  if (result.includes('v-pre'))
+  if (directives.has('v-pre'))
     result = transformVPre(result)
-  if (result.includes('v-memo'))
+  if (directives.has('v-memo'))
     result = transformVMemo(result)
 
   // v-cloak is left as-is — it's a CSS-based directive handled by the runtime
