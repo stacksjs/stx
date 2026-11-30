@@ -16,6 +16,7 @@
 import type { ResolvedProps } from '../component-registry'
 import { escapeAttributeValue, escapeHtml } from '../expressions'
 import { BOOLEAN_ATTRIBUTE_SENTINEL, stripControlChars } from '../prop-sentinels'
+import { COMPONENT_PASSTHROUGH_X_ATTRS } from '../runtime-globals'
 
 /**
  * Attributes that belong to the rendered DOM element rather than to the
@@ -47,7 +48,16 @@ export function isFallthroughAttribute(name: string): boolean {
   return normalized.startsWith('aria-')
     || normalized.startsWith('data-')
     || FALLTHROUGH_ATTRIBUTES.has(normalized)
+    || PASSTHROUGH_X_ATTRIBUTES.has(normalized)
 }
+
+/*
+ * The `x-` directives the runtime binds on the element itself. Prop resolution
+ * already keeps them as written rather than as prop bindings, for exactly this
+ * reason; dropping them here undid that, so `<ActionButton x-show="visible()">`
+ * rendered a button that was always shown and always in the tab order (#2281).
+ */
+const PASSTHROUGH_X_ATTRIBUTES = new Set(COMPONENT_PASSTHROUGH_X_ATTRS)
 
 /**
  * Render the static props a builtin did not consume as HTML attributes.
