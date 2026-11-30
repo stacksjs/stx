@@ -10,6 +10,7 @@ import { insertBeforeBodyClose } from './document-tags'
 import { processDirectives } from './process'
 import { classifyAllScripts } from './script-classifier'
 import { findSfcTemplateBlock } from './sfc-template'
+import { staticFragmentRanges } from './static-fragments'
 import { extractVariables } from './variable-extractor'
 import { buildWebComponents } from './web-components'
 
@@ -25,6 +26,7 @@ const runtime = {
   processDirectives,
   classifyAllScripts,
   findSfcTemplateBlock,
+  staticFragmentRanges,
   extractVariables,
   buildWebComponents,
 }

@@ -3,7 +3,6 @@ import type { BunPlugin } from 'bun'
 import type { StxOptions } from './types'
 import fs from 'node:fs'
 import path from 'node:path'
-import { staticFragmentRanges } from './static-fragments'
 
 interface PluginRuntime {
   readMarkdownFile: typeof import('./assets').readMarkdownFile
@@ -17,6 +16,7 @@ interface PluginRuntime {
   processDirectives: typeof import('./process').processDirectives
   classifyAllScripts: typeof import('./script-classifier').classifyAllScripts
   findSfcTemplateBlock: typeof import('./sfc-template').findSfcTemplateBlock
+  staticFragmentRanges: typeof import('./static-fragments').staticFragmentRanges
   extractVariables: typeof import('./variable-extractor').extractVariables
   buildWebComponents: typeof import('./web-components').buildWebComponents
 }
@@ -93,6 +93,7 @@ export function createStxPlugin(runtime: PluginRuntime, userOptions?: StxOptions
     processDirectives,
     classifyAllScripts,
     findSfcTemplateBlock,
+    staticFragmentRanges,
     extractVariables,
     buildWebComponents,
   } = runtime

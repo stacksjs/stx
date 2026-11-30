@@ -1,6 +1,6 @@
 import type { StxOptions } from '@stacksjs/stx'
 import type { BunPlugin } from 'bun'
-import { buildWebComponents, cacheTemplate, checkCache, classifyAllScripts, defaultConfig, extractVariables, findSfcTemplateBlock, insertBeforeBodyClose, loadStxConfig, processClientScript, processDirectives, readMarkdownFile, withinBundlerCallback } from '@stacksjs/stx'
+import { buildWebComponents, cacheTemplate, checkCache, classifyAllScripts, defaultConfig, extractVariables, findSfcTemplateBlock, insertBeforeBodyClose, loadStxConfig, processClientScript, processDirectives, readMarkdownFile, staticFragmentRanges, withinBundlerCallback } from '@stacksjs/stx'
 import { createStxPlugin } from '../../stx/src/bun-plugin-factory'
 
 // Bundle the factory while using the runtime from the consumer's installed STX.
@@ -16,6 +16,7 @@ const runtime = {
   processDirectives,
   classifyAllScripts,
   findSfcTemplateBlock,
+  staticFragmentRanges,
   extractVariables,
   buildWebComponents,
 }
