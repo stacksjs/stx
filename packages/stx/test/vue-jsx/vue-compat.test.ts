@@ -15,14 +15,14 @@
  * - vue-core/packages/compiler-core/__tests__/transforms/vFor.spec.ts
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import stxPlugin from 'bun-plugin-stx'
 import { processVueTemplate } from '../../src/vue-template'
 import { processDirectives } from '../../src/process'
 import { jsx, jsxs, Fragment, renderToString, h, Show, For } from '../../src/jsx-runtime'
 import {
   provide, inject, nextTick, defineEmits, defineExpose,
-  getCurrentInstance, createComponentInstance, setCurrentInstance,
+  getCurrentInstance, createComponentInstance, resetComponentState, setCurrentInstance,
   createProvideContext,
 } from '../../src/composition-api'
 import { createApp } from '../../src/app'
@@ -567,6 +567,8 @@ describe('Vue Compat: Interpolation', () => {
 // =============================================================================
 
 describe('Vue Compat: provide/inject', () => {
+  afterEach(resetComponentState)
+
   it('string keys', () => {
     const parent = createComponentInstance()
     setCurrentInstance(parent)
@@ -576,8 +578,6 @@ describe('Vue Compat: provide/inject', () => {
     setCurrentInstance(child)
     const foo = inject('foo')
     expect(foo).toBe(1)
-
-    setCurrentInstance(null)
   })
 
   it('symbol keys', () => {
@@ -590,8 +590,6 @@ describe('Vue Compat: provide/inject', () => {
     setCurrentInstance(child)
     const value = inject(key)
     expect(value).toBe(42)
-
-    setCurrentInstance(null)
   })
 
   it('default values', () => {
@@ -605,8 +603,6 @@ describe('Vue Compat: provide/inject', () => {
     const bar = inject('bar', 'bar')
     expect(foo).toBe('foo')  // provided value used
     expect(bar).toBe('bar')  // default value used
-
-    setCurrentInstance(null)
   })
 
   it('nested providers', () => {
@@ -628,8 +624,6 @@ describe('Vue Compat: provide/inject', () => {
     expect(foo).toBe('fooOverride')  // overridden by mid
     expect(bar).toBe('bar')          // inherited from root
     expect(baz).toBe('baz')          // from mid
-
-    setCurrentInstance(null)
   })
 
   it('reactivity with objects', () => {
@@ -646,8 +640,6 @@ describe('Vue Compat: provide/inject', () => {
     // Mutating the provided object should be visible
     state.count = 1
     expect(injected?.count).toBe(1)
-
-    setCurrentInstance(null)
   })
 })
 

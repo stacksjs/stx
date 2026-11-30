@@ -577,21 +577,25 @@ describe('signals - edge cases', () => {
     expect(values).toEqual(['value', undefined, 'another'])
   })
 
-  it('should handle synchronous recursive updates', () => {
+  it('suppresses synchronous self-triggering and observes later updates', () => {
     const count = state(0)
-    let effectRuns = 0
+    const observed: number[] = []
 
-    effect(() => {
-      const c = count()
-      effectRuns++
-      // Guard against infinite recursion
-      if (c < 3 && effectRuns < 10) {
-        count.set(c + 1)
+    const stop = effect(() => {
+      const value = count()
+      observed.push(value)
+      if (value < 3) {
+        count.set(value + 1)
       }
     })
 
+    expect(count()).toBe(1)
+    expect(observed).toEqual([0])
+
+    count.set(2)
     expect(count()).toBe(3)
-    expect(effectRuns).toBeLessThanOrEqual(10)
+    expect(observed).toEqual([0, 2])
+    stop()
   })
 
   it('should maintain order of effects', () => {
