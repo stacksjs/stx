@@ -1581,15 +1581,13 @@ catch (error) {
     if (cfg.generate404) {
       const notFoundPath = path.join(cfg.pagesDir, '404.stx')
       if (await Bun.file(notFoundPath).exists()) {
-        const notFoundDeps = new Set<string>()
-        const notFoundOptions = { ...stxConfig, minifyClient: true, debug: false, cache: false }
-        const html = await processDirectives(
-          await Bun.file(notFoundPath).text(),
-          {},
-          notFoundPath,
-          notFoundOptions,
-          notFoundDeps
-        )
+        // Rendered as every other page is: a bare processDirectives call had
+        // no document shell, so a custom 404 that extends a layout and sets a
+        // title, robots metadata and html[lang] was written as its body alone,
+        // with no <html>, <head> or <title> (#2277).
+        const notFoundRoute = { pattern: '/404', regex: /^\/404$/, params: [], filePath: notFoundPath, isDynamic: false }
+        const rendered = await renderPage(notFoundRoute, {}, {}, cfg, stxConfig as unknown as Record<string, unknown>)
+        const html = await emitStaticFragments(rendered.html, cfg.outputDir)
         await Bun.write(path.join(cfg.outputDir, '404.html'), html)
       }
 else {
