@@ -893,6 +893,18 @@ describe('Conditionals Comprehensive', () => {
   // @env / @endenv
   // =========================================================================
   describe('@env', () => {
+    it('distinguishes the outer alternative from nested and longer directive names', () => {
+      const prev = process.env.NODE_ENV
+      process.env.NODE_ENV = 'production'
+      try {
+        const template = "@env('production')before @elsewhere @env('testing')hidden@else inner@endenv after@else outside@endenv"
+        expect(processEnvDirective(template, {})).toBe('before @elsewhere  inner after')
+      }
+      finally {
+        process.env.NODE_ENV = prev
+      }
+    })
+
     it("@env('production') should show content when NODE_ENV is production", () => {
       const prev = process.env.NODE_ENV
       process.env.NODE_ENV = 'production'

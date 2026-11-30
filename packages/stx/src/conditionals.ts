@@ -971,11 +971,13 @@ export function processEnvDirective(template: string, _context: Record<string, a
 
   // Helper: process a simple env directive with balanced @else support
   function processEnvBlock(src: string, directiveName: string, endDirectiveName: string, condition: boolean): string {
-    // Pre-compile regexes outside the loop to avoid re-creation
-    const openTagRe = new RegExp(`@${directiveName}(?![a-z])`, 'g')
-    const endTagRe = new RegExp(`@${endDirectiveName}(?![a-z])`, 'g')
-    const openTagTest = new RegExp(`^@${directiveName}(?![a-z])`)
-    const endTagTest = new RegExp(`^@${endDirectiveName}(?![a-z])`)
+    const openTag = `@${directiveName}`
+    if (!src.includes(openTag)) return src
+
+    const endTag = `@${endDirectiveName}`
+    const openTagRe = new RegExp(`${openTag}(?![a-z])`, 'g')
+    const branchTags = new RegExp(`${openTag}(?![a-z])|${endTag}(?![a-z])|@else(?![a-z])`, 'g')
+    const envArgument = /\s*\(\s*(['"])([^'"]+)\1\s*\)/y
 
     let result = src
     let processedAny = true
@@ -990,68 +992,39 @@ export function processEnvDirective(template: string, _context: Record<string, a
 
       // For @env, extract the env name from parens
       if (directiveName === 'env') {
-        const envParenMatch = result.substring(contentStart).match(/^\s*\(\s*(['"])([^'"]+)\1\s*\)/)
+        envArgument.lastIndex = contentStart
+        const envParenMatch = envArgument.exec(result)
         if (!envParenMatch) break
         contentStart += envParenMatch[0].length
         condition = currentEnv === envParenMatch[2]
       }
 
-      // Find matching end tag using balanced depth — use exec with lastIndex instead of slice
+      // Find the matching close and the outer alternative in the same scan.
+      branchTags.lastIndex = contentStart
       let depth = 1
-      let searchPos = contentStart
       let endPos = -1
-
-      while (depth > 0 && searchPos < result.length) {
-        // Find next open or close tag from searchPos
-        openTagRe.lastIndex = searchPos
-        endTagRe.lastIndex = searchPos
-        const nextOpenMatch = openTagRe.exec(result)
-        const nextCloseMatch = endTagRe.exec(result)
-        const nextOpen = nextOpenMatch ? nextOpenMatch.index : Infinity
-        const nextClose = nextCloseMatch ? nextCloseMatch.index : Infinity
-        if (nextOpen < nextClose) {
-          depth++
-          searchPos = nextOpen + nextOpenMatch![0].length
-        }
-else if (nextClose < Infinity) {
+      let elsePos = -1
+      let branch: RegExpExecArray | null
+      while ((branch = branchTags.exec(result)) !== null) {
+        if (branch[0] === openTag) depth++
+        else if (branch[0] === endTag) {
           depth--
-          if (depth === 0) { endPos = nextClose; break }
-          searchPos = nextClose + nextCloseMatch![0].length
-        } else break
+          if (depth === 0) {
+            endPos = branch.index
+            break
+          }
+        }
+        else if (depth === 1 && elsePos === -1) elsePos = branch.index
       }
       if (endPos === -1) {
         console.warn(`[stx] @${directiveName} directive at position ${startPos} has no matching @${endDirectiveName} — the block was skipped.`)
         break
       }
 
-      const fullContent = result.substring(contentStart, endPos)
-
-      // Find top-level @else — use indexOf to jump to @ positions instead of O(n²) slice
-      let elseIdx = -1
-      let nestedDepth = 0
-      let si = 0
-      while (si < fullContent.length) {
-        const atPos = fullContent.indexOf('@', si)
-        if (atPos === -1) break
-        const rem = fullContent.substring(atPos)
-        if (openTagTest.test(rem)) { nestedDepth++; si = atPos + 1; continue }
-        if (endTagTest.test(rem)) { nestedDepth--; si = atPos + 1; continue }
-        if (nestedDepth === 0 && /^@else(?![a-z])/.test(rem)) { elseIdx = atPos; break }
-        si = atPos + 1
-      }
-
-      let replacement: string
-      if (elseIdx !== -1) {
-        const trueContent = fullContent.slice(0, elseIdx)
-        const falseContent = fullContent.slice(elseIdx + '@else'.length)
-        replacement = condition ? trueContent : falseContent
-      }
-else {
-        replacement = condition ? fullContent : ''
-      }
-
-      const endTagLength = `@${endDirectiveName}`.length
-      result = result.substring(0, startPos) + replacement + result.substring(endPos + endTagLength)
+      let replacement = ''
+      if (condition) replacement = result.slice(contentStart, elsePos === -1 ? endPos : elsePos)
+      else if (elsePos !== -1) replacement = result.slice(elsePos + '@else'.length, endPos)
+      result = result.slice(0, startPos) + replacement + result.slice(endPos + endTag.length)
       processedAny = true
     }
     return result
