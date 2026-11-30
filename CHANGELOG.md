@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.972...v0.2.973)
+
+## 🐛 Bug Fixes
+
+- **native**: preserve explicit Icon symbol over fallback i-lucide-* class mapping ([e3d5197](https://github.com/stacksjs/stx/commit/e3d5197)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.973 ([70b7217](https://github.com/stacksjs/stx/commit/70b7217)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.971...v0.2.972)
 
 ## 🐛 Bug Fixes
