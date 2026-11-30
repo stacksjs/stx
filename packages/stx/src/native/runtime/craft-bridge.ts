@@ -963,6 +963,25 @@ export function installCraftBridge(
         ...(typeof options.maxPixels === 'number' ? { maxPixels: options.maxPixels } : {}),
         ...(typeof options.quality === 'number' ? { quality: options.quality } : {}),
       }]).then((file: unknown) => nativeBridge.resolveFile ? nativeBridge.resolveFile(file) : file ?? null),
+      // Any document: a .gpx course, a PDF for a message. `contentTypes` are
+      // MIME types, UTIs or extensions ('application/pdf', 'com.adobe.pdf',
+      // 'pdf'), any file when left out; up to `maxSelections` (1 to 20) are
+      // copied into the app. A list of files, or null when the person closed
+      // the picker, which iOS and Android answer as an empty list.
+      pickFile: (options: AnyRecord = {}) => {
+        const given = typeof options.contentTypes === 'string' ? [options.contentTypes] : options.contentTypes
+        if (given !== undefined && given !== null && (!Array.isArray(given) || given.some((type: unknown) => typeof type !== 'string' || !type.trim())))
+          return Promise.reject(new TypeError('files.pickFile contentTypes are MIME types, UTIs or extensions, as strings'))
+        return ask('Files', 'pickFile', [{
+          ...(Array.isArray(given) && given.length ? { contentTypes: given.map((type: string) => type.trim()) } : {}),
+          ...(typeof options.maxSelections === 'number' ? { maxSelections: options.maxSelections } : {}),
+          ...(typeof options.maxBytes === 'number' ? { maxBytes: options.maxBytes } : {}),
+        }]).then((picked: unknown) => {
+          const files = Array.isArray(picked) ? picked.filter(Boolean) : picked ? [picked] : []
+          if (!files.length) return null
+          return files.map(file => nativeBridge.resolveFile ? nativeBridge.resolveFile(file) : file)
+        })
+      },
       download: (url: string, options: AnyRecord = {}) => {
         if (typeof url !== 'string' || !url) return Promise.reject(new TypeError('files.download needs a URL'))
         const headers: Record<string, string> = {}

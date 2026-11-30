@@ -200,14 +200,20 @@ export interface NativeScreenOptions {
    * `secureStorage` / `stored` unless this answers `false`.
    */
   native?: (module: string, method: string, args: unknown[]) => unknown
-  /**
-   * The photo picker and its temporary files (`craft.files`). Give it the
-   * file `pickImage` should answer with, or `null` for a picker the person
-   * cancels. Absent by default, so a screen that offers a picture only when
-   * the host can pick one is tested both ways.
-   */
   audioRecording?: { start: (owner: string, options?: { maxSeconds?: number }) => Promise<boolean>, stop: (owner: string) => Promise<{ path: string, name: string, type: string, size: number, durationSeconds: number }>, cancel: (owner: string) => Promise<boolean> }
-  files?: { pickImage: { path: string, name: string, type: string, size: number } | null }
+  /**
+   * The pickers and their temporary files (`craft.files`), without the
+   * `files` capability. Give `pickImage` the file it should answer with and
+   * `pickFile` the files, or `null` for a picker the person cancels; a picker
+   * left out is not offered. Absent by default, so a screen that offers a
+   * picker only when the host can pick is tested both ways. With
+   * `capabilities: ['files']` the real bridge runs instead and `native`
+   * answers `Files.pickFile` and the rest.
+   */
+  files?: {
+    pickImage?: { path: string, name: string, type: string, size: number } | null
+    pickFile?: Array<{ path: string, name: string, type: string, size: number }> | null
+  }
   /** The keychain (`craft.secureStorage`), by key: a sign-in token, a page's shared values. */
   secureStorage?: Record<string, string>
   /**
@@ -308,7 +314,7 @@ export interface NativeScreen {
   animations: Array<Record<string, unknown>>
   /** Every explanation raised in the phone's own alert (`craft.dialog.alert`). */
   alerts: any[]
-  /** What `files.pickImage` was asked. */
+  /** What `files.pickImage` and `files.pickFile` were asked (a pickFile request says so in `method`). */
   picks: any[]
   /** The files the screen removed. */
   removed: Array<string | null>
@@ -495,7 +501,7 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
   const bars: any[] = []
   /** Every explanation raised in the phone's own alert (`craft.dialog.alert`). */
   const alerts: any[] = []
-  /** What `files.pickImage` was asked, and which files were removed. */
+  /** What the pickers were asked, and which files were removed. */
   const picks: any[] = []
   const removed: Array<string | null> = []
   const snapshots: Record<string, unknown> = { ...options.snapshots }
@@ -660,10 +666,23 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
       ...(options.files
         ? {
             files: {
-              pickImage: async (request: any) => {
-                picks.push(copy(request ?? {}))
-                return options.files!.pickImage
-              },
+              ...('pickImage' in options.files
+                ? {
+                    pickImage: async (request: any) => {
+                      picks.push(copy(request ?? {}))
+                      return options.files!.pickImage
+                    },
+                  }
+                : {}),
+              ...('pickFile' in options.files
+                ? {
+                    pickFile: async (request: any) => {
+                      picks.push({ method: 'pickFile', ...copy(request ?? {}) })
+                      const files = options.files!.pickFile
+                      return files?.length ? copy(files) : null
+                    },
+                  }
+                : {}),
               remove: async (file: any) => {
                 removed.push(file?.path ?? null)
                 return true

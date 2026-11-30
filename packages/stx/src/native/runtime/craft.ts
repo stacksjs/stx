@@ -564,6 +564,14 @@ export interface NativeCraft {
   files?: {
     pickImage: (options?: { source?: 'camera' | 'library', maxPixels?: number, quality?: number }) => Promise<NativeFile | null>
     pickVideo: (options?: { source?: 'files' | 'library', maxBytes?: number }) => Promise<NativeFile | null>
+    /**
+     * Any document from the system file picker, copied into the app.
+     * `contentTypes` are MIME types, UTIs or extensions (`'application/pdf'`,
+     * `'com.adobe.pdf'`, `'gpx'`), any file when left out; `maxSelections` is
+     * 1 to 20 (default 1) and `maxBytes` caps each file. The picked files, or
+     * null when the person closed the picker.
+     */
+    pickFile: (options?: { contentTypes?: string | string[], maxSelections?: number, maxBytes?: number }) => Promise<NativeFile[] | null>
     download: (url: string, options?: { headers?: Record<string, string>, name?: string }) => Promise<NativeFile>
     write: (name: string, data: string, options?: { encoding?: 'base64' | 'utf8', type?: string }) => Promise<NativeFile>
     remove: (file: string | NativeFile) => Promise<boolean>

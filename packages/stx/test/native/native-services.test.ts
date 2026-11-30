@@ -681,6 +681,28 @@ describe('files: a picked photo, a download, a form', () => {
     expect(await closed).toBeNull()
   })
 
+  it('picks documents untimed by MIME type, UTI or extension, and answers null when the picker was closed', async () => {
+    const { scope, requests, answer } = await runtime([...ALL, 'files'])
+    const course = { path: '/tmp/craft-files/D4/long-run.gpx', name: 'long-run.gpx', type: 'application/gpx+xml', size: 18240 }
+    const picked = scope.craft.files.pickFile({ contentTypes: ['application/gpx+xml', ' gpx '], maxSelections: 1 })
+    const ask = requests().at(-1)!
+    expect(ask.payload).toEqual({ version: 1, module: 'Files', method: 'pickFile', args: [{ contentTypes: ['application/gpx+xml', 'gpx'], maxSelections: 1 }], untimed: true })
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    answer(ask, [course])
+    expect(await picked).toEqual([course])
+
+    // One type may be written alone; any file when none is named.
+    void scope.craft.files.pickFile({ contentTypes: 'com.adobe.pdf' })
+    expect(requests().at(-1)!.payload.args).toEqual([{ contentTypes: ['com.adobe.pdf'] }])
+    const any = scope.craft.files.pickFile()
+    expect(requests().at(-1)!.payload.args).toEqual([{}])
+    // iOS and Android answer a closed picker with an empty list.
+    answer(requests().at(-1)!, [])
+    expect(await any).toBeNull()
+
+    await expect(scope.craft.files.pickFile({ contentTypes: [42] })).rejects.toThrow('files.pickFile contentTypes')
+  })
+
   it('downloads to a file with the screen\'s headers, and forgets it', async () => {
     const { scope, requests, answer } = await runtime([...ALL, 'files'])
     const fetched = scope.craft.files.download('https://hq.training/api/activities/9/gpx', { headers: { Authorization: 'Bearer t' } })
