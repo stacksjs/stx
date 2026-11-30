@@ -1,5 +1,21 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.971...v0.2.972)
+
+## 🐛 Bug Fixes
+
+- **types**: declare useMouse directly in stx.d.ts so non-DOM consumers do not typecheck raw src TS ([a60d392](https://github.com/stacksjs/stx/commit/a60d392)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: use parsed script boundaries during rendering ([8bb4adc](https://github.com/stacksjs/stx/commit/8bb4adc)) _(by Chris <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.972 ([0815def](https://github.com/stacksjs/stx/commit/0815def)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.970...v0.2.971)
 
 ## ✅ Tests
