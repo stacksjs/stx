@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.977...v0.2.978)
+
+## 🐛 Bug Fixes
+
+- **components**: use native-mapped elements in SettingsUpdateRow progress and release notes ([f914f75](https://github.com/stacksjs/stx/commit/f914f75)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.978 ([50323e6](https://github.com/stacksjs/stx/commit/50323e6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.976...v0.2.977)
 
 ## 🐛 Bug Fixes
