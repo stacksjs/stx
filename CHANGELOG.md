@@ -1,5 +1,33 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.969...v0.2.970)
+
+## 🐛 Bug Fixes
+
+- **native**: merge narrowed __stxModules exports across routed screens and map unplug icon ([2a455af](https://github.com/stacksjs/stx/commit/2a455af)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: keep sheet drawer close buttons on screen ([d4376d8](https://github.com/stacksjs/stx/commit/d4376d8)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2292](https://github.com/stacksjs/stx/issues/2292))
+- **reactive**: align x-on, x-bind, x-data, x-show, x-ignore, and magics with Alpine.js ([513957d](https://github.com/stacksjs/stx/commit/513957d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **vue**: align app, provide/inject, SSR escaping, prop normalization, and template directives with Vue 3 ([ceeec23](https://github.com/stacksjs/stx/commit/ceeec23)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **reactivity**: align reactive, ref, computed, watch, and tracking semantics with Vue 3 ([de87b1b](https://github.com/stacksjs/stx/commit/de87b1b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 💄 Styles
+
+- **test**: format upstream compatibility helpers ([073f06f](https://github.com/stacksjs/stx/commit/073f06f)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **alpine**: add upstream alpinejs/alpine compatibility test suite ([b5814fe](https://github.com/stacksjs/stx/commit/b5814fe)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **vue**: add upstream vuejs/core compatibility test suite ([9f08f62](https://github.com/stacksjs/stx/commit/9f08f62)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.970 ([ab820b9](https://github.com/stacksjs/stx/commit/ab820b9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.968...v0.2.969)
 
 ## 🔧 Chores
