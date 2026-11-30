@@ -73,7 +73,9 @@ window.probe = { shown, pending }
     },
     ready: 'window.initialReady && document.getElementById("setup-link")',
     body: `<main data-stx-content>
-<script client>window.initialReady = state(true)</script>
+<script client>window.initialReady = state(true)
+window.__violations = []
+document.addEventListener('securitypolicyviolation', event => window.__violations.push(event.violatedDirective + ' ' + event.blockedURI))</script>
 <a id="setup-link" href="/setup" data-stx-link>Set up</a>
 </main>`,
   })
@@ -91,7 +93,23 @@ window.probe = { shown, pending }
       expect(await page.json('return window.documentReceipt')).toBe(true)
       expect(await page.json(`return Boolean(${form})`)).toBe(false)
       await page.run('document.querySelector("#open").click()')
-      expect(await page.until(`${button}?.textContent.trim() === 'Create account'`)).toBe(true)
+      const opened = await page.until(`${button}?.textContent.trim() === 'Create account'`)
+      // Timed out twice on Linux CI and never locally (#2280). Say what the
+      // page held: no form is a binding that never ran, a form without its
+      // label is a component that never hydrated, and errors or violations
+      // point at the runtime or the policy.
+      const state = opened ? '' : JSON.stringify(await page.json(`return {
+        visit: ${visit},
+        shown: window.probe ? window.probe.shown() : 'no probe',
+        form: Boolean(${form}),
+        formHTML: (${form}?.outerHTML || '').slice(0, 800),
+        submitText: ${button}?.textContent ?? null,
+        cloaked: document.querySelectorAll('[x-cloak]').length,
+        runtime: typeof window.stx,
+        errors: window.__errors,
+        violations: window.__violations,
+      }`))
+      expect(opened, `the opened form never showed its submit label: ${state}`).toBe(true)
       const repeated = `Array.from(${form}.querySelectorAll('button[type=button]'))`
       expect(await page.json(`return ${repeated}.map(button => button.innerText.trim())`)).toEqual(['One', 'Two', 'Three', 'Four'])
       await page.run(`${button}.click()`)
