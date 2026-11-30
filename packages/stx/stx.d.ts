@@ -697,8 +697,32 @@ declare function useDark(_options?: StxColorModeOptions): StxSignal<boolean> & {
   readonly isDark: boolean
   toggle: () => void
 }
-/** Demand-bundled from the actual pointer composable; keep its options and subscription state in one source. */
-declare const useMouse: typeof import('./src/composables/use-mouse').useMouse
+interface StxMouseState {
+  x: number
+  y: number
+  pageX: number
+  pageY: number
+  clientX: number
+  clientY: number
+  movementX: number
+  movementY: number
+  buttons: number
+  isPressed: boolean
+  isInside: boolean
+}
+interface StxMouseOptions {
+  target?: Window | HTMLElement | null
+  touch?: boolean
+  resetOnLeave?: boolean
+  type?: 'page' | 'client' | 'screen' | 'movement'
+}
+interface StxMouseRef {
+  get: () => StxMouseState
+  subscribe: (fn: (state: StxMouseState) => void) => () => void
+  stop: () => void
+}
+/** Track mouse position globally or within a target (demand-bundled from composables/use-mouse). */
+declare function useMouse(options?: StxMouseOptions): StxMouseRef
 declare function useMediaQuery(query: string): StxSignal<boolean> & {
   readonly matches: boolean
   readonly value: boolean
