@@ -231,6 +231,39 @@ export function scanAtElementPosition(html: string, match: TokenMatcher, { first
 
 function scanMatchingTokens(html: string, match: TokenMatcher, firstOnly = false): ElementPositionToken[] {
   const tokens: ElementPositionToken[] = []
+  visitMatchingTokens(html, match, (start, end) => {
+    tokens.push({ start, end, token: html.slice(start, end) })
+  }, firstOnly)
+  return tokens
+}
+
+/** Remove authored script blocks and, when requested, style blocks in one pass. */
+export function stripRawTextElements(html: string, stripStyles: boolean): string {
+  if (!mayContainToken(html, matchScriptElement) && !(stripStyles && mayContainToken(html, matchStyleElement)))
+    return html
+
+  const match = stripStyles ? matchScriptOrStyleElement : matchScriptElement
+  let output = ''
+  let cursor = 0
+  visitMatchingTokens(html, match, (start, end) => {
+    output += html.slice(cursor, start)
+    cursor = end
+  })
+  return cursor === 0 ? html : output + html.slice(cursor)
+}
+
+function matchScriptOrStyleElement(html: string, offset: number): number {
+  return (html.charCodeAt(offset + 2) | 0x20) === 0x63
+    ? matchScriptElement(html, offset)
+    : matchStyleElement(html, offset)
+}
+
+function visitMatchingTokens(
+  html: string,
+  match: TokenMatcher,
+  visit: (start: number, end: number) => void,
+  firstOnly = false,
+): void {
   let i = 0
   const n = html.length
   while (i < n) {
@@ -248,7 +281,7 @@ function scanMatchingTokens(html: string, match: TokenMatcher, firstOnly = false
 
     const end = match(html, i)
     if (end > i) {
-      tokens.push({ start: i, end, token: html.slice(i, end) })
+      visit(i, end)
       if (firstOnly)
         break
       i = end
@@ -273,8 +306,6 @@ function scanMatchingTokens(html: string, match: TokenMatcher, firstOnly = false
       i++
     }
   }
-
-  return tokens
 }
 
 /**

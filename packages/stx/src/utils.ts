@@ -39,7 +39,7 @@ import { processScopedStyles } from './style-scoping'
 import { readComponentStyles } from './component-styles'
 import { findSfcTemplateBlock } from './sfc-template'
 import { importOnce } from './lazy-module'
-import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stashScriptElements } from './html-masking'
+import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stashScriptElements, stripRawTextElements } from './html-masking'
 import { hasReactiveDirectives } from './reactive'
 import { markProjectedRefs, markProjectedSlotRoots } from './misc-directives'
 import { clientScriptNames, collectBlockDeclarations } from './stx-virtual-ts'
@@ -2283,12 +2283,9 @@ export async function renderComponentWithSlot(
     }).join('\n')
     const hasScopedStyle = styles.some(style => /\bscoped\b/i.test(style.attributes))
 
-    // Remove script and style tags from template content
-    let templateContent = workingContent
-    templateContent = templateContent.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    if (styles.length || options._nativeHostAttrs) {
-      templateContent = templateContent.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    }
+    // Remove the complete authored elements. A quoted closing-tag string in
+    // an opening tag must not leave the rest of a script or style in the body.
+    let templateContent = stripRawTextElements(workingContent, styles.length > 0 || options._nativeHostAttrs === true)
 
     // Absorb `@push('styles')...@endpush` blocks from the component body.
     // Components author CSS this way when they want it hoisted to the

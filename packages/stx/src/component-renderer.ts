@@ -27,7 +27,7 @@ import { registerBuiltins } from './builtins'
 import { forwardResolvedAttrs, forwardStaticAttrs, isFallthroughAttribute } from './builtins/attrs'
 import { escapeAttr } from './builtins/escape'
 import { decodeAttributeEntities, decodeStxProp, findComponentTags, parseMultilineAttributes, pascalToKebab, readBracedValue, restoreStashedScripts, stashScriptElements, unwrapBracedExpression, uppercaseHtmlTagSkip } from './component-processing'
-import { maskAtElementPosition, matchHtmlComment } from './html-masking'
+import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement } from './html-masking'
 import { renderComponentWithSlot, userComponentFileExists } from './utils'
 import { createSafeFunction, isExpressionSafe, safeEvaluateObject, freeIdentifiers } from './safe-evaluator'
 import { BOOLEAN_ATTRIBUTE_SENTINEL } from './prop-sentinels'
@@ -1669,39 +1669,38 @@ function findOwnedNativeHostRoots(html: string, root: { insertPos: number, tagEn
   return found
 }
 
+const ROOT_WHITESPACE = /\s+/y
+const ROOT_OPENING = /<([a-zA-Z][a-zA-Z0-9-]*)(?=\s|>|\/)/y
+
 /** Find the first real element at or after an offset, skipping raw text. */
 function findFirstRenderedElement(html: string, start: number): { insertPos: number, tagEnd: number } | null {
   let cursor = start
   while (cursor < html.length) {
-    const rest = html.slice(cursor)
-    const whitespace = rest.match(/^\s+/)
-    if (whitespace) {
-      cursor += whitespace[0].length
+    ROOT_WHITESPACE.lastIndex = cursor
+    if (ROOT_WHITESPACE.test(html)) {
+      cursor = ROOT_WHITESPACE.lastIndex
       continue
     }
 
-    if (rest.startsWith('<!--')) {
-      const end = html.indexOf('-->', cursor + 4)
-      if (end === -1) return null
-      cursor = end + 3
+    if (html.startsWith('<!--', cursor)) {
+      cursor = matchHtmlComment(html, cursor)
+      if (cursor === -1) return null
       continue
     }
 
-    const nonRootTag = rest.match(/^<(script|style)\b[^>]*>/i)
-    if (nonRootTag) {
-      const closeTag = `</${nonRootTag[1].toLowerCase()}>`
-      const end = html.toLowerCase().indexOf(closeTag, cursor + nonRootTag[0].length)
-      if (end === -1) return null
-      cursor = end + closeTag.length
-      continue
-    }
-
-    const root = rest.match(/^<([a-zA-Z][a-zA-Z0-9-]*)(?:\s|>|\/)/)
+    ROOT_OPENING.lastIndex = cursor
+    const root = ROOT_OPENING.exec(html)
     if (!root) return null
-    return {
-      insertPos: cursor + 1 + root[1].length,
-      tagEnd: findOpeningTagEnd(html, cursor + 1 + root[1].length),
+
+    const name = root[1].toLowerCase()
+    if (name === 'script' || name === 'style') {
+      cursor = name === 'script' ? matchScriptElement(html, cursor) : matchStyleElement(html, cursor)
+      if (cursor === -1) return null
+      continue
     }
+
+    const insertPos = ROOT_OPENING.lastIndex
+    return { insertPos, tagEnd: findOpeningTagEnd(html, insertPos) }
   }
   return null
 }

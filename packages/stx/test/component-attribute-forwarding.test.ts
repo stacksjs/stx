@@ -61,6 +61,28 @@ const active = state(true)
     expect(html).toContain('data-stx-props=')
   })
 
+  it.each([
+    '<style data-example="quoted > </style> text">.badge { color: red }</style>',
+    '<script type="application/json" data-example="quoted > </script> text">{"ready":true}</script>',
+    '<style>.badge::before { content: "İ" }</style>',
+    '<STYLE>.badge { color: red }</STYLE >',
+  ])('forwards to the root after raw-text markup %s', async (prefix) => {
+    const dir = createTempDir('stx-component-style-root-')
+    const components = path.join(dir, 'components')
+    mkdirSync(components, { recursive: true })
+    writeFileSync(path.join(components, 'StyledBadge.stx'), `${prefix}<span class="badge">Ready</span>`)
+
+    const html = await processDirectives(
+      '<StyledBadge title="Confirmation" />',
+      {},
+      path.join(dir, 'page.stx'),
+      { componentsDir: components, root: dir, buildMode: 'serve', cache: false } as any,
+      new Set<string>(),
+    )
+
+    expect(html.match(/<span\b[^>]*>/)?.[0]).toContain('title="Confirmation"')
+  })
+
   it('does not forward component API props that are not DOM attributes', async () => {
     const dir = createTempDir('stx-component-attrs-')
     const components = path.join(dir, 'components')
