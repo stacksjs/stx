@@ -1,5 +1,33 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.976...v0.2.977)
+
+## 🐛 Bug Fixes
+
+- **screenshot-flow**: wait for the DOM and the network to be quiet together ([8c0dba1](https://github.com/stacksjs/stx/commit/8c0dba1)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2291](https://github.com/stacksjs/stx/issues/2291))
+
+## 💄 Styles
+
+- **desktop**: format self-update and native-window modules ([cf7256d](https://github.com/stacksjs/stx/commit/cf7256d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **csp**: record the page when a deferred form never shows its Button ([25a5831](https://github.com/stacksjs/stx/commit/25a5831)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2280](https://github.com/stacksjs/stx/issues/2280))
+- **images**: say where an off-thread stall came from when it fails ([a546704](https://github.com/stacksjs/stx/commit/a546704)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2294](https://github.com/stacksjs/stx/issues/2294))
+
+## 💚 Continuous Integration
+
+- **release**: keep npm latest at the newest release across the family ([91547d6](https://github.com/stacksjs/stx/commit/91547d6)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2295](https://github.com/stacksjs/stx/issues/2295))
+
+## 🔧 Chores
+
+- release v0.2.977 ([44b681f](https://github.com/stacksjs/stx/commit/44b681f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.975...v0.2.976)
 
 ## ✨ Features
