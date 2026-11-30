@@ -1,5 +1,21 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.970...v0.2.971)
+
+## ✅ Tests
+
+- **components**: refresh the drawer visual snapshot ([db7cf97](https://github.com/stacksjs/stx/commit/db7cf97)) _(by Chris <chrisbreuer93@gmail.com>)_
+- isolate Vue fixtures and verify effect reentry ([82534a9](https://github.com/stacksjs/stx/commit/82534a9)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.971 ([e6551fb](https://github.com/stacksjs/stx/commit/e6551fb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.969...v0.2.970)
 
 ## 🐛 Bug Fixes
