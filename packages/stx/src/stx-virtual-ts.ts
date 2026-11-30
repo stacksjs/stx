@@ -253,14 +253,6 @@ function columnAt(source: string, offset: number): number {
  * every surviving character keeps its original line and column.
  */
 export function maskNonTemplateRegions(source: string): string {
-  const chars = source.split('')
-  const blank = (start: number, end: number): void => {
-    for (let i = start; i < end && i < chars.length; i++) {
-      if (chars[i] !== '\n')
-        chars[i] = ' '
-    }
-  }
-
   const regions: RegExp[] = [
     /<script(?:\s[^>]*)?>[\s\S]*?<\/script>/gi,
     /<style(?:\s[^>]*)?>[\s\S]*?<\/style>/gi,
@@ -271,14 +263,32 @@ export function maskNonTemplateRegions(source: string): string {
     /@verbatim\b[\s\S]*?@endverbatim\b/g,
   ]
 
-  for (const re of regions) {
-    re.lastIndex = 0
-    let m: RegExpExecArray | null
-    while ((m = re.exec(source)) !== null)
-      blank(m.index, m.index + m[0].length)
+  const ranges: { start: number, end: number }[] = []
+  for (const region of regions) {
+    let match: RegExpExecArray | null
+    while ((match = region.exec(source)) !== null)
+      ranges.push({ start: match.index, end: match.index + match[0].length })
   }
+  if (ranges.length === 0) return source
 
-  return chars.join('')
+  // Different region types can overlap. Blank their union so each output
+  // string position is written once, without materializing a per-character array.
+  ranges.sort((a, b) => a.start - b.start)
+  const parts: string[] = []
+  let offset = 0
+  let start = ranges[0].start
+  let end = ranges[0].end
+  for (let i = 1; i < ranges.length; i++) {
+    const range = ranges[i]
+    if (range.start > end) {
+      parts.push(source.slice(offset, start), source.slice(start, end).replace(/[^\n]+/g, line => ' '.repeat(line.length)))
+      offset = end
+      start = range.start
+    }
+    end = Math.max(end, range.end)
+  }
+  parts.push(source.slice(offset, start), source.slice(start, end).replace(/[^\n]+/g, line => ' '.repeat(line.length)), source.slice(end))
+  return parts.join('')
 }
 
 /**

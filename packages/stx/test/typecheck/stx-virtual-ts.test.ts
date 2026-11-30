@@ -85,6 +85,19 @@ describe('what counts as an expression', () => {
     expect(masked.split('\n').length).toBe(source.split('\n').length)
   })
 
+  it('preserves UTF-16 positions and newlines across overlapping mask regions', () => {
+    const regions = '<!-- <script>😀 {{ hidden }} -->\r\n{{ stillHidden }}</script>'
+      + '@verbatim<style>é {{ alsoHidden }}</style>\n@endverbatim'
+    const live = '\r\n<p>{{ visible }}</p>'
+    const source = regions + live
+    const masked = maskNonTemplateRegions(source)
+
+    expect(masked).toBe(regions.replace(/[^\n]/g, ' ') + live)
+    expect(extractTemplateExpressions(source)).toEqual([
+      { code: 'visible', kind: 'interpolation', offset: source.indexOf('visible'), line: 4, column: 7 },
+    ])
+  })
+
   it('reads a directive value as an expression', () => {
     const found = extractTemplateExpressions('<div :if="open" @click="go()" x-text="name"></div>')
 
