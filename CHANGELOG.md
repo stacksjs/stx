@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.978...v0.2.979)
+
+## ✨ Features
+
+- **native**: expose craft.files.pickFile ([806c0ff](https://github.com/stacksjs/stx/commit/806c0ff)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.977...v0.2.978)
 
 ## 🐛 Bug Fixes
