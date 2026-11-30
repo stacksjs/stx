@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { NATIVE_EVENT_NAMES } from '../../src/native/event-names'
 import { NATIVE_BOOLEAN_PROPS, nativePropName } from '../../src/native/prop-names'
 
 describe('nativePropName and NATIVE_BOOLEAN_PROPS', () => {
@@ -15,5 +16,10 @@ describe('nativePropName and NATIVE_BOOLEAN_PROPS', () => {
     for (const prop of ['ios_solid', 'inverted', 'selectable', 'indeterminate']) {
       expect(NATIVE_BOOLEAN_PROPS.has(prop)).toBe(true)
     }
+  })
+
+  it('maps kebab-case accessibility-action to onAccessibilityAction', () => {
+    expect(NATIVE_EVENT_NAMES['accessibility-action']).toBe('onAccessibilityAction')
+    expect(NATIVE_EVENT_NAMES.accessibilityaction).toBe('onAccessibilityAction')
   })
 })

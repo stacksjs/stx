@@ -61,6 +61,8 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   dismiss: 'onDismiss',
   'dismiss-complete': 'onDismissComplete',
   dismisscomplete: 'onDismissComplete',
+  'accessibility-action': 'onAccessibilityAction',
+  accessibilityaction: 'onAccessibilityAction',
   'sliding-complete': 'onSlidingComplete',
   slidingcomplete: 'onSlidingComplete',
   'load-start': 'onLoadStart',
