@@ -82,4 +82,24 @@ describe.each(['ios', 'android'] as const)('class-derived props on %s', (platfor
     expect(phone.byTestID('thumb')!.props.resizeMode).toBe('cover')
     expect(phone.byTestID('title')!.props.numberOfLines).toBe(1)
   }, 30_000)
+
+  it('does not overwrite an explicit Icon symbol with the fallback i-lucide-* class mapping', async () => {
+    const iconScreen = `<script client>
+const running = state(false)
+window.probe = { running }
+</script>
+<view>
+  <icon testID="initial" class="i-lucide-play text-2xl" symbol="play.fill"></icon>
+  <icon testID="revealed" :if="running()" class="i-lucide-square text-2xl" symbol="stop.fill"></icon>
+</view>`
+    const { code } = await compileNativeScreen(iconScreen)
+    const phone = mountNativeScreen(code, 'Screen', { platform })
+    await phone.settle()
+    expect(phone.byTestID('initial')!.props.symbol).toBe('play.fill')
+    expect(phone.byTestID('revealed')).toBeUndefined()
+
+    phone.context.probe.running.set(true)
+    await phone.settle()
+    expect(phone.byTestID('revealed')!.props.symbol).toBe('stop.fill')
+  }, 30_000)
 })

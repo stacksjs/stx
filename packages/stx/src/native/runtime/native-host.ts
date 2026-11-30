@@ -36,7 +36,7 @@ import { withoutIntrinsicFrame } from '../compiler/ir'
 import { ACCESSIBILITY_FIELDS, accessibilityChanges, authoredAccessibilityProps, isAccessibilityAttribute, projectAccessibility } from '../accessibility'
 import { type NativeClassTable, seedClassTable } from '../compiler/class-table'
 import { activeNativeLeaf, compileClassStyles, impliedLeadingApplies, type LeafEntry, leafFromEntries, NATIVE_STATE_VARIANTS, setNativeLeaf } from '../compiler/utilities-to-style'
-import { resolveIconName } from '../compiler/icons'
+import { FALLBACK_SYMBOL, resolveIconName } from '../compiler/icons'
 import { applyNativeLayoutDefaults, parseNativeStyleLayers } from '../compiler/inline-style'
 import { createStyleVariables, type NativeStyleVariables } from '../compiler/style-variables'
 import type { NativeStylesheetTheme } from '../compiler/stylesheet-theme'
@@ -86,6 +86,8 @@ interface NodeRecord {
   reportedClasses?: Set<string>
   /** The current unmapped icon, so style refreshes do not repeat its warning. */
   reportedIcon?: string
+  /** True when `<icon symbol="...">` authored an explicit SF Symbol that wins over an `i-*` class. */
+  explicitSymbol?: boolean
   focused?: boolean
   focusWithin?: boolean
   focusListenersInstalled?: boolean
@@ -1130,7 +1132,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
    */
   function classProps(id: string, record: NodeRecord, classes: ReturnType<typeof classStylesOf>): Record<string, unknown> | undefined {
     let derived: Record<string, unknown> | undefined
-    if (record.type === 'Icon' && classes.icon) {
+    if (record.type === 'Icon' && classes.icon && !record.explicitSymbol) {
       const icon = resolveNodeIcon(id, record, classes.icon)
       derived = { symbol: icon.symbol, iconify: icon.iconify }
     }
@@ -1313,6 +1315,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       materialized: true,
       controlDefaults: { value: descriptor?.props.value ?? '', checked: descriptor?.props.checked ?? descriptor?.props.value ?? false },
       divide: compiledClasses.divide,
+      explicitSymbol: type === 'Icon' && Boolean(descriptor?.props?.symbol && descriptor.props.symbol !== FALLBACK_SYMBOL && !descriptor?.props?.iconify),
     }
     // Children are adopted in order, so a divided parent that already holds
     // a shown child gives this one its divider before its first render.
@@ -1678,6 +1681,8 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       // and its kin follow their attribute.
       if (prop === 'disabled' && wasDisabled !== disabled(record)) applyClasses(node.__stxId, record, true)
       else if (NATIVE_STATE_VARIANTS.has(prop)) applyClasses(node.__stxId, record, true)
+      if (record.type === 'Icon' && prop === 'symbol')
+        record.explicitSymbol = Boolean(value)
       if (record.type === 'Icon' && prop === 'name') {
         const icon = resolveNodeIcon(node.__stxId, record, String(value ?? ''))
         this.setAttribute(node, 'iconify', icon.iconify ?? null)
