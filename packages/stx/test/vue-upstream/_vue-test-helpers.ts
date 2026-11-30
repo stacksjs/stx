@@ -5,7 +5,6 @@
  * `toHaveBeenWarnedLast`, `toHaveBeenWarnedTimes`) and `vi.fn()` on top of
  * `bun:test` so upstream assertions can run verbatim.
  */
-
 import { afterEach, beforeEach, expect, mock, spyOn } from 'bun:test'
 
 declare module 'bun:test' {

@@ -6,8 +6,8 @@
  * executed sequentially with async microtask/rAF flushing after mutations so
  * upstream Alpine test bodies can run verbatim.
  */
-import { expect, it } from 'bun:test'
 import path from 'node:path'
+import { expect, it } from 'bun:test'
 import { Window } from 'very-happy-dom'
 import { processDirectives } from '../../src/process'
 import { generateSignalsRuntimeDev } from '../../src/signals'
