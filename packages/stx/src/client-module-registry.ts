@@ -142,12 +142,20 @@ function registryEntry(ids: string[], root: string, names: RegistryNames | undef
       imports.push(list.length > 0
         ? `import { ${bindings.join(', ')} } from ${JSON.stringify(specifier)};`
         : `import ${JSON.stringify(specifier)};`)
-      const getters = list.map((name, at) => `get ${JSON.stringify(name)}() { return ${local}_${at}; }`).join(', ')
-      registrations.push(`if (!globalThis.__stxModules[${key}]) globalThis.__stxModules[${key}] = { ${getters} };`)
+      // Multiple routes in a shared native bundle may each register a narrowed
+      // subset of exports for the same module id. Merge any missing getters onto
+      // the existing entry rather than skipping registration whenever the key
+      // already exists, so a later route's additional named imports are never
+      // left undefined while existing bindings keep their original identity.
+      const target = `__stxTarget${index}`
+      const defines = list
+        .map((name, at) => `if (!(${JSON.stringify(name)} in ${target})) Object.defineProperty(${target}, ${JSON.stringify(name)}, { enumerable: true, get: function() { return ${local}_${at}; } });`)
+        .join(' ')
+      registrations.push(`var ${target} = globalThis.__stxModules[${key}] || (globalThis.__stxModules[${key}] = {});${defines ? ` ${defines}` : ''}`)
       return
     }
     imports.push(`import * as ${local} from ${JSON.stringify(specifier)};`)
-    registrations.push(`if (!globalThis.__stxModules[${key}]) globalThis.__stxModules[${key}] = ${local};`)
+    registrations.push(`if (!globalThis.__stxModules[${key}]) { globalThis.__stxModules[${key}] = ${local}; } else if (globalThis.__stxModules[${key}] !== ${local}) { for (var __stxK${index} in ${local}) { if (!(__stxK${index} in globalThis.__stxModules[${key}])) Object.defineProperty(globalThis.__stxModules[${key}], __stxK${index}, { enumerable: true, get: (function(k) { return function() { return ${local}[k]; }; })(__stxK${index}) }); } }`)
   })
   return [
     ...imports,

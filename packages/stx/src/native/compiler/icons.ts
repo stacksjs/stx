@@ -264,6 +264,7 @@ export const LUCIDE_TO_SF: Record<string, string> = {
   'triangle-alert': 'exclamationmark.triangle',
   'trophy': 'trophy',
   'unlink': 'personalhotspot.slash',
+  'unplug': 'bolt.slash',
   'upload': 'arrow.up.circle',
   'user': 'person',
   'user-check': 'person.crop.circle.badge.checkmark',
