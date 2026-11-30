@@ -156,6 +156,17 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # Two release runs can publish at once, and each publish moves `latest`
+      # to its own version, so an older run finishing last pulled it back: 0.2.971's
+      # bun-plugin-stx landed after 0.2.972's, and an app resolving the common
+      # range installed two stx engines (stacksjs/stx#2295). Every run points
+      # each package's `latest` at the newest stable version of the release line
+      # (never backwards), then checks the family agrees.
+      - name: Point npm latest at the newest release across the family
+        run: bun scripts/npm-latest.ts
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
       # Built and attached to the release rather than uploaded to the store:
       # submission needs a maintainer's Chrome Web Store account, and a token
       # for it is not in this repo. This gets the artifact to a place where the
