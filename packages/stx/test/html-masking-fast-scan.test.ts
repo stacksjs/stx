@@ -22,6 +22,24 @@ describe('element-position mask scan', () => {
     expect(scanAtElementPosition(html, matchHtmlComment).map(item => item.token)).toEqual(['<!-- note -->'])
   })
 
+  it('reads the complete opening tag before looking for the raw text close', () => {
+    const script = '<SCRIPT data-example="a > </script> marker">let value = "<mark>"</SCRIPT>'
+    const style = '<STYLE data-example="a > </style> marker">.example { content: "<mark>" }</STYLE>'
+    const html = script + style + '<mark>'
+
+    expect(scanAtElementPosition(html, matchScriptElement).map(item => item.token)).toEqual([script])
+    expect(scanAtElementPosition(html, matchStyleElement).map(item => item.token)).toEqual([style])
+    expect(markTokens(html)).toEqual(['<mark>'])
+  })
+
+  it('does not confuse custom tag names with script or style openings', () => {
+    const html = '<script-note><mark></script-note><style-guide><mark></style-guide><script>actual</script><style>actual</style>'
+
+    expect(scanAtElementPosition(html, matchScriptElement).map(item => item.token)).toEqual(['<script>actual</script>'])
+    expect(scanAtElementPosition(html, matchStyleElement).map(item => item.token)).toEqual(['<style>actual</style>'])
+    expect(markTokens(html)).toEqual(['<mark>', '<mark>'])
+  })
+
   it('finds only real element positions across long text', () => {
     const html = `<div title="<mark>">${'plain text '.repeat(1000)}<mark></div>`
 

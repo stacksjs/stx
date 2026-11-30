@@ -137,34 +137,37 @@ export function scanHtmlTags(html: string, names?: ReadonlySet<string>): HtmlTag
   return tags
 }
 
-// Sticky (`y`) open matchers anchor at `lastIndex` without slicing; global (`g`)
-// close matchers scan forward from `lastIndex`. This keeps maskAtElementPosition
-// O(n) overall instead of O(n²) (no per-`<` substring copy).
-const SCRIPT_OPEN = /<script\b[^>]*>/iy
+// The sticky matchers recognize just the tag name. Attribute values can
+// contain a closing angle bracket or even closing-tag text.
+const SCRIPT_OPEN = /<script(?=[\t\n\f\r />])/iy
 const SCRIPT_CLOSE = /<\/script\s*>/ig
-const STYLE_OPEN = /<style\b[^>]*>/iy
+const STYLE_OPEN = /<style(?=[\t\n\f\r />])/iy
 const STYLE_CLOSE = /<\/style\s*>/ig
 
-function matchElement(html: string, i: number, open: RegExp, close: RegExp): number {
+function rawTextBodyStart(html: string, i: number, open: RegExp): number {
   open.lastIndex = i
-  const om = open.exec(html)
-  if (!om || om.index !== i)
-    return -1
-  close.lastIndex = open.lastIndex
-  const cm = close.exec(html)
-  if (!cm)
-    return -1
-  return cm.index + cm[0].length
+  if (!open.test(html)) return -1
+  const end = htmlTagEnd(html, open.lastIndex)
+  return end === -1 ? -1 : end + 1
+}
+
+function matchElement(html: string, i: number, second: number, open: RegExp, close: RegExp): number {
+  // Reject ordinary markup before passing the document to the regexp engine.
+  if ((html.charCodeAt(i + 1) | 0x20) !== 0x73 || (html.charCodeAt(i + 2) | 0x20) !== second) return -1
+  const bodyStart = rawTextBodyStart(html, i, open)
+  if (bodyStart === -1) return -1
+  close.lastIndex = bodyStart
+  return close.test(html) ? close.lastIndex : -1
 }
 
 /** Matches a real `<script…>…</script>` element (through the first `</script>`). */
 export function matchScriptElement(html: string, i: number): number {
-  return matchElement(html, i, SCRIPT_OPEN, SCRIPT_CLOSE)
+  return matchElement(html, i, 0x63, SCRIPT_OPEN, SCRIPT_CLOSE)
 }
 
 /** Matches a real `<style…>…</style>` element (through the first `</style>`). */
 export function matchStyleElement(html: string, i: number): number {
-  return matchElement(html, i, STYLE_OPEN, STYLE_CLOSE)
+  return matchElement(html, i, 0x74, STYLE_OPEN, STYLE_CLOSE)
 }
 
 /** Matches an HTML comment `<!-- … -->` (through the first `-->`). */
@@ -198,11 +201,10 @@ function matchOpaqueRegion(html: string, i: number): number {
   if (second !== 0x63 && second !== 0x74) return -1
   const open = second === 0x63 ? SCRIPT_OPEN : STYLE_OPEN
   const close = second === 0x63 ? SCRIPT_CLOSE : STYLE_CLOSE
-  open.lastIndex = i
-  if (!open.test(html)) return -1
-  close.lastIndex = open.lastIndex
-  const found = close.exec(html)
-  return found ? close.lastIndex : html.length
+  const bodyStart = rawTextBodyStart(html, i, open)
+  if (bodyStart === -1) return -1
+  close.lastIndex = bodyStart
+  return close.test(html) ? close.lastIndex : html.length
 }
 
 /**
