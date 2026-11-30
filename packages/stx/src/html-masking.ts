@@ -410,12 +410,27 @@ function createMaskMemo(maxBytes: number): MaskMemo {
 
 const maskCache = createMaskMemo(SHARED_BUDGET_BYTES)
 const stashCache = createMaskMemo(SHARED_BUDGET_BYTES)
-const renderMemos = new AsyncLocalStorage<{ mask: MaskMemo, stash: MaskMemo, active: boolean }>()
+interface ScriptElement {
+  start: number
+  end: number
+  bodyStart: number
+  bodyEnd: number
+  attrs: string
+}
+
+interface HtmlRenderMemos {
+  mask: MaskMemo
+  stash: MaskMemo
+  lastScriptScan?: { html: string, elements: ScriptElement[] }
+  active: boolean
+}
+
+const renderMemos = new AsyncLocalStorage<HtmlRenderMemos>()
 
 /** Let nested and concurrent render passes reuse masks within one request. */
 export async function withHtmlMaskMemos<T>(render: () => Promise<T>): Promise<T> {
   if (renderMemos.getStore()?.active) return render()
-  const memo = { mask: createMaskMemo(RENDER_BUDGET_BYTES), stash: createMaskMemo(RENDER_BUDGET_BYTES), active: true }
+  const memo: HtmlRenderMemos = { mask: createMaskMemo(RENDER_BUDGET_BYTES), stash: createMaskMemo(RENDER_BUDGET_BYTES), active: true }
   return renderMemos.run(memo, async () => {
     try { return await render() }
     finally {
@@ -423,6 +438,7 @@ export async function withHtmlMaskMemos<T>(render: () => Promise<T>): Promise<T>
       memo.active = false
       memo.mask.clear()
       memo.stash.clear()
+      memo.lastScriptScan = undefined
     }
   })
 }
@@ -605,13 +621,26 @@ export function restoreStashedScripts(html: string, scripts: string[]): string {
 const SCRIPT_TAGS = new Set(['script'])
 
 /** Shared script boundaries for the compiler, author checker and composable discovery. */
-export function scanHtmlScriptElements(html: string): Array<{ start: number, end: number, bodyStart: number, bodyEnd: number, attrs: string }> {
+export function scanHtmlScriptElements(html: string): ScriptElement[] {
+  // Consecutive compiler passes often inspect identical markup. Remember one
+  // reasonably sized document for this render to avoid hashing every version
+  // or retaining request data between renders.
+  const memo = html.length >= MIN_MEMO_CHARS && html.length <= RENDER_BUDGET_BYTES / 2
+    ? renderMemos.getStore()
+    : undefined
+  if (memo?.active && memo.lastScriptScan?.html === html)
+    return memo.lastScriptScan.elements.map(element => ({ ...element }))
+
   if (!mayContainToken(html, matchScriptElement)) return []
-  const tags = scanHtmlTags(html, SCRIPT_TAGS), result: Array<{ start: number, end: number, bodyStart: number, bodyEnd: number, attrs: string }> = []
+  const tags = scanHtmlTags(html, SCRIPT_TAGS)
+  const result: ScriptElement[] = []
   for (let index = 0; index < tags.length; index++) {
     const tag = tags[index]!, close = tags[index + 1]
     if (tag.name.toLowerCase() !== 'script' || tag.closing || close?.name.toLowerCase() !== 'script' || !close.closing) continue
     result.push({ start: tag.start, end: close.end, bodyStart: tag.end, bodyEnd: close.start, attrs: tag.attributes })
   }
+  // Callers may sort the result or edit a record. Store independent records.
+  if (memo?.active && result.length <= 64)
+    memo.lastScriptScan = { html, elements: result.map(element => ({ ...element })) }
   return result
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement, mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, scanHtmlScriptElements } from '../src/html-masking'
+import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement, mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, scanHtmlScriptElements, withHtmlMaskMemos } from '../src/html-masking'
 
 function markTokens(html: string): string[] {
   return scanAtElementPosition(html, (source, i) =>
@@ -64,6 +64,21 @@ describe('element-position mask scan', () => {
 })
 
 describe('selective HTML tag scans', () => {
+  it('preserves script boundaries across cached scans and markup changes', async () => withHtmlMaskMemos(async () => {
+    const filler = '<p>Rendered body</p>'.repeat(100)
+    const html = filler + '<script data-label="a > b">keep()</script><script>last()</script>'
+    const first = scanHtmlScriptElements(html)
+    first[0]!.attrs = 'changed by the caller'
+    first.reverse()
+
+    const second = scanHtmlScriptElements(html)
+    expect(second.map(script => html.slice(script.bodyStart, script.bodyEnd))).toEqual(['keep()', 'last()'])
+    expect(second[0]!.attrs).toBe(' data-label="a > b"')
+
+    const edited = '<main>' + html + '</main>'
+    expect(scanHtmlScriptElements(edited)[0]!.start).toBe(second[0]!.start + '<main>'.length)
+  }))
+
   it('retains script boundaries while skipping raw text and quoted lookalikes', () => {
     const html = '<title><script>Title text</script></title>'
       + '<textarea><script>Editor text</script></textarea>'
