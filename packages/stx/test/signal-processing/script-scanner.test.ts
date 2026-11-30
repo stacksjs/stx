@@ -27,6 +27,19 @@ describe('scanScriptTags', () => {
     expect(scripts[0].body).toBe('real()')
   })
 
+  it('preserves quoted tag delimiters and ignores scripts printed inside a text field', () => {
+    const fake = '<textarea><script>example()</script></textarea>'
+    const real = '<script data-description="left > right" client>run()</script >'
+    const scripts = scanScriptTags(fake + real)
+
+    expect(scripts).toHaveLength(1)
+    expect(scripts[0].attrs.trim()).toBe('data-description="left > right" client')
+    expect(scripts[0].body).toBe('run()')
+    expect(scripts[0].fullMatch).toBe(real)
+    expect(scripts[0].start).toBe(fake.length)
+    expect(scripts[0].end).toBe(fake.length + real.length)
+  })
+
   it('does not scan beyond an unclosed opaque region', () => {
     expect(scanScriptTags('<!-- open <script>comment()</script>')).toEqual([])
     expect(scanScriptTags('<style>.x { content: "<script>style()</script>" }')).toEqual([])

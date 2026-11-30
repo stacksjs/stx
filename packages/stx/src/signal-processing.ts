@@ -17,7 +17,7 @@ import { escapeScriptBody } from './script-emit'
 import { transformStoreImports } from './store-imports'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
 import { injectSignalsRuntime } from './runtime-injection'
-import { evictOldest, matchScriptElement, scanAtElementPosition, scanHtmlTags } from './html-masking'
+import { evictOldest, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
 import { stripCommentsAndLiterals } from './strip-literals'
@@ -77,6 +77,7 @@ export interface ScannedScriptTag {
   readonly fullMatch: string
   readonly attrs: string
   readonly body: string
+  readonly bodyStart: number
   readonly start: number
   readonly end: number
 }
@@ -112,27 +113,19 @@ export function clearScriptScanCache(): void {
 }
 
 function scanScriptTagsUncached(html: string): ScannedScriptTag[] {
-  const out: ScannedScriptTag[] = []
-  for (const item of scanAtElementPosition(html, matchScriptElement)) {
-    const opening = item.token.match(/^<script\b([^>]*)>/i)
-    const closing = item.token.match(/<\/script\s*>$/i)
-    if (!opening || !closing)
-      continue
-
-    const bodyStart = opening[0].length
-    const bodyEnd = item.token.length - closing[0].length
-    // Frozen because a cache hit hands the SAME record to every later caller.
-    // A mutation would otherwise travel silently into an unrelated scan; this
-    // makes it throw at the write instead.
-    out.push(Object.freeze({
-      fullMatch: item.token,
-      attrs: opening[1],
-      body: item.token.slice(bodyStart, bodyEnd),
-      start: item.start,
-      end: item.end,
-    }))
-  }
-  return out
+  return scanHtmlScriptElements(html).map(({ start, end, bodyStart, bodyEnd, attrs }) => {
+    // Attribute-only sweeps and filters do not need to materialize script text.
+    let fullMatch: string | undefined
+    let body: string | undefined
+    return Object.freeze({
+      get fullMatch() { return fullMatch ??= html.slice(start, end) },
+      attrs,
+      get body() { return body ??= html.slice(bodyStart, bodyEnd) },
+      bodyStart,
+      start,
+      end,
+    })
+  })
 }
 
 export function scanScriptTags(

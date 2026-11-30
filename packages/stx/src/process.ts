@@ -1970,7 +1970,7 @@ async function extractServerScriptVariables(output: string, context: Record<stri
     if (!scriptAttributes(attrs).has('server'))
       continue
 
-    const bodyStart = script.start + script.fullMatch.indexOf('>') + 1
+    const { bodyStart } = script
     const closeStart = findScriptBodyEnd(output, bodyStart)
     if (closeStart === -1)
       continue
@@ -2590,7 +2590,7 @@ else {
       if (!scriptAttributes(script.attrs).has('server'))
         continue
 
-      const bodyStart = script.start + script.fullMatch.indexOf('>') + 1
+      const { bodyStart } = script
       const closeStart = findScriptBodyEnd(output, bodyStart)
       if (closeStart === -1)
         continue
