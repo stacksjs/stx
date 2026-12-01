@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.988...v0.2.989)
+
+## ✨ Features
+
+- **native**: add pulse prop, native SF symbol support, SocialSignInButton, and richer nativeUi tokens ([df9c2fc](https://github.com/stacksjs/stx/commit/df9c2fc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **native**: clear class-derived props, sync Slider/DatePicker values, fix Drawer fit sheet and utility parsing ([459cba1](https://github.com/stacksjs/stx/commit/459cba1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.989 ([ec0434c](https://github.com/stacksjs/stx/commit/ec0434c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.987...v0.2.988)
 
 ## ⚡ Performance Improvements
