@@ -88,10 +88,6 @@ interface NodeRecord {
   reportedIcon?: string
   /** True when `<icon symbol="...">` authored an explicit SF Symbol that wins over an `i-*` class. */
   explicitSymbol?: boolean
-  /** True once a reactive binding writes `value` on Switch/SegmentedControl so rejected toggles can restore it. */
-  controlledValue?: boolean
-  /** Incremented on each `setAttribute(..., 'value', ...)` write to detect whether an event handler updated the bound value. */
-  valueVersion?: number
   focused?: boolean
   focusWithin?: boolean
   focusListenersInstalled?: boolean
@@ -1662,10 +1658,6 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       // Most props carry no meaning to the host beyond their value: nothing
       // to project, no state class, no control behaviour. Written directly.
       if (plainProp(prop, record.type)) {
-        if ((record.type === 'Switch' || record.type === 'SegmentedControl') && prop === 'value') {
-          record.controlledValue = true
-          record.valueVersion = (record.valueVersion ?? 0) + 1
-        }
         const unchanged = record.materialized && PASSIVE_TYPES.has(record.type) && sameProp(record.props[prop], value)
         record.props[prop] = value
         if (unchanged) return
@@ -1885,7 +1877,6 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
           }
         }
         if (disabled(record)) return
-        let pendingValueSync: { value: unknown, prevValue: unknown, versionBefore: number } | undefined
         if (nativeEvent === 'onChangeText' || nativeEvent === 'onValueChange') {
           const data = payload && typeof payload === 'object' ? payload as Record<string, any> : {}
           const value = data.text ?? data.value ?? data.nativeEvent?.text ?? data.nativeEvent?.value
@@ -1895,18 +1886,12 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
           const eventCount = data.eventCount ?? data.nativeEvent?.eventCount
           const acknowledgesEdit = record.type === 'TextInput' && Number.isSafeInteger(eventCount) && eventCount >= 0
           if (acknowledgesEdit) record.props.mostRecentEventCount = eventCount
-          if (value !== undefined && (acknowledgesEdit || !Object.is(record.props.value, value)) && (record.type === 'TextInput' || record.type === 'Picker')) {
+          if (value !== undefined && (acknowledgesEdit || !Object.is(record.props.value, value)) && (record.type === 'TextInput' || record.type === 'Picker' || record.type === 'SegmentedControl' || record.type === 'Switch')) {
             record.props.value = value
             // The platform already displays the edit, but its retained tree
             // must receive it too. Otherwise the next unrelated mutation
             // reconciles against the old value and erases the user's input.
             if (record.materialized) emit({ op: 'updateNode', id: node.__stxId, patch: { props: acknowledgesEdit ? { value, mostRecentEventCount: eventCount } : { value } } })
-          }
-          else if (value !== undefined && (record.type === 'Switch' || record.type === 'SegmentedControl')) {
-            // Reconcile Switch/SegmentedControl after handlers run so a controlled
-            // binding that declines the toggle restores its authoritative value
-            // instead of echoing the unconfirmed native flip back as truth.
-            pendingValueSync = { value, prevValue: record.props.value, versionBefore: record.valueVersion ?? 0 }
           }
         }
         const delivered = eventAt(payload, node, event)
@@ -1942,18 +1927,6 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
           }
         }
         if (physical) Object.defineProperty(physical, 'currentTarget', { configurable: true, value: node })
-        if (pendingValueSync && (record.valueVersion ?? 0) === pendingValueSync.versionBefore) {
-          if (record.controlledValue) {
-            // Handler kept the controlled value unchanged: snap the native host back.
-            if (record.materialized && !Object.is(pendingValueSync.prevValue, pendingValueSync.value))
-              emit({ op: 'updateNode', id: node.__stxId, patch: { props: { value: pendingValueSync.prevValue } } })
-          }
-          else if (!Object.is(record.props.value, pendingValueSync.value)) {
-            record.props.value = pendingValueSync.value
-            if (record.materialized)
-              emit({ op: 'updateNode', id: node.__stxId, patch: { props: { value: pendingValueSync.value } } })
-          }
-        }
         // A native picker/checkbox reports a value change once. Browsers
         // also send input, which shared forms use for change validation.
         if (nativeEvent === 'onValueChange' && (record.type === 'Picker' || record.type === 'Checkbox'))

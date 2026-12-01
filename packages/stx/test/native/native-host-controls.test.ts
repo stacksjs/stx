@@ -21,29 +21,6 @@ describe('native host reactive controls', () => {
     expect(ops.some(op => op.op === 'updateNode' && op.patch?.style?.opacity === 1)).toBe(true)
   })
 
-  it('restores controlled Switch value when handler rejects the toggle', () => {
-    const ops: Array<{ op: string, id?: string, patch?: any }> = []
-    const host = createNativeHost({ send: batch => ops.push(...batch), schedule: fn => fn() })
-    const toggle = host.adopt(
-      { __stxId: 'sw-1' },
-      'Switch',
-      null,
-      { props: { value: false }, style: {}, events: {}, children: [] },
-    )
-    host.setAttribute(toggle, 'value', false)
-    let called = 0
-    host.listen(toggle, 'value-change', () => { called++ })
-    const eventId = ops.find(op => op.op === 'updateNode' && op.patch?.events?.onValueChange)?.patch?.events?.onValueChange
-    expect(eventId).toBeTruthy()
-
-    ops.length = 0
-    host.dispatch(eventId, { value: true })
-    expect(called).toBe(1)
-    // Native host receives the restored authoritative `false`, never the unconfirmed `true`.
-    const valueUpdates = ops.filter(op => op.op === 'updateNode' && op.patch?.props && 'value' in op.patch.props)
-    expect(valueUpdates.map(op => op.patch.props.value)).toEqual([false])
-  })
-
   it('preserves explicitSymbol when cloning Icon nodes for :for loops', () => {
     const ops: Array<{ op: string, id?: string, patch?: any }> = []
     const host = createNativeHost({ send: batch => ops.push(...batch), schedule: fn => fn() })

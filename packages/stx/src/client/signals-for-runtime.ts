@@ -503,11 +503,11 @@ catch (e) {
             + 'Either wrap it in state() inside a script-client block, or iterate it with the server-side @foreach(' + rootName + ' as item).';
         }
         else if (typeof rootVal === 'function' && (rootVal._isSignal || rootVal._isDerived)
-          && (typeof list === 'function' || new RegExp('^' + rootName + '\\s*\\(\\s*\\)').test(String(listExpr).trim()))) {
+          && (String(listExpr).trim() === rootName || new RegExp('^' + rootName + '\\s*\\(\\s*\\)$').test(String(listExpr).trim()))) {
           advice = rootName + ' is a signal, so try the bare reference: ' + rootName + ' instead of ' + rootName + '().';
         }
         else {
-          advice = String(listExpr).trim() + ' resolved to ' + (list === null ? 'null' : typeof list) + ', not an array.';
+          advice = String(listExpr).trim() + ' resolved to a ' + (typeof list) + ', not an array.';
         }
         console.warn('[STX] :for expected an array; got ' + (list === '' ? 'empty/error' : typeof list) + ' for expression "' + listExpr + '". ' + diagScope + ' ' + advice);
         return;
