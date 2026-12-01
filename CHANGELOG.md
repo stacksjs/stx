@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.982...v0.2.983)
+
+## 🐛 Bug Fixes
+
+- **bun-plugin**: preserve socket peer across i18n Request rewriting ([1a1f9a1](https://github.com/stacksjs/stx/commit/1a1f9a1)) _(by Chris Breuer <chris@stacksjs.com>)_ ([stacksjs/stacks#3534](https://github.com/stacksjs/stacks/issues/3534))
+- **stx**: defer and resume component scopes inside nested conditionals ([dae9a72](https://github.com/stacksjs/stx/commit/dae9a72)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2298](https://github.com/stacksjs/stx/issues/2298), [stacksjs/stacks#3525](https://github.com/stacksjs/stacks/issues/3525))
+
+## 🔧 Chores
+
+- release v0.2.983 ([f266469](https://github.com/stacksjs/stx/commit/f266469)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.981...v0.2.982)
 
 ## 🐛 Bug Fixes
