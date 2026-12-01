@@ -92,6 +92,27 @@ export const nativeUi = {
   noticeAccentText: 'text-[15px] text-accent-soft-ink',
   noticeDanger: 'p-3 rounded-panel bg-danger-soft',
   noticeDangerText: 'text-[15px] text-danger-soft-ink',
+  /** A prominent section heading above a horizontal rail or card feed. */
+  sectionHeaderLarge: 'mx-4 mt-6 mb-2.5 text-[20px] font-bold text-fg',
+  /** Compact semantic status pills. */
+  badge: 'px-2.5 py-1 rounded-pill bg-surface-sunken text-[12px] font-semibold text-fg-soft',
+  badgeAccent: 'px-2.5 py-1 rounded-pill bg-accent-soft text-[12px] font-semibold text-accent',
+  badgeSuccess: 'px-2.5 py-1 rounded-pill bg-success-soft text-[12px] font-semibold text-success',
+  badgeWarning: 'px-2.5 py-1 rounded-pill bg-warning-soft text-[12px] font-semibold text-warning',
+  /** A circular avatar or initials badge. */
+  avatar: 'items-center justify-center h-14 w-14 rounded-full bg-accent-soft',
+  avatarText: 'text-[20px] font-bold text-accent',
+  /** Native skeleton placeholder surfaces (pair with `pulse`). */
+  skeleton: 'rounded-[10px] bg-surface-sunken',
+  skeletonPill: 'rounded-pill bg-surface-sunken',
+  skeletonCard: 'mx-4 overflow-hidden rounded-panel bg-panel border border-line',
+  /** An elevated interactive listing card. */
+  listCard: 'mx-4 overflow-hidden rounded-panel bg-panel border border-line',
+  /** Platform-styled social authentication buttons. */
+  socialApple: 'flex-row items-center justify-center gap-2.5 min-h-[50px] px-4 rounded-control bg-fg',
+  socialAppleText: 'text-[16px] font-semibold text-page',
+  socialGoogle: 'flex-row items-center justify-center gap-2.5 min-h-[50px] px-4 rounded-control bg-panel border border-line',
+  socialGoogleText: 'text-[16px] font-semibold text-fg',
 } as const
 
 export type NativeUiClass = keyof typeof nativeUi

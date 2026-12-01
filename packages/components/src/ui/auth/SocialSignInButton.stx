@@ -1,0 +1,74 @@
+<script server>
+/*
+ * Platform-styled social authentication button (`apple` or `google`).
+ *
+ * Renders as a native Craft Pressable with SF Symbol / native styling when
+ * compiled with `$native`, and as an accessible anchor/button on the web.
+ */
+export const provider = $props.provider === 'apple' ? 'apple' : 'google'
+export const label = $props.label || (provider === 'apple' ? 'Continue with Apple' : 'Continue with Google')
+export const href = $props.href || ''
+export const disabled = $bool($props.disabled)
+export const testID = $props.testID || ''
+export const className = $props.className || ''
+
+export const isApple = provider === 'apple'
+export const nativeClasses = isApple
+  ? `flex-row items-center justify-center gap-2.5 min-h-[50px] px-4 rounded-control bg-fg ${disabled ? 'opacity-50' : ''} ${className}`.replace(/\s+/g, ' ').trim()
+  : `flex-row items-center justify-center gap-2.5 min-h-[50px] px-4 rounded-control bg-panel border border-line ${disabled ? 'opacity-50' : ''} ${className}`.replace(/\s+/g, ' ').trim()
+export const nativeTextClasses = isApple
+  ? 'text-[16px] font-semibold text-page'
+  : 'text-[16px] font-semibold text-fg'
+export const webClasses = isApple
+  ? `inline-flex w-full min-h-[48px] items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-semibold bg-fg text-page transition-opacity hover:opacity-90 active:scale-[0.99] ${disabled ? 'opacity-50 pointer-events-none' : ''} ${className}`.replace(/\s+/g, ' ').trim()
+  : `inline-flex w-full min-h-[48px] items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-semibold bg-panel text-fg border border-line transition-colors hover:bg-surface-hover active:scale-[0.99] ${disabled ? 'opacity-50 pointer-events-none' : ''} ${className}`.replace(/\s+/g, ' ').trim()
+</script>
+
+<script client>
+const emit = defineEmits(['press'])
+const buttonLabel = useReactiveProp('label', {{ label }})
+const isDisabled = useReactiveProp('disabled', {{ disabled }})
+
+function press() {
+  if (isDisabled()) return
+  if (typeof craft !== 'undefined' && craft && craft.haptics && craft.haptics.selection)
+    void craft.haptics.selection()
+  emit('press')
+}
+</script>
+
+@if($native)
+  <button
+    type="button"
+    data-native="Pressable"
+    :disabled="isDisabled()"
+    class="{{ nativeClasses }}"
+    @if(testID)testID="{{ testID }}"@endif
+    @click="press()"
+    data-stx-social-sign-in="{{ provider }}"
+  >
+    @if(isApple)
+      <span data-native="Icon" symbol="apple.logo" class="h-[18px] w-[18px] text-page"></span>
+    @else
+      <span data-native="Icon" symbol="globe" class="h-[18px] w-[18px] text-fg"></span>
+    @endif
+    <span :text="buttonLabel()" class="{{ nativeTextClasses }}">{{ label }}</span>
+  </button>
+@elseif(href && !disabled)
+  <a href="{{ href }}" class="{{ webClasses }}" @if(testID)data-testid="{{ testID }}"@endif data-stx-social-sign-in="{{ provider }}">
+    <i class="{{ isApple ? 'i-hugeicons-apple' : 'i-hugeicons-google' }} h-5 w-5" aria-hidden="true"></i>
+    <span :text="buttonLabel()">{{ label }}</span>
+  </a>
+@else
+  <button
+    type="button"
+    :disabled="isDisabled()"
+    class="{{ webClasses }}"
+    @if(testID)data-testid="{{ testID }}"@endif
+    @click="press()"
+    data-stx-social-sign-in="{{ provider }}"
+  >
+    <i class="{{ isApple ? 'i-hugeicons-apple' : 'i-hugeicons-google' }} h-5 w-5" aria-hidden="true"></i>
+    <span :text="buttonLabel()">{{ label }}</span>
+  </button>
+@endif

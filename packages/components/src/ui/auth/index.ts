@@ -1,6 +1,7 @@
 export { default as BiometricSignIn } from './BiometricSignIn.stx'
 export { default as Login } from './Login.stx'
 export { default as Signup } from './Signup.stx'
+export { default as SocialSignInButton } from './SocialSignInButton.stx'
 export { default as TwoFactorChallenge } from './TwoFactorChallenge.stx'
 
 export * from './biometric'

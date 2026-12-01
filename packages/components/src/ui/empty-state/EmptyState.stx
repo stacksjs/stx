@@ -17,6 +17,7 @@ export const description = $props.description || ''
  * out of that decision.
  */
 export const icon = $props.icon || ''
+export const symbol = $props.symbol || ''
 export const as = $props.as || 'div'
 /** `panel` draws the bordered card; `bare` is for something already in one. */
 export const variant = $props.variant === 'bare' ? 'bare' : 'panel'
@@ -32,6 +33,7 @@ export const titleClasses = 'text-base font-semibold text-fg'
 export const descriptionClasses = 'max-w-sm text-sm text-fg-muted'
 export const actionClasses = 'mt-2 flex flex-wrap items-center gap-2'
 export const hasIcon = icon !== ''
+export const hasSymbol = symbol !== ''
 </script>
 
 <script client>
@@ -51,7 +53,9 @@ const explanation = useReactiveProp('description', {{ description }})
        cannot tell an empty slot from an absent one at render time, so the
        circle would render either way - the prop is the honest shape, and a
        caller wanting a whole <Icon /> composes it with variant="bare". --}}
-  @if(hasIcon)
+  @if(hasSymbol && $native)
+    <div class="{{ iconWrapClasses }}"><span data-native="Icon" symbol="{{ symbol }}" class="h-6 w-6 text-fg-soft"></span></div>
+  @elseif(hasIcon)
     <div class="{{ iconWrapClasses }}">{!! icon !!}</div>
   @endif
 

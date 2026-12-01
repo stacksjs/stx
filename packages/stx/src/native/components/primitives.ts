@@ -41,6 +41,8 @@ export interface BaseProps {
    * the old place to the new.
    */
   transitionID?: string
+  /** Animate a Reduce Motion aware skeleton pulse on iOS and Android. */
+  pulse?: boolean
 }
 
 export interface AccessibilityState {

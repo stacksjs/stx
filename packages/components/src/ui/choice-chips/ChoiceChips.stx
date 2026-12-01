@@ -38,10 +38,16 @@ function normalise(choice) {
   if (choice !== null && typeof choice === 'object') {
     const value = choice.value == null ? '' : String(choice.value)
     const count = Number(choice.count)
-    return { value, label: choice.label == null ? value : String(choice.label), count: Number.isFinite(count) && count > 0 ? count : 0, disabled: choice.disabled === true }
+    return {
+      value,
+      label: choice.label == null ? value : String(choice.label),
+      symbol: choice.symbol == null ? '' : String(choice.symbol),
+      count: Number.isFinite(count) && count > 0 ? count : 0,
+      disabled: choice.disabled === true,
+    }
   }
   const value = choice == null ? '' : String(choice)
-  return { value, label: value, count: 0, disabled: false }
+  return { value, label: value, symbol: '', count: 0, disabled: false }
 }
 
 function chips() {
@@ -55,6 +61,8 @@ function isOn(chip) {
 
 function choose(chip) {
   if (chip.disabled || isOn(chip)) return
+  if (typeof craft !== 'undefined' && craft && craft.haptics && craft.haptics.selection)
+    void craft.haptics.selection()
   selected.set(chip.value)
   emit('change', chip.value)
 }

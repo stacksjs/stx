@@ -21,6 +21,7 @@ export const title = $props.title || ''
 export const subtitle = $props.subtitle || ''
 export const value = $props.value || ''
 export const icon = $props.icon || ''
+export const symbol = $props.symbol || ''
 export const tint = ['accent', 'success', 'danger', 'warning', 'info', 'secondary'].includes($props.tint) ? $props.tint : 'accent'
 export const chevron = $bool($props.chevron)
 export const pressable = $bool($props.pressable) || chevron
@@ -47,7 +48,8 @@ const tintFills = $native
       info: 'bg-info-solid',
       secondary: 'bg-secondary-solid',
     }
-export const hasIcon = icon !== ''
+export const hasIcon = icon !== '' || symbol !== ''
+export const hasSymbol = symbol !== ''
 export const tag = pressable ? 'button' : 'div'
 export const tileClasses = `flex shrink-0 items-center justify-center h-[29px] w-[29px] rounded-[7px] text-white ${tintFills[tint]}`
 /*
@@ -87,7 +89,9 @@ function select() {
 <div class="flex flex-col" data-stx-grouped-list-row>
   <div :show="ruled()" class="{{ ruleClasses }}" aria-hidden="true"></div>
   <{{ tag }} @if(pressable)type="button" @click="select()"@endif @if(pressable && $native)data-native="TouchableHighlight" underlayColor="#7676803d"@endif class="{{ rowClasses }}" @if(testID)testID="{{ testID }}"@endif>
-    @if(hasIcon)
+    @if(hasSymbol && $native)
+      <span class="{{ tileClasses }}" aria-hidden="true"><span data-native="Icon" symbol="{{ symbol }}" class="h-[17px] w-[17px] text-white"></span></span>
+    @elseif(hasIcon)
       <span class="{{ tileClasses }}" aria-hidden="true">{!! icon !!}</span>
     @endif
     <span class="flex flex-1 min-w-0 flex-col">

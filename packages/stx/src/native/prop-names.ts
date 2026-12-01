@@ -38,8 +38,8 @@ const NATIVE_PROP_NAMES = [
   'selectTextOnFocus',
   // A button drawn as its glyph alone, its words kept as its name.
   'iconOnly',
-  // Native UIContextMenuInteraction / PopupMenu items and milestone celebrations.
-  'contextMenu', 'celebration',
+  // Native UIContextMenuInteraction / PopupMenu items, milestone celebrations, and skeleton pulse.
+  'contextMenu', 'celebration', 'pulse',
 ]
 
 /**
@@ -53,7 +53,7 @@ export const NATIVE_BOOLEAN_PROPS = new Set([
   'refreshing', 'scrollEnabled', 'secureTextEntry', 'selectable', 'selectTextOnFocus', 'showsHorizontalScrollIndicator',
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
-  'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen',
+  'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse',
 ])
 
 const nativePropNames = new Map(
