@@ -446,20 +446,26 @@ export class STXBridge {
    * Initialize the bridge with the native interface
    */
   initialize(nativeBridge: NativeBridgeInterface): void {
+    this.prepareTransport(nativeBridge)()
+  }
+
+  /** Allow outbound calls during setup, then receive queued messages once handlers are ready. */
+  prepareTransport(nativeBridge: NativeBridgeInterface): () => void {
     this.nativeBridge = nativeBridge
     const timeout = Number(nativeBridge.capabilityTimeoutMs)
     if (Number.isFinite(timeout) && timeout > 0) this.defaultTimeout = timeout
 
-    // Set up native → JS message handler
-    nativeBridge.onMessage((rawMessage: string) => {
-      try {
-        const message = JSON.parse(rawMessage) as BridgeMessage
-        this.handleIncomingMessage(message)
-      }
-catch (error) {
-        console.error('[STXBridge] Failed to parse message:', error)
-      }
-    })
+    return () => {
+      nativeBridge.onMessage((rawMessage: string) => {
+        try {
+          const message = JSON.parse(rawMessage) as BridgeMessage
+          this.handleIncomingMessage(message)
+        }
+        catch (error) {
+          console.error('[STXBridge] Failed to parse message:', error)
+        }
+      })
+    }
   }
 
   /**

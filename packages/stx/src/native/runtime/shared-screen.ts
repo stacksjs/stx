@@ -38,7 +38,7 @@ export function prepareSharedNativeScreen(
   let generation = 0
   let rendered = false
   const protocol = new STXBridge()
-  protocol.initialize(bridge)
+  const receiveFromHost = protocol.prepareTransport(bridge)
   // Display P3 where the host draws it: the screen holds sRGB, which every
   // host draws, and swaps in the P3 values its leaf recorded on the way out.
   const wide = bridge.capabilities?.includes('displayP3Colors') ? wideColorMap(document.root._classLeaf) : undefined
@@ -137,6 +137,8 @@ export function prepareSharedNativeScreen(
       host.dispatch(handlerId, message.payload?.nativeEvent)
   })
 
+  receiveFromHost()
+
   return {
     host,
     scopeRoot(scopeId) {
@@ -194,8 +196,9 @@ export const NATIVE_APP_ROUTE = '__app'
 
 export function prepareNativeApp(bridge: NativeBridgeInterface, options: CraftBridgeOptions = {}): SharedNativeApp {
   const protocol = new STXBridge()
-  protocol.initialize(bridge)
+  const receiveFromHost = protocol.prepareTransport(bridge)
   const craft = installCraftBridge(protocol, bridge, globalThis as Record<string, any>, { ...options, routeName: options.routeName || NATIVE_APP_ROUTE })
+  receiveFromHost()
   // Once per launch: a new run, so sessionStorage starts empty as a new
   // visit's does (web-storage.ts).
   startNativeSessionRun(craft)
