@@ -174,7 +174,7 @@ export async function isIndexStale(
       const fullPath = path.join(ctx.root, entry.path)
       const stat = await fs.promises.stat(fullPath)
 
-      if (stat.mtimeMs > entry.mtime) {
+      if (Math.floor(stat.mtimeMs) > entry.mtime) {
         return true
       }
     }

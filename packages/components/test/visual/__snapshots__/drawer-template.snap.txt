@@ -200,9 +200,9 @@ defineExpose({
      bottom edge whichever edge it is given, under a title bar with the close
      button where iOS puts it. --}}
 <div x-ref="rootRef" data-native="Modal" animationType="slide" presentationStyle="pageSheet" :sheetDetents="{{ JSON.stringify(nativeDetents) }}" @if(nativeSelectedDetent)selectedDetent="{{ nativeSelectedDetent }}"@endif data-stx-drawer="{{ drawerInstanceId }}" :show="isOpen()">
-  <div class="absolute inset-0 bg-[#000000]/40" aria-hidden="true" @click="onBackdropClick()">
+  <div :show="!systemSheet" class="absolute inset-0 bg-[#000000]/40" aria-hidden="true" @click="onBackdropClick()">
   </div>
-  <div class="absolute inset-0 justify-end pt-12">
+  <div :class="systemSheet ? 'w-full' : 'absolute inset-0 justify-end pt-12'">
     <div
       class="w-full max-h-full rounded-t-[10px] bg-[#f2f2f7] dark:bg-[#1c1c1e] {{ className }}"
       data-stx-drawer-panel="{{ drawerInstanceId }}"
@@ -318,10 +318,14 @@ defineExpose({
 </style>
 
 === Extracted Classes ===
+'absolute
 'bg-panel'
+'w-full'
 -inset-2.5
 -ml-8
 -mr-8
+:
+?
 absolute
 backdropClass
 bg-[#000000]/40
@@ -397,6 +401,7 @@ pointer-events-none
 pr-10
 pr-2
 pt-12
+pt-12'
 pt-4
 px-2
 px-4
@@ -420,6 +425,7 @@ sm:pr-16
 sm:pr-4
 sm:px-6
 sr-only
+systemSheet
 text-[#000000]
 text-[#8a8a8e]
 text-[17px]

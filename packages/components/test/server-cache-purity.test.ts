@@ -39,7 +39,7 @@ const JS_GLOBALS = new Set([
 ])
 const STX_PROVIDED = new Set<string>([
   ...STX_ENGINE_BINDING_NAMES,
-  '$props', '$slots', '$slot', '$attrs', '$el', '$uid', 'props', 'slot',
+  '$props', '$slots', '$slot', '$attrs', '$el', '$uid', '$native', 'props', 'slot',
 ])
 const KEYWORDS = new Set([
   'const', 'let', 'var', 'function', 'class', 'return', 'if', 'else', 'for', 'of', 'in', 'while', 'do',
