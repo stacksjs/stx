@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.990...v0.2.991)
+
+## 🐛 Bug Fixes
+
+- **native**: emit reparentChild, preserve snapshot keys, fix structuralEqual and Notification className ([96ceb6f](https://github.com/stacksjs/stx/commit/96ceb6f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.991 ([8078d88](https://github.com/stacksjs/stx/commit/8078d88)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.989...v0.2.990)
 
 ## 🐛 Bug Fixes
