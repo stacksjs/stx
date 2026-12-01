@@ -22,7 +22,7 @@
     "@capacitor/ios": "^8.5.2",
     "@capacitor/keyboard": "^8.0.5",
     "@capacitor/splash-screen": "^8.0.2",
-    "@capacitor/status-bar": "^8.0.3"
+    "@capacitor/status-bar": "^9.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.2"
