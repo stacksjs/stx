@@ -4624,6 +4624,37 @@ function __stxOverlay(errs){
           // resolved locale so the post-render translation pass below uses
           // the right table. /api/** and other non-page routes pass through
           // because the prefix wouldn't match them.
+          //
+          // Capture the socket peer before rebuilding `req` because Bun's
+          // `server.requestIP()` only recognizes the original Request instance.
+          let requestServer: ServeServer = server
+          const originalReq = req
+          let capturedPeer: ReturnType<ServeServer['requestIP']> | undefined
+          const withPreservedPeer = (rewrittenReq: Request): ServeServer => {
+            if (capturedPeer === undefined) {
+              try {
+                capturedPeer = server.requestIP(originalReq)
+              }
+              catch {
+                capturedPeer = null
+              }
+            }
+            return new Proxy(server, {
+              get(target, prop, receiver) {
+                if (prop === 'requestIP') {
+                  return (candidate: Request) => {
+                    const direct = target.requestIP(candidate)
+                    if (direct)
+                      return direct
+                    return candidate === rewrittenReq ? (capturedPeer ?? null) : null
+                  }
+                }
+                const value = Reflect.get(target, prop, receiver)
+                return typeof value === 'function' ? value.bind(target) : value
+              },
+            })
+          }
+
           let i18nLocale: string | null = null
           if (i18nConfig && !url.pathname.startsWith('/api/')) {
             const stripped = localeFromPath(url.pathname)
@@ -4636,12 +4667,14 @@ function __stxOverlay(errs){
               const headers = new Headers(req.headers)
               headers.set('x-stx-locale', stripped.locale)
               req = new Request(rewritten, { headers, method: req.method, body: req.body, redirect: req.redirect, duplex: 'half' } as RequestInit)
+              requestServer = withPreservedPeer(req)
               path = stripped.path
             }
             else if (i18nLocale) {
               const headers = new Headers(req.headers)
               headers.set('x-stx-locale', i18nLocale)
               req = new Request(req, { headers })
+              requestServer = withPreservedPeer(req)
             }
           }
 
@@ -4658,7 +4691,7 @@ function __stxOverlay(errs){
             activeServeHost = req.headers.get('host') || ''
             activeServeCookieHeader = req.headers.get('cookie') || ''
             activeServeCookies = parseCookies(req)
-            activeServeIp = resolveClientAddress(req, server)
+            activeServeIp = resolveClientAddress(req, requestServer)
 
             // A CSRF token the page can embed, minted before the render.
             //
@@ -4702,7 +4735,7 @@ function __stxOverlay(errs){
               if (req.method === 'OPTIONS') {
                 // API proxies own their CORS policy. Their onRequest response
                 // must reach the browser before the generic STX asset policy.
-                const hookResult = await options.onRequest?.(req, server)
+                const hookResult = await options.onRequest?.(req, requestServer)
                 if (hookResult instanceof Response)
                   return hookResult
                 return new Response(null, { headers: corsHeaders })
@@ -4923,7 +4956,7 @@ function __stxOverlay(errs){
               // state (auth cookies, locale, a user object, ...) to
               // `<script server>` blocks — see the onRequest option docs.
               if (options.onRequest) {
-                const hookResult = await options.onRequest(req, server)
+                const hookResult = await options.onRequest(req, requestServer)
                 if (hookResult instanceof Response)
                   return hookResult
                 if (hookResult && typeof hookResult === 'object')

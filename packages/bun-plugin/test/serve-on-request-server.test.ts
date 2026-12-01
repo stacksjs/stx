@@ -118,4 +118,63 @@ describe('serve onRequest', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe('*')
   })
 
+  it('preserves server.requestIP(req) across i18n locale Request rewriting', async () => {
+    const i18nPort = freePort()
+    const i18nDir = createTempDir('stx-on-request-i18n-peer-')
+    let i18nProc: ReturnType<typeof Bun.spawn> | null = null
+    try {
+      await Bun.write(path.join(i18nDir, 'views', 'index.stx'), '<h1>home</h1>')
+      await Bun.write(path.join(i18nDir, 'locales', 'en.yml'), 'hello: Hello\n')
+      await Bun.write(path.join(i18nDir, 'locales', 'es.yml'), 'hello: Hola\n')
+      await Bun.write(path.join(i18nDir, 'driver.ts'), `import { serve } from ${JSON.stringify(SERVE_SRC)}
+serve({
+  patterns: ['views'],
+  port: ${i18nPort},
+  hostname: '127.0.0.1',
+  i18n: {
+    defaultLocale: 'en',
+    locales: ['en', 'es'],
+    translationsDir: 'locales',
+  },
+  async onRequest(req, server) {
+    const pathname = new URL(req.url).pathname
+    if (pathname !== '/__peer')
+      return null
+    return Response.json({
+      peer: server.requestIP(req)?.address ?? null,
+      locale: req.headers.get('x-stx-locale'),
+    })
+  },
+})
+`)
+      i18nProc = Bun.spawn(['bun', 'driver.ts'], { cwd: i18nDir, stdout: 'pipe', stderr: 'pipe' })
+      const deadline = Date.now() + 30_000
+      while (true) {
+        try {
+          await fetch(`http://127.0.0.1:${i18nPort}/__peer`)
+          break
+        }
+        catch {
+          if (Date.now() > deadline)
+            throw new Error('i18n serve() subprocess never came up')
+          await Bun.sleep(150)
+        }
+      }
+
+      const defaultRes = await fetch(`http://127.0.0.1:${i18nPort}/__peer`)
+      const defaultBody = await defaultRes.json() as { peer: string | null, locale: string | null }
+      expect(defaultBody.locale).toBe('en')
+      expect(defaultBody.peer).toMatch(/^(?:127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/)
+
+      const prefixedRes = await fetch(`http://127.0.0.1:${i18nPort}/es/__peer`)
+      const prefixedBody = await prefixedRes.json() as { peer: string | null, locale: string | null }
+      expect(prefixedBody.locale).toBe('es')
+      expect(prefixedBody.peer).toMatch(/^(?:127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/)
+    }
+    finally {
+      i18nProc?.kill()
+      await rm(i18nDir, { recursive: true, force: true })
+    }
+  })
+
 })
