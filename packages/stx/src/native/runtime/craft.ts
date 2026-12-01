@@ -357,6 +357,8 @@ export interface NativeStorage {
 export interface NativeSecureStorage {
   get: (key: string) => Promise<string | null>
   set: (key: string, value: string) => Promise<unknown>
+  /** Atomically insert a secure value. Returns false if the host preserves an existing value. */
+  setIfAbsent: (key: string, value: string) => Promise<boolean>
   remove: (key: string) => Promise<unknown>
   delete: (key: string) => Promise<unknown>
   clear: () => Promise<unknown>

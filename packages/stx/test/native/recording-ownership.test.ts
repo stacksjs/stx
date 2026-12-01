@@ -2,11 +2,15 @@ import { expect, test } from 'bun:test'
 import { STXBridge } from '../../src/native/bridge/protocol'
 import { installCraftBridge } from '../../src/native/runtime/craft-bridge'
 
-function setup(owned: boolean) {
+function setup(owned: boolean, secureInsert = false) {
   const sent: any[] = []
   let receive: (raw: string) => void = () => {}
   const native = {
-    capabilities: ['storage', 'geolocation', 'heartRate', 'crypto', ...(owned ? ['storageSetIfAbsent', 'storageCompareAndSet', 'locationRecordingOwnership', 'heartRateRecordingOwnership', 'locationRecordingIntentIdentity', 'heartRateRecordingIntentIdentity'] : [])],
+    capabilities: [
+      'storage', 'geolocation', 'heartRate', 'crypto', 'secureStorage',
+      ...(owned ? ['storageSetIfAbsent', 'storageCompareAndSet', 'locationRecordingOwnership', 'heartRateRecordingOwnership', 'locationRecordingIntentIdentity', 'heartRateRecordingIntentIdentity'] : []),
+      ...(secureInsert ? ['secureStorageSetIfAbsent'] : []),
+    ],
     postMessage(raw: string) { sent.push(JSON.parse(raw)) },
     onMessage(callback: (raw: string) => void) { receive = callback },
   }
@@ -18,6 +22,24 @@ function setup(owned: boolean) {
     receive(JSON.stringify({ type: 'API_RESPONSE', correlationId: request.id, payload: { version: 1, requestId: request.id, data } }))
   } }
 }
+
+test('atomic secure insertion uses its own host capability and preserves the result', async () => {
+  const legacy = setup(true)
+  expect(legacy.craft.capabilities.secureStorageSetIfAbsent).toBe(false)
+  await expect(legacy.craft.secureStorage.setIfAbsent('visitor', 'new-guest')).rejects
+    .toMatchObject({ code: 'SECURE_STORAGE_SET_IF_ABSENT_UNSUPPORTED' })
+  expect(legacy.sent).toEqual([])
+
+  const host = setup(false, true)
+  expect(host.craft.capabilities.secureStorageSetIfAbsent).toBe(true)
+  expect(host.craft.capabilities.storageSetIfAbsent).toBe(false)
+  for (const [candidate, inserted] of [['first-guest', true], ['later-guest', false]] as const) {
+    const answer = host.craft.secureStorage.setIfAbsent('visitor', candidate)
+    expect(host.sent.at(-1).payload).toMatchObject({ module: 'SecureStorage', method: 'setIfAbsent', args: ['visitor', candidate] })
+    host.resolve(inserted)
+    expect(await answer).toBe(inserted)
+  }
+})
 
 test('conditional storage checkpoints require a capable host and preserve false conflicts', async () => {
   const old = setup(false)

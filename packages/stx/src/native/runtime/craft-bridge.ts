@@ -51,6 +51,7 @@ function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
     renderSurface: capabilities.has('renderSurface'),
     pushNotifications: capabilities.has('push'),
     secureStorage: capabilities.has('secureStorage'),
+    secureStorageSetIfAbsent: capabilities.has('secureStorageSetIfAbsent'),
     storage: capabilities.has('storage'),
     crypto: capabilities.has('crypto'),
     storageCompareAndSet: capabilities.has('storageCompareAndSet'),
@@ -297,6 +298,11 @@ export function installCraftBridge(
   craft.secureStorage = Object.assign({ getSync: () => null }, craft.secureStorage || {}, {
     get: (key: string) => request('SecureStorage', 'get', [key]),
     set: (key: string, value: string) => request('SecureStorage', 'set', [key, value]),
+    setIfAbsent: (key: string, value: string) => {
+      if (!capabilities.has('secureStorageSetIfAbsent'))
+        return Promise.reject(new NativeCapabilityError('SECURE_STORAGE_SET_IF_ABSENT_UNSUPPORTED', 'This host cannot atomically create a secure value'))
+      return request('SecureStorage', 'setIfAbsent', [key, value])
+    },
     remove: (key: string) => request('SecureStorage', 'remove', [key]),
     delete: (key: string) => request('SecureStorage', 'remove', [key]),
     clear: () => request('SecureStorage', 'clear', []),
