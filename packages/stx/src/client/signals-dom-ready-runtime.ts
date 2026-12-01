@@ -208,6 +208,13 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
       // deferHydration binds it, and fires its onMount, with the island.
       if (insideDeferredIsland(el)) return;
 
+      // Still inside an unbound conditional or loop (for example, an inner :if
+      // waiting for an initially-true outer :if's microtask hydration pass,
+      // stacksjs/stx#2298). Leave binding and mounting to that directive so a
+      // hidden component neither mounts prematurely nor gets suspended before
+      // its own branch has ever hydrated.
+      if (hasPendingStructuralAncestor(el)) return;
+
       // Forwarded props and events belong to the caller. Capture its scope
       // before this component's locals are merged, so identical child names
       // cannot shadow expressions such as :total-items="totalItems".

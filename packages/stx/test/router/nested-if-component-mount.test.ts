@@ -180,3 +180,75 @@ describe('a component in a false :if inside a :for row', () => {
     await app.dispose()
   })
 })
+
+/**
+ * stacksjs/stx#2298: outer `:if` starts TRUE while inner `:if` starts FALSE.
+ * At DOMContentLoaded the outer `:if` defers its child walk to a microtask;
+ * before that microtask runs, a component inside the still-unbound inner `:if`
+ * must not mount prematurely (or be left permanently suspended when the inner
+ * `:if` later becomes true for the first time).
+ */
+const OUTER_TRUE_INNER_FALSE_FILES = {
+  'layouts/default.stx': layout('<header>chrome</header>'),
+  'components/PagerButton.stx': `<script client>
+const root = typeof __stxScopeRoot === 'function' ? __stxScopeRoot() : null
+onMount(() => {
+  (window.MOUNTS = window.MOUNTS || []).push('pager-btn')
+  if (!root) return
+  const btn = root.querySelector('button')
+  const sync = () => {
+    if (!btn) return
+    const disabled = root.hasAttribute('disabled') && root.getAttribute('disabled') !== 'false'
+    if (disabled) btn.setAttribute('disabled', '')
+    else btn.removeAttribute('disabled')
+  }
+  sync()
+  const mo = new MutationObserver(sync)
+  mo.observe(root, { attributes: true, attributeFilter: ['disabled'] })
+  return () => {
+    mo.disconnect();
+    (window.DESTROYS = window.DESTROYS || []).push('pager-btn')
+  }
+})
+</script>
+<span class="pager-btn-host"><button type="button" class="pager-next">Next</button></span>
+`,
+  'views/listings.stx': page('default', `<script client>
+const tab = state('listings')
+const loading = state(true)
+const pageNum = state(1)
+const nextCursor = state('')
+window.FINISH_LOAD = () => {
+  nextCursor.set('cursor-2')
+  loading.set(false)
+}
+</script>
+<section :if="tab() === 'listings'">
+  <nav :if="pageNum() > 1 || nextCursor()" class="pager-nav">
+    <PagerButton :disabled="loading() || !nextCursor()" />
+  </nav>
+</section>
+`),
+}
+
+describe('a component in a false inner :if inside an initially-true outer :if (stacksjs/stx#2298)', () => {
+  it('mounts cleanly and keeps reactive attributes synced when the inner :if first becomes true', async () => {
+    const app = await renderApp(OUTER_TRUE_INNER_FALSE_FILES, { '/listings': 'views/listings.stx' })
+    const browser = await boot(app, '/listings')
+    await settle()
+
+    expect(browser.document.querySelector('.pager-nav')).toBeNull()
+    expect(mounts(browser)).toEqual([])
+
+    browser.window.FINISH_LOAD()
+    await settle()
+
+    const btn = browser.document.querySelector('.pager-next')
+    expect(btn).not.toBeNull()
+    expect(btn.hasAttribute('disabled')).toBe(false)
+    expect(mounts(browser)).toEqual(['pager-btn'])
+    expect(browser.errors).toEqual([])
+
+    await app.dispose()
+  })
+})

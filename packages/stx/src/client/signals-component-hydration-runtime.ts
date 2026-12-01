@@ -47,6 +47,27 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
     return text.indexOf(scopeId) !== -1 || (templateScopeId && text.indexOf(templateScopeId) !== -1);
   }
 
+  function hasPendingStructuralAncestor(root) {
+    var cursor = root && root.parentElement;
+    while (cursor && cursor.nodeType === Node.ELEMENT_NODE) {
+      if (cursor.hasAttribute('@for')
+        || cursor.hasAttribute(':for')
+        || cursor.hasAttribute('x-for')
+        || cursor.hasAttribute('@if')
+        || cursor.hasAttribute(':if')
+        || cursor.hasAttribute('x-if')
+        || cursor.hasAttribute('@else-if')
+        || cursor.hasAttribute(':else-if')
+        || cursor.hasAttribute('x-else-if')
+        || cursor.hasAttribute('@else')
+        || cursor.hasAttribute(':else')
+        || cursor.hasAttribute('x-else'))
+        return true;
+      cursor = cursor.parentElement;
+    }
+    return false;
+  }
+
   function hydrateComponentScopes(nodes, callerScope) {
     var roots = [];
     var scripts = [];
@@ -59,27 +80,6 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
       if (node.tagName === 'SCRIPT' && node.hasAttribute('data-stx-scoped')) scripts.push(node);
     });
     if (!roots.length) return;
-
-    function hasPendingStructuralAncestor(root) {
-      var cursor = root && root.parentElement;
-      while (cursor && cursor.nodeType === Node.ELEMENT_NODE) {
-        if (cursor.hasAttribute('@for')
-          || cursor.hasAttribute(':for')
-          || cursor.hasAttribute('x-for')
-          || cursor.hasAttribute('@if')
-          || cursor.hasAttribute(':if')
-          || cursor.hasAttribute('x-if')
-          || cursor.hasAttribute('@else-if')
-          || cursor.hasAttribute(':else-if')
-          || cursor.hasAttribute('x-else-if')
-          || cursor.hasAttribute('@else')
-          || cursor.hasAttribute(':else')
-          || cursor.hasAttribute('x-else'))
-          return true;
-        cursor = cursor.parentElement;
-      }
-      return false;
-    }
 
     // Scripts cloned from template.content are inert in browsers. Compile each
     // distinct component setup body once, then run that cached function for
@@ -174,8 +174,12 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
         // by the time it is reached, so it was bound and its mount deferred
         // (stacksjs/stx#2036). Showing the branch is that mount. Without this
         // the component rendered and its onMount never ran at all.
-        if (scopeVars.__mountCallbacks && !scopeVars.__mounted && !scopeVars.__suspended && root.isConnected) {
+        // Likewise, if a component was previously mounted and suspended before
+        // its owning conditional ever hydrated (stacksjs/stx#2298), showing the
+        // branch must resume it rather than leaving it permanently suspended.
+        if (scopeVars.__mountCallbacks && !scopeVars.__mounted && root.isConnected) {
           scopeVars.__el = root;
+          scopeVars.__suspended = false;
           scopeVars.__mounted = true;
           runMountCallbacks(scopeVars.__mountCallbacks, scopeDestroySink(scopeVars));
         }
