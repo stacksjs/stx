@@ -1,5 +1,24 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.986...v0.2.987)
+
+## ✨ Features
+
+- **stx**: defer a fragment nested in another on its own ([a682d34](https://github.com/stacksjs/stx/commit/a682d34)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2275](https://github.com/stacksjs/stx/issues/2275))
+
+## 🐛 Bug Fixes
+
+- **csp**: authorize a served page's runtime, registry and router by integrity ([d85d277](https://github.com/stacksjs/stx/commit/d85d277)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: carry nested deferred fragments through the static build passes ([f9a4e9d](https://github.com/stacksjs/stx/commit/f9a4e9d)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2275](https://github.com/stacksjs/stx/issues/2275))
+
+## ⚡ Performance Improvements
+
+- **stx**: load modules only deferred fragments import with those fragments ([d8e568f](https://github.com/stacksjs/stx/commit/d8e568f)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2296](https://github.com/stacksjs/stx/issues/2296))
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.985...v0.2.986)
 
 ## ✨ Features
