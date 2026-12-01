@@ -1,5 +1,30 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.985...v0.2.986)
+
+## ✨ Features
+
+- **native**: expose atomic secure storage insertion ([53cefff](https://github.com/stacksjs/stx/commit/53cefff)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2300](https://github.com/stacksjs/stx/issues/2300))
+
+## 🐛 Bug Fixes
+
+- **router**: keep stylesheet activation within the size budget ([bba6ff5](https://github.com/stacksjs/stx/commit/bba6ff5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: keep pending page stylesheets inert until navigation ([815627b](https://github.com/stacksjs/stx/commit/815627b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2288](https://github.com/stacksjs/stx/issues/2288))
+- **native**: receive startup messages after registering handlers ([a48c87e](https://github.com/stacksjs/stx/commit/a48c87e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2299](https://github.com/stacksjs/stx/issues/2299))
+
+## ✅ Tests
+
+- isolate browser and cloud deployment fixtures ([a1c933c](https://github.com/stacksjs/stx/commit/a1c933c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2301](https://github.com/stacksjs/stx/issues/2301))
+- add comprehensive unit and edge-case test suites across workspace packages ([d90999e](https://github.com/stacksjs/stx/commit/d90999e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.986 ([55694ec](https://github.com/stacksjs/stx/commit/55694ec)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.984...v0.2.985)
 
 ## 🐛 Bug Fixes
