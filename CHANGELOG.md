@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.989...v0.2.990)
+
+## 🐛 Bug Fixes
+
+- **tests**: allow $native in cached server scripts, update snapshots, floor mtimeMs ([62926f0](https://github.com/stacksjs/stx/commit/62926f0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.990 ([2966ef5](https://github.com/stacksjs/stx/commit/2966ef5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.988...v0.2.989)
 
 ## ✨ Features
