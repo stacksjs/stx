@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.984...v0.2.985)
+
+## 🐛 Bug Fixes
+
+- **native**: preserve optimistic switch toggle timing and :for warning phrasing ([7fa329a](https://github.com/stacksjs/stx/commit/7fa329a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.985 ([fe0230e](https://github.com/stacksjs/stx/commit/fe0230e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.983...v0.2.984)
 
 ## 🐛 Bug Fixes
