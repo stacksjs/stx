@@ -378,6 +378,9 @@ export function unboundNames(source: string, candidates: ReadonlySet<string>): S
 
 /** Await at module scope, using the same lexical function boundaries as binding injection. */
 export function hasTopLevelAwait(source: string): boolean {
+  // Text with no await at all has none at the top level, and needs none of
+  // the tokenizing below, which allocates an object per token.
+  if (!source.includes('await')) return false
   const analysis = analyze(stripBindingLiterals(source))
   return analysis.tokens.some((token, index) => {
     if (token.text !== 'await') return false

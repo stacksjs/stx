@@ -944,7 +944,12 @@ const inFlightBundles = new Map<string, Promise<string>>()
  * (#1945). The deps are re-stat'ed on a hit exactly as the disk path does, so
  * an edited helper invalidates the same way; only the read is skipped.
  */
-const bundleMemo = renderMemo<{ code: string, files: DepSnapshot[] }>(64)
+// Bounded by bytes as well as count: a bundle can be megabytes, and 64 of
+// them held only by count could keep hundreds of MB alive.
+const bundleMemo = renderMemo<{ code: string, files: DepSnapshot[] }>(64, {
+  maxBytes: 64 * 1024 * 1024,
+  sizeOf: value => value.code.length * 2,
+})
 const CLIENT_BUNDLE_QUEUE = Symbol.for('stx.client-bundle-build-queue')
 
 interface ClientBundleGlobal {

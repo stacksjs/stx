@@ -1,23 +1,34 @@
 import { hasTopLevelAwait } from './client-parameter-bindings'
 import { LRUCache } from './performance-utils'
+import { contentKey } from './render-memo'
 
-// A page can contain more than a hundred module bodies, including bundles
-// larger than the lexical-analysis cache accepts. Retain the final decision
-// so subsequent requests do not repeat scope analysis and parser validation.
-// Keys are the exact source, so edits invalidate naturally. Bound both the
-// working set and retained UTF-16 source bytes; never cache parser failures.
-const decisions = new LRUCache<string, { source: string, asynchronous: boolean }>(256, {
-  maxBytes: 16 * 1024 * 1024,
-  sizeOf: value => value.source.length * 2,
-})
+// A page can contain more than a hundred module bodies, and a page module
+// registry can be megabytes. Deciding one means scope analysis and a parser
+// pass, all of it synchronous, so the decision is kept for the process. The
+// key is the source's length and hash (contentKey), never the source: keyed
+// and sized by the text, a 3.5MB registry took 7MB of a 16MB budget, two
+// heavy pages evicted each other, and every render analysed the registry
+// again. Edits change the key, so they invalidate naturally. Parser failures
+// are never cached.
+const decisions = new LRUCache<string, boolean>(4096)
 
 /** Ask the compiler parser whether a valid, import-free body needs async scope. */
 export function requiresAsyncBody(code: string): boolean {
-  const cached = decisions.get(code)
-  if (cached) return cached.asynchronous
+  const key = contentKey(code)
+  const cached = decisions.get(key)
+  if (cached !== undefined) return cached
   const asynchronous = parseAsyncBody(code)
-  decisions.set(code, { source: code, asynchronous })
+  decisions.set(key, asynchronous)
   return asynchronous
+}
+
+/**
+ * Record the decision for code whose shape already gives it: a body this
+ * module decided, wrapped in an IIFE that is awaited exactly when the body
+ * needed it. Its caller would otherwise analyse the wrapped text again.
+ */
+export function rememberAsyncBody(code: string, asynchronous: boolean): void {
+  decisions.set(contentKey(code), asynchronous)
 }
 
 function parseAsyncBody(code: string): boolean {

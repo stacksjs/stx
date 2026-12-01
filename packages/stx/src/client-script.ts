@@ -383,7 +383,11 @@ export interface BrowserCoreAutoImportResult {
  * it on every render (~16ms a request on hq.training's coach calendar, most of
  * it blanking literals out of the same scripts again).
  */
-const browserCoreImportsByCode = renderMemo<BrowserCoreAutoImportResult>(256)
+// Bounded by bytes too: the scripts can be bundles of several MB each.
+const browserCoreImportsByCode = renderMemo<BrowserCoreAutoImportResult>(256, {
+  maxBytes: 64 * 1024 * 1024,
+  sizeOf: value => value.code.length * 2,
+})
 
 export function injectBrowserCoreAutoImports(code: string): BrowserCoreAutoImportResult {
   const key = contentKey(code)
@@ -566,7 +570,11 @@ interface AutoImportResult {
  * answer (~35ms a request on hq.training's coach calendar). Copies are
  * handed out, so a caller cannot edit the remembered lists.
  */
-const autoImportsByCode = renderMemo<AutoImportResult>(128)
+// Bounded by bytes too: the scripts can be bundles of several MB each.
+const autoImportsByCode = renderMemo<AutoImportResult>(128, {
+  maxBytes: 64 * 1024 * 1024,
+  sizeOf: value => value.code.length * 2,
+})
 
 export function transformAutoImports(code: string): AutoImportResult {
   const key = contentKey(code)

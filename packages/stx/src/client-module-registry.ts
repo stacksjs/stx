@@ -1,4 +1,4 @@
-import { requiresAsyncBody } from './module-syntax'
+import { rememberAsyncBody, requiresAsyncBody } from './module-syntax'
 /**
  * Page-level module registry (stacksjs/stx#1957).
  *
@@ -249,7 +249,7 @@ export async function buildModuleRegistryScript(
 
   const bundleKey = JSON.stringify(new Bun.CryptoHasher('md5').update(entry).digest('hex').slice(0, 12))
   const asynchronous = requiresAsyncBody(code)
-  return [
+  const wrapped = [
     asynchronous ? ';await (async function() {' : ';(function() {',
     `  var __stxBundles = globalThis.__stxModuleBundles || (globalThis.__stxModuleBundles = {});`,
     `  if (__stxBundles[${bundleKey}]) { ${asynchronous ? 'await __stxBundles[' + bundleKey + '];' : ''} return; }`,
@@ -263,6 +263,10 @@ try {` : `__stxBundles[${bundleKey}] = true;`,
 } catch(error) { delete __stxBundles[${bundleKey}]; __rejectBundle(error); throw error; }` : '',
     '})();',
   ].join('\n')
+  // The wrapper awaits exactly when the body needed it; the tag builder asks
+  // about the wrapped text, which would otherwise be analysed again.
+  rememberAsyncBody(wrapped, asynchronous)
+  return wrapped
 }
 
 /** One route's registry: the modules its scripts read, and what they are read for. */

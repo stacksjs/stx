@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test'
-import { requiresAsyncBody } from '../../src/module-syntax'
+import { hasTopLevelAwait } from '../../src/client-parameter-bindings'
+import { rememberAsyncBody, requiresAsyncBody } from '../../src/module-syntax'
 
 // The parser still runs for new source. This checks reuse across the working
 // set of a rendered page, rather than imposing a machine-dependent deadline.
@@ -22,19 +23,49 @@ test('reuses syntax decisions across a page of unchanged client modules', () => 
   finally { parser.mockRestore() }
 }, 60_000)
 
-test('bounds retained syntax decisions by source bytes and entry count', () => {
+// Keyed and sized by their text, three 3.5MB registries took 7MB each of a
+// 16MB budget, so serving their pages in turn evicted each decision before it
+// was asked for again, and every render analysed a registry from scratch.
+test('keeps the decisions for several multi-megabyte registries served in turn', () => {
+  const parser = spyOn(Bun.Transpiler.prototype, 'transformSync')
+  try {
+    const registries = [0, 1, 2].map(index => `/*${'x'.repeat(3_500_000)}*/const syntaxLargeRegistry${index} = async () => await ${index}`)
+    for (const registry of registries) expect(requiresAsyncBody(registry)).toBe(false)
+    expect(parser.mock.calls.length).toBe(3)
+    for (let round = 0; round < 3; round++)
+      for (const registry of registries) expect(requiresAsyncBody(registry)).toBe(false)
+    expect(parser.mock.calls.length).toBe(3)
+  }
+  finally { parser.mockRestore() }
+}, 60_000)
+
+test('takes a recorded decision for wrapped code without parsing it', () => {
+  const parser = spyOn(Bun.Transpiler.prototype, 'transformSync')
+  try {
+    const wrapped = ';await (async function() {\nconst syntaxWrapped = await 1\n})();'
+    rememberAsyncBody(wrapped, true)
+    expect(requiresAsyncBody(wrapped)).toBe(true)
+    expect(parser.mock.calls.length).toBe(0)
+  }
+  finally { parser.mockRestore() }
+})
+
+test('finds no top-level await in text that never says await', () => {
+  expect(hasTopLevelAwait('const a = 1; function b() { return a }')).toBe(false)
+  expect(hasTopLevelAwait('async function b() { return await 1 }')).toBe(false)
+  expect(hasTopLevelAwait('const a = await 1')).toBe(true)
+})
+
+test('bounds retained syntax decisions by entry count', () => {
   const parser = spyOn(Bun.Transpiler.prototype, 'transformSync')
   try {
     const retained = 'const syntaxBudgetRetained = 1'
     expect(requiresAsyncBody(retained)).toBe(false)
-    const oversized = `/*${'x'.repeat(9_000_000)}*/const syntaxBudgetOversized = 1`
-    expect(requiresAsyncBody(oversized)).toBe(false)
-    expect(requiresAsyncBody(oversized)).toBe(false)
-    expect(parser.mock.calls.length).toBe(3)
+    expect(parser.mock.calls.length).toBe(1)
     expect(requiresAsyncBody(retained)).toBe(false)
-    expect(parser.mock.calls.length).toBe(3)
+    expect(parser.mock.calls.length).toBe(1)
 
-    for (let index = 0; index < 257; index++) requiresAsyncBody(`const syntaxBudgetEviction${index} = 1`)
+    for (let index = 0; index < 4096; index++) requiresAsyncBody(`const syntaxBudgetEviction${index} = 1`)
     const before = parser.mock.calls.length
     expect(requiresAsyncBody(retained)).toBe(false)
     expect(parser.mock.calls.length).toBe(before + 1)

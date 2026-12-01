@@ -25,7 +25,7 @@
 
 import path from 'node:path'
 import { scanHtmlScriptElements } from './html-masking'
-import { requiresAsyncBody } from './module-syntax'
+import { rememberAsyncBody, requiresAsyncBody } from './module-syntax'
 import { extractTemplateExpressions } from './stx-virtual-ts'
 import { scriptAttributes } from './script-attributes'
 import { unboundNames } from './client-parameter-bindings'
@@ -608,6 +608,9 @@ ${asynchronous ? `__resolveBundle();
 
   // Production ships it minified, as one script.
   const code = isProduction() ? minifyClassicScript(assembled) : assembled
+  // The wrapper awaits exactly when the chunks needed it, so the page's tag
+  // builder need not analyse the whole bundle again to find that out.
+  rememberAsyncBody(code, asynchronous)
   // Bundling has now recorded what each composable pulled in.
   signature = sourceSignature(composableInputs())
   writeSigned(_cachedComposableScripts, cacheKey, signature, code)
