@@ -502,11 +502,12 @@ catch (e) {
           advice = 'Nothing named ' + rootName + ' is in the client scope. A script-server declaration is not available here: :for is expanded on the client. '
             + 'Either wrap it in state() inside a script-client block, or iterate it with the server-side @foreach(' + rootName + ' as item).';
         }
-        else if (typeof rootVal === 'function' && (rootVal._isSignal || rootVal._isDerived)) {
+        else if (typeof rootVal === 'function' && (rootVal._isSignal || rootVal._isDerived)
+          && (typeof list === 'function' || new RegExp('^' + rootName + '\\s*\\(\\s*\\)').test(String(listExpr).trim()))) {
           advice = rootName + ' is a signal, so try the bare reference: ' + rootName + ' instead of ' + rootName + '().';
         }
         else {
-          advice = rootName + ' resolved to a ' + (typeof rootVal) + ', not an array.';
+          advice = String(listExpr).trim() + ' resolved to ' + (list === null ? 'null' : typeof list) + ', not an array.';
         }
         console.warn('[STX] :for expected an array; got ' + (list === '' ? 'empty/error' : typeof list) + ' for expression "' + listExpr + '". ' + diagScope + ' ' + advice);
         return;

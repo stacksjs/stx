@@ -83,6 +83,8 @@ export type TranslationDiagnosticKind =
   | 'unsupported-style-rule'
   /** A vertical ScrollView held a list that fills its space, so it was compiled as a View and the list scrolls instead. */
   | 'list-owns-scrolling'
+  /** A static structured native prop (object/array) did not parse as valid JSON and would be dropped by native hosts. */
+  | 'invalid-prop-value'
 
 export interface TranslationDiagnostic {
   kind: TranslationDiagnosticKind
@@ -133,9 +135,11 @@ const SURFACE_EVENTS = ['onReady', 'onResize', 'onLost', 'onRestored'] as const
  * name outside this set is reported rather than quietly attached to nothing.
  */
 export const NATIVE_EVENTS = new Set([
+  'onAccessibilityAction',
   'onBlur',
   'onChange',
   'onChangeText',
+  'onContextMenuAction',
   'onDismiss',
   'onDismissComplete',
   'onEnd',
@@ -143,6 +147,7 @@ export const NATIVE_EVENTS = new Set([
   'onEndReached',
   'onError',
   'onFocus',
+  'onHideUnderlay',
   'onPageSelected',
   'onReady',
   'onResize',
@@ -153,6 +158,7 @@ export const NATIVE_EVENTS = new Set([
   'onLoadEnd',
   'onLoadStart',
   'onLongPress',
+  'onMarkerPress',
   'onSwipe',
   'onSwipeSettle',
   'onMomentumScrollBegin',
@@ -179,9 +185,19 @@ export const NATIVE_EVENTS = new Set([
   'onScrollBeginDrag',
   'onScrollEndDrag',
   'onShow',
+  'onShowUnderlay',
   'onSlidingComplete',
   'onSubmitEditing',
   'onValueChange',
+])
+
+const STRUCTURED_OBJECT_PROPS = new Set([
+  'contentContainerStyle', 'imageStyle', 'accessibilityState', 'trackColor',
+  'hitSlop', 'pressRetentionOffset', 'initialRegion', 'tileOverlay', 'edgePadding',
+])
+
+const STRUCTURED_ARRAY_PROPS = new Set([
+  'sheetDetents', 'stickyHeaderIndices', 'accessibilityActions', 'contextMenu',
 ])
 
 
@@ -396,6 +412,10 @@ function readAttributes(
     catch {
       props[prop] = decoded
     }
+    if (STRUCTURED_OBJECT_PROPS.has(prop) && (typeof props[prop] !== 'object' || props[prop] === null || Array.isArray(props[prop])))
+      diagnostics.push({ kind: 'invalid-prop-value', tag, name: prop })
+    else if (STRUCTURED_ARRAY_PROPS.has(prop) && !Array.isArray(props[prop]))
+      diagnostics.push({ kind: 'invalid-prop-value', tag, name: prop })
   }
 
   // Both maintained hosts report focus/blur for text inputs, not arbitrary

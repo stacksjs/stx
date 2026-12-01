@@ -742,3 +742,24 @@ describe('native map exploration contract', () => {
     expect((root.children[0] as STXNode).props.bearing).toBe(45)
   })
 })
+
+describe('native host protocol completeness & structured prop diagnostics', () => {
+  it('registers contextMenu, celebration, accessibility-action, underlay and marker events', async () => {
+    const { root, diagnostics } = await translateHtmlToIR('<div context-menu="[{&quot;id&quot;:&quot;copy&quot;,&quot;title&quot;:&quot;Copy&quot;}]" celebration="confetti" @context-menu-action="onMenu($event)" @accessibility-action="onA11y($event)" @show-underlay="onShow()" @hide-underlay="onHide()" @marker-press="onMarker($event)"></div>')
+    expect(diagnostics).toEqual([])
+    expect(root.props.contextMenu).toEqual([{ id: 'copy', title: 'Copy' }])
+    expect(root.props.celebration).toBe('confetti')
+    expect(root.events).toEqual({
+      onContextMenuAction: 'onMenu($event)',
+      onAccessibilityAction: 'onA11y($event)',
+      onShowUnderlay: 'onShow()',
+      onHideUnderlay: 'onHide()',
+      onMarkerPress: 'onMarker($event)',
+    })
+  })
+
+  it('diagnoses static structured object/array props whose value did not parse as JSON', async () => {
+    const { diagnostics } = await translateHtmlToIR('<div data-native="ScrollView" contentContainerStyle="{ paddingBottom: 24 }"></div>')
+    expect(diagnostics).toContainEqual({ kind: 'invalid-prop-value', tag: 'div', name: 'contentContainerStyle' })
+  })
+})
