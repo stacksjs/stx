@@ -209,6 +209,18 @@ export async function getServeClientAsset(kind: ServeClientAssetKind, debug = fa
 }
 
 /**
+ * The runtime or router this process links under `hash`, as the endpoint
+ * answers it, or undefined when that is not the one it links now.
+ */
+export function servedClientAssetContent(kind: ServeClientAssetKind, hash: string): string | undefined {
+  for (const key of kind === 'runtime' ? ['runtime', 'runtime-debug'] : [kind]) {
+    const memo = _clientAssetHashes[key]
+    if (memo?.hash === hash) return memo.content
+  }
+  return undefined
+}
+
+/**
  * Page module bundles (#1957) by content hash, for serve mode to answer at
  * `/_stx/modules.<hash>.js`.
  *

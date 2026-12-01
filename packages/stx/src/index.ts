@@ -23,7 +23,7 @@ export { collectCspHashes, hashedCspHeader, hashedCspDirectives, finalizeCspDocu
 export { finalizeStaticCsp } from './csp-build'
 export { LAZY_ISLAND_RUNTIME_LOADER, lazyIslandRuntime } from './lazy-island-runtime'
 export type { LazyIslandRuntimeResult } from './lazy-island-runtime'
-export { prepareLazyIslandRuntime, prepareServePageAssets } from './serve-page-assets'
+export { authorizeServeScripts, prepareLazyIslandRuntime, prepareServePageAssets } from './serve-page-assets'
 export { loadServeCssGroups, reuseServeCssGroup, serveCssGroupHashes } from './serve-css-groups'
 export { prepareRequestFragments, staticFragmentRanges } from './static-fragments'
 export { createRequestFragmentStore } from './request-fragment-store'

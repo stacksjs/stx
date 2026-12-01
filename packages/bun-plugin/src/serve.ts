@@ -5883,7 +5883,10 @@ function __stxOverlay(errs){
             const stx = await stxModule
             const headers = new Headers(_finalResp.headers)
             headers.delete('content-length')
-            _finalResp = new Response(stx.finalizeCspDocument(await _finalResp.text(), stxConfig.csp), {
+            // A hash-only policy names the runtime, router and module files by their integrity.
+            const document = await _finalResp.text()
+            const authorized = stxConfig.csp.useHashes && typeof stx.authorizeServeScripts === 'function' ? stx.authorizeServeScripts(document) : document
+            _finalResp = new Response(stx.finalizeCspDocument(authorized, stxConfig.csp), {
               status: _finalResp.status, statusText: _finalResp.statusText, headers,
             })
           }

@@ -23,7 +23,7 @@ it('loads a nested region after its parent, from the owning document and in the 
     await Bun.write(join(root, 'stx.config.ts'), `export default {
       serveDeferredFragments: true, deferScripts: true, componentsDir: 'components',
       csp: { enabled: true, precompile: true, useHashes: true, addMetaTag: true,
-        directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"] } },
+        directives: { 'default-src': ["'self'"], 'script-src': ["'none'"], 'style-src': ["'self'", "'unsafe-inline'"] } },
     }`)
     await Bun.write(join(root, 'components/SessionCount.stx'), `<script client>
       const sessions = state(2)
