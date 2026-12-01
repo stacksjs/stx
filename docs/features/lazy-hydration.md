@@ -216,6 +216,19 @@ With `deferScripts: true`, static fragments reference content-addressed files fo
 
 A module that only deferred fragments import stays out of the page's module registry. Those modules are bundled into a second registry, which goes first in each fragment that reads them, so they are downloaded and run when the first such fragment opens, and only once. A module the page also imports stays in the page's registry and keeps its one instance. If a fragment-only module shares a source file with the page's modules, that file would get a second instance in a separate bundle. In that case every module stays in the page's registry. The same applies to named fragments served with `serveDeferredFragments`.
 
+A marked host inside another deferred fragment normally travels with that fragment. Add `data-stx-defer-nested` to defer it independently. The outer fragment then holds the inner host empty, with its own `data-stx-fragment` address, and `loadStaticFragment` loads it once the outer fragment is in the page:
+
+```html
+<section data-stx-defer-fragment="channels">
+  <p>Channels</p>
+  <div data-stx-defer-fragment="sessions" data-stx-defer-nested>
+    <p>Loaded after a second action.</p>
+  </div>
+</section>
+```
+
+A static build writes the inner fragment to its own file. Its scripts are externalized and authorized like the outer fragment's. With `serveDeferredFragments`, the inner region is kept with the document that rendered both regions. It is requested through the owning route, under that route's checks. A request that renders the route again also finds the inner region. A nested region with a key used anywhere else on the page stays in place, like a duplicate at the top level. Search metadata (`data-stx-fragment-index`) on the outer host still covers the inner host's rows.
+
 ```ts
 import { loadStaticFragment } from '@stacksjs/stx/static-fragment-client'
 

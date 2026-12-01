@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { RequestFragmentStore } from './request-fragment-store'
 import { decodeHTMLAttribute, escapeAttribute } from 'entities'
@@ -8,6 +8,12 @@ import { scanHtmlTags } from './html-masking'
 import { dedupeScopedStyles } from './style-scoping'
 
 const marker = 'data-stx-defer-fragment'
+/**
+ * Defers a marked host on its own even inside another deferred fragment
+ * (stacksjs/stx#2275). Without it a nested host travels with its parent, as
+ * it always has.
+ */
+const nestedMarker = 'data-stx-defer-nested'
 
 // Desktop agents may serve framework assets before authenticating the window.
 // These fragments carry page content and belong outside that asset namespace.
@@ -19,6 +25,8 @@ interface FragmentRange {
   closeStart: number
   key?: string
   index?: { selector: string, fields: string[], boundary?: string }
+  /** The hosts inside it marked `data-stx-defer-nested`, which defer on their own. */
+  children: FragmentRange[]
 }
 
 interface StaticFragmentAsset {
@@ -26,47 +34,90 @@ interface StaticFragmentAsset {
   html: string
 }
 
-/** Find the contents of each marked host. Nested hosts travel with the outer fragment. */
+/**
+ * Find the contents of each marked host. A nested host travels with the outer
+ * fragment unless it is marked `data-stx-defer-nested`, when it is one of the
+ * outer range's `children` and defers on its own.
+ */
 export function staticFragmentRanges(html: string): FragmentRange[] {
   if (!html.includes(marker))
     return []
 
   const ranges: FragmentRange[] = []
-  let boundary: { name: string, start: number, end: number, depth: number, index?: FragmentRange['index'], key?: string } | undefined
+  // The hosts open at this point, outermost first. Each counts the elements of
+  // its own name opened inside it, its nested hosts' included.
+  const open: Array<FragmentRange & { name: string, depth: number }> = []
   let templateDepth = 0
   for (const tag of scanHtmlTags(html)) {
     const name = tag.name.toLowerCase()
-    if (boundary) {
-      if (name !== boundary.name)
-        continue
-      if (tag.closing) {
-        boundary.depth--
-        if (boundary.depth === 0) {
-          ranges.push({ openStart: boundary.start, openEnd: boundary.end, closeStart: tag.start, index: boundary.index, key: boundary.key })
-          boundary = undefined
-        }
-      }
-      else if (!tag.selfClosing) {
-        boundary.depth++
-      }
-      continue
-    }
     if (name === 'template') {
       templateDepth = Math.max(0, templateDepth + (tag.closing ? -1 : tag.selfClosing ? 0 : 1))
       continue
     }
+    if (open.length) {
+      if (tag.closing) {
+        for (const host of open) {
+          if (host.name === name) host.depth--
+        }
+        while (open.length && open[open.length - 1]!.depth <= 0) {
+          const host = open.pop()!
+          const range: FragmentRange = { openStart: host.openStart, openEnd: host.openEnd, closeStart: tag.start, key: host.key, index: host.index, children: host.children }
+          if (open.length) open[open.length - 1]!.children.push(range)
+          else ranges.push(range)
+        }
+        continue
+      }
+      if (!tag.selfClosing) {
+        for (const host of open) {
+          if (host.name === name) host.depth++
+        }
+      }
+      if (!tag.attributes.includes(nestedMarker))
+        continue
+    }
     if (!templateDepth && !tag.closing && !tag.selfClosing && tag.attributes.includes(marker)) {
       const attrs = Object.fromEntries(parseAttributes(tag.attributes, { html: true }).map(attribute => [attribute.name, attribute.value]))
-      if (marker in attrs && !('data-stx-fragment' in attrs)) {
+      if (marker in attrs && !('data-stx-fragment' in attrs) && (!open.length || nestedMarker in attrs)) {
         const [selector, ...fields] = String(attrs['data-stx-fragment-index'] || '').trim().split(/\s+/)
         const stop = attrs['data-stx-fragment-index-boundary']
         const index = selector && fields.length ? { selector, fields, boundary: typeof stop === 'string' ? stop : undefined } : undefined
         const key = attrs[marker]
-        boundary = { name, start: tag.start, end: tag.end, depth: 1, index, key: typeof key === 'string' && deferredFragmentKey.test(key) ? key : undefined }
+        // An element of the parent's name counted itself into the parent above.
+        open.push({ name, depth: 1, openStart: tag.start, openEnd: tag.end, closeStart: -1, index, key: typeof key === 'string' && deferredFragmentKey.test(key) ? key : undefined, children: [] })
       }
     }
   }
   return ranges
+}
+
+/** Every range in `html`, a nested one after its parent. */
+export function everyStaticFragmentRange(html: string): FragmentRange[] {
+  return everyRange(staticFragmentRanges(html))
+}
+
+/** Every range, the nested ones after their parent. */
+function everyRange(ranges: FragmentRange[]): FragmentRange[] {
+  return ranges.flatMap(range => [range, ...everyRange(range.children)])
+}
+
+/** The ranges a pass defers at this level: a range it does not defer gives way to its own children. */
+function deferredLevel(ranges: FragmentRange[], defers: (range: FragmentRange) => boolean): FragmentRange[] {
+  return ranges.flatMap(range => defers(range) ? [range] : deferredLevel(range.children, defers))
+}
+
+/**
+ * `html` from `start` to `end`, each of `ranges` (in order, inside that span)
+ * emptied and its opening tag given `attributes(range)`.
+ */
+function withDeferred(html: string, start: number, end: number, ranges: FragmentRange[], attributes: (range: FragmentRange) => string): string {
+  const pieces: string[] = []
+  let cursor = start
+  for (const range of ranges) {
+    pieces.push(html.slice(cursor, range.openEnd - 1), attributes(range), '>')
+    cursor = range.closeStart
+  }
+  pieces.push(html.slice(cursor, end))
+  return pieces.join('')
 }
 
 function indexFragment(html: string, { selector, fields, boundary }: NonNullable<FragmentRange['index']>): string[][] {
@@ -101,18 +152,16 @@ export function extractStaticFragments(html: string): { html: string, assets: St
     return { html, assets: [] }
 
   const assets = new Map<string, StaticFragmentAsset>()
-  const pieces: string[] = []
-  let cursor = 0
-  for (const { openEnd, closeStart, index } of ranges) {
-    const body = dedupeScopedStyles(html.slice(openEnd, closeStart))
+  // Innermost first: a nested fragment's address is part of its parent's markup.
+  const extract = (range: FragmentRange): string => {
+    const body = dedupeScopedStyles(withDeferred(html, range.openEnd, range.closeStart, range.children, extract))
     const hash = createHash('sha256').update(body).digest('hex')
     assets.set(hash, { hash, html: body })
-    const metadata = index ? ` data-stx-fragment-metadata="${escapeAttribute(JSON.stringify(indexFragment(body, index)))}"` : ''
-    pieces.push(html.slice(cursor, openEnd - 1), ` data-stx-fragment="/${staticFragmentDirectory}/${hash}.json"${metadata}>`)
-    cursor = closeStart
+    // Indexed from everything the host renders, a nested fragment's rows too.
+    const metadata = range.index ? ` data-stx-fragment-metadata="${escapeAttribute(JSON.stringify(indexFragment(html.slice(range.openEnd, range.closeStart), range.index)))}"` : ''
+    return ` data-stx-fragment="/${staticFragmentDirectory}/${hash}.json"${metadata}`
   }
-  pieces.push(html.slice(cursor))
-  return { html: pieces.join(''), assets: Array.from(assets.values()) }
+  return { html: withDeferred(html, 0, html.length, ranges, extract), assets: Array.from(assets.values()) }
 }
 
 export function staticFragmentPaths(html: string): string[] {
@@ -145,41 +194,47 @@ export async function prepareRequestFragments(request: Request, url: URL, respon
 
   const html = await response.text()
   const headers = new Headers(response.headers)
-  const ranges = staticFragmentRanges(html).filter((range): range is FragmentRange & { key: string } => range.key !== undefined)
+  const ranges = staticFragmentRanges(html)
+  // A key names one region: one that appears twice, at any depth, stays in place.
+  const counts = new Map<string, number>()
+  for (const { key } of everyRange(ranges)) {
+    if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const defers = (range: FragmentRange): boolean => range.key !== undefined && counts.get(range.key) === 1
+  const source = escapeAttribute(url.pathname + url.search)
+  const host = (document: string | undefined) => (range: FragmentRange): string => {
+    const metadata = range.index ? ` data-stx-fragment-metadata="${escapeAttribute(JSON.stringify(indexFragment(html.slice(range.openEnd, range.closeStart), range.index)))}"` : ''
+    const owner = document ? ` data-stx-fragment-document="${document}"` : ''
+    return ` data-stx-fragment="request:${range.key}" data-stx-fragment-source="${source}"${owner}${metadata}`
+  }
+  // A region's markup, with the regions deferred inside it left as hosts of their own.
+  const body = (range: FragmentRange, document: string | undefined): string =>
+    dedupeScopedStyles(withDeferred(html, range.openEnd, range.closeStart, deferredLevel(range.children, defers), host(document)))
+
   if (requested !== null) {
     headers.set('cache-control', 'private, no-store')
     headers.delete('content-length')
     headers.set('content-type', 'application/json; charset=utf-8')
-    const matches = ranges.filter(range => range.key === requested)
-    if (matches.length !== 1)
+    const match = everyRange(ranges).find(range => range.key === requested && defers(range))
+    if (!match)
       return Response.json({ error: 'Deferred fragment not found' }, { headers, status: 404 })
-    const { openEnd, closeStart } = matches[0]!
-    return Response.json({ html: dedupeScopedStyles(html.slice(openEnd, closeStart)) }, { headers })
+    return Response.json({ html: body(match, undefined) }, { headers })
   }
 
-  const counts = new Map<string, number>()
-  for (const { key } of ranges) counts.set(key, (counts.get(key) ?? 0) + 1)
-  const fragments = new Map<string, string>()
-  for (const { openEnd, closeStart, key } of ranges) {
-    if (counts.get(key) === 1) fragments.set(key, dedupeScopedStyles(html.slice(openEnd, closeStart)))
-  }
-  const document = store?.remember(request, url, fragments)
-  const source = escapeAttribute(url.pathname + url.search)
-  const parts: string[] = []
-  let cursor = 0
-  for (const { openEnd, closeStart, index, key } of ranges) {
-    if (counts.get(key) !== 1) continue
-    const metadata = index ? ` data-stx-fragment-metadata="${escapeAttribute(JSON.stringify(indexFragment(html.slice(openEnd, closeStart), index)))}"` : ''
-    const owner = document ? ` data-stx-fragment-document="${document}"` : ''
-    parts.push(html.slice(cursor, openEnd - 1), ` data-stx-fragment="request:${key}" data-stx-fragment-source="${source}"${owner}${metadata}>`)
-    cursor = closeStart
-  }
-  if (!parts.length)
+  const top = deferredLevel(ranges, defers)
+  if (!top.length)
     return new Response(html, { headers, statusText: response.statusText })
 
-  parts.push(html.slice(cursor))
+  // Every region is kept, a nested one too, so each can be answered from the
+  // document that rendered it; the nested hosts in them name that document.
+  const id = store ? randomUUID() : undefined
+  const fragments = new Map<string, string>()
+  for (const range of everyRange(ranges)) {
+    if (defers(range)) fragments.set(range.key!, body(range, id))
+  }
+  const document = id ? store!.remember(request, url, fragments, id) : undefined
   headers.delete('content-length')
   headers.append('vary', deferredFragmentHeader)
   if (document) headers.set('cache-control', 'private, no-store')
-  return new Response(parts.join(''), { headers, statusText: response.statusText })
+  return new Response(withDeferred(html, 0, html.length, top, host(document)), { headers, statusText: response.statusText })
 }

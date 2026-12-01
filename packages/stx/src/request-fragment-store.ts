@@ -13,7 +13,8 @@ interface DocumentFragments {
 }
 
 export interface RequestFragmentStore {
-  remember(request: Request, url: URL, fragments: ReadonlyMap<string, string>): string | undefined
+  /** Keep a document's regions, under `id` when given. */
+  remember(request: Request, url: URL, fragments: ReadonlyMap<string, string>, id?: string): string | undefined
   respond(request: Request, url: URL): Response | undefined
   clear(): void
 }
@@ -37,14 +38,13 @@ export function createRequestFragmentStore(csrfCookie: string): RequestFragmentS
   }
 
   return {
-    remember(request: Request, url: URL, fragments: ReadonlyMap<string, string>): string | undefined {
+    remember(request: Request, url: URL, fragments: ReadonlyMap<string, string>, id: string = randomUUID()): string | undefined {
       const size = Array.from(fragments.values()).reduce((total, html) => total + html.length * 2, 0)
       if (!size || size > capacity) return undefined
       for (const [id, entry] of documents) {
         if (bytes + size <= capacity && documents.size < maxDocuments && entry.expiresAt > Date.now()) break
         remove(id, entry)
       }
-      const id = randomUUID()
       documents.set(id, { scope: scopeFor(request, url), fragments, bytes: size, expiresAt: Date.now() + lifetime })
       bytes += size
       return id
