@@ -214,6 +214,8 @@ Mark a container with `data-stx-defer-fragment` to extract its rendered children
 
 With `deferScripts: true`, static fragments reference content-addressed files for their scoped scripts. The loader runs those scripts in order, and the static CSP manifest authorizes their integrity hashes. The files live beside the fragment JSON under `/_stx-fragments/`. If an app restricts access to its fragments, apply the same policy to that directory’s scripts.
 
+A module that only deferred fragments import stays out of the page's module registry. Those modules are bundled into a second registry, which goes first in each fragment that reads them, so they are downloaded and run when the first such fragment opens, and only once. A module the page also imports stays in the page's registry and keeps its one instance. If a fragment-only module shares a source file with the page's modules, that file would get a second instance in a separate bundle. In that case every module stays in the page's registry. The same applies to named fragments served with `serveDeferredFragments`.
+
 ```ts
 import { loadStaticFragment } from '@stacksjs/stx/static-fragment-client'
 
