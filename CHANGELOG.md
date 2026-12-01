@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.983...v0.2.984)
+
+## 🐛 Bug Fixes
+
+- **native**: restore disabled classes, controlled switch values, contextMenu events, and structured prop diagnostics ([3a43973](https://github.com/stacksjs/stx/commit/3a43973)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.984 ([4a23bec](https://github.com/stacksjs/stx/commit/4a23bec)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.982...v0.2.983)
 
 ## 🐛 Bug Fixes
