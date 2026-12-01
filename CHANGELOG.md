@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.987...v0.2.988)
+
+## ⚡ Performance Improvements
+
+- **stx**: keep the async-body decision for a large module registry ([60e8c3f](https://github.com/stacksjs/stx/commit/60e8c3f)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.986...v0.2.987)
 
 ## ✨ Features
