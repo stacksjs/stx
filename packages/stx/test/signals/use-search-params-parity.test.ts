@@ -22,6 +22,7 @@ import { generateSignalsRuntimeDev } from '../../src/signals'
 const g = globalThis as any
 
 let realWindow: any
+let realLocation: PropertyDescriptor | undefined
 let stx: any
 let pushed: string[] = []
 let replaced: string[] = []
@@ -31,6 +32,7 @@ beforeAll(() => {
   // eslint-disable-next-line no-new-func
   new Function(generateSignalsRuntimeDev())()
   realWindow = g.window
+  realLocation = Object.getOwnPropertyDescriptor(g, 'location')
   stx = g.window.stx
 })
 
@@ -80,7 +82,10 @@ function installWindow(search: string, withRuntime = true) {
 beforeEach(() => { pushed = []; replaced = []; replacedStates = [] })
 afterEach(() => {
   g.window = realWindow
-  delete g.location
+  if (realLocation)
+    Object.defineProperty(g, 'location', realLocation)
+  else
+    delete g.location
 })
 
 /** Both implementations of the same composable. */

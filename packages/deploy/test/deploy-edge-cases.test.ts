@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -209,14 +209,23 @@ describe('cloudAdapter edge cases', () => {
     expect(res.files.sort()).toEqual([join('assets', 'app.css'), 'index.html'].sort())
   })
 
-  it('deploy() catches missing @stacksjs/ts-cloud dependency and reports failure with logs and duration', async () => {
+  it('deploy() catches missing @stacksjs/ts-cloud dependency and reports failure with logs and duration', () => {
     const outDir = makeTempDir()
-    const adapter = cloudAdapter({ siteName: 'missing-dep-site' })
-    const result = await adapter.deploy!({ outputDir: outDir, production: true })
+    // The workspace installs this optional dependency. Exercise the published
+    // adapter's missing-dependency path from a standalone consumer instead.
+    expect(() => Bun.resolveSync('@stacksjs/ts-cloud', outDir)).toThrow()
+    copyFileSync(new URL('../src/adapters/cloud.ts', import.meta.url), join(outDir, 'cloud.ts'))
+    const child = Bun.spawnSync([process.execPath, '--no-install', '--eval', `
+      import { cloudAdapter } from './cloud.ts'
+      const adapter = cloudAdapter({ siteName: 'missing-dep-site' })
+      console.log(JSON.stringify(await adapter.deploy({ outputDir: '.', production: true })))
+    `], { cwd: outDir, stdout: 'pipe', stderr: 'pipe' })
+    expect(child.exitCode).toBe(0)
+    const result = JSON.parse(child.stdout.toString())
 
     expect(result.success).toBe(false)
     expect(result.duration).toBeGreaterThanOrEqual(0)
-    expect(result.logs.some(line => line.startsWith('Deploy failed:'))).toBe(true)
+    expect(result.logs).toEqual([expect.stringMatching(/^Deploy failed: .*@stacksjs\/ts-cloud/)])
   })
 
   describe('with mocked @stacksjs/ts-cloud', () => {
