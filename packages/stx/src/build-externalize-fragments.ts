@@ -29,17 +29,25 @@ export function externalizeStaticFragmentScripts(outputDir: string, pagePaths: r
   // Keep the script files with the protected fragment content that owned them.
   const base = `/${staticFragmentDirectory}`
   const pages = new Map<string, string>()
+  // Each fragment after the fragments nested in it: a nested fragment's
+  // address is in its parent (stacksjs/stx#2275), and rewriting it changes
+  // the parent's markup.
   const fragments = new Map<string, string>()
+  const visited = new Set<string>()
+  const read = (url: string): void => {
+    const path = join(outputDir, url)
+    if (visited.has(url) || !existsSync(path)) return
+    visited.add(url)
+    const html: string = JSON.parse(readFileSync(path, 'utf8')).html
+    for (const nested of staticFragmentPaths(html)) read(nested)
+    fragments.set(url, html)
+  }
   for (const file of new Set(pagePaths)) {
     const html = readFileSync(file, 'utf8')
     const sources = staticFragmentPaths(html)
     if (!sources.length) continue
     pages.set(file, html)
-    for (const url of sources) {
-      const path = join(outputDir, url)
-      if (!fragments.has(url) && existsSync(path))
-        fragments.set(url, JSON.parse(readFileSync(path, 'utf8')).html)
-    }
+    for (const url of sources) read(url)
   }
 
   const seen = new Set<string>()
@@ -54,9 +62,10 @@ export function externalizeStaticFragmentScripts(outputDir: string, pagePaths: r
   const written = new Set<string>()
   const rewrites = new Map<string, string>()
   const finalSources = new Set<string>()
-  for (const [url, html] of fragments) {
+  for (const [url, original] of fragments) {
+    const html = rewriteFragmentSources(original, rewrites)
     const compiled = deferFragmentScripts(html, base, shared)
-    if (compiled.html === html) {
+    if (compiled.html === original) {
       finalSources.add(url)
       continue
     }

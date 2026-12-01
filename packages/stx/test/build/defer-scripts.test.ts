@@ -94,3 +94,20 @@ test('drops duplicate setup source inside an inert loop template', () => {
     bytesInlined: setup.length,
   })
 })
+
+test('never groups a factory call into one outside the nested fragment holding it (#2275)', () => {
+  const call = (owner: string) => `<script data-stx-scoped data-stx-run="always" data-stx-owner="${owner}" client>window.__stxComponentFactories["435878c55a1da733"]("${owner}",["${owner}"]);</script>`
+  const input = `<section data-stx-defer-fragment>
+    <button data-stx-scope="stx_button_outer">Outer</button>${call('stx_button_outer')}
+    <button data-stx-scope="stx_button_outer_two">Outer two</button>${call('stx_button_outer_two')}
+    <div data-stx-defer-fragment data-stx-defer-nested>
+      <button data-stx-scope="stx_button_inner">Inner</button>${call('stx_button_inner')}
+      <button data-stx-scope="stx_button_inner_two">Inner two</button>${call('stx_button_inner_two')}
+    </div>
+  </section>`
+  const { assets } = deferScripts(input)
+  // One group for each fragment: a nested fragment loads after its parent, and
+  // a group the parent ran would find its components missing.
+  expect(assets).toHaveLength(2)
+  expect(assets.map(asset => [asset.contents.includes('stx_button_outer"]'), asset.contents.includes('stx_button_inner"]')])).toEqual([[true, false], [false, true]])
+})

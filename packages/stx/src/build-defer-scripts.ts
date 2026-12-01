@@ -3,7 +3,7 @@ import { parseExpressionAt } from 'acorn'
 import type { ExternalizeHtmlResult } from './build-externalize'
 import { tagAttributes } from './document-tags'
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
-import { staticFragmentRanges } from './static-fragments'
+import { everyStaticFragmentRange } from './static-fragments'
 
 const factoryCall = /^window\.__stxComponentFactories\["[a-f\d]{16}"\]\("([\w-]+)"(?:,\s*(?:\/\*stx-values\*\/\s*)?([\s\S]+))?\);$/
 const factoryAttributes = new Set(['client', 'data-stx-csp-script', 'data-stx-scoped', 'data-stx-run', 'data-stx-owner'])
@@ -17,7 +17,7 @@ function groupFactoryCalls(
 ): Map<number, { attributes: string, source: string } | null> {
   const grouped = new Map<number, { attributes: string, source: string } | null>()
   if (!html.includes('window.__stxComponentFactories[')) return grouped
-  const fragments = staticFragmentRanges(html)
+  const fragments = everyStaticFragmentRange(html)
   const pending: Array<{ start: number, scope: string, source: string }> = []
   let region: number | undefined
   let csp = false
@@ -71,7 +71,8 @@ ${calls}
       }
       catch { flush(); continue }
     }
-    const nextRegion = fragments.find(({ openEnd, closeStart }) => script.start >= openEnd && script.end <= closeStart)?.openEnd
+    // The innermost fragment holding it: a call never joins a group across a nested boundary.
+    const nextRegion = fragments.findLast(({ openEnd, closeStart }) => script.start >= openEnd && script.end <= closeStart)?.openEnd
     const nextCsp = 'data-stx-csp-script' in attrs
     if (region !== nextRegion || csp !== nextCsp) flush()
     region = nextRegion

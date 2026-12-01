@@ -22,10 +22,12 @@ export function finalizeStaticCsp(outDir: string, config?: Partial<CspConfig>): 
   const scripts = new Set<string>()
   const styles = new Set<string>()
   const pageHtml = [...pages.values()]
+  // A nested fragment's address is in its parent fragment, not the page.
   const fragmentPaths = new Set(pageHtml.flatMap(staticFragmentPaths))
   for (const path of fragmentPaths) {
     const fragment: { html: string } = JSON.parse(readFileSync(join(outDir, path), 'utf8'))
     pageHtml.push(fragment.html)
+    for (const nested of staticFragmentPaths(fragment.html)) fragmentPaths.add(nested)
   }
   for (const html of pageHtml) {
     const hashes = collectCspHashes(html)
