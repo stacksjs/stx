@@ -2013,15 +2013,12 @@ else {
   // Put a sheet in <head> unapplied and answer with its __stxCssReady, the
   // promise the swap waits on. Shared by generated and page stylesheets.
   function holdCss(link){
-    var pageStylesheet=!hasAttr(link,'data-css');
-    // A parsed stylesheet can affect the outgoing page before its load
-    // listeners run. Stage authored links under nonmatching media from insertion.
-    if(pageStylesheet)link.setAttribute('media','not all');
     link.setAttribute('data-stx-css-pending','');
     link.__stxCssReady=new Promise(function(resolve){
       var timer=setTimeout(finish,o.cssLoadTimeout);
       function finish(failed){
         clearTimeout(timer);link.__stxCssReady=null;
+        if(failed!==void 0)link.onload=link.onerror=null;
         // A sheet that failed (a 5xx, a dropped connection) is gone for good:
         // swapping anyway painted the page with only the styles the
         // previous page happened to share, which reads as a broken layout.
@@ -2032,10 +2029,10 @@ else {
       // Keep these handlers after a timeout too: an abandoned prefetch
       // must still hold its sheet whenever the download finishes.
       link.onload=function(){
-        if(!pageStylesheet&&link.sheet&&hasAttr(link,'data-stx-css-pending'))link.sheet.disabled=true;
-        link.onload=null;link.onerror=null;finish(false);
+        if(link.sheet&&hasAttr(link,'data-stx-css-pending'))link.sheet.disabled=true;
+        finish(false);
       };
-      link.onerror=function(){link.onload=null;link.onerror=null;finish(true)};
+      link.onerror=function(){finish(true)};
     });
     dhead().appendChild(link);
     return link.__stxCssReady;
@@ -2157,14 +2154,11 @@ else {
     link.removeAttribute('data-stx-css-pending');
     // Apply the destination's query to the parsed sheet. Changing the link's
     // media attribute would let WebKit fetch its @imports again at the swap.
-    if(!hasAttr(link,'data-css')&&link.sheet){
-      link.sheet.media.mediaText=media||'';
-      return;
-    }
-    if(readAttr(link,'media')!==media){
-      if(media)link.setAttribute('media',media);else link.removeAttribute('media');
-    }
-    if(link.sheet)link.sheet.disabled=false;
+    var sheet=link.sheet;
+    if(sheet&&readAttr(link,'media')==='not all')sheet.media.mediaText=media||'';
+    else if(media)link.setAttribute('media',media);
+    else link.removeAttribute('media');
+    if(sheet)sheet.disabled=false;
   }
   // Before the swap, as preloadGeneratedCss: the sheets the document lacks are
   // added unapplied, and the swap waits for them so the new markup never
@@ -2187,6 +2181,8 @@ else {
           if(hasAttr(decl,name))link.setAttribute(name,readAttr(decl,name));
         });
         link.setAttribute('rel','stylesheet');
+        // The browser can apply CSS before it dispatches the load event.
+        link.setAttribute('media','not all');
         link.setAttribute('href',abs);
         holdCss(link);
       }
