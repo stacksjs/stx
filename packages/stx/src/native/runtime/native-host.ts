@@ -1484,6 +1484,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       text: descriptor.text,
       children: [],
       visible: descriptor.visible,
+      shownDisplay: descriptor.shownDisplay,
       materialized: false,
       controlDefaults: descriptor.controlDefaults,
       divide: descriptor.divide,
@@ -1587,28 +1588,33 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     },
 
     snapshot(root) {
+      if (mediaFlushTimer !== undefined) clearTimeout(mediaFlushTimer)
+      mediaFlushTimer = undefined
+      scheduled = false
       queue = []
-      const describe = (node: NativeNode): STXNode => {
+      const describe = (node: NativeNode, inherited?: NativeStyleVariables): STXNode => {
         const record = recordOf(node)
         if (!record.materialized) {
-          record.style = resolveStyle(record, node.__stxId)
-          const derived = classProps(node.__stxId, record, classStylesOf(record, false))
-          if (derived) Object.assign(record.props, derived)
+          installControlListeners(node)
+          if (inherited !== undefined) record.inheritedVariables = inherited
+          record.styleDirty = false
+          resolveClasses(node.__stxId, record, false)
         }
         record.materialized = true
         const children = record.children
           .filter(child => child.__stxAnchor === undefined)
-          .map(describe)
+          .map(child => describe(child, record.variables))
         return {
           id: node.__stxId,
           type: record.type,
+          ...(record.key === undefined ? {} : { key: record.key }),
           props: hostProps(record),
           style: { ...record.style } as STXNode['style'],
           events: { ...record.events },
           children: record.text === undefined ? children : [record.text],
         }
       }
-      return describe(root)
+      return describe(root, stylesheetVariables)
     },
 
     setText(node, value) {
@@ -2151,8 +2157,25 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
 
       // An anchor holds a place in the ordering and nothing else, so moving one
       // is bookkeeping rather than a native operation.
-      if (node.__stxAnchor !== undefined || !record.materialized)
+      if (node.__stxAnchor !== undefined)
         return
+
+      const wasMaterialized = descriptorOf(node)?.materialized === true
+      if (!record.materialized) {
+        if (wasMaterialized) {
+          const markDetached = (current: NativeNode): void => {
+            const currentRecord = descriptorOf(current)
+            if (!currentRecord) return
+            currentRecord.materialized = false
+            for (const child of currentRecord.children) {
+              if (child.__stxAnchor === undefined) markDetached(child)
+            }
+          }
+          markDetached(node)
+          emit({ op: 'removeNode', id: node.__stxId })
+        }
+        return
+      }
 
       materialize(node, record.variables)
 
@@ -2183,7 +2206,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       }
 
       emit({
-        op: existing === -1 ? 'insertChild' : 'moveChild',
+        op: existing !== -1 ? 'moveChild' : (wasMaterialized && oldOwner && oldOwner !== parent) ? 'reparentChild' : 'insertChild',
         parentId: parent.__stxId,
         childId: node.__stxId,
         index: nativeIndex,

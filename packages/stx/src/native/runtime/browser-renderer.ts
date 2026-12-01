@@ -141,7 +141,7 @@ export class BrowserScreenRenderer {
         parents.set(operation.id, null)
         children.set(operation.id, [])
       }
-      else if (operation.op === 'insertChild' || operation.op === 'moveChild') {
+      else if (operation.op === 'insertChild' || operation.op === 'moveChild' || operation.op === 'reparentChild') {
         if (!parents.has(operation.parentId) || !parents.has(operation.childId)) throw new Error('Missing mutation node')
         let ancestor: string | null = operation.parentId
         while (ancestor) {

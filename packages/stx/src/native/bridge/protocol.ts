@@ -132,6 +132,7 @@ export type NativeMutationOperation
     | { op: 'updateNode', id: string, patch: Omit<NativeMutationNode, 'type' | 'key'> }
     | { op: 'insertChild', parentId: string, childId: string, index: number }
     | { op: 'moveChild', parentId: string, childId: string, index: number }
+    | { op: 'reparentChild', parentId: string, childId: string, index: number }
     | { op: 'removeNode', id: string }
 
 export interface NativeMutationPayload {

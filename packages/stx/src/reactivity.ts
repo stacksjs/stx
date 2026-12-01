@@ -247,18 +247,26 @@ let currentInstance: ComponentInstance | null = null
  * collapsed to null, Date/RegExp/Map/Set turned into "{}", and any cyclic
  * structure crashed. See stacksjs/stx#1713.
  */
-function structuralEqual(a: unknown, b: unknown, seen: WeakSet<object> = new WeakSet()): boolean {
+function structuralEqual(a: unknown, b: unknown, seen: WeakMap<object, WeakSet<object>> = new WeakMap()): boolean {
   if (Object.is(a, b)) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
-  // Cycle guard: if we've compared this pair before in the current walk,
-  // treat as equal (cycles structurally match if everything else does).
-  if (seen.has(a as object)) return true
-  seen.add(a as object)
-
-  // Dates compare by epoch
-  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime()
+  // Dates compare by epoch (handling NaN Invalid Date via Object.is)
+  if (a instanceof Date || b instanceof Date)
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime())
   // RegExp compare by source + flags
-  if (a instanceof RegExp && b instanceof RegExp) return a.source === b.source && a.flags === b.flags
+  if (a instanceof RegExp || b instanceof RegExp)
+    return a instanceof RegExp && b instanceof RegExp && a.source === b.source && a.flags === b.flags
+
+  // Cycle guard scoped to the (a, b) pair so shared references like [x, x] vs [y, z]
+  // are never falsely short-circuited when x equals y but differs from z.
+  let paired = seen.get(a as object)
+  if (paired?.has(b as object)) return true
+  if (!paired) {
+    paired = new WeakSet()
+    seen.set(a as object, paired)
+  }
+  paired.add(b as object)
+
   // Arrays: same length + every element structurally equal
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false

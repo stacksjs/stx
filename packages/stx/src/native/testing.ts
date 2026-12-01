@@ -756,7 +756,7 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
             for (const parent of nodes.values()) parent.children = parent.children.filter(child => typeof child === 'string' || child.id !== operation.id)
           }
           if (operation.node) visit({ ...operation.node, id: operation.id, events: operation.node.events || {}, children: operation.node.children || [] })
-          if (operation.op === 'insertChild' || operation.op === 'moveChild') {
+          if (operation.op === 'insertChild' || operation.op === 'moveChild' || operation.op === 'reparentChild') {
             const child = nodes.get(operation.childId!)
             const parent = nodes.get(operation.parentId!)
             if (child && parent) {

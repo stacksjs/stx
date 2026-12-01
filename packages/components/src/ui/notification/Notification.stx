@@ -38,7 +38,7 @@ const positions = {
 }
 
 const baseClasses = 'fixed z-50 m-4 max-w-md w-full pointer-events-auto rounded-panel p-4 shadow-lg ring-1 ring-line transition-all'
-const extraClassName = {{ JSON.stringify(className) }}
+const extraClassName = {{ className }}
 
 const notificationClasses = derived(() => {
   const color = typeColors[type()] || typeColors.info
@@ -81,6 +81,10 @@ function open(opts) {
 
 onMount(() => {
   if (isVisible()) scheduleAutoHide()
+})
+
+onDestroy(() => {
+  clearAutoHide()
 })
 
 defineExpose({

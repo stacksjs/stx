@@ -28,7 +28,7 @@ export function validateTestMutations(source: Map<string, NativeNode>, operation
       if (!op.node?.type) return fail('INVALID_NODE', 'createNode requires a node type')
       nodes.set(op.id, { type: op.node.type, parent: null, children: [] })
     }
-    else if (op.op === 'insertChild' || op.op === 'moveChild') {
+    else if (op.op === 'insertChild' || op.op === 'moveChild' || op.op === 'reparentChild') {
       const parent = nodes.get(op.parentId!)
       const child = nodes.get(op.childId!)
       if (!parent) return fail('UNKNOWN_PARENT', `Node ${op.parentId} does not exist`)
@@ -38,6 +38,12 @@ export function validateTestMutations(source: Map<string, NativeNode>, operation
       if (op.op === 'moveChild') {
         if (child.parent !== op.parentId || !parent.children.includes(op.childId!)) return fail('NOT_A_CHILD', `Node ${op.childId} is not a child of ${op.parentId}`)
         parent.children.splice(parent.children.indexOf(op.childId!), 1)
+      }
+      if (op.op === 'reparentChild') {
+        if (child.parent === null) return fail('NOT_ATTACHED', `Node ${op.childId} has no parent to reparent from`)
+        const oldParent = nodes.get(child.parent)
+        if (!oldParent || !oldParent.children.includes(op.childId!)) return fail('NOT_A_CHILD', `Node ${op.childId} is not a child of ${child.parent}`)
+        oldParent.children.splice(oldParent.children.indexOf(op.childId!), 1)
       }
       for (let id: string | null = op.parentId!; id; id = nodes.get(id)?.parent ?? null)
         if (id === op.childId) return fail('CYCLE', 'Placement would create a cycle')

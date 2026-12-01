@@ -180,12 +180,17 @@ function createBindingNode(id: string, type: string, bindings: ManifestEntry['bi
 
 /** Clone the DOM-shaped metadata while the host clones the native descriptor. */
 export function cloneNativeBindingNode(source: NativeBindingNode, id: string, onClassChange?: (value: string) => void, Element?: BindingElementClass): NativeBindingNode {
-  const bindings = source.attributes.map(attribute => ({
+  // Attributes on `source` were already decoded when materialized; copy verbatim
+  // so literal HTML entities (&quot;, &lt;, &amp;...) are never double-decoded.
+  const attributes = source.attributes.map(attribute => ({
     name: attribute.name,
     value: attribute.value,
-    kind: 'attr' as const,
   }))
-  return createBindingNode(id, source.tagName, bindings, false, source.className, onClassChange, Element)
+  if (source.className && !attributes.some(attribute => attribute.name === 'class'))
+    attributes.push({ name: 'class', value: source.className })
+  const node = new (Element ?? BindingElement)(id, source.tagName, attributes, onClassChange) as unknown as NativeBindingNode
+  node.isConnected = false
+  return node
 }
 
 /** The same, with the attributes a caller chose (a loop row's, less what it binds itself). */
