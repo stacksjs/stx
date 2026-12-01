@@ -88,6 +88,9 @@ interface NodeRecord {
   reportedIcon?: string
   /** True when `<icon symbol="...">` authored an explicit SF Symbol that wins over an `i-*` class. */
   explicitSymbol?: boolean
+  /** True when `numberOfLines` / `resizeMode` was derived from classes so removing the class clears it. */
+  classNumberOfLines?: boolean
+  classResizeMode?: boolean
   focused?: boolean
   focusWithin?: boolean
   focusListenersInstalled?: boolean
@@ -1112,7 +1115,10 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     }
     const derived = classProps(id, record, classes)
     if (derived) {
-      Object.assign(record.props, derived)
+      for (const [key, val] of Object.entries(derived)) {
+        if (val === null) delete record.props[key]
+        else record.props[key] = val
+      }
       if (record.materialized) emit({ op: 'updateNode', id, patch: { props: derived } })
     }
   }
@@ -1136,11 +1142,29 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       const icon = resolveNodeIcon(id, record, classes.icon)
       derived = { symbol: icon.symbol, iconify: icon.iconify }
     }
-    if (classes.numberOfLines !== undefined)
-      (derived ??= {}).numberOfLines = classes.numberOfLines
+    if (classes.numberOfLines !== undefined) {
+      record.classNumberOfLines = true
+      if (record.props.numberOfLines !== classes.numberOfLines)
+        (derived ??= {}).numberOfLines = classes.numberOfLines
+    }
+    else if (record.classNumberOfLines) {
+      record.classNumberOfLines = false
+      if (record.props.numberOfLines !== undefined)
+        (derived ??= {}).numberOfLines = null
+    }
     // `object-cover` on an <img> or <video>: how it fills its box.
-    if (classes.resizeMode && (record.type === 'Image' || record.type === 'ImageBackground' || record.type === 'Video') && record.props.resizeMode !== classes.resizeMode)
-      (derived ??= {}).resizeMode = classes.resizeMode
+    if (record.type === 'Image' || record.type === 'ImageBackground' || record.type === 'Video') {
+      if (classes.resizeMode) {
+        record.classResizeMode = true
+        if (record.props.resizeMode !== classes.resizeMode)
+          (derived ??= {}).resizeMode = classes.resizeMode
+      }
+      else if (record.classResizeMode) {
+        record.classResizeMode = false
+        if (record.props.resizeMode !== undefined)
+          (derived ??= {}).resizeMode = null
+      }
+    }
     return derived
   }
 
@@ -1416,6 +1440,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     if (plain === undefined) {
       plain = !((type === 'Image' && prop === 'alt') || prop === 'role' || prop.startsWith('aria-') || prop.startsWith('accessibility')
         || TEXT_ENTRY_SOURCES.has(prop) || prop === 'multiline' || prop === 'disabled' || NATIVE_STATE_VARIANTS.has(prop)
+        || prop === 'numberOfLines' || prop === 'resizeMode'
         || (type === 'Icon' && (prop === 'name' || prop === 'symbol')) || prop === 'href' || SVG_NODE_TYPES.has(type))
       plainProps.set(key, plain)
     }
@@ -1682,15 +1707,19 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       // and its kin follow their attribute.
       if (prop === 'disabled' && wasDisabled !== disabled(record)) applyClasses(node.__stxId, record, true)
       else if (NATIVE_STATE_VARIANTS.has(prop)) applyClasses(node.__stxId, record, true)
+      if (prop === 'numberOfLines') record.classNumberOfLines = false
+      if (prop === 'resizeMode') record.classResizeMode = false
       if (record.type === 'Icon' && prop === 'symbol')
         record.explicitSymbol = Boolean(value)
+      const patch: Record<string, unknown> = { [prop]: value }
       if (record.type === 'Icon' && prop === 'name') {
         const icon = resolveNodeIcon(node.__stxId, record, String(value ?? ''))
-        this.setAttribute(node, 'iconify', icon.iconify ?? null)
-        this.setAttribute(node, 'symbol', icon.symbol)
+        record.props.iconify = icon.iconify ?? null
+        record.props.symbol = icon.symbol
+        patch.iconify = icon.iconify ?? null
+        patch.symbol = icon.symbol
       }
       if (prop === 'href') markCurrentLink(node)
-      const patch: Record<string, unknown> = { [prop]: value }
       if (accessibilityBefore)
         Object.assign(patch, accessibilityChanges(record.props, accessibilityBefore, prop, record.type))
       if (textEntryBefore) {
@@ -1729,6 +1758,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
         if (applyForwardedStyle(forwarded, name, undefined)) return
         node = forwarded
       }
+      else if (callerBindingOnWrapper(node, name)) return
       if (name === 'class' || name === 'className') { this.setAttribute(node, name, ''); return }
       const record = recordOf(node)
       const prop = nativePropName(name, record.type)
@@ -1886,7 +1916,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
           const eventCount = data.eventCount ?? data.nativeEvent?.eventCount
           const acknowledgesEdit = record.type === 'TextInput' && Number.isSafeInteger(eventCount) && eventCount >= 0
           if (acknowledgesEdit) record.props.mostRecentEventCount = eventCount
-          if (value !== undefined && (acknowledgesEdit || !Object.is(record.props.value, value)) && (record.type === 'TextInput' || record.type === 'Picker' || record.type === 'SegmentedControl' || record.type === 'Switch')) {
+          if (value !== undefined && (acknowledgesEdit || !Object.is(record.props.value, value)) && (record.type === 'TextInput' || record.type === 'Picker' || record.type === 'SegmentedControl' || record.type === 'Switch' || record.type === 'Slider' || record.type === 'DatePicker')) {
             record.props.value = value
             // The platform already displays the edit, but its retained tree
             // must receive it too. Otherwise the next unrelated mutation

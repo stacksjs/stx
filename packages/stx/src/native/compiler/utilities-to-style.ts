@@ -750,11 +750,18 @@ function parseWidth(className: string, style: STXStyle): boolean {
   }
 
   // Fractional widths
-  if (value.includes('/')) {
-    const [num, denom] = value.split('/')
-    const percent = (Number.parseInt(num) / Number.parseInt(denom)) * 100
-    style.width = `${percent}%`
-    return true
+  const widthFraction = /^(\d+)\/(\d+)$/.exec(value)
+  if (widthFraction) {
+    const num = Number(widthFraction[1])
+    const denom = Number(widthFraction[2])
+    if (denom > 0) {
+      const percent = (num / denom) * 100
+      if (Number.isFinite(percent)) {
+        style.width = `${percent}%`
+        return true
+      }
+    }
+    return false
   }
 
   const size = resolveSize(value)
@@ -781,6 +788,21 @@ function parseHeight(className: string, style: STXStyle): boolean {
   if (value === 'auto') {
     style.height = 'auto'
     return true
+  }
+
+  // Fractional heights
+  const heightFraction = /^(\d+)\/(\d+)$/.exec(value)
+  if (heightFraction) {
+    const num = Number(heightFraction[1])
+    const denom = Number(heightFraction[2])
+    if (denom > 0) {
+      const percent = (num / denom) * 100
+      if (Number.isFinite(percent)) {
+        style.height = `${percent}%`
+        return true
+      }
+    }
+    return false
   }
 
   const size = resolveSize(value)
@@ -846,24 +868,33 @@ function parseBorderWidth(className: string, style: STXStyle): boolean {
 }
 
 function parseBorderColor(className: string, style: STXStyle): boolean {
-  if (!className.startsWith('border-')) return false
-  const colorClass = className.slice(7)
+  const match = /^border-(?:([trblxy])-)?(.+)$/.exec(className)
+  if (!match) return false
+  const [, side = '', colorClass] = match
   const color = resolveColor(colorClass)
-  if (color) {
-    style.borderColor = color
-    return true
+  if (!color) return false
+  const keys: Record<string, Array<keyof STXStyle>> = {
+    '': ['borderColor'],
+    t: ['borderTopColor'],
+    r: ['borderRightColor'],
+    b: ['borderBottomColor'],
+    l: ['borderLeftColor'],
+    x: ['borderLeftColor', 'borderRightColor'],
+    y: ['borderTopColor', 'borderBottomColor'],
   }
-  return false
+  for (const key of keys[side]) (style as Record<string, unknown>)[key] = color
+  return true
 }
 
 function parseOpacity(className: string, style: STXStyle): boolean {
-  if (!className.startsWith('opacity-')) return false
-  const value = Number.parseInt(className.slice(8))
-  if (!Number.isNaN(value)) {
-    style.opacity = value / 100
-    return true
-  }
-  return false
+  const match = /^opacity-(?:\[(\d*(?:\.\d+)?)(%?)\]|(\d+(?:\.\d+)?))$/.exec(className)
+  if (!match) return false
+  const raw = match[1] !== undefined
+    ? (match[2] === '%' ? Number(match[1]) / 100 : Number(match[1]))
+    : Number(match[3]) / 100
+  if (!Number.isFinite(raw)) return false
+  style.opacity = Math.max(0, Math.min(1, raw))
+  return true
 }
 
 /** `tracking-[-0.02em]` and `leading-[18px]`, `leading-5`, `leading-tight`. */
@@ -1579,6 +1610,7 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
   }
   for (const name of plain) {
     if (name === 'truncate' || name === 'whitespace-nowrap') result.numberOfLines = 1
+    if (name === 'line-clamp-none') result.numberOfLines = 0
     const fit = /^object-(cover|contain|fill)$/.exec(name)
     if (fit) result.resizeMode = fit[1] === 'fill' ? 'stretch' : fit[1]
     const clamp = /^line-clamp-(\d+)$/.exec(name)
@@ -1586,7 +1618,7 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
     if (!result.icon && /^i-[a-z0-9]+-[a-z0-9-]+$/.test(name)) result.icon = name
   }
   const authoredUnknown = unknown.flatMap(name => [...originals.get(name) ?? [name]])
-  result.unknown = [...new Set([...authoredUnknown.filter(name => !/^line-clamp-\d+$/.test(name)), ...unsupported])]
+  result.unknown = [...new Set([...authoredUnknown.filter(name => !/^line-clamp-(?:\d+|none)$/.test(name)), ...unsupported])]
   if (dividers.length) {
     const divided = compileLayer(dividers.join(' '), variables, { appearance: options.appearance })
     result.divide = { style: divided.style, ...(divided.dark ? { dark: divided.dark } : {}) }

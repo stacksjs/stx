@@ -196,8 +196,8 @@ defineExpose({
      bottom edge whichever edge it is given, under a title bar with the close
      button where iOS puts it. --}}
 <div x-ref="rootRef" data-native="Modal" animationType="slide" presentationStyle="pageSheet" :sheetDetents="{{ JSON.stringify(nativeDetents) }}" @if(nativeSelectedDetent)selectedDetent="{{ nativeSelectedDetent }}"@endif data-stx-drawer="{{ drawerInstanceId }}" :show="isOpen()">
-  <div class="absolute inset-0 bg-[#000000]/40" aria-hidden="true" @click="onBackdropClick()"></div>
-  <div class="absolute inset-0 justify-end pt-12">
+  <div :show="!systemSheet" class="absolute inset-0 bg-[#000000]/40" aria-hidden="true" @click="onBackdropClick()"></div>
+  <div :class="systemSheet ? 'w-full' : 'absolute inset-0 justify-end pt-12'">
     <div
       class="w-full max-h-full rounded-t-[10px] bg-[#f2f2f7] dark:bg-[#1c1c1e] {{ className }}"
       data-stx-drawer-panel="{{ drawerInstanceId }}"
