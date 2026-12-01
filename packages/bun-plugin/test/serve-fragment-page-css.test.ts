@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { createTempDir } from '../../stx/src/temp-dir'
+import { isolatedBrowserBackend } from '../../stx/test-utils/browser-fixture'
 import { freePort } from '../../stx/test-utils/test-port'
 
 // A page reached by a link click used to render with the previous page's
@@ -39,13 +40,23 @@ beforeAll(async () => {
   // i18n on, so the fragment also goes through the locale post-processing
   // that takes the metadata template off and puts it back.
   await Bun.write(path.join(directory, 'driver.ts'), `import { serve } from ${JSON.stringify(servePath)}
+const requests = { format: 0, imported: 0, local: 0 }
 await serve({ patterns: ['views'], port: ${port}, imageWarmup: false,
   async onRequest(request) {
     const pathname = new URL(request.url).pathname
     const headers = { 'Content-Type': 'text/css', 'Cache-Control': 'no-store' }
-    if (pathname === '/assets/styles/production/format.css')
+    if (pathname === '/__probe-css-requests')
+      return Response.json(requests)
+    if (pathname === '/assets/styles/production/format.css') {
+      requests.format++
+      return new Response('@import url("/docs/format-detail.css");', { headers })
+    }
+    if (pathname === '/docs/format-detail.css') {
+      requests.imported++
       return new Response('h1 { letter-spacing: 7px }', { headers })
+    }
     if (pathname === '/docs/local.css') {
+      requests.local++
       await Bun.sleep(160)
       return new Response('h1 { word-spacing: 5px }', { headers })
     }
@@ -101,10 +112,13 @@ async function until(view: WebView, expression: string): Promise<void> {
 }
 
 test('real browser gets the destination stylesheets on a link click, once, and keeps them across history', async () => {
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   // Every non-generated stylesheet in <head>: where it points, and whether it applies on screen.
   const read = `(() => ({
-    sheets: [...document.head.querySelectorAll('link[rel="stylesheet"]')].filter(l => !l.hasAttribute('data-css')).map(l => new URL(l.href).pathname + (l.media ? ' @' + l.media : '')),
+    sheets: [...document.head.querySelectorAll('link[rel="stylesheet"]')].filter(l => !l.hasAttribute('data-css')).map(l => {
+      const media = l.sheet?.media.mediaText ?? l.media;
+      return new URL(l.href).pathname + (media ? ' @' + media : '');
+    }),
     pending: document.head.querySelectorAll('link[data-stx-css-pending]').length,
     heading: document.querySelector('main h1').textContent,
     color: getComputedStyle(document.querySelector('main h1')).color,
@@ -124,7 +138,14 @@ test('real browser gets the destination stylesheets on a link click, once, and k
 
     await view.evaluate(`(() => {
       window.navigationStyles = null;
+      window.firstStylesheetLoad = null;
       window.outgoingFrames = [];
+      document.addEventListener('load', (event) => {
+        if (!event.target.href?.endsWith('/format.css')) return;
+        const heading = document.querySelector('main h1');
+        const style = getComputedStyle(heading);
+        window.firstStylesheetLoad = [heading.textContent, style.letterSpacing, style.wordSpacing];
+      }, true);
       function captureOutgoingFrame() {
         const heading = document.querySelector('main h1');
         if (heading.textContent !== 'Home') return;
@@ -140,6 +161,7 @@ test('real browser gets the destination stylesheets on a link click, once, and k
       document.querySelector('#format').click();
     })()`)
     await until(view, 'window.navigationStyles !== null')
+    expect(await view.evaluate('window.firstStylesheetLoad')).toEqual(['Home', 'normal', '0px'])
     expect(await view.evaluate('window.navigationStyles')).toEqual(['7px', '5px'])
     expect(await view.evaluate('window.outgoingFrames.length')).toBeGreaterThan(1)
     expect(await view.evaluate('window.outgoingFrames.every(([letters, words]) => letters === "normal" && words === "0px")')).toBeTrue()
@@ -159,6 +181,7 @@ test('real browser gets the destination stylesheets on a link click, once, and k
     await view.evaluate('document.querySelector("#format").click()')
     await until(view, 'document.querySelector("main h1").textContent === "Format"')
     expect(await view.evaluate(read)).toEqual({ sheets: format, pending: 0, heading: 'Format', color: 'rgb(10, 20, 30)', letterSpacing: '7px', wordSpacing: '5px', textIndent: '0px', leaked: 0, noReload: true })
+    expect(await (await fetch(`${base}/__probe-css-requests`)).json()).toEqual({ format: 1, imported: 1, local: 1 })
   }
   finally {
     view.close()
