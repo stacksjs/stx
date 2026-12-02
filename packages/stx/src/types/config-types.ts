@@ -208,16 +208,33 @@ export interface SeoFeatureConfig {
 /**
  * Analytics driver type
  */
-export type AnalyticsDriver = 'fathom' | 'google-analytics' | 'plausible' | 'self-hosted' | 'custom'
+export type AnalyticsDriver = 'fathom' | 'google-analytics' | 'plausible' | 'self-hosted' | 'analyticshq' | 'custom'
 
 /**
  * Analytics configuration for automatic script injection
  */
 export interface AnalyticsConfig {
-  /** Enable analytics tracking */
+  /** Enable analytics tracking. For `analyticshq` it defaults to on; set `false` to switch it off. */
   enabled: boolean
   /** Analytics driver/provider */
   driver: AnalyticsDriver
+  /** AnalyticsHQ App ID (`driver: 'analyticshq'`), rendered as the tracker's `data-site`. */
+  appId?: string
+  /** AnalyticsHQ API origin, where `/script.js` is served. Default `https://analyticshq.org`. */
+  apiEndpoint?: string
+  /** AnalyticsHQ: never load the tracker when Do Not Track or Global Privacy Control is on. */
+  honorDnt?: boolean
+  /** AnalyticsHQ: load the tracker in stealth mode (`?stealth=true`). */
+  stealth?: boolean
+  /** AnalyticsHQ, nested like the other drivers; the top-level fields win. */
+  analyticshq?: {
+    appId?: string
+    apiEndpoint?: string
+    honorDnt?: boolean
+    stealth?: boolean
+    /** Path of the shared tracker. Default `/script.js`. */
+    scriptPath?: string
+  }
   /** Fathom Analytics configuration */
   fathom?: {
     /** Fathom site ID */

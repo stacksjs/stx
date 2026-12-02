@@ -10,6 +10,7 @@ import type { AnalyticsConfig, CustomDirective, StxOptions } from './types'
  * - Google Analytics (GA4)
  * - Plausible Analytics (privacy-focused, open source)
  * - Self-hosted analytics (using dynamodb-tooling)
+ * - AnalyticsHQ (`driver: 'analyticshq'`, `appId`)
  * - Custom analytics scripts
  *
  * ## Configuration
@@ -29,12 +30,20 @@ import type { AnalyticsConfig, CustomDirective, StxOptions } from './types'
  * ```
  */
 
+/** Whether the config asks for a tag at all: `enabled`, or an AnalyticsHQ driver not switched off. */
+export function analyticsRequested(analytics: Partial<AnalyticsConfig> | undefined): boolean {
+  if (!analytics)
+    return false
+  return analytics.driver === 'analyticshq' ? analytics.enabled !== false : analytics.enabled === true
+}
+
 /**
  * Generate analytics tracking script based on configuration
  */
 export function generateAnalyticsScript(options: StxOptions): string {
   const analytics = options.analytics
-  if (!analytics?.enabled) {
+  // AnalyticsHQ is two fields, `driver` and `appId`: it is on unless switched off.
+  if (!analytics || !analyticsRequested(analytics)) {
     return ''
   }
 
@@ -47,6 +56,8 @@ export function generateAnalyticsScript(options: StxOptions): string {
       return generatePlausibleScript(analytics)
     case 'self-hosted':
       return generateSelfHostedScript(analytics)
+    case 'analyticshq':
+      return generateAnalyticsHqScript(analytics)
     case 'custom':
       return generateCustomScript(analytics)
     default:
@@ -202,6 +213,64 @@ function generateSelfHostedScript(config: Partial<AnalyticsConfig>): string {
   w.stxAnalytics={track:function(n,v){t('event',{name:n,value:v});}};
 })();
 </script>
+`
+}
+
+/** Where AnalyticsHQ serves its shared tracker and collects events. */
+export const ANALYTICSHQ_ENDPOINT = 'https://analyticshq.org'
+
+let warnedMissingAppId = false
+
+/** Forget that the missing-`appId` warning was given (tests). */
+export function resetAnalyticsWarnings(): void {
+  warnedMissingAppId = false
+}
+
+/**
+ * Generate the AnalyticsHQ tag (stacksjs/stx#2326).
+ *
+ * The same `<script>` the `custom` driver renders for the config
+ * `tsAnalyticsStxConfig({ appId, apiEndpoint })` returns, so switching from
+ * the helper to the named driver changes nothing on the page:
+ *
+ *     <script data-site="APP_ID" src="https://analyticshq.org/script.js" defer></script>
+ *
+ * `honorDnt` is the one addition: the shared tracker cannot be told per site,
+ * so the tag is then added by a few lines that first check Do Not Track and
+ * Global Privacy Control, and is never requested when either is on.
+ */
+export function generateAnalyticsHqScript(config: Partial<AnalyticsConfig>): string {
+  const nested = config.analyticshq || {}
+  const appId = String(config.appId ?? nested.appId ?? '').trim()
+  if (!appId) {
+    if (!warnedMissingAppId && process.env.NODE_ENV !== 'production') {
+      warnedMissingAppId = true
+      console.warn('[stx] analytics: driver \'analyticshq\' needs an `appId`; no tracking tag was rendered.')
+    }
+    return ''
+  }
+  const origin = String(config.apiEndpoint ?? nested.apiEndpoint ?? ANALYTICSHQ_ENDPOINT).trim().replace(/\/+$/, '') || ANALYTICSHQ_ENDPOINT
+  const rawPath = nested.scriptPath ?? '/script.js'
+  const scriptPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`
+  const stealth = (config.stealth ?? nested.stealth) === true
+  const src = `${origin}${scriptPath}${stealth ? '?stealth=true' : ''}`
+
+  if ((config.honorDnt ?? nested.honorDnt) === true) {
+    return `
+<!-- AnalyticsHQ -->
+<script>
+(function(n,d){
+  if(n.doNotTrack==='1'||n.globalPrivacyControl===true)return;
+  var s=d.createElement('script');s.defer=true;s.src=${JSON.stringify(src).replace(/</g, '\\u003c')};s.setAttribute('data-site',${JSON.stringify(appId).replace(/</g, '\\u003c')});
+  d.head.appendChild(s);
+})(navigator,document);
+</script>
+`
+  }
+
+  return `
+<!-- AnalyticsHQ -->
+<script data-site="${escapeAttr(appId)}" src="${escapeAttr(src)}" defer></script>
 `
 }
 

@@ -25,7 +25,7 @@ import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStas
 import { processA11yDirectives } from './a11y'
 import { generateLifecycleRuntime } from './composables'
 import { processTemplateBindings } from './reactive-bindings'
-import { injectAnalytics } from './analytics'
+import { analyticsRequested, injectAnalytics } from './analytics'
 import { injectHeatmap } from './heatmap'
 import { processAnimationDirectives } from './animation'
 import { generateRuntimeScript, processEventDirectives } from './events'
@@ -2646,8 +2646,8 @@ async function processOtherDirectives(
     output = injectCspMetaTag(output, opts.csp as any, context)
   }
 
-  // Auto-inject analytics if enabled
-  if (opts.analytics?.enabled) {
+  // Auto-inject analytics if enabled (an AnalyticsHQ driver is on unless switched off)
+  if (analyticsRequested(opts.analytics)) {
     output = injectAnalytics(output, opts)
   }
 
