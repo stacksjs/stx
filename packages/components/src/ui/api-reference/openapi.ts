@@ -17,6 +17,8 @@ export type JsonObject = Record<string, any>
 export class OpenApiError extends Error {
   /** Where in the document, as a JSON pointer-ish path: `paths./keys.get.responses`. */
   readonly path: string
+  /** Thrown from a server script, it fails the build that renders the page (stx reads this flag). */
+  readonly stxBuildFailure = true
   constructor(path: string, message: string) {
     super(`Invalid OpenAPI document at ${path || '(root)'}: ${message}`)
     this.name = 'OpenApiError'
@@ -49,26 +51,92 @@ export function parseOpenApiText(text: string, source = 'document'): JsonObject 
   }
 }
 
+async function readText(location: string): Promise<string> {
+  if (/^https?:\/\//i.test(location)) {
+    const response = await fetch(location)
+    if (!response.ok)
+      throw new OpenApiError('', `could not fetch ${location} (${response.status})`)
+    return response.text()
+  }
+  const file = (globalThis as { Bun?: { file: (p: string) => { exists: () => Promise<boolean>, text: () => Promise<string> } } }).Bun?.file(location)
+  if (!file || !(await file.exists()))
+    throw new OpenApiError('', `no OpenAPI document at ${location}`)
+  return file.text()
+}
+
+function resolveLocation(base: string, relative: string): string {
+  if (/^https?:\/\//i.test(relative) || relative.startsWith('/'))
+    return relative
+  if (/^https?:\/\//i.test(base))
+    return new URL(relative, base).href
+  const dir = base.includes('/') ? base.slice(0, base.lastIndexOf('/') + 1) : ''
+  return dir + relative
+}
+
+function pointerInto(doc: unknown, pointer: string, at: string): unknown {
+  let target: any = doc
+  for (const part of pointer.replace(/^#?\/?/, '').split('/').filter(Boolean).map(p => p.replace(/~1/g, '/').replace(/~0/g, '~'))) {
+    target = target?.[part]
+    if (target === undefined)
+      throw new OpenApiError(at, `#/${pointer.replace(/^#?\/?/, '')} does not exist`)
+  }
+  return target
+}
+
+/**
+ * Inline every `$ref` to another file (`./schemas/key.yaml#/Key`), relative
+ * to the document that holds it, so the rest of the renderer only ever meets
+ * local references. A file is read once; a cycle through files keeps its
+ * reference rather than recursing.
+ */
+export async function bundleExternalRefs(doc: JsonObject, location: string): Promise<JsonObject> {
+  const files = new Map<string, Promise<unknown>>()
+  const load = (where: string): Promise<unknown> => {
+    if (!files.has(where))
+      files.set(where, readText(where).then(text => parseOpenApiText(text, where)))
+    return files.get(where)!
+  }
+
+  async function visit(node: unknown, base: string, at: string, active: Set<string>): Promise<unknown> {
+    if (Array.isArray(node))
+      return Promise.all(node.map((item, i) => visit(item, base, `${at}[${i}]`, active)))
+    if (!node || typeof node !== 'object')
+      return node
+    const ref = (node as JsonObject).$ref
+    // Another file's ref, or a `#/...` ref inside another file (local to THAT file).
+    if (typeof ref === 'string' && (!ref.startsWith('#') || base !== location)) {
+      const [file, pointer = ''] = ref.split('#')
+      const where = file ? resolveLocation(base, file) : base
+      const key = `${where}#${pointer}`
+      if (active.has(key))
+        return node
+      const target = pointerInto(await load(where), pointer, at)
+      return visit(target, where, at, new Set(active).add(key))
+    }
+    const out: JsonObject = {}
+    for (const [k, v] of Object.entries(node as JsonObject))
+      out[k] = await visit(v, base, at ? `${at}.${k}` : k, active)
+    return out
+  }
+
+  return await visit(doc, location, '', new Set()) as JsonObject
+}
+
 /** Read a document from an object, a file path or a URL, at build time, and validate it. */
 export async function loadOpenApi(input: unknown): Promise<JsonObject> {
   let doc: unknown = input
+  let location = ''
   if (typeof input === 'string') {
-    if (/^https?:\/\//i.test(input)) {
-      const response = await fetch(input)
-      if (!response.ok)
-        throw new OpenApiError('', `could not fetch ${input} (${response.status})`)
-      doc = parseOpenApiText(await response.text(), input)
-    }
-    else if (input.trim().startsWith('{') || /^\s*openapi\s*:/m.test(input)) {
+    if (input.trim().startsWith('{') || /^\s*openapi\s*:/m.test(input)) {
       doc = parseOpenApiText(input)
     }
     else {
-      const file = (globalThis as { Bun?: { file: (p: string) => { exists: () => Promise<boolean>, text: () => Promise<string> } } }).Bun?.file(input)
-      if (!file || !(await file.exists()))
-        throw new OpenApiError('', `no OpenAPI document at ${input}`)
-      doc = parseOpenApiText(await file.text(), input)
+      location = input
+      doc = parseOpenApiText(await readText(input), input)
     }
   }
+  if (location && doc && typeof doc === 'object')
+    doc = await bundleExternalRefs(doc as JsonObject, location)
   validateOpenApi(doc)
   return doc as JsonObject
 }
@@ -86,29 +154,36 @@ export function validateOpenApi(doc: unknown): asserts doc is JsonObject {
     throw new OpenApiError('info.title', 'is required')
   if (d.paths !== undefined && (typeof d.paths !== 'object' || Array.isArray(d.paths)))
     throw new OpenApiError('paths', 'must be an object')
-  for (const [route, item] of Object.entries<JsonObject>(d.paths || {})) {
-    const base = `paths.${route}`
-    if (!route.startsWith('/'))
-      throw new OpenApiError(base, 'a path must start with "/"')
-    if (!item || typeof item !== 'object')
-      throw new OpenApiError(base, 'must be a path item object')
-    for (const method of METHODS) {
-      const op = item[method]
-      if (op === undefined)
-        continue
-      const at = `${base}.${method}`
-      if (!op || typeof op !== 'object')
-        throw new OpenApiError(at, 'must be an operation object')
-      if (!op.responses || typeof op.responses !== 'object' || !Object.keys(op.responses).length)
-        throw new OpenApiError(`${at}.responses`, 'an operation needs at least one response')
-      for (const [i, p] of (op.parameters || []).entries())
-        checkParameter(d, p, `${at}.parameters[${i}]`)
-    }
-    for (const [i, p] of (item.parameters || []).entries())
-      checkParameter(d, p, `${base}.parameters[${i}]`)
-  }
+  if (d.webhooks !== undefined && (typeof d.webhooks !== 'object' || Array.isArray(d.webhooks)))
+    throw new OpenApiError('webhooks', 'must be an object')
+  for (const [route, item] of Object.entries<JsonObject>(d.paths || {}))
+    checkPathItem(d, `paths.${route}`, item, route)
+  for (const [name, item] of Object.entries<JsonObject>(d.webhooks || {}))
+    checkPathItem(d, `webhooks.${name}`, item, null)
   // Every $ref must point at something.
   walkRefs(d, d, '')
+}
+
+function checkPathItem(d: JsonObject, base: string, rawItem: unknown, route: string | null): void {
+  if (route !== null && !route.startsWith('/'))
+    throw new OpenApiError(base, 'a path must start with "/"')
+  const item = resolveRef(d, rawItem, base)
+  if (!item || typeof item !== 'object')
+    throw new OpenApiError(base, 'must be a path item object')
+  for (const method of METHODS) {
+    const op = item[method]
+    if (op === undefined)
+      continue
+    const at = `${base}.${method}`
+    if (!op || typeof op !== 'object')
+      throw new OpenApiError(at, 'must be an operation object')
+    if (!op.responses || typeof op.responses !== 'object' || !Object.keys(op.responses).length)
+      throw new OpenApiError(`${at}.responses`, 'an operation needs at least one response')
+    for (const [i, p] of (op.parameters || []).entries())
+      checkParameter(d, p, `${at}.parameters[${i}]`)
+  }
+  for (const [i, p] of (item.parameters || []).entries())
+    checkParameter(d, p, `${base}.parameters[${i}]`)
 }
 
 function checkParameter(doc: JsonObject, raw: unknown, at: string): void {
@@ -141,7 +216,7 @@ export function resolveRef(doc: JsonObject, node: unknown, at = ''): any {
       return current
     chain.add(ref)
     if (!ref.startsWith('#/'))
-      throw new OpenApiError(at, `only local references are supported, found ${ref}`)
+      throw new OpenApiError(at, `${ref} is in another file, which is resolved only when the document is loaded from a path or URL`)
     let target: any = doc
     for (const part of ref.slice(2).split('/').map(p => p.replace(/~1/g, '/').replace(/~0/g, '~'))) {
       target = target?.[part]
@@ -201,6 +276,8 @@ export interface ApiResponse {
   ref?: string
   schema?: string
   example: string
+  /** Response headers: name, type and description. */
+  headers: Array<{ name: string, type: string, description: string, required: boolean }>
 }
 
 export interface ApiSecurityScheme {
@@ -230,7 +307,10 @@ export interface ApiOperation {
   responses: ApiResponse[]
   /** Each alternative is a set of schemes that must all be present. Empty: no auth. */
   security: Array<Array<{ name: string, anchor: string, scopes: string[] }>>
-  examples: { curl: string, javascript: string, python: string }
+  /** Request examples; null for a webhook, which the API sends rather than receives. */
+  examples: { curl: string, javascript: string, python: string } | null
+  /** A 3.1 `webhooks` entry: a request the API makes to the subscriber. */
+  webhook: boolean
 }
 
 export interface ApiTag {
@@ -492,7 +572,7 @@ function placeholder(param: ApiParameter): string {
 }
 
 /** Request examples that include every required parameter and the auth the operation needs. */
-export function requestExamples(op: Omit<ApiOperation, 'examples'>, baseUrl: string, schemes: ApiSecurityScheme[]): ApiOperation['examples'] {
+export function requestExamples(op: Omit<ApiOperation, 'examples' | 'webhook'>, baseUrl: string, schemes: ApiSecurityScheme[]): NonNullable<ApiOperation['examples']> {
   let path = op.path
   for (const p of op.parameters.filter(p => p.in === 'path'))
     path = path.replace(`{${p.name}}`, encodeURIComponent(placeholder(p)).replace(/%7B/g, '{').replace(/%7D/g, '}'))
@@ -600,7 +680,13 @@ export function buildApiReference(doc: JsonObject, options: { baseUrl?: string }
   const byTag = new Map<string, ApiOperation[]>()
   const usedIds = new Set<string>()
 
-  for (const [route, rawItem] of Object.entries<JsonObject>(doc.paths || {})) {
+  // Paths, then 3.1 webhooks: a webhook is described like an operation, but
+  // the API sends it, so it has no request examples and no auth of its own.
+  const sources: Array<[string, JsonObject, boolean]> = [
+    ...Object.entries<JsonObject>(doc.paths || {}).map(([route, item]): [string, JsonObject, boolean] => [route, item, false]),
+    ...Object.entries<JsonObject>(doc.webhooks || {}).map(([name, item]): [string, JsonObject, boolean] => [name, item, true]),
+  ]
+  for (const [route, rawItem, webhook] of sources) {
     const item = resolveRef(doc, rawItem)
     for (const method of METHODS) {
       const raw = item[method] as JsonObject | undefined
@@ -653,21 +739,25 @@ export function buildApiReference(doc: JsonObject, options: { baseUrl?: string }
           ref: name ? `schema-${slugify(name)}` : undefined,
           schema: name,
           example: media ? JSON.stringify(mediaExample(doc, media[1]), null, 2) : '',
+          headers: Object.entries<JsonObject>(r.headers || {}).map(([headerName, rawHeader]) => {
+            const h = resolveRef(doc, rawHeader) || {}
+            return { name: headerName, type: typeOf(doc, h.schema), description: h.description || '', required: h.required === true }
+          }),
         }
       })
 
-      const requirements: JsonObject[] = raw.security ?? doc.security ?? []
+      const requirements: JsonObject[] = webhook ? (raw.security ?? []) : (raw.security ?? doc.security ?? [])
       const security = requirements.map(req => Object.entries<string[]>(req).map(([name, scopes]) => ({ name, anchor: `security-${slugify(name)}`, scopes: scopes || [] })))
         .filter(alt => alt.length > 0)
 
       let id = typeof raw.operationId === 'string' && raw.operationId ? raw.operationId : `${method}-${route}`
-      let anchor = `op-${slugify(id)}`
+      let anchor = `${webhook ? 'webhook' : 'op'}-${slugify(id)}`
       for (let n = 2; usedIds.has(anchor); n++)
-        anchor = `op-${slugify(id)}-${n}`
+        anchor = `${webhook ? 'webhook' : 'op'}-${slugify(id)}-${n}`
       usedIds.add(anchor)
       id = raw.operationId || id
 
-      const tag = Array.isArray(raw.tags) && raw.tags.length ? String(raw.tags[0]) : 'Endpoints'
+      const tag = webhook ? 'Webhooks' : Array.isArray(raw.tags) && raw.tags.length ? String(raw.tags[0]) : 'Endpoints'
       const partial = {
         id,
         anchor,
@@ -682,7 +772,7 @@ export function buildApiReference(doc: JsonObject, options: { baseUrl?: string }
         responses,
         security,
       }
-      const op: ApiOperation = { ...partial, examples: requestExamples(partial, baseUrl, securitySchemes) }
+      const op: ApiOperation = { ...partial, webhook, examples: webhook ? null : requestExamples(partial, baseUrl, securitySchemes) }
       if (!byTag.has(tag))
         byTag.set(tag, [])
       byTag.get(tag)!.push(op)

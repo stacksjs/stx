@@ -13,31 +13,21 @@ import { buildApiReference, loadOpenApi } from './openapi'
  * (<ApiSchema>), each with a stable anchor. No script is needed to read it;
  * the examples' language tabs are a CodeGroup.
  *
- * A document that does not validate renders the error, naming the offending
- * path, in place of the reference, and logs it. A build that must fail on it
- * calls `loadOpenApi` itself, which throws the same error.
+ * A document that does not validate throws an OpenApiError naming the
+ * offending path. It is a declared build failure (`stxBuildFailure`), so a
+ * static build or `build-views` stops with that message instead of writing
+ * the page without its reference; in development it is logged and the
+ * component renders a notice in its place.
  */
-let model = null
-let failure = ''
-try {
-  model = buildApiReference(await loadOpenApi($props.spec), { baseUrl: $props.baseUrl || '' })
-}
-catch (error) {
-  failure = error && error.message ? error.message : String(error)
-  console.error(`[stx] <ApiReference>: ${failure}`)
-}
-export const reference = model
-export const error = failure
+export const reference = buildApiReference(await loadOpenApi($props.spec), { baseUrl: $props.baseUrl || '' })
 export const syncKey = $props.syncKey || 'code-language'
 export const showToc = $bool($props.toc, true)
 export const className = $props.className || ''
 /* The search index entries, for a docs site's search to read off the page (escaped as an attribute). */
-export const searchJson = model ? JSON.stringify(model.search) : '[]'
+export const searchJson = JSON.stringify(reference.search)
 </script>
 
-@if(error)
-<div role="alert" class="rounded-panel border border-danger-line bg-danger-soft p-4 text-sm text-danger-soft-ink {{ className }}" data-stx-api-reference-error>{{ error }}</div>
-@elseif(reference)
+@if(reference)
 <div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-10 {{ className }}" data-stx-api-reference data-search-index="{{ searchJson }}">
   @if(showToc)
   <nav class="mb-8 text-sm lg:sticky lg:top-6 lg:mb-0 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto" aria-label="API reference">
@@ -97,4 +87,6 @@ export const searchJson = model ? JSON.stringify(model.search) : '[]'
     @endif
   </div>
 </div>
+@else
+<div role="alert" class="rounded-panel border border-danger-line bg-danger-soft p-4 text-sm text-danger-soft-ink {{ className }}" data-stx-api-reference-error>The API reference could not be rendered: its OpenAPI document is invalid. The build log names the offending path.</div>
 @endif

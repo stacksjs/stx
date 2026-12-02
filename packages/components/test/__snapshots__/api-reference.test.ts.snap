@@ -103,6 +103,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
   <h3 id="op-geocode-title" class="flex flex-wrap items-center gap-2 text-xl font-semibold text-fg">
     <a href="#op-geocode" class="hover:underline">Search for places</a>
     
+    
   </h3>
   <p class="mt-2 flex items-center gap-2"><span class="inline-flex items-center rounded px-2 py-0.5 font-mono text-xs font-semibold bg-info-soft text-info-soft-ink">GET</span><code class="font-mono text-sm text-fg">/geocode</code></p>
   <p class="mt-3 text-sm text-fg-muted">Forward geocoding.</p>
@@ -147,6 +148,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
     <div data-stx-api-response="200">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-success">200</span><span class="text-fg-muted">The places found.</span><a href="#schema-placelist" class="font-mono text-xs text-link hover:underline">PlaceList</a><span class="font-mono text-xs text-fg-soft">application/json</span></dt>
       
+      
       <dd>
 
 
@@ -176,10 +178,35 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 </dd>
       
+      
+      <dd>
+        <details class="mt-2" data-stx-api-example="200">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;data\\&quot;: [\\n    {\\n      \\&quot;id\\&quot;: \\&quot;pl_1\\&quot;,\\n      \\&quot;name\\&quot;: \\&quot;Berlin\\&quot;,\\n      \\&quot;location\\&quot;: {\\n        \\&quot;lat\\&quot;: 52.52,\\n        \\&quot;lng\\&quot;: 13.405\\n      },\\n      \\&quot;kind\\&quot;: \\&quot;city\\&quot;,\\n      \\&quot;parent\\&quot;: {}\\n    }\\n  ]\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+
+
+
+</div>
+        </details>
+      </dd>
+      
     </div>
     
     <div data-stx-api-response="401">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-danger">401</span><span class="text-fg-muted">Missing or invalid key.</span><a href="#schema-error" class="font-mono text-xs text-link hover:underline">Error</a><span class="font-mono text-xs text-fg-soft">application/json</span></dt>
+      
       
       <dd>
 
@@ -210,10 +237,32 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 </dd>
       
+      
+      <dd>
+        <details class="mt-2" data-stx-api-example="401">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;message\\&quot;: \\&quot;Invalid key\\&quot;\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+</div>
+        </details>
+      </dd>
+      
     </div>
     
     <div data-stx-api-response="429">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-danger">429</span><span class="text-fg-muted">Rate limited.</span><a href="#schema-error" class="font-mono text-xs text-link hover:underline">Error</a><span class="font-mono text-xs text-fg-soft">application/json</span></dt>
+      
       
       <dd>
 
@@ -244,10 +293,32 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 </dd>
       
+      
+      <dd>
+        <details class="mt-2" data-stx-api-example="429">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;message\\&quot;: \\&quot;Invalid key\\&quot;\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+</div>
+        </details>
+      </dd>
+      
     </div>
     
   </dl>
 
+  
   <h4 class="mt-6 text-sm font-semibold text-fg">Example request</h4>
   <div class="mt-2">
     <div data-stx-scope="UID" data-stx-props="{&quot;label&quot;:&quot;Example request&quot;,&quot;syncKey&quot;:&quot;code-language&quot;}" data-stx-slots="{&quot;default&quot;:true}" data-stx-component-wrapper>
@@ -312,9 +383,6 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 </div>
 
 
-
-
-
       <div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;javascript&quot;,&quot;label&quot;:&quot;JavaScript&quot;,&quot;code&quot;:&quot;const response = await fetch(\\&quot;https://api.maps.test/v1/geocode?q=Berlin\\&quot;, {\\n  method: \\&quot;GET\\&quot;,\\n  headers: {\\n    \\&quot;X-Api-Key\\&quot;: \`\${process.env.API_KEY}\`,\\n  },\\n})\\nconst data = await response.json()&quot;}" data-stx-component-wrapper data-stx-slot-owner="UID">
 
 
@@ -351,6 +419,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 
   </div>
+  
 </section>
 
 
@@ -367,6 +436,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 <section id="op-createkey" class="scroll-mt-20 border-t border-line py-10 " data-stx-api-operation="createKey" aria-labelledby="op-createkey-title">
   <h3 id="op-createkey-title" class="flex flex-wrap items-center gap-2 text-xl font-semibold text-fg">
     <a href="#op-createkey" class="hover:underline">Create a key</a>
+    
     
   </h3>
   <p class="mt-2 flex items-center gap-2"><span class="inline-flex items-center rounded px-2 py-0.5 font-mono text-xs font-semibold bg-success-soft text-success-soft-ink">POST</span><code class="font-mono text-sm text-fg">/keys</code></p>
@@ -437,12 +507,32 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 
   
+  <details class="mt-3" data-stx-api-example="request">
+    <summary class="cursor-pointer text-sm text-fg-muted">Example body</summary>
+    <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;name\\&quot;: \\&quot;Production\\&quot;,\\n  \\&quot;restriction\\&quot;: {\\n    \\&quot;hosts\\&quot;: [\\n      \\&quot;maps.example.com\\&quot;\\n    ]\\n  }\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+</div>
+  </details>
+  
+  
 
   <h4 class="mt-6 text-sm font-semibold text-fg">Responses</h4>
   <dl class="mt-2 space-y-4">
     
     <div data-stx-api-response="201">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-success">201</span><span class="text-fg-muted">Created.</span><a href="#schema-key" class="font-mono text-xs text-link hover:underline">Key</a><span class="font-mono text-xs text-fg-soft">application/json</span></dt>
+      
       
       <dd>
 
@@ -509,10 +599,32 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 </dd>
       
+      
+      <dd>
+        <details class="mt-2" data-stx-api-example="201">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;name\\&quot;: \\&quot;Production\\&quot;,\\n  \\&quot;restriction\\&quot;: {\\n    \\&quot;hosts\\&quot;: [\\n      \\&quot;maps.example.com\\&quot;\\n    ]\\n  },\\n  \\&quot;id\\&quot;: \\&quot;key_123\\&quot;,\\n  \\&quot;createdAt\\&quot;: \\&quot;2026-01-01T00:00:00Z\\&quot;\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+</div>
+        </details>
+      </dd>
+      
     </div>
     
     <div data-stx-api-response="401">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-danger">401</span><span class="text-fg-muted">Missing or invalid key.</span><a href="#schema-error" class="font-mono text-xs text-link hover:underline">Error</a><span class="font-mono text-xs text-fg-soft">application/json</span></dt>
+      
       
       <dd>
 
@@ -543,10 +655,32 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 </dd>
       
+      
+      <dd>
+        <details class="mt-2" data-stx-api-example="401">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;message\\&quot;: \\&quot;Invalid key\\&quot;\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+</div>
+        </details>
+      </dd>
+      
     </div>
     
   </dl>
 
+  
   <h4 class="mt-6 text-sm font-semibold text-fg">Example request</h4>
   <div class="mt-2">
     <div data-stx-scope="UID" data-stx-props="{&quot;label&quot;:&quot;Example request&quot;,&quot;syncKey&quot;:&quot;code-language&quot;}" data-stx-slots="{&quot;default&quot;:true}" data-stx-component-wrapper>
@@ -647,6 +781,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 
   </div>
+  
 </section>
 
 
@@ -657,6 +792,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 <section id="op-revokekey" class="scroll-mt-20 border-t border-line py-10 " data-stx-api-operation="revokeKey" aria-labelledby="op-revokekey-title">
   <h3 id="op-revokekey-title" class="flex flex-wrap items-center gap-2 text-xl font-semibold text-fg">
     <a href="#op-revokekey" class="hover:underline">Revoke a key</a>
+    
     <span class="rounded bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-soft-ink">Deprecated</span>
   </h3>
   <p class="mt-2 flex items-center gap-2"><span class="inline-flex items-center rounded px-2 py-0.5 font-mono text-xs font-semibold bg-danger-soft text-danger-soft-ink">DELETE</span><code class="font-mono text-sm text-fg">/keys/{keyId}</code></p>
@@ -696,10 +832,13 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
     <div data-stx-api-response="204">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-success">204</span><span class="text-fg-muted">Revoked.</span></dt>
       
+      
+      
     </div>
     
     <div data-stx-api-response="404">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-danger">404</span><span class="text-fg-muted">No such key.</span><a href="#schema-error" class="font-mono text-xs text-link hover:underline">Error</a><span class="font-mono text-xs text-fg-soft">application/json</span></dt>
+      
       
       <dd>
 
@@ -730,10 +869,32 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 </dd>
       
+      
+      <dd>
+        <details class="mt-2" data-stx-api-example="404">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><div data-stx-scope="UID" data-stx-props="{&quot;language&quot;:&quot;json&quot;,&quot;code&quot;:&quot;{\\n  \\&quot;message\\&quot;: \\&quot;Invalid key\\&quot;\\n}&quot;}" data-stx-component-wrapper>
+
+
+
+<div class="relative group" data-stx-code-block data-language="json" data-label="" >
+  
+  [code block]
+  
+</div>
+
+
+</div>
+
+</div>
+        </details>
+      </dd>
+      
     </div>
     
   </dl>
 
+  
   <h4 class="mt-6 text-sm font-semibold text-fg">Example request</h4>
   <div class="mt-2">
     <div data-stx-scope="UID" data-stx-props="{&quot;label&quot;:&quot;Example request&quot;,&quot;syncKey&quot;:&quot;code-language&quot;}" data-stx-slots="{&quot;default&quot;:true}" data-stx-component-wrapper>
@@ -834,6 +995,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 
   </div>
+  
 </section>
 
 
@@ -850,6 +1012,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 <section id="op-health" class="scroll-mt-20 border-t border-line py-10 " data-stx-api-operation="health" aria-labelledby="op-health-title">
   <h3 id="op-health-title" class="flex flex-wrap items-center gap-2 text-xl font-semibold text-fg">
     <a href="#op-health" class="hover:underline">Health check</a>
+    
     
   </h3>
   <p class="mt-2 flex items-center gap-2"><span class="inline-flex items-center rounded px-2 py-0.5 font-mono text-xs font-semibold bg-info-soft text-info-soft-ink">GET</span><code class="font-mono text-sm text-fg">/health</code></p>
@@ -871,10 +1034,13 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
     <div data-stx-api-response="200">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold text-success">200</span><span class="text-fg-muted">OK.</span></dt>
       
+      
+      
     </div>
     
   </dl>
 
+  
   <h4 class="mt-6 text-sm font-semibold text-fg">Example request</h4>
   <div class="mt-2">
     <div data-stx-scope="UID" data-stx-props="{&quot;label&quot;:&quot;Example request&quot;,&quot;syncKey&quot;:&quot;code-language&quot;}" data-stx-slots="{&quot;default&quot;:true}" data-stx-component-wrapper>
@@ -975,6 +1141,7 @@ exports[`<ApiReference> renders the whole reference on the server 1`] = `
 
 
   </div>
+  
 </section>
 
 

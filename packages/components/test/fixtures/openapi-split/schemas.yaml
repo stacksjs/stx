@@ -1,0 +1,15 @@
+Key:
+  type: object
+  required: [id]
+  properties:
+    id:
+      type: string
+      example: key_9
+    owner:
+      $ref: '#/Owner'
+Owner:
+  type: object
+  properties:
+    email:
+      type: string
+      format: email

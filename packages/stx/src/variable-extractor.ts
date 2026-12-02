@@ -526,10 +526,21 @@ export interface ExtractVariablesOptions {
    * a hole that nothing could put a boundary around.
    */
   onFailure?: (failure: {
-    kind: 'module-resolution' | 'syntax' | 'missing-binding' | 'unknown'
+    kind: 'module-resolution' | 'syntax' | 'missing-binding' | 'build' | 'unknown'
     message: string
     error: unknown
   }) => void
+}
+
+/**
+ * An error a server script throws ON PURPOSE to stop a build: a component
+ * whose input is invalid (an OpenAPI document that does not validate,
+ * stacksjs/stx#2324) cannot render anything true, and shipping the page
+ * without it would report success. Any error with `stxBuildFailure: true`
+ * qualifies, so a library need not import stx to throw one.
+ */
+export function isDeclaredBuildFailure(error: unknown): boolean {
+  return !!error && typeof error === 'object' && (error as { stxBuildFailure?: unknown }).stxBuildFailure === true
 }
 
 export async function extractVariables(
@@ -1249,6 +1260,10 @@ catch {
         + `so every variable in that script is undefined. Cause: ${msg}`,
       )
       options.onFailure?.({ kind: 'syntax', message: msg, error: primaryError })
+    }
+    else if (isDeclaredBuildFailure(primaryError)) {
+      console.warn(`[stx] server <script> in ${filePath ?? '<unknown>'} stopped the render: ${msg}`)
+      options.onFailure?.({ kind: 'build', message: msg, error: primaryError })
     }
     else if (isMissingBindingFailure(msg)) {
       console.warn(

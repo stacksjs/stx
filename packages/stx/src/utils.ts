@@ -2217,6 +2217,11 @@ export async function renderComponentWithSlot(
             onFailure: (failure) => {
               if (failure.kind !== 'unknown')
                 serverScriptFailure = failure.kind
+              // A component that declared its failure fatal (an invalid input
+              // it cannot render truthfully) fails the build that wrote the
+              // page, as a page's own failed script does (#2035, #2324).
+              if (failure.kind === 'build')
+                options.onServerScriptError?.({ sourcePath: componentFilePath, kind: failure.kind, message: failure.message })
             },
           })
         }

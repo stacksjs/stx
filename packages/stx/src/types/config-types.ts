@@ -805,7 +805,7 @@ export interface StxConfig {
   onServerScriptError?: (failure: {
     /** The file the script was written in, which is not always the file being rendered. */
     sourcePath: string
-    /** `module-resolution`, `syntax` or `missing-binding`. */
+    /** `module-resolution`, `syntax`, `missing-binding`, or `build` (an error thrown with `stxBuildFailure: true`). */
     kind: string
     message: string
   }) => void

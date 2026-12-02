@@ -22,7 +22,13 @@ Anchors are stable and derived from the document: `#op-<operationId>`, `#schema-
 
 ## Invalid documents
 
-The document is validated as it is read. An error names the offending path, for example `Invalid OpenAPI document at paths./keys.get.responses: an operation needs at least one response`, and the component shows it in place of the reference. To fail a build instead, call `loadOpenApi(path)` from `@stacksjs/components` in the build step; it throws the same `OpenApiError`.
+The document is validated as it is read. An error names the offending path, for example `Invalid OpenAPI document at paths./keys.get.responses: an operation needs at least one response`, and fails the build: it is thrown as a declared build failure, which a static build reports like any failed server script. In development it is logged and a notice renders in place of the reference.
+
+Any server script can do the same: an error thrown with `stxBuildFailure: true` is reported to `onServerScriptError` as kind `build`, from a page or a component.
+
+## Split documents and webhooks
+
+`$ref`s to other files are inlined when the spec is loaded from a path or URL. 3.1 `webhooks` appear under **Webhooks**. Responses show their headers, and the request body and responses carry example payloads.
 
 ## Building your own layout
 

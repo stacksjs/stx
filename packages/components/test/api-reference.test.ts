@@ -52,6 +52,31 @@ paths:
   })
 })
 
+describe('documents split across files', () => {
+  it('inlines refs to other files, and local refs inside them', async () => {
+    const model = buildApiReference(await loadOpenApi(path.join(import.meta.dir, 'fixtures', 'openapi-split', 'root.yaml')))
+    const list = model.tags[0]!.operations[0]!
+    expect(list.responses[0]!.rows.map(r => [r.name, r.type])).toEqual([['id', 'string'], ['owner', 'object'], ['owner.email', 'string']])
+    expect(list.responses[0]!.example).toContain('"id": "key_9"')
+  })
+
+  it('renders response headers', async () => {
+    const model = buildApiReference(await loadOpenApi(path.join(import.meta.dir, 'fixtures', 'openapi-split', 'root.yaml')))
+    expect(model.tags[0]!.operations[0]!.responses[0]!.headers).toEqual([{ name: 'X-RateLimit-Remaining', type: 'integer', description: 'Requests left in the window.', required: false }])
+  })
+
+  it('lists 3.1 webhooks as operations the API sends, without request examples', async () => {
+    const model = buildApiReference(await loadOpenApi(path.join(import.meta.dir, 'fixtures', 'openapi-split', 'root.yaml')))
+    const hooks = model.tags.find(t => t.name === 'Webhooks')!
+    expect(hooks.operations.map(o => [o.anchor, o.method, o.path, o.webhook, o.examples])).toEqual([['webhook-keyrevoked', 'POST', 'keyRevoked', true, null]])
+    expect(hooks.operations[0]!.security).toEqual([])
+  })
+
+  it('names a webhook that is not a valid operation', () => {
+    expect(() => validateOpenApi({ openapi: '3.1.0', info: { title: 'x' }, webhooks: { ping: { post: { responses: {} } } } })).toThrow('at webhooks.ping.post.responses')
+  })
+})
+
 describe('the model', () => {
   it('groups operations by tag, in the document order, with stable anchors', async () => {
     const model = buildApiReference(await loadOpenApi(FIXTURE))
@@ -156,15 +181,27 @@ describe('<ApiReference>', () => {
     expect(html).toContain('<a href="#schema-place" class="text-link hover:underline">Place[]</a>')
     expect(html).toMatch(/Requires\s*<a href="#security-apikeyheader"[^>]*>ApiKeyHeader<\/a>/)
     expect(html).toContain('No authentication.')
+    expect(html).toContain('data-stx-api-example="200"')
     expect(html).toContain('>Deprecated</span>')
     expect(html).toMatch(/role="tablist" aria-label="Example request"/)
     const index = html.match(/data-search-index="([^"]*)"/)![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&')
     expect(JSON.parse(index).map((e: { anchor: string }) => e.anchor)).toContain('op-createkey')
   }, SLOW)
 
-  it('shows an invalid document\'s error, naming the path, instead of the reference', async () => {
-    const html = await render(`:spec="{ openapi: '3.1.0', info: { title: 'Broken' }, paths: { '/a': { get: { responses: {} } } } }"`)
-    expect(html).toMatch(/role="alert"[^>]*data-stx-api-reference-error>Invalid OpenAPI document at paths\.\/a\.get\.responses: an operation needs at least one response</)
-    expect(html).not.toContain('data-stx-api-reference ')
+  it('fails the build on an invalid document, naming the path', async () => {
+    const failures: Array<{ kind: string, message: string }> = []
+    const app = await renderApp({
+      'layouts/app.stx': layout(''),
+      'pages/index.stx': page('app', `<div id="host"><ApiReference :spec="{ openapi: '3.1.0', info: { title: 'Broken' }, paths: { '/a': { get: { responses: {} } } } }" /></div>`),
+    }, { '/': 'pages/index.stx' }, { componentsDir: SRC, onServerScriptError: (f: { kind: string, message: string }) => failures.push(f) })
+    try {
+      const html = app.documents.get('/')!
+      expect(failures).toEqual([{ kind: 'build', message: 'Invalid OpenAPI document at paths./a.get.responses: an operation needs at least one response', sourcePath: expect.stringContaining('ApiReference.stx') } as never])
+      expect(html).toContain('data-stx-api-reference-error')
+      expect(html).not.toContain('data-stx-api-reference ')
+    }
+    finally {
+      await app.dispose()
+    }
   }, SLOW)
 })

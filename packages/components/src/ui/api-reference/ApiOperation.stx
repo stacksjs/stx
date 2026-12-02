@@ -19,13 +19,16 @@ export const statusTone = op ? op.responses.map(r => r.status.startsWith('2') ? 
 <section id="{{ op.anchor }}" class="scroll-mt-20 border-t border-line py-10 {{ className }}" data-stx-api-operation="{{ op.id }}" aria-labelledby="{{ op.anchor }}-title">
   <h3 id="{{ op.anchor }}-title" class="flex flex-wrap items-center gap-2 text-xl font-semibold text-fg">
     <a href="#{{ op.anchor }}" class="hover:underline">{{ op.summary || op.method + ' ' + op.path }}</a>
+    @if(op.webhook)<span class="rounded bg-info-soft px-2 py-0.5 text-xs font-medium text-info-soft-ink">Webhook</span>@endif
     @if(op.deprecated)<span class="rounded bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-soft-ink">Deprecated</span>@endif
   </h3>
   <p class="mt-2 flex items-center gap-2"><span class="{{ methodClasses }}">{{ op.method }}</span><code class="font-mono text-sm text-fg">{{ op.path }}</code></p>
   @if(op.description)<p class="mt-3 text-sm text-fg-muted">{{ op.description }}</p>@endif
 
   <p class="mt-3 text-sm text-fg-muted" data-stx-api-security>
-    @if(op.security.length)
+    @if(op.webhook)
+    Sent by the API to the URL you subscribe; answer with one of the responses below.
+    @elseif(op.security.length)
     Requires
     @foreach(op.security as i => alternative)@if(i > 0) or @endif@foreach(alternative as j => requirement)@if(j > 0) and @endif<a href="#{{ requirement.anchor }}" class="font-medium text-link hover:underline">{{ requirement.name }}</a>@if(requirement.scopes.length) ({{ requirement.scopes.join(', ') }})@endif@endforeach@endforeach
     @else
@@ -56,6 +59,12 @@ export const statusTone = op ? op.responses.map(r => r.status.startsWith('2') ? 
   <h4 class="mt-6 text-sm font-semibold text-fg">Request body <span class="font-mono text-xs font-normal text-fg-soft">{{ op.body.mediaType }}</span>@if(op.body.ref) <a href="#{{ op.body.ref }}" class="font-mono text-xs font-normal text-link hover:underline">{{ op.body.schema }}</a>@endif@if(op.body.required)<span class="ml-1 text-xs font-normal text-danger">required</span>@endif</h4>
   @if(op.body.description)<p class="mt-1 text-sm text-fg-muted">{{ op.body.description }}</p>@endif
   <ApiSchema :rows="op.body.rows" caption="Request body fields" />
+  @if(op.body.example)
+  <details class="mt-3" data-stx-api-example="request">
+    <summary class="cursor-pointer text-sm text-fg-muted">Example body</summary>
+    <div class="mt-2"><CodeBlock language="json" :code="op.body.example" /></div>
+  </details>
+  @endif
   @endif
 
   <h4 class="mt-6 text-sm font-semibold text-fg">Responses</h4>
@@ -63,13 +72,35 @@ export const statusTone = op ? op.responses.map(r => r.status.startsWith('2') ? 
     @foreach(op.responses as i => response)
     <div data-stx-api-response="{{ response.status }}">
       <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold {{ statusTone[i] }}">{{ response.status }}</span><span class="text-fg-muted">{{ response.description }}</span>@if(response.ref)<a href="#{{ response.ref }}" class="font-mono text-xs text-link hover:underline">{{ response.schema }}</a>@endif@if(response.mediaType)<span class="font-mono text-xs text-fg-soft">{{ response.mediaType }}</span>@endif</dt>
+      @if(response.headers.length)
+      <dd class="mt-2">
+        <table class="w-full border-collapse text-left text-sm">
+          <caption class="sr-only">{{ response.status }} response headers</caption>
+          <thead><tr class="border-b border-line text-xs uppercase tracking-wide text-fg-soft"><th scope="col" class="py-2 pr-4 font-medium">Header</th><th scope="col" class="py-2 pr-4 font-medium">Type</th><th scope="col" class="py-2 font-medium">Description</th></tr></thead>
+          <tbody>
+            @foreach(response.headers as header)
+            <tr class="border-b border-line align-top"><th scope="row" class="py-2 pr-4 font-mono text-[13px] font-normal text-fg">{{ header.name }}</th><td class="py-2 pr-4 font-mono text-[13px] text-fg-muted">{{ header.type }}</td><td class="py-2 text-fg-muted">{{ header.description }}</td></tr>
+            @endforeach
+          </tbody>
+        </table>
+      </dd>
+      @endif
       @if(response.rows.length)
       <dd><ApiSchema :rows="response.rows" :caption="response.status + ' response fields'" /></dd>
+      @endif
+      @if(response.example && response.example !== 'null')
+      <dd>
+        <details class="mt-2" data-stx-api-example="{{ response.status }}">
+          <summary class="cursor-pointer text-sm text-fg-muted">Example response</summary>
+          <div class="mt-2"><CodeBlock language="json" :code="response.example" /></div>
+        </details>
+      </dd>
       @endif
     </div>
     @endforeach
   </dl>
 
+  @if(op.examples)
   <h4 class="mt-6 text-sm font-semibold text-fg">Example request</h4>
   <div class="mt-2">
     <CodeGroup :syncKey="syncKey" label="Example request">
@@ -78,5 +109,6 @@ export const statusTone = op ? op.responses.map(r => r.status.startsWith('2') ? 
       <CodeBlock language="python" label="Python" :code="op.examples.python" />
     </CodeGroup>
   </div>
+  @endif
 </section>
 @endif

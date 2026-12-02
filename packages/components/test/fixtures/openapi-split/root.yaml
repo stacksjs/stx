@@ -1,0 +1,33 @@
+openapi: 3.1.0
+info:
+  title: Split API
+  version: '2'
+paths:
+  /keys:
+    get:
+      operationId: listKeys
+      responses:
+        '200':
+          description: The keys.
+          headers:
+            X-RateLimit-Remaining:
+              description: Requests left in the window.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.yaml#/Key'
+webhooks:
+  keyRevoked:
+    post:
+      operationId: keyRevoked
+      summary: A key was revoked
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: './schemas.yaml#/Key'
+      responses:
+        '204':
+          description: Received.
