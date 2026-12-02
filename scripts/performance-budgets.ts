@@ -59,7 +59,13 @@ const budgets = {
   // got a time limit that falls back to a page load. Those took it to 76997,
   // after trimming them from 77200, which failed v0.2.906's preflight. The
   // same ~1.8KB of slack.
-  routerScriptBytes: 77 * 1024,
+  // Raised from 77KiB to 78KiB, measured first: the script was 78837 bytes, 11
+  // under, when the full-document navigation began putting a page's own
+  // styles back after its generated sheets (fd2e9e273a), so an authored rule
+  // tied with a utility wins after a client-side navigation as it does on a
+  // direct load. That took it to 78985, which failed v0.2.998's preflight, so
+  // that version never reached npm. ~890 bytes of slack.
+  routerScriptBytes: 78 * 1024,
 }
 
 async function measure<T>(fn: () => T | Promise<T>, iterations: number): Promise<number> {
