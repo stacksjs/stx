@@ -105,6 +105,7 @@ export const DEFAULT_COLORS = [
 const CHART_TYPES: readonly ChartType[] = ['line', 'area', 'bar', 'sparkline']
 const X_TYPES: readonly ChartXType[] = ['time', 'linear', 'band']
 const CURVES: readonly ChartCurve[] = ['linear', 'monotone', 'step']
+const TICK_TOLERANCE = 0.000000001
 
 export function escapeXml(value: unknown): string {
   return String(value ?? '')
@@ -202,7 +203,7 @@ export function timeTicks(min: number, max: number, count = 5): { ticks: number[
   if (months) {
     let y = start.getUTCFullYear()
     let m = Math.ceil(start.getUTCMonth() / months) * months
-    for (;; ) {
+    for (;;) {
       const t = Date.UTC(y, m, 1)
       if (t > max)
         break
@@ -278,122 +279,126 @@ export function buildChartModel(input: ChartInput): ChartModel {
   const colors = (Array.isArray(input.colors) && input.colors.length ? input.colors : DEFAULT_COLORS).map(c => safeColor(String(c)))
 
   // Series: explicit, else one per y key, else `y`.
-  const seriesInputs: ChartSeriesInput[] = (Array.isArray(input.series) && input.series.length
-    ? input.series
-    : Array.isArray(input.y) ? input.y : [input.y ?? 'y']
-).map(s => (s !== null && typeof s === 'object' && 'key' in s) ? s : { key: s as Accessor })
+  let seriesSource: Array<Accessor | ChartSeriesInput> = [input.y as Accessor ?? 'y']
+  if (Array.isArray(input.series) && input.series.length)
+    seriesSource = input.series
+  else if (Array.isArray(input.y))
+    seriesSource = input.y
+  const seriesInputs: ChartSeriesInput[] = seriesSource.map(s => (s !== null && typeof s === 'object' && 'key' in s) ? s : { key: s as Accessor })
 
-// x values, and which kind of axis they make.
-const xRaw = rawData.map((d, i) => plain ? i : read(d, input.x ?? 'x', i, i))
-let xType: ChartXType = X_TYPES.includes(input.xType as ChartXType) ? input.xType as ChartXType : 'linear'
-if (!input.xType) {
-  if (type === 'bar')
-    xType = 'band'
-  else if (xRaw.some(v => v instanceof Date || (typeof v === 'string' && Number.isNaN(Number(v)) && Number.isFinite(Date.parse(v)))))
-    xType = 'time'
-  else if (xRaw.some(v => typeof v === 'string' && v !== '' && Number.isNaN(Number(v))))
-    xType = 'band'
-}
-let xs = xRaw.map((v, i) => xType === 'band' ? i : xType === 'time' ? toTime(v) : toNumberOrNull(v))
-// A datum with no usable x cannot be placed; it is dropped, with its records.
-const keep = xs.map(v => v !== null)
-const data = rawData.filter((_, i) => keep[i])
-const xRawKept = xRaw.filter((_, i) => keep[i])
-xs = xs.filter((_, i) => keep[i])
-const xNums = xs as number[]
-
-const series: ChartSeries[] = seriesInputs.map((s, si) => {
-  const values = data.map((d, i) => toNumberOrNull(plain ? d : read(d, s.key, i, undefined)))
-  return {
-    key: accessorName(s.key, si),
-    label: s.label || (typeof s.key === 'string' ? s.key : `Series ${si + 1}`),
-    color: s.color ? safeColor(String(s.color)) : colors[si % colors.length]!,
-    values,
-    labels: [],
+  // x values, and which kind of axis they make.
+  const xRaw = rawData.map((d, i) => plain ? i : read(d, input.x ?? 'x', i, i))
+  let xType: ChartXType = X_TYPES.includes(input.xType as ChartXType) ? input.xType as ChartXType : 'linear'
+  if (!input.xType) {
+    if (type === 'bar')
+      xType = 'band'
+    else if (xRaw.some(v => v instanceof Date || (typeof v === 'string' && Number.isNaN(Number(v)) && Number.isFinite(Date.parse(v)))))
+      xType = 'time'
+    else if (xRaw.some(v => typeof v === 'string' && v !== '' && Number.isNaN(Number(v))))
+      xType = 'band'
   }
-})
+  let xs = xRaw.map((v, i) => xType === 'band' ? i : xType === 'time' ? toTime(v) : toNumberOrNull(v))
+  // A datum with no usable x cannot be placed; it is dropped, with its records.
+  const keep = xs.map(v => v !== null)
+  const data = rawData.filter((_, i) => keep[i])
+  const xRawKept = xRaw.filter((_, i) => keep[i])
+  xs = xs.filter((_, i) => keep[i])
+  const xNums = xs as number[]
 
-// y domain: the data, with zero in it for bars and areas, then nice ends.
-const all = series.flatMap(s => s.values).filter((v): v is number => v !== null)
-let yMin = all.length ? Math.min(...all) : 0
-let yMax = all.length ? Math.max(...all) : 1
-if (type === 'bar' || type === 'area') {
-  yMin = Math.min(0, yMin)
-  yMax = Math.max(0, yMax)
-}
-const fixedMin = toNumberOrNull(input.yDomain?.[0])
-const fixedMax = toNumberOrNull(input.yDomain?.[1])
-if (fixedMin !== null)
-  yMin = fixedMin
-if (fixedMax !== null)
-  yMax = fixedMax
-const niceY = niceLinear(yMin, yMax, tickCount)
-const yDomain: [number, number] = [fixedMin ?? niceY.domain[0], fixedMax ?? niceY.domain[1]]
-const yTicksRaw = niceY.ticks.filter(t => t >= yDomain[0] - 1e - 9 && t <= yDomain[1] + 1e - 9)
-
-const formatY = makeFormatter(input.formatY, locale, v => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v))
-const yTicks = (type === 'sparkline' ? [] : yTicksRaw).map(v => ({ value: v, label: formatY(v) }))
-for (const s of series)
-  s.labels = s.values.map(v => v === null ? '—' : formatY(v))
-
-// x domain and ticks.
-let xDomain: [number, number]
-let xTicks: ChartTick[] = []
-let xLabels: string[]
-if (xType === 'band') {
-  xDomain = [0, Math.max(1, xNums.length)]
-  // Bars over days are common; a date reads as one rather than as an ISO string.
-  const dayLabel = dateFormatter(locale, timeZone, { month: 'short', day: 'numeric' })
-  const formatX = makeFormatter(input.formatX, locale, (_v, i) => {
-    const raw = xRawKept[i ?? 0]
-    const isDate = raw instanceof Date || (typeof raw === 'string' && Number.isNaN(Number(raw)) && Number.isFinite(Date.parse(raw)))
-    return isDate ? dayLabel(toTime(raw)!) : String(raw ?? '')
+  const series: ChartSeries[] = seriesInputs.map((s, si) => {
+    const values = data.map((d, i) => toNumberOrNull(plain ? d : read(d, s.key, i, undefined)))
+    return {
+      key: accessorName(s.key, si),
+      label: s.label || (typeof s.key === 'string' ? s.key : `Series ${si + 1}`),
+      color: s.color ? safeColor(String(s.color)) : colors[si % colors.length]!,
+      values,
+      labels: [],
+    }
   })
-  xLabels = xRawKept.map((v, i) => formatX(v, i))
-  const every = Math.max(1, Math.ceil(xNums.length / Math.max(tickCount, 8)))
-  xTicks = xNums.filter((_, i) => i % every === 0).map(i => ({ value: i, label: xLabels[i]! }))
-}
-else {
-  const lo = xNums.length ? Math.min(...xNums) : 0
-  const hi = xNums.length ? Math.max(...xNums) : 1
-  if (xType === 'time') {
-    xDomain = lo === hi ? [lo - HOUR, hi + HOUR] : [lo, hi]
-    const { ticks, step } = timeTicks(xDomain[0], xDomain[1], tickCount)
-    const tickFormat = makeFormatter(input.formatX, locale, dateFormatter(locale, timeZone, tickTimeOptions(step)))
-    const datumFormat = makeFormatter(input.formatX, locale, dateFormatter(locale, timeZone, step < DAY
-      ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-      : { year: 'numeric', month: 'short', day: 'numeric' }))
-    xTicks = ticks.map(t => ({ value: t, label: tickFormat(new Date(t)) }))
-    xLabels = xNums.map((t, i) => datumFormat(new Date(t), i))
+
+  // y domain: the data, with zero in it for bars and areas, then nice ends.
+  const all = series.flatMap(s => s.values).filter((v): v is number => v !== null)
+  let yMin = all.length ? Math.min(...all) : 0
+  let yMax = all.length ? Math.max(...all) : 1
+  if (type === 'bar' || type === 'area') {
+    yMin = Math.min(0, yMin)
+    yMax = Math.max(0, yMax)
+  }
+  const fixedMin = toNumberOrNull(input.yDomain?.[0])
+  const fixedMax = toNumberOrNull(input.yDomain?.[1])
+  if (fixedMin !== null)
+    yMin = fixedMin
+  if (fixedMax !== null)
+    yMax = fixedMax
+  const niceY = niceLinear(yMin, yMax, tickCount)
+  const yDomain: [number, number] = [fixedMin ?? niceY.domain[0], fixedMax ?? niceY.domain[1]]
+  // A tick on a fixed end survives float rounding. Written out, not as an
+  // exponent literal: the formatter split `1e-9` into `1e - 9`, which does not parse.
+  const yTicksRaw = niceY.ticks.filter(t => t >= yDomain[0] - TICK_TOLERANCE && t <= yDomain[1] + TICK_TOLERANCE)
+
+  const formatY = makeFormatter(input.formatY, locale, v => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v))
+  const yTicks = (type === 'sparkline' ? [] : yTicksRaw).map(v => ({ value: v, label: formatY(v) }))
+  for (const s of series)
+    s.labels = s.values.map(v => v === null ? '—' : formatY(v))
+
+  // x domain and ticks.
+  let xDomain: [number, number]
+  let xTicks: ChartTick[] = []
+  let xLabels: string[]
+  if (xType === 'band') {
+    xDomain = [0, Math.max(1, xNums.length)]
+    // Bars over days are common; a date reads as one rather than as an ISO string.
+    const dayLabel = dateFormatter(locale, timeZone, { month: 'short', day: 'numeric' })
+    const formatX = makeFormatter(input.formatX, locale, (_v, i) => {
+      const raw = xRawKept[i ?? 0]
+      const isDate = raw instanceof Date || (typeof raw === 'string' && Number.isNaN(Number(raw)) && Number.isFinite(Date.parse(raw)))
+      return isDate ? dayLabel(toTime(raw)!) : String(raw ?? '')
+    })
+    xLabels = xRawKept.map((v, i) => formatX(v, i))
+    const every = Math.max(1, Math.ceil(xNums.length / Math.max(tickCount, 8)))
+    xTicks = xNums.filter((_, i) => i % every === 0).map(i => ({ value: i, label: xLabels[i]! }))
   }
   else {
-    const nice = niceLinear(lo, hi, tickCount)
-    xDomain = lo === hi ? nice.domain : [lo, hi]
-    const formatX = makeFormatter(input.formatX, locale, v => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v))
-    xTicks = nice.ticks.filter(t => t >= xDomain[0] && t <= xDomain[1]).map(t => ({ value: t, label: formatX(t) }))
-    xLabels = xNums.map((v, i) => formatX(v, i))
+    const lo = xNums.length ? Math.min(...xNums) : 0
+    const hi = xNums.length ? Math.max(...xNums) : 1
+    if (xType === 'time') {
+      xDomain = lo === hi ? [lo - HOUR, hi + HOUR] : [lo, hi]
+      const { ticks, step } = timeTicks(xDomain[0], xDomain[1], tickCount)
+      const tickFormat = makeFormatter(input.formatX, locale, dateFormatter(locale, timeZone, tickTimeOptions(step)))
+      const datumFormat = makeFormatter(input.formatX, locale, dateFormatter(locale, timeZone, step < DAY
+        ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+        : { year: 'numeric', month: 'short', day: 'numeric' }))
+      xTicks = ticks.map(t => ({ value: t, label: tickFormat(new Date(t)) }))
+      xLabels = xNums.map((t, i) => datumFormat(new Date(t), i))
+    }
+    else {
+      const nice = niceLinear(lo, hi, tickCount)
+      xDomain = lo === hi ? nice.domain : [lo, hi]
+      const formatX = makeFormatter(input.formatX, locale, v => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v))
+      xTicks = nice.ticks.filter(t => t >= xDomain[0] && t <= xDomain[1]).map(t => ({ value: t, label: formatX(t) }))
+      xLabels = xNums.map((v, i) => formatX(v, i))
+    }
   }
-}
-if (!axes)
-  xTicks = []
+  if (!axes)
+    xTicks = []
 
-return {
-  type,
-  curve,
-  xType,
-  height,
-  axes,
-  fill: type === 'area' || (type !== 'bar' && input.fill === true),
-  label: input.label || '',
-  xs: xNums,
-  xLabels,
-  xDomain,
-  yDomain,
-  xTicks,
-  yTicks,
-  series,
-  data: data.map(d => toJsonSafe(d)),
-}
+  return {
+    type,
+    curve,
+    xType,
+    height,
+    axes,
+    fill: type === 'area' || (type !== 'bar' && input.fill === true),
+    label: input.label || '',
+    xs: xNums,
+    xLabels,
+    xDomain,
+    yDomain,
+    xTicks,
+    yTicks,
+    series,
+    data: data.map(d => toJsonSafe(d)),
+  }
 }
 
 function toJsonSafe(value: unknown): unknown {
