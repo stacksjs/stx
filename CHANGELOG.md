@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.995...v0.2.996)
+
+## 🐛 Bug Fixes
+
+- **components**: map details/summary natively, fix PricingTable/PricingPlan contrast/ring-offset, and update Notification snapshot ([3c3e7cf](https://github.com/stacksjs/stx/commit/3c3e7cf)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.996 ([d2b7c8f](https://github.com/stacksjs/stx/commit/d2b7c8f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.994...v0.2.995)
 
 ## ✨ Features
