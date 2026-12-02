@@ -343,6 +343,8 @@ Use `pressToToggle` for a dedicated help button. Each activation opens or closes
 | `<Card>` | `variant` (`'default'`), `padding` (`'default'`), `hover` (`false`), `clickable` (`false`), `image` (`''`), `imageAlt` (`''`), `className` (`''`) | `@click` | default |
 | `<Heatmap>` | `id` (`$uid`), `mode` (`'overlay'`), `width` (`null`), `height` (`null`), `radius` (`20`), `blur` (`15`), `opacity` (`0.6`), `showLegend` (`true`), +4 more | — | — |
 | `<Pagination>` | `currentPage` (`1`), `totalPages` (`1`), `siblingCount` (`1`), `showFirstLast` (`true`), `showPrevNext` (`true`), `className` (`''`) | `@change` | — |
+| `<StatCard>` | `label`, `value`, `format` (`'number'`), `unit`, `locale` (`'en-US'`), `change`, `changeLabel`, `trend` (`'up-good'`), +3 more | — | — |
+| `<StatGroup>` | `columns` (`4`), `label`, `className` (`''`) | — | default |
 | `<TabPanel>` | `label` (`''`), `icon` (`''`), `className` (`''`) | — | default |
 | `<Table>` | `caption` (`''`), `captionVisible` (`false`), `className` (`''`), `striped` (`false`), `hoverable` (`true`) | — | default |
 | `<TableBody>` | `className` (`''`) | — | default |

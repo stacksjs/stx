@@ -326,7 +326,7 @@ const email = state('')
 
 Each component has its own README with prop docs and examples in `packages/components/src/ui/<name>/README.md`. The library covers:
 
-**Layout & Display:** Avatar, Badge, Card, Skeleton, Spinner, Progress
+**Layout & Display:** Avatar, Badge, Card, Skeleton, Spinner, Progress, StatCard, StatGroup
 
 **Forms & Input:** Button, Checkbox, Radio, RadioGroup, Select, Switch, Textarea, AiTextarea, TextInput, EmailInput, NumberInput, PasswordInput, SearchInput, SecretField
 

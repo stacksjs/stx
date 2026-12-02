@@ -1,0 +1,17 @@
+<script server cache>
+/*
+ * <StatGroup>: a responsive grid of <StatCard>s (stacksjs/stx#2323). One
+ * column on a phone, two from `sm`, and `columns` (default 4) from `lg`.
+ */
+export const columns = Math.min(6, Math.max(1, $num($props.columns, 4)))
+export const label = $props.label || ''
+export const className = $props.className || ''
+
+const lgColumns = { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-6' }
+const smColumns = columns === 1 ? 'sm:grid-cols-1' : 'sm:grid-cols-2'
+export const groupClasses = `grid grid-cols-1 gap-4 ${smColumns} ${lgColumns[columns]} ${className}`.trim()
+</script>
+
+<div class="{{ groupClasses }}" data-stx-stat-group @if(label)role="group" aria-label="{{ label }}"@endif>
+  <slot />
+</div>
