@@ -18,7 +18,7 @@ export const className = $props.className || ''
 export const headingId = plan ? `pricing-plan-${plan.id}-${$uid}` : ''
 const ring = plan && plan.highlighted ? 'ring-2 ring-accent' : 'ring-1 ring-line'
 export const cardClasses = `relative flex flex-col rounded-panel bg-panel p-6 ${ring} ${className}`.trim()
-const ctaBase = 'mt-6 inline-flex w-full items-center justify-center rounded-control px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
+const ctaBase = 'mt-6 inline-flex w-full items-center justify-center rounded-control px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:cursor-not-allowed disabled:opacity-60'
 export const ctaClasses = plan && plan.highlighted && !plan.current
   ? `${ctaBase} bg-accent-solid text-accent-ink hover:bg-accent-solid-hover`
   : `${ctaBase} bg-surface-raised text-fg ring-1 ring-inset ring-line hover:bg-surface-raised-hover`

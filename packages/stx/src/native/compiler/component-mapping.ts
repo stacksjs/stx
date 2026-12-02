@@ -56,6 +56,8 @@ const COMPONENT_MAPPING: Record<string, STXComponentType> = {
   legend: 'Text',
   option: 'Text',
   dialog: 'Modal',
+  details: 'View',
+  summary: 'View',
   figure: 'View',
   figcaption: 'Text',
   picture: 'View',
