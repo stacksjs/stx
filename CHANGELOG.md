@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.994...v0.2.995)
+
+## ✨ Features
+
+- **api-reference**: fail the build on an invalid spec, split files, webhooks ([571d9be](https://github.com/stacksjs/stx/commit/571d9be)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2324](https://github.com/stacksjs/stx/issues/2324))
+
+## 🐛 Bug Fixes
+
+- **toast**: declare useToast in stx.d.ts/stx-module.d.ts and avoid <body> token in client runtime comment ([c2a5a54](https://github.com/stacksjs/stx/commit/c2a5a54)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.995 ([1709a73](https://github.com/stacksjs/stx/commit/1709a73)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.993...v0.2.994)
 
 ## ✨ Features
