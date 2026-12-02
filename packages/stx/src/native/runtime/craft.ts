@@ -365,6 +365,19 @@ export interface NativeSecureStorage {
   getSync: (key: string) => string | null
 }
 
+/**
+ * The signed-in account as Craft reports it (`craft.session`): the token in
+ * secure storage under `key`, and SESSION_CHANGED once per change of it,
+ * whoever wrote it (a screen, the page, a native sign-in).
+ */
+export interface NativeSessionBridge {
+  key: string
+  /** True when the host sends SESSION_CHANGED; an older host never does. */
+  supportsEvents: boolean
+  token: () => string | null
+  onChange: (callback: (token: string | null, previous: string | null) => void) => () => void
+}
+
 export interface NativeSnapshots {
   /** An app snapshot changed; read the current value with get(). */
   onChange: (callback: (name: string) => void) => () => void
@@ -509,6 +522,7 @@ export interface NativeCraft {
   navigation: NativeNavigation
   storage: NativeStorage
   secureStorage: NativeSecureStorage
+  session?: NativeSessionBridge
   snapshots: NativeSnapshots
   appearance: { colorScheme: () => 'light' | 'dark', onChange: (callback: (scheme: 'light' | 'dark') => void) => () => void }
   /** Feedback only: every call resolves, on every host (none of them rejects). */

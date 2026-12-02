@@ -1010,3 +1010,111 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
     unmount: end,
   }
 }
+
+/** A stand-in for the Craft bridge's account APIs, for code that runs outside a screen's vm. */
+export interface TestCraft {
+  /** The fake bridge: `secureStorage` and `session`, as Craft provides them. */
+  craft: {
+    platform: string
+    capabilities: Record<string, boolean>
+    secureStorage: {
+      get: (key: string) => Promise<string | null>
+      set: (key: string, value: string) => Promise<boolean>
+      setIfAbsent: (key: string, value: string) => Promise<boolean>
+      remove: (key: string) => Promise<boolean>
+      delete: (key: string) => Promise<boolean>
+      clear: () => Promise<boolean>
+      getSync: (key: string) => string | null
+    }
+    session: {
+      key: string
+      supportsEvents: boolean
+      token: () => string | null
+      onChange: (callback: (token: string | null, previous: string | null) => void) => () => void
+    }
+  }
+  /** The keychain, by key: read it to assert what was persisted. */
+  keychain: Record<string, string>
+  /** Put the fake on `globalThis.craft`; the returned function puts back what was there. */
+  install: () => () => void
+  /** Another context (the page, a native sign-in) changing the shared token. Null signs out. */
+  setSessionToken: (token: string | null) => void
+}
+
+/**
+ * The keychain and account parts of the Craft bridge, in memory, so the
+ * session helpers (`@stacksjs/stx/native/session`) and code built on them can
+ * be tested without a device (stacksjs/stx#2325). A keychain that survives
+ * "a restart" is the same `keychain` record handed to a second fake.
+ *
+ * ```ts
+ * const phone = createTestCraft({ keychain: { 'mapshq.session': JSON.stringify({ token: 't' }) } })
+ * const restore = phone.install()
+ * expect(await keychainSession({ namespace: 'mapshq' }).token()).toBe('t')
+ * restore()
+ * ```
+ */
+export function createTestCraft(options: { keychain?: Record<string, string>, sessionTokenKey?: string, platform?: string } = {}): TestCraft {
+  const keychain = options.keychain ?? {}
+  const sessionKey = options.sessionTokenKey ?? 'auth.token'
+  const listeners = new Set<(token: string | null, previous: string | null) => void>()
+  const tokenOf = (value: string | undefined): string | null => (typeof value === 'string' && value ? value : null)
+  const changed = (key: string, previous: string | undefined) => {
+    if (key !== sessionKey) return
+    const token = tokenOf(keychain[key])
+    const before = tokenOf(previous)
+    if (token === before) return
+    // Craft reports the change after storage holds it, asynchronously.
+    queueMicrotask(() => { for (const listener of [...listeners]) listener(token, before) })
+  }
+  const write = (key: string, value: string | null) => {
+    const previous = keychain[key]
+    if (value === null) delete keychain[key]
+    else keychain[key] = String(value)
+    changed(key, previous)
+  }
+  const craft: TestCraft['craft'] = {
+    platform: options.platform ?? 'ios',
+    capabilities: { secureStorage: true, network: true },
+    secureStorage: {
+      get: async key => keychain[key] ?? null,
+      set: async (key, value) => { write(key, value); return true },
+      setIfAbsent: async (key, value) => {
+        if (key in keychain) return false
+        write(key, value)
+        return true
+      },
+      remove: async (key) => { write(key, null); return true },
+      delete: async (key) => { write(key, null); return true },
+      clear: async () => {
+        for (const key of Object.keys(keychain)) write(key, null)
+        return true
+      },
+      getSync: key => keychain[key] ?? null,
+    },
+    session: {
+      key: sessionKey,
+      supportsEvents: true,
+      token: () => tokenOf(keychain[sessionKey]),
+      onChange: (callback) => {
+        listeners.add(callback)
+        return () => { listeners.delete(callback) }
+      },
+    },
+  }
+  return {
+    craft,
+    keychain,
+    install: () => {
+      const target = globalThis as { craft?: unknown }
+      const had = Object.prototype.hasOwnProperty.call(target, 'craft')
+      const previous = target.craft
+      target.craft = craft
+      return () => {
+        if (had) target.craft = previous
+        else delete target.craft
+      }
+    },
+    setSessionToken: token => write(sessionKey, token),
+  }
+}

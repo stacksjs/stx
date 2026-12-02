@@ -649,6 +649,73 @@ onMount(() => craft.session.onChange((token) => {
 
 A host older than Craft 0.0.245 never sends the change, so `onChange` stays silent there; `token()` still reads secure storage.
 
+#### Signing in and calling your API
+
+`@stacksjs/stx/native/session` has the three helpers a native app needs to sign in and call its own HTTP API, so the token handling is not copied into every app:
+
+- `nativeCraft()` is the bridge, typed; outside a native screen it throws a `NativeUnavailableError` that says so, rather than `craft is not defined`.
+- `keychainSession({ namespace })` keeps the session in the keychain (`craft.secureStorage`) as `<namespace>.session`, so it survives a restart, and writes its token where `craft.session` keeps the account's token, so the page and every other screen share the sign-in. `get()`, `token()`, `set(session)`, `clear()`, and `onChange(listener)`, which also hears a sign-in or sign-out made elsewhere.
+- `nativeApi({ baseUrl, session, refresh, onUnauthorized })` answers `get/post/put/patch/delete` that attach `Authorization: Bearer <token>`, send and parse JSON, take `query`, `headers` and an `AbortSignal`, and throw `NativeApiError` (`status`, `kind: 'http' | 'network' | 'unauthorized'`, the parsed `body`). On a 401 it calls `refresh` once (concurrent 401s share it), stores and retries with the session it answers, and otherwise calls `onUnauthorized` before throwing.
+
+Nothing touches the bridge until the first read or request, so a shared module can create both at import time:
+
+```ts
+// functions/api.ts
+import { keychainSession, nativeApi } from '@stacksjs/stx/native/session'
+
+export const session = keychainSession<{ token: string, refreshToken: string, user: { name: string } }>({ namespace: 'mapshq' })
+
+export const api = nativeApi({
+  baseUrl: 'https://api.mapshq.com/v1',
+  session,
+  refresh: async current => current?.refreshToken
+    ? api.post('/auth/refresh', { refreshToken: current.refreshToken }, { anonymous: true })
+    : null,
+  onUnauthorized: () => session.clear(),
+})
+```
+
+```html
+<!-- screens/SignIn.stx -->
+<script>
+import { api, session } from '../functions/api'
+
+const email = state('')
+const password = state('')
+const error = state('')
+const busy = state(false)
+
+async function signIn() {
+  busy.set(true)
+  error.set('')
+  try {
+    const answer = await api.post('/auth/login', { email: email(), password: password() }, { anonymous: true })
+    await session.set(answer)
+    craft.navigation.replace('Dashboard')
+  }
+  catch (e) {
+    error.set(e.status === 422 ? 'Check your email and password.' : 'Could not sign in. Try again.')
+  }
+  finally {
+    busy.set(false)
+  }
+}
+
+onMount(async () => {
+  if (await session.get()) craft.navigation.replace('Dashboard')
+})
+</script>
+
+<View class="gap-3 p-4">
+  <TextInput v-model:value="email" label="Email" autocomplete="email" />
+  <PasswordInput v-model:value="password" label="Password" />
+  <Text :if="error()" class="text-danger">{{ error() }}</Text>
+  <Button label="Sign in" :loading="busy()" @click="signIn" />
+</View>
+```
+
+To test code built on them without a device, `createTestCraft({ keychain })` from `@stacksjs/stx/native/testing` is the keychain and `craft.session` in memory: `install()` puts it on `globalThis.craft` (and returns the undo), `keychain` is what was persisted (hand the same record to a second fake to simulate a restart), and `setSessionToken(token)` is a sign-in or sign-out made elsewhere. Pass `nativeApi` a `fetch` to answer requests from a table.
+
 `craft.updater` is in-app updates of a directly distributed Mac app, answered by the `Updater` module of Craft's AppKit host. `status()`, `check()` and `install()` each resolve to the status (`NativeUpdateStatus`: `currentVersion`, `state`, `selfUpdating`, and from `available` on the update's `version`, with `progress` from 0 to 1 while `downloading`); `relaunch()` quits and starts the installed version; `onChange(status => …)` hears every change of state or progress in every window (the host's `craftUpdaterChange` event) and returns the unsubscribe. `check()` and `install()` never reject: a failure is `state: 'error'`, and an app that cannot update (no `updates` in its config, a Mac App Store build, a host with no `Updater` module) answers `state: 'unavailable'` with `selfUpdating: false`, so a screen draws from the status alone. It is absent on a phone. `<SettingsUpdateRow>` in `@stacksjs/components` draws the row from that status.
 
 ```html
