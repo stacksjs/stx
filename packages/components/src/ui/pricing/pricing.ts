@@ -155,9 +155,9 @@ export function preparePlans(plansInput: unknown, sectionsInput: unknown, option
     const highlights = Array.isArray(plan.highlights) && plan.highlights.length
       ? plan.highlights.map(String)
       : features
-          .map(f => ({ f, cell: formatFeature(plan.features?.[f.key], f, locale) }))
-          .filter(({ cell }) => cell.kind !== 'excluded')
-          .map(({ f, cell }) => cell.kind === 'value' ? `${f.label}: ${cell.text}` : f.label)
+      .map(f => ({ f, cell: formatFeature(plan.features?.[f.key], f, locale) }))
+      .filter(({ cell }) => cell.kind !== 'excluded')
+      .map(({ f, cell }) => cell.kind === 'value' ? `${f.label}: ${cell.text}` : f.label)
     return {
       id,
       name: plan.name,
