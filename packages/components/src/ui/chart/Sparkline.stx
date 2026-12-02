@@ -1,0 +1,29 @@
+<script server cache>
+import { prepareChart } from './core'
+
+/*
+ * <Sparkline> (stacksjs/stx#2318): a word-sized trend line with no axes and
+ * no script. `data` is an array of numbers, or records with `x` and `y`
+ * accessors like the other charts. It is an image to assistive technology,
+ * named by `label` and a sentence: "from 120 to 180, low 96, high 210".
+ */
+const chart = prepareChart('sparkline', {
+  ...$props,
+  height: $num($props.height, 32),
+  area: $bool($props.area),
+}, $num($props.width, 120))
+export const label = $props.label || 'Trend'
+export const empty = chart.empty
+export const description = `${label}: ${chart.summary.replace(/^[^:]*:\s*/, '')}`
+export const height = chart.model.height
+export const className = $props.className || ''
+export const svg = chart.empty ? '' : chart.svg
+export const color = chart.model.series[0] ? chart.model.series[0].color : ''
+export const sparkClasses = `block ${className}`.trim()
+</script>
+
+@if(empty)
+<span class="{{ sparkClasses }}" style="height: {{ height }}px" role="img" aria-label="{{ label }}: no data" data-stx-sparkline data-empty="true"></span>
+@else
+<span class="{{ sparkClasses }}" role="img" aria-label="{{ description }}" data-stx-sparkline>{!! svg !!}</span>
+@endif

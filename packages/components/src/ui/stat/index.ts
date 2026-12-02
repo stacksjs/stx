@@ -22,6 +22,8 @@ export interface StatCardProps {
   trend?: StatTrend
   /** Render a skeleton with the loaded card's dimensions. */
   loading?: boolean
+  /** Recent values, oldest first, drawn as a sparkline beside the value. */
+  series?: number[]
   /** Make the whole card a link. */
   href?: string
   className?: string

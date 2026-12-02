@@ -30,16 +30,21 @@ const toneClasses = { good: 'text-success', bad: 'text-danger', neutral: 'text-f
 export const changeClasses = `inline-flex items-center gap-1 text-sm font-medium ${change ? toneClasses[change.tone] : ''}`.trim()
 export const arrow = change ? (change.direction === 'up' ? '▲' : change.direction === 'down' ? '▼' : '–') : ''
 
-export const phrase = [
-  `${label || 'Value'}: ${exactValue}`,
-  change ? `${change.spoken}${changeLabel ? ` ${changeLabel}` : ''}` : '',
-].filter(Boolean).join(', ')
+const spokenChange = change ? (changeLabel ? `${change.spoken} ${changeLabel}` : change.spoken) : ''
+export const phrase = [`${label || 'Value'}: ${exactValue}`, spokenChange].filter(Boolean).join(', ')
 
 const base = 'block rounded-panel border border-line bg-panel p-5'
 const linkClasses = href ? 'transition-colors hover:border-line-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent' : ''
 export const cardClasses = `${base} ${linkClasses} ${className}`.trim()
 export const labelClasses = 'block text-sm font-medium leading-5 text-fg-soft truncate'
-export const valueClasses = 'mt-1 block text-3xl font-semibold leading-9 tracking-tight text-fg tabular-nums'
+export const valueClasses = 'block min-w-0 truncate text-3xl font-semibold leading-9 tracking-tight text-fg tabular-nums'
+export const valueRowClasses = 'mt-1 flex h-9 items-center justify-between gap-3'
+/*
+ * A sparkline beside the value, in the same row as the value, so a card with one is
+ * the same height as a card without and as its loading skeleton.
+ */
+export const series = Array.isArray($props.series) && $props.series.length > 1 ? $props.series : null
+export const sparkColor = change && change.tone === 'bad' ? 'var(--stx-danger, #dc2626)' : change && change.tone === 'good' ? 'var(--stx-success, #16a34a)' : 'var(--stx-accent, #2563eb)'
 export const footerClasses = 'mt-1 flex h-5 items-center gap-2'
 </script>
 
@@ -55,7 +60,12 @@ export const footerClasses = 'mt-1 flex h-5 items-center gap-2'
 <a href="{{ href }}" class="{{ cardClasses }}" data-stx-stat-card>
   <span class="sr-only">{{ phrase }}</span>
   <span class="{{ labelClasses }}" aria-hidden="true">{{ label }}</span>
-  <span class="{{ valueClasses }}" title="{{ exactValue }}" aria-hidden="true" data-stx-stat-value>{{ shortValue }}</span>
+  <span class="{{ valueRowClasses }}" aria-hidden="true">
+    <span class="{{ valueClasses }}" title="{{ exactValue }}" data-stx-stat-value>{{ shortValue }}</span>
+    @if(series)
+    <Sparkline :data="series" :height="36" :colors="[sparkColor]" area className="w-24 shrink-0" />
+    @endif
+  </span>
   <span class="{{ footerClasses }}" aria-hidden="true">
     @if(change)
     <span class="{{ changeClasses }}" data-stx-stat-change="{{ change.direction }}" data-tone="{{ change.tone }}"><span class="text-xs">{{ arrow }}</span>{{ change.text }}</span>
@@ -67,7 +77,12 @@ export const footerClasses = 'mt-1 flex h-5 items-center gap-2'
 <div class="{{ cardClasses }}" data-stx-stat-card role="group" aria-label="{{ label }}">
   <span class="sr-only">{{ phrase }}</span>
   <span class="{{ labelClasses }}" aria-hidden="true">{{ label }}</span>
-  <span class="{{ valueClasses }}" title="{{ exactValue }}" aria-hidden="true" data-stx-stat-value>{{ shortValue }}</span>
+  <span class="{{ valueRowClasses }}" aria-hidden="true">
+    <span class="{{ valueClasses }}" title="{{ exactValue }}" data-stx-stat-value>{{ shortValue }}</span>
+    @if(series)
+    <Sparkline :data="series" :height="36" :colors="[sparkColor]" area className="w-24 shrink-0" />
+    @endif
+  </span>
   <span class="{{ footerClasses }}" aria-hidden="true">
     @if(change)
     <span class="{{ changeClasses }}" data-stx-stat-change="{{ change.direction }}" data-tone="{{ change.tone }}"><span class="text-xs">{{ arrow }}</span>{{ change.text }}</span>

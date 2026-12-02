@@ -1,0 +1,77 @@
+<script server>
+import { prepareChart } from './core'
+
+/*
+ * <BarChart> (stacksjs/stx#2318). The SVG is drawn here, on the server, so
+ * the chart shows before any script runs; the client script only lays it out
+ * again at its real width and adds the crosshair, tooltip and keyboard.
+ *
+ * The data and the accessors stay on the server (`serverOnlyProps`): the
+ * client gets the prepared model, every label already formatted, so a
+ * `formatY` function works and the records are not shipped twice.
+ */
+export const serverOnlyProps = ['data', 'x', 'y', 'series', 'formatX', 'formatY', 'colors', 'yDomain']
+const chart = prepareChart('bar', $props)
+export const label = $props.label || 'Chart'
+export const loading = $bool($props.loading)
+export const emptyText = $props.emptyText || 'No data to show yet'
+export const empty = chart.empty
+export const svg = chart.svg
+export const modelJson = chart.modelJson
+export const summary = chart.summary
+export const tableHead = chart.tableHead
+export const tableRows = chart.tableRows
+export const legend = chart.legend
+export const height = chart.model.height
+export const chartId = $props.id || `chart-${$uid}`
+export const summaryId = `${chartId}-summary`
+export const className = $props.className || ''
+export const figureClasses = `relative ${className}`.trim()
+export const surfaceClasses = 'relative rounded-control outline-none focus-visible:ring-2 focus-visible:ring-accent'
+export const tooltipClasses = 'pointer-events-none absolute top-2 z-10 min-w-32 rounded-panel bg-inverse px-3 py-2 text-xs text-inverse-ink shadow-lg'
+</script>
+
+<script client>
+import { mountChart } from './interaction'
+
+const emit = defineEmits(['hover'])
+const chartId = {{ chartId }}
+const model = {!! modelJson !!}
+let dispose = null
+
+onMount(() => {
+  const root = document.getElementById(chartId)
+  if (root) dispose = mountChart(root, model, { onHover: detail => emit('hover', detail) })
+})
+
+onDestroy(() => { if (dispose) dispose() })
+</script>
+
+<figure id="{{ chartId }}" class="{{ figureClasses }}" data-stx-chart="bar" @if(!empty && !loading)tabindex="0" role="group" aria-label="{{ label }}" aria-describedby="{{ summaryId }}"@endif>
+  @if(loading)
+  <div aria-busy="true"><span class="sr-only">Loading {{ label }}</span><Skeleton variant="rect" :height="height" width="100%" /></div>
+  @elseif(empty)
+  <EmptyState variant="bare" :title="emptyText" />
+  @else
+  @if(legend.length)
+  <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-soft" aria-hidden="true" data-stx-chart-legend>
+    @foreach(legend as item)
+    <li class="inline-flex items-center gap-1.5"><span class="inline-block h-2 w-2 rounded-full" style="background: {{ item.color }}"></span>{{ item.label }}</li>
+    @endforeach
+  </ul>
+  @endif
+  <div class="{{ surfaceClasses }}" data-stx-chart-surface>{!! svg !!}</div>
+  <div class="{{ tooltipClasses }}" data-stx-chart-tooltip hidden aria-hidden="true"></div>
+  <p id="{{ summaryId }}" class="sr-only">{{ summary }}. Use the arrow keys to step through the points.</p>
+  <table class="sr-only" data-stx-chart-table>
+    <caption>{{ label }}</caption>
+    <thead><tr>@foreach(tableHead as heading)<th scope="col">{{ heading }}</th>@endforeach</tr></thead>
+    <tbody>
+      @foreach(tableRows as row)
+      <tr>@foreach(row as cell)<td>{{ cell }}</td>@endforeach</tr>
+      @endforeach
+    </tbody>
+  </table>
+  <span class="sr-only" role="status" aria-live="polite" data-stx-chart-live></span>
+  @endif
+</figure>

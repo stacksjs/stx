@@ -336,6 +336,8 @@ Each component has its own README with prop docs and examples in `packages/compo
 
 **Composite:** Combobox, Listbox, CommandPalette, Pagination, Calendar, Heatmap
 
+**Charts:** LineChart, AreaChart, BarChart, Sparkline
+
 **Navigation:** Breadcrumb, Navigator, Sidebar (`Sidebar`, `SidebarHeader`, `SidebarItem`, `SidebarSection`, `SidebarFooter`)
 
 **Media:** Audio, Video, Image

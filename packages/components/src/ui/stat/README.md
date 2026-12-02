@@ -9,7 +9,7 @@ Headline numbers for a dashboard: `<StatCard>` shows one value with its label, a
   <StatCard label="Requests" :value="1284330" :change="0.125" changeLabel="vs last month" href="/usage" />
   <StatCard label="Sessions" :value="48210" :change="-0.031" changeLabel="vs last month" />
   <StatCard label="Error rate" :value="0.0042" format="percent" :change="-0.2" trend="down-good" />
-  <StatCard label="p95 latency" :value="182" format="duration" :change="0.04" trend="down-good" />
+  <StatCard label="p95 latency" :value="182" format="duration" :change="0.04" trend="down-good" :series="[170, 175, 168, 182]" />
 </StatGroup>
 
 <StatCard label="Spend" :value="spend" format="currency" unit="EUR" :loading="spend === null" />
@@ -29,6 +29,7 @@ Headline numbers for a dashboard: `<StatCard>` shows one value with its label, a
 | `changeLabel` | `string` | - | What the change compares against, e.g. `vs last week` |
 | `trend` | `'up-good' \| 'down-good' \| 'neutral'` | `'up-good'` | Which direction is good news (colour only) |
 | `loading` | `boolean` | `false` | Render a skeleton with the loaded card's dimensions |
+| `series` | `number[]` | - | Recent values, oldest first, drawn as a `Sparkline` beside the value (coloured by the change's tone) |
 | `href` | `string` | - | Make the whole card a link |
 | `className` | `string` | `''` | Additional classes |
 

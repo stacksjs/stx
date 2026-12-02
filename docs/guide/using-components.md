@@ -341,9 +341,13 @@ Use `pressToToggle` for a dedicated help button. Each activation opens or closes
 | `<AccordionItem>` | `title` (`''`), `className` (`''`) | — | default |
 | `<Avatar>` | `src` (`''`), `alt` (`''`), `initials` (`''`), `size` (`'md'`), `shape` (`'circle'`), `status` (`''`), `className` (`''`) | `@error` | — |
 | `<Card>` | `variant` (`'default'`), `padding` (`'default'`), `hover` (`false`), `clickable` (`false`), `image` (`''`), `imageAlt` (`''`), `className` (`''`) | `@click` | default |
+| `<AreaChart>` | `data`, `x` (`'x'`), `y` (`'y'`), `series`, `height` (`240`), `xType`, `yDomain`, `curve` (`'monotone'`), +10 more | `@hover` | — |
+| `<BarChart>` | `data`, `x` (`'x'`), `y` (`'y'`), `series`, `height` (`240`), `xType` (`'band'`), `yDomain`, `curve`, +10 more | `@hover` | — |
 | `<Heatmap>` | `id` (`$uid`), `mode` (`'overlay'`), `width` (`null`), `height` (`null`), `radius` (`20`), `blur` (`15`), `opacity` (`0.6`), `showLegend` (`true`), +4 more | — | — |
+| `<LineChart>` | `data`, `x` (`'x'`), `y` (`'y'`), `series`, `height` (`240`), `xType`, `yDomain`, `curve` (`'monotone'`), +10 more | `@hover` | — |
 | `<Pagination>` | `currentPage` (`1`), `totalPages` (`1`), `siblingCount` (`1`), `showFirstLast` (`true`), `showPrevNext` (`true`), `className` (`''`) | `@change` | — |
-| `<StatCard>` | `label`, `value`, `format` (`'number'`), `unit`, `locale` (`'en-US'`), `change`, `changeLabel`, `trend` (`'up-good'`), +3 more | — | — |
+| `<Sparkline>` | `data`, `x`, `y`, `label` (`'Trend'`), `height` (`32`), `area` (`false`), `curve`, `colors`, +2 more | — | — |
+| `<StatCard>` | `label`, `value`, `format` (`'number'`), `unit`, `locale` (`'en-US'`), `change`, `changeLabel`, `trend` (`'up-good'`), +4 more | — | — |
 | `<StatGroup>` | `columns` (`4`), `label`, `className` (`''`) | — | default |
 | `<TabPanel>` | `label` (`''`), `icon` (`''`), `className` (`''`) | — | default |
 | `<Table>` | `caption` (`''`), `captionVisible` (`false`), `className` (`''`), `striped` (`false`), `hoverable` (`true`) | — | default |

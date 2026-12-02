@@ -62,6 +62,9 @@ async function render(body: string): Promise<string> {
     'components/StatGroup.stx': read('stat/StatGroup.stx'),
     'components/format.ts': read('stat/format.ts'),
     'components/Skeleton.stx': read('skeleton/Skeleton.stx'),
+    'components/Sparkline.stx': read('chart/Sparkline.stx'),
+    'components/core.ts': read('chart/core.ts'),
+    'stat/format.ts': read('stat/format.ts'),
     'pages/index.stx': page('app', `<div id="host">${body}</div>`),
   }, { '/': 'pages/index.stx' })
   try {
@@ -80,7 +83,7 @@ describe('<StatCard>', () => {
     expect(html).toMatch(/title="12,345"[^>]*>12\.3K</)
     expect(html).toContain('<span class="sr-only">Requests: 12,345, up 12.5% vs last week</span>')
     // The visible fragments are not read a second time.
-    expect(html).toMatch(/aria-hidden="true" data-stx-stat-value/)
+    expect(html).toMatch(/<span class="mt-1 flex h-9[^"]*" aria-hidden="true">\s*<span[^>]*data-stx-stat-value/)
   }, 20_000)
 
   it('tells a change with an arrow and text, coloured by trend', async () => {
@@ -102,6 +105,12 @@ describe('<StatCard>', () => {
     expect(html).toMatch(/flex h-5 items-center"[\s\S]*mt-1 flex h-9 items-center"[\s\S]*mt-1 flex h-5 items-center"/)
     expect(html).toContain('bg-surface-sunken')
     expect(html).not.toContain('data-stx-stat-value')
+  }, 20_000)
+
+  it('draws series as a sparkline in the value row, coloured by the change', async () => {
+    const html = await render(`<StatCard label="Latency" :value="182" format="duration" :series="[210, 190, 200, 182]" :change="-0.1" trend="down-good" />`)
+    expect(html).toMatch(/data-stx-stat-value>182 ms<\/span>\s*<span class="block w-24 shrink-0" role="img"[^>]*data-stx-sparkline><svg/)
+    expect(html).toContain('stroke:var(--stx-success, #16a34a)')
   }, 20_000)
 
   it('is a link when given href', async () => {
