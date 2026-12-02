@@ -340,7 +340,8 @@ const announcement = derived(() => {
 
 // A subscription, not an effect: only the results decide when to redraw, and
 // an effect would also track the active index the redraw reads and resets.
-const stopRemoteRender = remote.results.subscribe(() => renderRemote())
+// Managed in onMount/onDestroy so `:if` hide/show cycles re-subscribe cleanly.
+let stopRemoteRender = null
 
 effect(() => {
   const busy = isRemote() && remote.loading()
@@ -381,6 +382,8 @@ onMount(() => {
   }
   document.addEventListener('click', outsideHandler, true)
   document.addEventListener('keydown', onComboboxKey)
+  stopRemoteRender?.()
+  stopRemoteRender = remote.results.subscribe(() => renderRemote())
   renderRemote()
 })
 
@@ -398,8 +401,9 @@ effect(() => {
 })
 
 onDestroy(() => {
-  remote.destroy()
-  stopRemoteRender()
+  remote.cancel()
+  stopRemoteRender?.()
+  stopRemoteRender = null
   window.stx.overlays.close(comboboxInstanceId)
   if (outsideHandler) document.removeEventListener('click', outsideHandler, true)
   document.removeEventListener('keydown', onComboboxKey)

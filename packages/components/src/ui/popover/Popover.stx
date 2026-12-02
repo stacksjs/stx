@@ -41,7 +41,7 @@ function syncExpanded() {
   if (!rootEl) return
   const trigger = ownPart('data-stx-popover-button')
   if (!trigger) return
-  trigger.setAttribute('aria-expanded', isOpen() ? 'true' : 'false')
+  tree.setAttribute(trigger, 'aria-expanded', isOpen() ? 'true' : 'false')
   const panel = ownPart('data-stx-popover-panel')
   if (!panel) return
   const panelId = tree.getAttribute(panel, 'id') || 'stx-popover-panel-' + popoverInstanceId

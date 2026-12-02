@@ -1480,7 +1480,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       classes: descriptor.classes,
       forwardedClasses: descriptor.forwardedClasses,
       forwardedStyle: descriptor.forwardedStyle,
-      events: { ...descriptor.events },
+      events: {},
       text: descriptor.text,
       children: [],
       visible: descriptor.visible,
@@ -2119,6 +2119,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
        * -- so measuring first reports a position one too far to the right, and
        * a row reordered to the end lands one short of it.
        */
+      if (before && before.__stxId === node.__stxId && oldOwner === parent) return
       // A node that was never placed (a new row) has nothing to take out.
       const isView = node.__stxAnchor === undefined
       const existing = oldOwner === parent ? record.children.findIndex(child => child.__stxId === node.__stxId) : -1
@@ -2136,8 +2137,9 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       }
       removeFromBindingParent(node)
 
-      const index = before
-        ? Math.max(0, lastIndexOfChild(record.children, before.__stxId))
+      const beforeAt = before ? lastIndexOfChild(record.children, before.__stxId) : -1
+      const index = before && beforeAt !== -1
+        ? beforeAt
         : record.children.length
 
       record.children.splice(index, 0, node)

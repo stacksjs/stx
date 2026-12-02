@@ -84,9 +84,9 @@ const baseClasses = 'block w-full border-0 rounded-control shadow-sm ring-1 ring
 export const stateInvalidClasses = 'ring-danger-line text-danger-fg placeholder-danger focus:ring-danger-focus'
 export const stateValidClasses = 'ring-line-strong text-fg placeholder-fg-soft focus:ring-accent'
 const stateClasses = error ? stateInvalidClasses : stateValidClasses
-const disabledClasses = disabled
-  ? 'opacity-50 cursor-not-allowed bg-surface'
-  : 'bg-field cursor-pointer hover:ring-line-hover'
+export const disabledStateClasses = 'opacity-50 cursor-not-allowed bg-surface'
+export const enabledStateClasses = 'bg-field cursor-pointer hover:ring-line-hover'
+const disabledClasses = disabled ? disabledStateClasses : enabledStateClasses
 
 export const selectClasses = `${baseClasses} ${sizeClasses[size] || sizeClasses.md} ${stateClasses} ${disabledClasses} ${className}`.trim()
 export const labelClasses = `block text-sm font-medium leading-6 ${error ? 'text-danger' : 'text-fg'}`.trim()
@@ -183,6 +183,7 @@ const nativeItems = derived(() => {
 })
 
 function onChange(event) {
+  if (isDisabled()) return
   selectedValue.set(event.target.value)
   emit('change', selectedValue())
 }
@@ -249,6 +250,7 @@ defineExpose({ value: selectedValue, options: optionList })
       class="stx-mac-popup-select {{ className }}"
       :value="selectedValue()"
       @if(disabled)disabled@endif
+      :disabled="isDisabled()"
       @if(required)required@endif
       @change="onChange($event)"
       aria-invalid="{{ error ? 'true' : 'false' }}"
@@ -311,11 +313,12 @@ defineExpose({ value: selectedValue, options: optionList })
       class="{{ selectClasses }}"
       :value="selectedValue()"
       @if(disabled)disabled@endif
+      :disabled="isDisabled()"
       @if(required)required@endif
       @change="onChange($event)"
       aria-invalid="{{ error ? 'true' : 'false' }}"
       :aria-invalid="isError() ? 'true' : 'false'"
-      :class="{ '{{ stateInvalidClasses }}': isError(), '{{ stateValidClasses }}': !isError() }"
+      :class="{ '{{ stateInvalidClasses }}': isError(), '{{ stateValidClasses }}': !isError(), '{{ disabledStateClasses }}': isDisabled(), '{{ enabledStateClasses }}': !isDisabled() }"
       @if(helperText)aria-describedby="{{ helperId }}"@endif
     >
               @if(placeholder)
@@ -508,7 +511,8 @@ defineExpose({ value: selectedValue, options: optionList })
             </style>
 
 === Extracted Classes ===
-!isError()
+!isDisabled()
+!isError(),
 !macDesktop
 ''
 'mt-2'
@@ -566,11 +570,13 @@ default
 density
 disabled
 disabled:opacity-50
+disabledStateClasses
 disc
 down
 draws
 duration-200
 each
+enabledStateClasses
 end
 error
 every
@@ -592,6 +598,7 @@ in
 inside
 instead
 is
+isDisabled(),
 isError(),
 it
 its

@@ -1783,6 +1783,9 @@ export function watchEffect(
       if (stopped) {
         clearDependencies(trigger)
         for (const fn of nextCleanups) fn()
+        const returned = cleanup
+        cleanup = undefined
+        returned?.()
       }
       else {
         registeredCleanups = nextCleanups
