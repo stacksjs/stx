@@ -7,8 +7,8 @@
  * host draws it as a tinted `UIImageView`.
  *
  * The table is lucide first, because that is the collection HQ uses. Entries
- * pick the closest symbol in meaning, not in shape: `footprints` is a run, so
- * it is `figure.run`. Anything missing falls back to a question mark and the compiler
+ * pick the closest symbol in meaning, not in shape: `footprints` is steps, so
+ * it is `figure.walk`. Anything missing falls back to a question mark and the compiler
  * says which name it did not know.
  */
 
@@ -143,7 +143,9 @@ export const LUCIDE_TO_SF: Record<string, string> = {
   'flag': 'flag',
   'flame': 'flame',
   'flower-2': 'camera.macro',
-  'footprints': 'figure.run',
+  // Steps, not a run: HQ's step counter drew a runner on a walk.
+  // shoeprints.fill is closer but arrives with SF Symbols 5 (iOS 17).
+  'footprints': 'figure.walk',
   'gauge': 'gauge',
   'gift': 'gift',
   'glass-water': 'waterbottle',

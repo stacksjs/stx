@@ -137,7 +137,8 @@ describe('native class and icon compatibility', () => {
     for (const name of ['sun', 'calendar-days', 'trending-up', 'heart-pulse', 'store', 'play', 'chevron-right', 'check', 'clock', 'flame', 'moon', 'activity', 'dumbbell', 'bike', 'footprints', 'waves', 'zap', 'bell', 'user', 'settings'])
       expect(LUCIDE_TO_SF[name]).toBeString()
     expect(resolveIconName('i-lucide-sun')).toEqual({ symbol: 'sun.max', iconify: 'i-lucide-sun', known: true })
-    expect(resolveIconName('lucide:footprints').symbol).toBe('figure.run')
+    // Footprints are steps: HQ's treadmill step counter showed a runner on a walk.
+    expect(resolveIconName('lucide:footprints').symbol).toBe('figure.walk')
     // The store's gear row (HQ): a known symbol, not the circle fallback.
     expect(resolveIconName('backpack')).toMatchObject({ symbol: 'backpack', known: true })
     // Dog run and Dog walk on HQ's Record screen drew the dashed question mark.
