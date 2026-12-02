@@ -234,12 +234,94 @@ export function servedClientAssetContent(kind: ServeClientAssetKind, hash: strin
  */
 const MODULE_BUNDLE_LIMIT = 500
 const MODULE_BUNDLE_BYTES = 32 * 1024 * 1024
+/**
+ * The disk store is bounded too, but by disuse rather than count. A bundle is
+ * served immutably for a year (`sharedScriptCacheControl`) and read back by
+ * the CSS extractor (`linkedCssBundles`), so the question is never "how many"
+ * but "can anything still reference this one". Serving a bundle marks it live
+ * and the sweep refreshes what was served (see `_moduleBundleReads`), so age
+ * means disuse rather than insertion order. The byte ceiling spares anything
+ * newer than the minimum age, so a
+ * build's own output is never swept while that build is still writing it --
+ * which is also why the sweep needs no build-versus-serve mode of its own.
+ *
+ * Without this the store only grew: one app reached 27,375 files and 24GB,
+ * 21GB of which no page had read in two days.
+ */
+const MODULE_BUNDLE_DISK_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+const MODULE_BUNDLE_DISK_MIN_AGE_MS = 48 * 60 * 60 * 1000
+const MODULE_BUNDLE_DISK_BYTES = 1024 * 1024 * 1024
+const MODULE_BUNDLE_SWEEP_INTERVAL_MS = 60 * 60 * 1000
 const _moduleBundles = new Map<string, string>()
+/**
+ * Hashes this process has served or re-registered since the last sweep.
+ *
+ * A bundle in active use is answered from memory and never touches the disk,
+ * so its file would age out while pages still link it -- and the process
+ * behind the balancer that does not hold it in memory would answer 404. The
+ * sweep refreshes these files first, which keeps the mtime meaning "last time
+ * any process served this" without a syscall on the request path.
+ */
+const _moduleBundleReads = new Set<string>()
 let _moduleBundleBytes = 0
+let _moduleBundleSweptAt = 0
 
 /** Where module bundles are also written, so every server process can answer. */
 function moduleBundleFile(hash: string): string {
   return stateDir(process.cwd(), 'module-bundles', `${hash}.js`)
+}
+
+/**
+ * Drops bundles nothing has read in `MODULE_BUNDLE_DISK_MAX_AGE_MS`, then
+ * oldest first until the store fits `MODULE_BUNDLE_DISK_BYTES`, never touching
+ * one newer than `MODULE_BUNDLE_DISK_MIN_AGE_MS`.
+ *
+ * Throttled per process and best effort throughout: a read-only state
+ * directory, or another process sweeping the same directory, leaves the store
+ * as it is rather than failing a render.
+ */
+export function sweepServeModuleBundleDisk(now: number = Date.now()): void {
+  if (now - _moduleBundleSweptAt < MODULE_BUNDLE_SWEEP_INTERVAL_MS)
+    return
+  _moduleBundleSweptAt = now
+  try {
+    const touched = new Date(now)
+    for (const hash of _moduleBundleReads) {
+      try {
+        fs.utimesSync(moduleBundleFile(hash), touched, touched)
+      }
+      catch {}
+    }
+    _moduleBundleReads.clear()
+    const dir = path.dirname(moduleBundleFile('0'.repeat(16)))
+    const entries: { file: string, mtime: number, size: number }[] = []
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^[0-9a-f]{16}\.js$/.test(name))
+        continue
+      const file = path.join(dir, name)
+      try {
+        const stats = fs.statSync(file)
+        entries.push({ file, mtime: stats.mtimeMs, size: stats.size })
+      }
+      catch {}
+    }
+    // Oldest first, so one walk serves both the age pass and the byte ceiling.
+    entries.sort((left, right) => left.mtime - right.mtime)
+    let total = entries.reduce((sum, entry) => sum + entry.size, 0)
+    for (const entry of entries) {
+      const age = now - entry.mtime
+      if (age < MODULE_BUNDLE_DISK_MIN_AGE_MS)
+        break
+      if (age < MODULE_BUNDLE_DISK_MAX_AGE_MS && total <= MODULE_BUNDLE_DISK_BYTES)
+        break
+      try {
+        fs.unlinkSync(entry.file)
+        total -= entry.size
+      }
+      catch {}
+    }
+  }
+  catch {}
 }
 
 /** Registers a module bundle and returns the URL a page links it under. */
@@ -265,16 +347,19 @@ export function registerServeModuleBundle(code: string): string {
   // On disk too: behind a load balancer the page can be rendered by one
   // process and its bundle requested from another. Best effort; memory still
   // answers for this process when the disk cannot be written.
-  if (!known) {
-    try {
-      const file = moduleBundleFile(hash)
-      if (!fs.existsSync(file)) {
-        fs.mkdirSync(path.dirname(file), { recursive: true })
-        fs.writeFileSync(file, code)
-      }
+  // Checked even when memory already held the hash: a bundle the sweep took
+  // while this process kept serving it from memory would otherwise never come
+  // back, and another process behind the balancer would answer 404 for it.
+  _moduleBundleReads.add(hash)
+  try {
+    const file = moduleBundleFile(hash)
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, code)
     }
-    catch {}
+    sweepServeModuleBundleDisk()
   }
+  catch {}
   return `/_stx/modules.${hash}.js`
 }
 
@@ -282,11 +367,17 @@ export function registerServeModuleBundle(code: string): string {
 export function getServeModuleBundle(hash: string): string | undefined {
   if (!/^[0-9a-f]{16}$/.test(hash))
     return undefined
+  // Either way the read marks the bundle live for the next sweep, so a page
+  // served from HTML cached months ago keeps its bundle without re-rendering.
   const cached = _moduleBundles.get(hash)
-  if (cached !== undefined)
+  if (cached !== undefined) {
+    _moduleBundleReads.add(hash)
     return cached
+  }
   try {
-    return fs.readFileSync(moduleBundleFile(hash), 'utf8')
+    const code = fs.readFileSync(moduleBundleFile(hash), 'utf8')
+    _moduleBundleReads.add(hash)
+    return code
   }
   catch {
     return undefined
