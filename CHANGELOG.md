@@ -1,5 +1,16 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.999...v0.2.1000)
+
+## 🐛 Bug Fixes
+
+- **native**: preserve keyed loop row identities on creation ([dc8efd5](https://github.com/stacksjs/stx/commit/dc8efd5)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **native**: footprints is steps, so map it to figure.walk ([7ce35cd](https://github.com/stacksjs/stx/commit/7ce35cd)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.998...v0.2.999)
 
 ## ⚡ Performance Improvements
