@@ -248,6 +248,14 @@ export interface NativeHost {
    * anything else takes the general insert.
    */
   append: (parent: NativeNode, node: NativeNode) => void
+  /**
+   * The identity a keyed loop gave a row (its `:key`), set before the row is
+   * inserted so the node is created with it. A recycling list (Craft's
+   * FlatList) reads `node.key` first and otherwise falls back to the protocol
+   * id, which says nothing about which item the row is. A node already sent
+   * keeps the key it was created with: the protocol cannot change one.
+   */
+  setKey: (node: NativeNode, key: string) => void
   insert: (parent: NativeNode, node: NativeNode, before?: NativeNode | null) => void
   remove: (node: NativeNode) => void
   descendants: (node: NativeNode) => NativeNode[]
@@ -1553,6 +1561,10 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       return () => { active = false; observers.delete(notify) }
     },
     adopt,
+    setKey(node, key) {
+      const record = records.get(node.__stxId)
+      if (record && !record.materialized) record.key = String(key)
+    },
     setColorScheme(scheme) {
       if (scheme === colorScheme) return
       colorScheme = scheme

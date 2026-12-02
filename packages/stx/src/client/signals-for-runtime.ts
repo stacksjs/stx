@@ -562,7 +562,7 @@ catch (e) {
       // Build new element list, reusing existing DOM nodes by key
       const newElements = [];
       const newGroups = [];
-      // Keys seen in THIS pass, for the duplicate warning only. Reuse is decided
+      // Keys seen in THIS pass, for the warning and native row identity. Reuse is decided
       // by whether a group under the key is still unconsumed, not by whether the
       // key has been seen: gating it on the key made every duplicate occurrence
       // build a NEW group, while the removal pass below skipped the key as used
@@ -597,7 +597,10 @@ catch (e) {
         const key = newKeys[i];
         const existing = oldKeyMap.get(key);
 
-        if (seenKeys.has(key) && !warnedDuplicateKey) {
+        // A repeated key names a second row, so only the first is given it as
+        // its native identity (below); the others keep their own ids.
+        const repeatedKey = seenKeys.has(key);
+        if (repeatedKey && !warnedDuplicateKey) {
           warnedDuplicateKey = true;
           console.warn('[STX] :for has more than one item with the key ' + key + '. Rows are matched in order, so give each item a key of its own.');
         }
@@ -656,6 +659,7 @@ catch (e) {
             Object.defineProperty(plannedScope, itemName, { value: plannedItem, writable: true, enumerable: true, configurable: true });
             if (indexName) Object.defineProperty(plannedScope, indexName, { value: plannedIndex, writable: true, enumerable: true, configurable: true });
             const created = createNativeRow(rowPlan, plannedScope, parent);
+            if (keyExpr && !repeatedKey && typeof stxHost.setKey === 'function') stxHost.setKey(created.root, key);
             markLoopRow(created.root, itemName, plannedItem);
             const plannedRow = isTemplate
               ? [stxHost.anchor('stx-for-item-start'), created.root, stxHost.anchor('stx-for-item-end')]
@@ -669,6 +673,12 @@ catch (e) {
           }
           // New item — create DOM elements with a fresh item signal
           const elements = createItemElements(list[i], i, key);
+          // A native row is created with its key, so a recycling list knows
+          // which item it is rather than only which node.
+          if (keyExpr && !repeatedKey && typeof stxHost.setKey === 'function') {
+            const rowRoots = elements.filter(el => el && el.nodeType === 1 && el.tagName !== 'SCRIPT');
+            if (rowRoots.length === 1) stxHost.setKey(rowRoots[0], key);
+          }
           elements.forEach(el => {
             // Before the cursor, not before the placeholder: a new row inserted
             // in the MIDDLE of the list must land at its own position, without
