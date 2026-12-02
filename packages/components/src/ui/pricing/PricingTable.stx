@@ -1,0 +1,149 @@
+<script server>
+import { preparePlans } from './pricing'
+
+/*
+ * <PricingTable>: plans side by side, from data (stacksjs/stx#2322), so a
+ * pricing page renders straight from the billing config instead of drifting
+ * from it.
+ *
+ *   <PricingTable :plans="plans" :features="features" interval="month" currentPlan="pro" @select="choose" />
+ *
+ * Cards on every width, and on a wide screen a feature matrix under them with
+ * real row and column headers. Both intervals' prices are rendered and the
+ * `data-interval` on the root picks which shows, so the server's HTML is
+ * complete and the toggle (a SegmentedControl) only flips an attribute.
+ */
+export const serverOnlyProps = ['plans', 'features']
+export const locale = $props.locale || 'en-US'
+export const currentPlan = $props.currentPlan || ''
+export const interval = $props.interval === 'year' ? 'year' : 'month'
+export const label = $props.label || 'Plans'
+export const showToggle = $bool($props.toggle, true)
+export const showMatrix = $bool($props.matrix, true)
+export const className = $props.className || ''
+export const rawPlans = Array.isArray($props.plans) ? $props.plans : []
+export const features = $props.features || null
+const prepared = preparePlans(rawPlans, features, { currentPlan, locale })
+export const plans = prepared.plans
+export const sections = prepared.sections
+export const hasMatrix = showMatrix && sections.some(s => s.items.length > 0) && plans.length > 0
+export const yearlyLabel = prepared.maxSaving > 0 ? `Yearly (save up to ${Math.round(prepared.maxSaving * 100)}%)` : 'Yearly'
+export const intervalOptions = [{ value: 'month', label: 'Monthly' }, { value: 'year', label: yearlyLabel }]
+export const tableId = `pricing-${$uid}`
+const columns = Math.min(4, Math.max(1, plans.length))
+const gridColumns = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-2 xl:grid-cols-4' }
+export const gridClasses = `grid grid-cols-1 gap-6 ${gridColumns[columns]}`
+export const rootClasses = `${className}`.trim()
+/* What the `select` event carries: the plan as given, minus anything that is not data. */
+export const selectable = JSON.stringify(rawPlans.map(p => ({ ...p, id: p.id || undefined })))
+  .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+export const planIds = plans.map(p => p.id)
+</script>
+
+<script client>
+const emit = defineEmits(['select', 'interval-change'])
+const tableId = {{ tableId }}
+const plansData = {!! selectable !!}
+const planIds = {{ planIds }}
+const current = state({{ interval }})
+
+function root() { return document.getElementById(tableId) }
+
+function chooseInterval(next) {
+  const value = next === 'year' ? 'year' : 'month'
+  if (value === current()) return
+  current.set(value)
+  const el = root()
+  if (el) el.setAttribute('data-interval', value)
+  emit('interval-change', value)
+}
+
+function onClick(event) {
+  const cta = event.target.closest('[data-pricing-cta]')
+  const el = root()
+  if (!cta || !el || !el.contains(cta)) return
+  if (cta.disabled || cta.getAttribute('aria-disabled') === 'true') return
+  const index = planIds.indexOf(cta.getAttribute('data-pricing-cta'))
+  emit('select', index >= 0 ? plansData[index] : { id: cta.getAttribute('data-pricing-cta') }, current())
+}
+
+onMount(() => {
+  const el = root()
+  if (el) el.addEventListener('click', onClick)
+})
+
+onDestroy(() => {
+  const el = root()
+  if (el) el.removeEventListener('click', onClick)
+})
+
+defineExpose({ interval: current, chooseInterval })
+</script>
+
+<section id="{{ tableId }}" class="{{ rootClasses }}" data-stx-pricing data-interval="{{ interval }}" aria-label="{{ label }}">
+  @if(showToggle)
+  <div class="mb-8 flex justify-center">
+    <SegmentedControl :options="intervalOptions" :value="interval" label="Billing period" @change="chooseInterval" />
+  </div>
+  @endif
+
+  @if($slots.default)
+  <div class="{{ gridClasses }}"><slot /></div>
+  @else
+  <div class="{{ gridClasses }}" data-stx-pricing-cards>
+    @foreach(rawPlans as raw)
+    <PricingPlan :plan="raw" :features="features" :currentPlan="currentPlan" :locale="locale" />
+    @endforeach
+  </div>
+  @endif
+
+  @if(hasMatrix)
+  <div class="mt-12 hidden overflow-x-auto lg:block" data-stx-pricing-matrix>
+    <table class="w-full table-fixed border-collapse text-left text-sm">
+      <caption class="sr-only">Features by plan</caption>
+      <thead>
+        <tr>
+          <td class="w-1/3 py-3"></td>
+          @foreach(plans as plan)
+          <th scope="col" class="px-4 py-3 text-base font-semibold text-fg">{{ plan.name }}@if(plan.current)<span class="sr-only"> (current plan)</span>@endif</th>
+          @endforeach
+        </tr>
+      </thead>
+      @foreach(sections as sectionIndex => section)
+      <tbody>
+        @if(section.section)
+        <tr>
+          <th scope="colgroup" colspan="{{ plans.length + 1 }}" class="border-b border-line pb-2 pt-6 text-sm font-semibold text-fg">{{ section.section }}</th>
+        </tr>
+        @endif
+        @foreach(section.items as featureIndex => feature)
+        <tr class="border-b border-line">
+          <th scope="row" class="py-3 pr-4 font-normal text-fg-soft">{{ feature.label }}</th>
+          @foreach(plans as plan)
+          @if(plan.cells[sectionIndex][featureIndex].kind === 'included')
+          <td class="px-4 py-3 text-success"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" /></svg><span class="sr-only">Included</span></td>
+          @elseif(plan.cells[sectionIndex][featureIndex].kind === 'excluded')
+          <td class="px-4 py-3 text-fg-subtle"><span aria-hidden="true">—</span><span class="sr-only">Not included</span></td>
+          @else
+          <td class="px-4 py-3 text-fg tabular-nums">{{ plan.cells[sectionIndex][featureIndex].text }}</td>
+          @endif
+          @endforeach
+        </tr>
+        @endforeach
+      </tbody>
+      @endforeach
+    </table>
+  </div>
+  @endif
+
+  @if($slots.footnotes)
+  <div class="mt-8 text-xs text-fg-soft" data-stx-pricing-footnotes><slot name="footnotes" /></div>
+  @endif
+</section>
+
+<style>
+[data-stx-pricing][data-interval="month"] [data-price-interval="year"],
+[data-stx-pricing][data-interval="year"] [data-price-interval="month"] {
+  display: none;
+}
+</style>

@@ -342,7 +342,7 @@ Each component has its own README with prop docs and examples in `packages/compo
 
 **Media:** Audio, Video, Image
 
-**Specialized:** Auth (Login, Signup, TwoFactorChallenge), Payment (PaymentMethods, SubscriptionCheckout), Form, Portal, Teleport, Transition, VirtualList, VirtualTable, Table
+**Specialized:** Auth (Login, Signup, TwoFactorChallenge), Payment (PaymentMethods, SubscriptionCheckout), Pricing (PricingTable, PricingPlan), Form, Portal, Teleport, Transition, VirtualList, VirtualTable, Table
 
 For per-component prop tables and behavior, see the README in each component's directory in [the component package source](https://github.com/stacksjs/stx/tree/main/packages/components/src/ui).
 

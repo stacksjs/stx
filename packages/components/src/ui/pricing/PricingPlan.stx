@@ -1,0 +1,67 @@
+<script server cache>
+import { preparePlans } from './pricing'
+
+/*
+ * <PricingPlan>: one plan as a card (stacksjs/stx#2322). <PricingTable> draws
+ * these for its plans; use it alone, or inside a PricingTable's slot to give
+ * a plan its own call to action (`<a slot="cta">`).
+ *
+ * Both intervals' prices are drawn and the stylesheet shows the one the
+ * nearest `data-interval` names, so switching needs no re-render. The card
+ * sets that attribute itself only when given `interval`; inside a table the
+ * table's own toggle decides.
+ */
+const prepared = preparePlans([$props.plan], $props.features, { currentPlan: $props.currentPlan || '', locale: $props.locale || 'en-US' })
+export const plan = prepared.plans[0] || null
+export const interval = $props.interval === 'year' ? 'year' : $props.interval === 'month' ? 'month' : ''
+export const className = $props.className || ''
+export const headingId = plan ? `pricing-plan-${plan.id}-${$uid}` : ''
+const ring = plan && plan.highlighted ? 'ring-2 ring-accent' : 'ring-1 ring-line'
+export const cardClasses = `relative flex flex-col rounded-panel bg-panel p-6 ${ring} ${className}`.trim()
+const ctaBase = 'mt-6 inline-flex w-full items-center justify-center rounded-control px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
+export const ctaClasses = plan && plan.highlighted && !plan.current
+  ? `${ctaBase} bg-accent-solid text-accent-ink hover:bg-accent-solid-hover`
+  : `${ctaBase} bg-surface-raised text-fg ring-1 ring-inset ring-line hover:bg-surface-raised-hover`
+</script>
+
+@if(plan)
+<article class="{{ cardClasses }}" data-stx-pricing-plan="{{ plan.id }}" aria-labelledby="{{ headingId }}" @if(interval)data-interval="{{ interval }}"@endif @if(plan.current)data-current="true"@endif>
+  @if(plan.badge)
+  <p class="absolute -top-3 left-6 rounded-full bg-accent-solid px-3 py-0.5 text-xs font-semibold text-accent-ink">{{ plan.badge }}</p>
+  @endif
+  <h3 id="{{ headingId }}" class="text-lg font-semibold text-fg">{{ plan.name }}@if(plan.current) <span class="ml-2 rounded-full bg-success-soft px-2 py-0.5 align-middle text-xs font-medium text-success-soft-ink">Current plan</span>@endif</h3>
+  @if(plan.description)
+  <p class="mt-1 text-sm text-fg-soft">{{ plan.description }}</p>
+  @endif
+  @foreach(plan.prices as price)
+  <div class="mt-4" data-price-interval="{{ price.interval }}">
+    <p class="flex items-baseline gap-1"><span class="text-3xl font-semibold tracking-tight text-fg tabular-nums">{{ price.amount }}</span>@if(price.per)<span class="text-sm text-fg-soft">{{ price.per }}</span>@endif</p>
+    @if(price.note)<p class="mt-1 text-xs text-fg-soft">{{ price.note }}</p>@endif
+    @if(price.interval === 'year' && plan.saving)<p class="mt-1 text-xs font-medium text-success">{{ plan.saving }}</p>@endif
+  </div>
+  @endforeach
+  <slot name="cta">
+    @if(plan.ctaHref)
+    <a href="{{ plan.ctaHref }}" class="{{ ctaClasses }}" data-pricing-cta="{{ plan.id }}">{{ plan.ctaLabel }}</a>
+    @else
+    <button type="button" class="{{ ctaClasses }}" data-pricing-cta="{{ plan.id }}" @if(plan.current)disabled aria-disabled="true"@endif>{{ plan.ctaLabel }}</button>
+    @endif
+  </slot>
+  @if(plan.highlights.length)
+  <ul class="mt-6 space-y-2 text-sm text-fg" role="list">
+    @foreach(plan.highlights as line)
+    <li class="flex gap-2"><svg class="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" /></svg><span>{{ line }}</span></li>
+    @endforeach
+  </ul>
+  @endif
+</article>
+@endif
+
+<style>
+[data-interval="month"] [data-price-interval="year"],
+[data-interval="year"] [data-price-interval="month"],
+[data-interval="month"][data-stx-pricing-plan] [data-price-interval="year"],
+[data-interval="year"][data-stx-pricing-plan] [data-price-interval="month"] {
+  display: none;
+}
+</style>

@@ -411,6 +411,8 @@ Use `pressToToggle` for a dedicated help button. Each activation opens or closes
 | `<Signup>` | `headingText` (`'Sign up for Stacks'`), `showSocialSignup` (`true`), `className` (`''`) | `@social`, `@error`, `@submit` | — |
 | `<SubscriptionCheckout>` | `products` (`[]`), `stripePublicKey` (`''`), `apiUrl` (`''`), `showRemoveProduct` (`true`), `shipping` (`0`), `taxes` (`0`), `className` (`''`) | `@removeProduct`, `@error`, `@submit` | — |
 | `<TwoFactorChallenge>` | `headingText` (`'Two Factor Authentication'`), `labelText` (`'Authentication code'`), `instructionText` (`'Open your Symantec 2FA app to view your authentication code.'`), `codeLength` (`6`), `showRecoveryCode` (`true`), `className` (`''`) | `@submit`, `@error`, `@useRecoveryCode` | — |
+| `<PricingPlan>` | `plan`, `features`, `interval`, `currentPlan`, `locale` (`'en-US'`), `className` (`''`) | — | `cta` |
+| `<PricingTable>` | `plans`, `features`, `interval` (`'month'`), `currentPlan`, `locale` (`'en-US'`), `toggle` (`true`), `matrix` (`true`), `label` (`'Plans'`), +1 more | `@select`, `@interval-change` | default, `footnotes` |
 
 ### Marketing & docs
 
