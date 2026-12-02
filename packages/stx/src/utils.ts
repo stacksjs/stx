@@ -2911,9 +2911,24 @@ async function resolveTemplatePathInner(
     return await findLayoutIn(path.resolve(projectRoot, options.layoutsDir), templatePath, dependencies, options.debug) ?? hit
   }
 
+  // A reference never resolves to the file that makes it. A page named like
+  // its layout (`styleguide/dashboard.stx` with `@extends('dashboard')`) found
+  // itself beside itself, and the cycle check then failed the render instead
+  // of the lookup moving on to `layoutsDir` (stacksjs/stx#2329).
+  // Only when nothing else answers does it come back, so a layout that really
+  // extends itself still ends in the cycle error that names it.
+  const selfPath = path.resolve(currentFilePath)
+  let sawSelf = false
+  const isSelf = (candidate: string): boolean => {
+    const self = path.resolve(candidate) === selfPath
+    if (self && fs.existsSync(selfPath))
+      sawSelf = true
+    return self
+  }
+
   // 2. Direct path relative to current file
   const directPath = path.join(dirPath, templatePath)
-  if (await fileExists(directPath)) {
+  if (!isSelf(directPath) && await fileExists(directPath)) {
     if (options.debug) {
       console.log(`Found direct path: ${directPath}`)
     }
@@ -2929,7 +2944,7 @@ async function resolveTemplatePathInner(
   if (!templatePath.endsWith('.stx') && !templatePath.endsWith('.jsx') && !templatePath.endsWith('.tsx')) {
     for (const ext of ['.stx', '.tsx', '.jsx']) {
       const pathWithExt = `${directPath}${ext}`
-      if (await fileExists(pathWithExt)) {
+      if (!isSelf(pathWithExt) && await fileExists(pathWithExt)) {
         if (options.debug) {
           console.log(`Found direct path with extension: ${pathWithExt}`)
         }
@@ -2986,7 +3001,7 @@ async function resolveTemplatePathInner(
 
   for (const dir of layoutSearchDirs) {
     const found = await findLayoutIn(dir, templatePath, dependencies, options.debug)
-    if (found)
+    if (found && !isSelf(found))
       return found
   }
 
@@ -3142,6 +3157,13 @@ async function resolveTemplatePathInner(
         return tempDirLayoutsWithExt
       }
     }
+  }
+
+  // Only the referring file itself matched: hand it back, so the caller's
+  // cycle check reports a layout that really does extend itself.
+  if (sawSelf) {
+    dependencies?.add(selfPath)
+    return selfPath
   }
 
   // Not found
