@@ -1,5 +1,26 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.993...v0.2.994)
+
+## ✨ Features
+
+- **toast**: ToastOutlet, useToast() and flash toasts for app shells ([77b0c50](https://github.com/stacksjs/stx/commit/77b0c50)) _(by Chris Breuer)_ ([#2328](https://github.com/stacksjs/stx/issues/2328))
+- **analytics**: analyticshq driver tests and docs ([0616514](https://github.com/stacksjs/stx/commit/0616514)) _(by Chris Breuer)_ ([#2326](https://github.com/stacksjs/stx/issues/2326))
+
+## 🐛 Bug Fixes
+
+- **components**: CommandPalette and Notification follow a parent's :open and :show ([1cbc892](https://github.com/stacksjs/stx/commit/1cbc892)) _(by Chris Breuer)_ ([#2327](https://github.com/stacksjs/stx/issues/2327))
+- **layouts**: a page named like its layout extends the layout, not itself ([d8a76c8](https://github.com/stacksjs/stx/commit/d8a76c8)) _(by Chris Breuer)_ ([#2329](https://github.com/stacksjs/stx/issues/2329))
+- **components**: restore chart core after the formatter split an exponent ([4a871c9](https://github.com/stacksjs/stx/commit/4a871c9)) _(by Chris Breuer)_ ([#2318](https://github.com/stacksjs/stx/issues/2318))
+
+## 🔧 Chores
+
+- format chart core after TICK_TOLERANCE fix ([7e9438a](https://github.com/stacksjs/stx/commit/7e9438a)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.992...v0.2.993)
 
 ## ✨ Features
