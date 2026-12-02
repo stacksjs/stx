@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.998...v0.2.999)
+
+## ⚡ Performance Improvements
+
+- **router**: raise the router script budget to 78KiB, measured ([bad34f1](https://github.com/stacksjs/stx/commit/bad34f1)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.997...v0.2.998)
 
 ## ✨ Features
