@@ -1,5 +1,22 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.992...v0.2.993)
+
+## ✨ Features
+
+- **components**: API reference from an OpenAPI 3.x document ([849765c](https://github.com/stacksjs/stx/commit/849765c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2324](https://github.com/stacksjs/stx/issues/2324))
+- **native**: session and authenticated API client helpers ([03628d8](https://github.com/stacksjs/stx/commit/03628d8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2325](https://github.com/stacksjs/stx/issues/2325))
+
+## 🔧 Chores
+
+- release v0.2.993 ([878007d](https://github.com/stacksjs/stx/commit/878007d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- format analytics, process, and config-types ([f37e8e7](https://github.com/stacksjs/stx/commit/f37e8e7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- format chart core and pricing helpers ([78a8550](https://github.com/stacksjs/stx/commit/78a8550)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.991...v0.2.992)
 
 ## ✨ Features
