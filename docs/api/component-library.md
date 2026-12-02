@@ -328,7 +328,7 @@ Each component has its own README with prop docs and examples in `packages/compo
 
 **Layout & Display:** Avatar, Badge, Card, Skeleton, Spinner, Progress
 
-**Forms & Input:** Button, Checkbox, Radio, RadioGroup, Select, Switch, Textarea, AiTextarea, TextInput, EmailInput, NumberInput, PasswordInput, SearchInput
+**Forms & Input:** Button, Checkbox, Radio, RadioGroup, Select, Switch, Textarea, AiTextarea, TextInput, EmailInput, NumberInput, PasswordInput, SearchInput, SecretField
 
 **Overlays:** Dialog, Drawer, Dropdown, Notification, Popover, Tooltip
 
@@ -379,6 +379,7 @@ Use it anywhere:
 - **`<script client>`** — runs on the client. Declare signals via `state()`, register event handlers, expose imperative methods via `defineExpose()`, emit events via `defineEmits()`.
 - **Reactive event handlers** — use `@click` / `@input` / `@change` / `@keydown` / etc. when the handler needs to read or update signals declared in `<script client>`. The signals runtime evaluates these in the component's scope. Plain `onclick="..."` HTML attributes also work for simple inline JS that doesn't need the reactive scope — both are valid; pick whichever fits.
 - **Reactive bindings** — use `:show="visible()"` for visibility, `:class="active() ? 'on' : 'off'"` for class toggling, `:value="state()"` to bind state to inputs, `x-model="state"` for two-way binding on form controls.
+- **Server-only props** — a component with a client script has every prop written into the page (`data-stx-props`) so `useReactiveProp` and `defineProps` can read it. A prop that must not reach the browser, such as the secret `<SecretField>` masks, is listed in the server script: `export const serverOnlyProps = ['value']`. The server still reads it through `$props`; the page never carries it.
 - **Client state** — lives in `<script client>` blocks via `state()`. The Alpine-style `x-data` attribute also works (it bridges into the same signals runtime), so existing Alpine-shaped code keeps running.
 
 ## Two Directive Families, Same Page

@@ -243,6 +243,7 @@ Generated from component source. `Props` lists each prop with its default; `Emit
 | `<RadioGroupLabel>` | `className` (`''`), `as` (`'label'`) | — | default |
 | `<RadioGroupOption>` | `value`, `disabled` (`false`), `className` (`''`), `as` (`'div'`) | — | default |
 | `<SearchInput>` | `value` (`''`), `placeholder` (`'Search...'`), `disabled` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), `loading` (`false`), +1 more | `@search` | — |
+| `<SecretField>` | `value` (server-only), `visiblePrefix` (`8`), `visibleSuffix` (`4`), `revealable` (`true`), `copyable` (`true`), `label` (`''`), `revealTimeout` (`30`), `src`, +3 more | `@reveal`, `@hide`, `@copy`, `@error` | — |
 | `<Select>` | `value` (`''`), `options` (`[]`), `placeholder` (`'Select an option'`), `disabled` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), +2 more | `@change` | default |
 | `<Switch>` | `checked` (`false`), `disabled` (`false`), `size` (`'md'`), `className` (`''`), `label` (`''`) | `@change` | — |
 | `<TextInput>` | `value` (`''`), `placeholder` (`''`), `disabled` (`false`), `readonly` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), +17 more | `@input`, `@clear` | — |

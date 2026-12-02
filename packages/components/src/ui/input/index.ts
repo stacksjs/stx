@@ -5,6 +5,7 @@ export { default as EmailInput } from './EmailInput.stx'
 export { default as NumberInput } from './NumberInput.stx'
 export { default as PasswordInput } from './PasswordInput.stx'
 export { default as SearchInput } from './SearchInput.stx'
+export { default as SecretField } from './SecretField.stx'
 export { default as TextInput } from './TextInput.stx'
 
 export interface BaseInputProps {
@@ -210,3 +211,34 @@ export const validateNumberInputProps: (props: Record<string, unknown>) => Valid
  * Validate SearchInput component props
  */
 export const validateSearchInputProps: (props: Record<string, unknown>) => ValidationResult = createPropValidator('SearchInput', searchInputPropSchema)
+
+/**
+ * A read-only secret such as an API key, masked to its ends (`mapshq_s…c21d`).
+ * `value` never leaves the server while masked; reveal and copy fetch it
+ * through `src` or `resolve`.
+ */
+export interface SecretFieldProps {
+  /** The secret. Read on the server to draw the mask; not serialized into the page. */
+  value: string
+  /** Characters shown at the start. Default 8. */
+  visiblePrefix?: number
+  /** Characters shown at the end. Default 4. */
+  visibleSuffix?: number
+  /** Draw the reveal toggle. Default true; needs `src` or `resolve`. */
+  revealable?: boolean
+  /** Draw the copy button. Default true; needs `src` or `resolve` unless `once`. */
+  copyable?: boolean
+  label?: string
+  /** Seconds before a revealed secret is masked again; 0 keeps it shown. Default 30. */
+  revealTimeout?: number
+  /** A URL answering the secret as text or `{ value }`, asked on reveal or copy. */
+  src?: string
+  /** A client function answering the secret, asked on reveal or copy. Bind it: `:resolve="fn"`. */
+  resolve?: () => Promise<string | { value: string }> | string
+  /** A newly created key: shown in full, once, with `warning`. */
+  once?: boolean
+  /** The `once` warning. Default "Copy this key now. It will not be shown again." */
+  warning?: string
+  id?: string
+  className?: string
+}

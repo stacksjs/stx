@@ -2521,9 +2521,21 @@ export async function renderComponentWithSlot(
       // Wrap the component output in a scoped container
       // Serialize props for client-side defineProps() access (Phase 4)
       let propsJson = ''
-      if (Object.keys(props).length > 0) {
+      /*
+       * Props the component's own `<script server>` lists in `serverOnlyProps`
+       * stay on the server. Every prop is otherwise written into the page for
+       * the client's useReactiveProp/defineProps, which put an API key a
+       * <SecretField> was meant to mask into the HTML in full (#2320).
+       */
+      const serverOnly = Array.isArray(componentContext.serverOnlyProps)
+        ? new Set((componentContext.serverOnlyProps as unknown[]).map(String))
+        : null
+      const clientProps = serverOnly
+        ? Object.fromEntries(Object.entries(props).filter(([name]) => !serverOnly.has(name)))
+        : props
+      if (Object.keys(clientProps).length > 0) {
         try {
-          propsJson = ` data-stx-props="${escapeAttr(JSON.stringify(props))}"`
+          propsJson = ` data-stx-props="${escapeAttr(JSON.stringify(clientProps))}"`
         }
         catch {
           // Skip props serialization if circular references or other JSON errors
