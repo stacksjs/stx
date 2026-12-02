@@ -790,6 +790,20 @@ export function installCraftBridge(
       getRecordingState: (options?: AnyRecord) => recordingRequest('Location', 'getRecordingState', options),
       acknowledgeRecording: (options: AnyRecord) => recordingRequest('Location', 'acknowledgeRecording', options),
       readRecording: (options?: AnyRecord) => recordingRequest('Location', 'readRecording', options),
+      // Precise or approximate (iOS 14+). The Location module reads its
+      // first argument as the options object.
+      getAuthorization: () => request('Location', 'getAuthorization', []),
+      requestTemporaryFullAccuracyAuthorization: (purposeKey: string) => {
+        if (typeof purposeKey !== 'string' || !purposeKey)
+          return Promise.reject(new TypeError('location.requestTemporaryFullAccuracyAuthorization needs a purpose key'))
+        return ask('Location', 'requestTemporaryFullAccuracyAuthorization', [{ purposeKey }])
+      },
+      onError: (callback: (error: AnyRecord) => unknown) => {
+        if (typeof callback !== 'function') throw new TypeError('location.onError needs a function')
+        const handler = (event: AnyRecord) => callback((event as AnyRecord).detail || {})
+        target.addEventListener?.('craftLocationError', handler)
+        return () => target.removeEventListener?.('craftLocationError', handler)
+      },
     }
     target.addEventListener?.('craftLocationUpdate', (event: AnyRecord) => {
       watchers.forEach(callback => callback(event?.detail))
@@ -1101,6 +1115,7 @@ export function installCraftBridge(
       requestAuthorization: (types: string[], options: AnyRecord = {}) => ask('Health', 'requestAuthorization', [types, options]),
       getData: (type: string, options: AnyRecord = {}) => request('Health', 'getData', [type, options]),
       saveWorkout: (workout: AnyRecord) => request('Health', 'saveWorkout', [workout]),
+      saveData: (type: string, value: number, options: AnyRecord = {}) => request('Health', 'saveData', [type, value, options]),
       getWorkouts: (options: AnyRecord = {}) => request('Health', 'getWorkouts', [options]),
       getDailyStatistics: (type: string, options: AnyRecord = {}) => request('Health', 'getDailyStatistics', [type, options]),
       getHeartRateSamples: (options: AnyRecord = {}) => request('Health', 'getHeartRateSamples', [options]),

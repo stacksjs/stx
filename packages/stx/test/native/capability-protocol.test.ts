@@ -307,6 +307,49 @@ describe('shared-runtime native capability protocol', () => {
     ])
   })
 
+  it('saves a quantity sample and a recorded walk, and hands on live workout metrics', async () => {
+    const { scope, sent, receive } = await runtime('', { capabilities: ['health'], timers: false })
+    scope.craft.health.saveData('steps', 4200, { startDate: 1000, endDate: 2000 })
+    scope.craft.health.saveData('activeEnergy', 180)
+    const walk = { activityId: 'walk-1', type: 'walking', startDate: 1000, endDate: 61000, steps: 90, indoor: false, routeEndDate: 65000 }
+    scope.craft.health.saveWorkout(walk)
+    expect(sent.filter(message => message.type === 'API_REQUEST').map(message => message.payload)).toEqual([
+      { version: 1, module: 'Health', method: 'saveData', args: ['steps', 4200, { startDate: 1000, endDate: 2000 }] },
+      { version: 1, module: 'Health', method: 'saveData', args: ['activeEnergy', 180, {}] },
+      { version: 1, module: 'Health', method: 'saveWorkout', args: [walk] },
+    ])
+
+    const events: unknown[] = []
+    const stop = scope.craft.health.onWorkout((event: unknown) => events.push(event))
+    const metrics = { id: 'w', event: 'metrics', date: 5, heartRateBpm: 120, activeEnergyCalories: 42.5, distanceMeters: 300 }
+    receive({ type: 'CRAFT_EVENT', payload: { event: 'craftHealthWorkout', detail: metrics } })
+    stop()
+    receive({ type: 'CRAFT_EVENT', payload: { event: 'craftHealthWorkout', detail: { id: 'w', event: 'state', state: 'ended' } } })
+    expect(events).toEqual([metrics])
+  })
+
+  it('asks the host about precise location and hands on its location errors', async () => {
+    const { scope, sent, receive } = await runtime('', { capabilities: ['geolocation'], timers: false })
+    scope.craft.location.getAuthorization()
+    scope.craft.location.requestTemporaryFullAccuracyAuthorization('RecordWalk')
+    await expect(scope.craft.location.requestTemporaryFullAccuracyAuthorization('')).rejects.toThrow('needs a purpose key')
+    scope.craft.location.startRecording({ allowReducedAccuracy: true })
+    await Promise.resolve()
+    expect(sent.filter(message => message.type === 'API_REQUEST').map(message => message.payload)).toEqual([
+      { version: 1, module: 'Location', method: 'getAuthorization', args: [] },
+      { version: 1, module: 'Location', method: 'requestTemporaryFullAccuracyAuthorization', args: [{ purposeKey: 'RecordWalk' }], untimed: true },
+      { version: 1, module: 'Location', method: 'startRecording', args: [{ allowReducedAccuracy: true }], untimed: true },
+    ])
+
+    expect(() => scope.craft.location.onError('nope')).toThrow('location.onError needs a function')
+    const errors: unknown[] = []
+    const stop = scope.craft.location.onError((error: unknown) => errors.push(error))
+    receive({ type: 'CRAFT_EVENT', payload: { event: 'craftLocationError', detail: { message: 'Location unknown' } } })
+    stop()
+    receive({ type: 'CRAFT_EVENT', payload: { event: 'craftLocationError', detail: { message: 'after' } } })
+    expect(errors).toEqual([{ message: 'Location unknown' }])
+  })
+
   it('tells the page why the heart-rate stream stopped, until it unsubscribes (Craft 0.0.531)', async () => {
     const without = await runtime('', { timers: false })
     expect(without.scope.craft.health).toBeUndefined()

@@ -201,6 +201,8 @@ export const LUCIDE_TO_SF: Record<string, string> = {
   'package': 'shippingbox',
   'pause': 'pause',
   'pause-circle': 'pause.circle',
+  // HQ's Record screen: Dog run and Dog walk.
+  'paw-print': 'pawprint.fill',
   'pencil': 'pencil',
   'person-standing': 'figure.walk',
   'phone': 'phone',

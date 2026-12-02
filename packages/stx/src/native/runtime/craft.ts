@@ -431,6 +431,44 @@ export type NativePedometerEvent =
   | { state: 'sample', kind: 'step', count: 1, timestampMs: number }
   | { state: 'stopped', reason: 'requested' | 'background' | 'disposed' | 'sensorError' | 'permissionDenied' }
 
+/** A live workout's lifecycle, metrics and errors (`craftHealthWorkout`, iOS 26). */
+export interface NativeHealthWorkoutEvent {
+  id: string
+  event: 'state' | 'metrics' | 'error'
+  state?: 'notStarted' | 'prepared' | 'running' | 'paused' | 'stopped' | 'ended' | 'unknown'
+  /** Unix milliseconds. */
+  date?: number
+  heartRateBpm?: number
+  /** Kilocalories burned so far, from the workout builder. */
+  activeEnergyCalories?: number
+  distanceMeters?: number
+  message?: string
+}
+
+/** A finished workout to save to Apple Health. Fields a host does not know yet are ignored there. */
+export interface NativeHealthWorkout {
+  activityId: string
+  type: string
+  /** Unix milliseconds. */
+  startDate: number
+  /** Unix milliseconds: the start plus the active (unpaused) time. */
+  endDate: number
+  distanceMeters?: number
+  activeEnergyCalories?: number
+  steps?: number
+  indoor?: boolean
+  /** Unix milliseconds. Route points after it are left out; `endDate` is unchanged. */
+  routeEndDate?: number
+  locations?: Array<{ latitude: number, longitude: number, altitude?: number, accuracy?: number, timestamp: number }>
+  [field: string]: unknown
+}
+
+/** The precise-location grant (`location.getAuthorization`). */
+export interface NativeLocationAuthorization {
+  authorizationStatus: 'notDetermined' | 'restricted' | 'denied' | 'authorizedAlways' | 'authorizedWhenInUse' | (string & {})
+  accuracyAuthorization: 'fullAccuracy' | 'reducedAccuracy' | (string & {})
+}
+
 export interface NativePedometer {
   getAvailability: () => Promise<Record<string, boolean>>
   getPermissionStatus: () => Promise<'granted' | 'denied' | 'restricted' | 'notDetermined' | 'unavailable'>
@@ -689,13 +727,27 @@ export interface NativeCraft {
     getCurrentPosition: (options?: { enableHighAccuracy?: boolean, timeout?: number, maximumAge?: number }) => Promise<NativeLocation>
     watchPosition: (callback: (location: NativeLocation) => unknown, options?: Record<string, unknown>) => number
     clearWatch: (id?: number) => void
-    startRecording: (options?: Record<string, unknown> & { recordingId?: string, barometer?: boolean }) => Promise<NativeLocationRecordingState>
+    /**
+     * Rejects with `PERMISSION_DENIED`, or with `REDUCED_ACCURACY` when only
+     * approximate location is granted, unless `allowReducedAccuracy`.
+     */
+    startRecording: (options?: Record<string, unknown> & { recordingId?: string, barometer?: boolean, allowReducedAccuracy?: boolean }) => Promise<NativeLocationRecordingState>
     pauseRecording: (options?: { expectedId: string }) => Promise<NativeLocationRecordingState>
     resumeRecording: (options?: { expectedId: string }) => Promise<NativeLocationRecordingState>
     stopRecording: (options?: { expectedId: string }) => Promise<NativeLocationRecordingState & { locations: NativeLocation[] }>
     acknowledgeRecording: (options: { expectedId: string }) => Promise<boolean>
     getRecordingState: (options?: { expectedId?: string, includeBarometerSamples?: boolean }) => Promise<NativeLocationRecordingState & { sampleCount: number }>
     readRecording: (options?: { expectedId: string }) => Promise<NativeLocation[]>
+    /** Whether location is granted, and whether precisely. A host without it rejects with `UNKNOWN_ACTION`. */
+    getAuthorization: () => Promise<NativeLocationAuthorization>
+    /**
+     * Ask once for precise location while approximate is granted. `purposeKey`
+     * names an entry of the app's `NSLocationTemporaryUsageDescriptionDictionary`.
+     * Waits on the system sheet. A host without it rejects with `UNKNOWN_ACTION`.
+     */
+    requestTemporaryFullAccuracyAuthorization: (purposeKey: string) => Promise<NativeLocationAuthorization>
+    /** Each `craftLocationError` the host sends (`{ message, code? }`). Returns the unsubscribe. */
+    onError: (callback: (error: { message: string, code?: string }) => unknown) => () => void
   }
   /** Keeps the screen from locking (`capabilities.keepAwake`), the page's name. */
   setKeepAwake?: (enabled: boolean) => Promise<boolean>
@@ -708,7 +760,13 @@ export interface NativeCraft {
   health?: {
     requestAuthorization: (types: string[], options?: { write?: boolean }) => Promise<boolean>
     getData: (type: string, options?: { startDate?: number, endDate?: number }) => Promise<unknown>
-    saveWorkout: (workout: Record<string, unknown>) => Promise<{ id?: string }>
+    saveWorkout: (workout: NativeHealthWorkout) => Promise<{ id?: string }>
+    /**
+     * One quantity sample, in the type's unit (`steps`, `activeEnergy` in
+     * kcal, `distance` in meters...). An omitted range is an instant, now.
+     * Resolves HealthKit's UUID for the sample.
+     */
+    saveData: (type: string, value: number, options?: { startDate?: number, endDate?: number }) => Promise<{ id: string }>
     getWorkouts: (options?: { startDate?: number, endDate?: number, limit?: number }) => Promise<Array<Record<string, unknown>>>
     getDailyStatistics: (type: string, options?: { startDate?: number, endDate?: number }) => Promise<Array<{ date: string, value: number }>>
     getHeartRateSamples: (options?: { startDate?: number, endDate?: number, limit?: number }) => Promise<Array<Record<string, unknown>>>
@@ -732,9 +790,10 @@ export interface NativeCraft {
     startWorkout: (options: { type: string, location?: 'indoor' | 'outdoor' | 'unknown' }) => Promise<{ id: string, type: string, startDate: number }>
     pauseWorkout: () => Promise<boolean>
     resumeWorkout: () => Promise<boolean>
-    endWorkout: () => Promise<{ id: string, workoutId: string, endDate: number, durationSeconds: number }>
+    /** `activeEnergyCalories` and `steps` come from hosts that report them. */
+    endWorkout: () => Promise<{ id: string, workoutId: string, endDate: number, durationSeconds: number, activeEnergyCalories?: number, steps?: number }>
     /** Subscribe to live workout state, metrics, and error events from the native host. */
-    onWorkout: (callback: (event: Record<string, unknown>) => unknown) => () => void
+    onWorkout: (callback: (event: NativeHealthWorkoutEvent) => unknown) => () => void
     /**
      * Whether the store can be used (`capabilities.healthAvailability`,
      * Health Connect): `updateRequired` and `unavailable` want
