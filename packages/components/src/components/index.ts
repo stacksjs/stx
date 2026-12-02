@@ -1,4 +1,6 @@
 export { default as CodeBlock } from './CodeBlock.stx'
+export { default as CodeGroup } from './CodeGroup.stx'
+export { type CodeTab, defaultTabIndex, readCodeTabs } from './code-group'
 export { default as Footer } from './Footer.stx'
 export { default as Hero } from './Hero.stx'
 export { default as Installation } from './Installation.stx'

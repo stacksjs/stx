@@ -1,0 +1,217 @@
+<script server>
+import { defaultTabIndex, readCodeTabs } from './code-group'
+
+/*
+ * <CodeGroup>: the same snippet in several languages, as tabs, with the
+ * reader's choice remembered and shared (stacksjs/stx#2321).
+ *
+ *   <CodeGroup>
+ *     <CodeBlock language="bash" label="curl" :code="curl" />
+ *     <CodeBlock language="typescript" :code="ts" default />
+ *     <CodeBlock language="python" :code="py" />
+ *   </CodeGroup>
+ *
+ * The tabs are read from the children as the server rendered them (each
+ * CodeBlock marks its root with its language, label and `default`), so the
+ * server draws the tab list, blocks a loop produced included, and shows the
+ * default block with no script: the others are hidden
+ * by the stylesheet below, keyed on `data-active`. The client then wires the
+ * tabs to their panels, restores the stored language and follows every other
+ * group with the same `syncKey`. Each CodeBlock keeps its own copy button, and
+ * only the visible one can be reached, so a copy is always the active snippet.
+ */
+export const syncKey = $props.syncKey || 'code-language'
+export const label = $props.label || 'Code examples'
+export const className = $props.className || ''
+export const groupId = $props.id || `code-group-${$uid}`
+
+export const tabs = readCodeTabs($slots.default)
+export const activeIndex = defaultTabIndex(tabs)
+export const tabIdPrefix = `${groupId}-tab`
+export const tabListClasses = 'flex flex-wrap gap-1 border-b border-line px-1'
+export const tabClasses = 'relative -mb-px border-b-2 px-3 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-t-control'
+export const rootClasses = `rounded-panel ${className}`.trim()
+</script>
+
+<script client>
+const groupId = {{ groupId }}
+const syncKey = {{ syncKey }}
+const EVENT = 'stx:code-group-select'
+let root = null
+let onSync = null
+let onStorage = null
+
+function tabButtons() { return root ? Array.from(root.querySelectorAll('[data-stx-code-tab]')) : [] }
+function panels() {
+  if (!root) return []
+  const container = root.querySelector('[data-stx-code-panels]')
+  return container ? Array.from(container.querySelectorAll('[data-stx-code-block]')).filter(el => el.closest('[data-stx-code-panels]') === container) : []
+}
+
+/*
+ * The children as rendered decide in the end. A tab list read from the source
+ * cannot see blocks a loop produces, so when the count differs the buttons are
+ * rebuilt from the panels' own language and label.
+ */
+function reconcile() {
+  const list = root.querySelector('[role="tablist"]')
+  const blocks = panels()
+  if (!list || tabButtons().length === blocks.length) return
+  list.textContent = ''
+  blocks.forEach((block, index) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute('role', 'tab')
+    button.setAttribute('data-stx-code-tab', '')
+    button.setAttribute('data-index', String(index))
+    button.setAttribute('data-language', block.getAttribute('data-language') || '')
+    button.className = {{ tabClasses }}
+    button.textContent = block.getAttribute('data-label') || block.getAttribute('data-language') || ('Tab ' + (index + 1))
+    list.appendChild(button)
+  })
+}
+
+function select(index, { focus = false, store = false } = {}) {
+  const buttons = tabButtons()
+  const blocks = panels()
+  if (index < 0 || index >= buttons.length) return
+  root.setAttribute('data-active', String(index))
+  buttons.forEach((button, i) => {
+    const on = i === index
+    button.setAttribute('aria-selected', on ? 'true' : 'false')
+    button.setAttribute('tabindex', on ? '0' : '-1')
+    button.setAttribute('data-selected', on ? 'true' : 'false')
+  })
+  blocks.forEach((block, i) => { block.hidden = i !== index })
+  if (focus) buttons[index].focus()
+  if (!store) return
+  const language = buttons[index].getAttribute('data-language') || ''
+  try { window.localStorage?.setItem(syncKey, language) } catch {}
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { key: syncKey, language, source: groupId } }))
+}
+
+function selectLanguage(language) {
+  const index = tabButtons().findIndex(b => b.getAttribute('data-language') === language)
+  if (index >= 0) select(index)
+}
+
+function onClick(event) {
+  const button = event.target.closest('[data-stx-code-tab]')
+  if (!button || !root.contains(button)) return
+  select(tabButtons().indexOf(button), { store: true })
+}
+
+function onKey(event) {
+  const buttons = tabButtons()
+  const current = buttons.indexOf(event.target)
+  if (current < 0) return
+  let next = -1
+  if (event.key === 'ArrowRight') next = (current + 1) % buttons.length
+  else if (event.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = buttons.length - 1
+  if (next < 0) return
+  event.preventDefault()
+  select(next, { focus: true, store: true })
+}
+
+onMount(() => {
+  root = document.getElementById(groupId)
+  if (!root) return
+  reconcile()
+  // Wire each tab to its panel; only possible once the children are on the page.
+  const buttons = tabButtons()
+  panels().forEach((block, i) => {
+    if (!buttons[i]) return
+    if (!block.id) block.id = groupId + '-panel-' + i
+    block.setAttribute('role', 'tabpanel')
+    block.setAttribute('tabindex', '0')
+    block.setAttribute('aria-labelledby', buttons[i].id || (buttons[i].id = groupId + '-tab-' + i))
+    buttons[i].setAttribute('aria-controls', block.id)
+  })
+  select(Number(root.getAttribute('data-active')) || 0)
+  let stored = null
+  try { stored = window.localStorage?.getItem(syncKey) } catch {}
+  if (stored) selectLanguage(stored)
+
+  root.addEventListener('click', onClick)
+  root.addEventListener('keydown', onKey)
+  onSync = (event) => {
+    const detail = event.detail || {}
+    if (detail.key === syncKey && detail.source !== groupId) selectLanguage(detail.language)
+  }
+  onStorage = (event) => {
+    if (event.key === syncKey && event.newValue) selectLanguage(event.newValue)
+  }
+  window.addEventListener(EVENT, onSync)
+  window.addEventListener('storage', onStorage)
+})
+
+onDestroy(() => {
+  if (onSync) window.removeEventListener(EVENT, onSync)
+  if (onStorage) window.removeEventListener('storage', onStorage)
+  if (root) {
+    root.removeEventListener('click', onClick)
+    root.removeEventListener('keydown', onKey)
+  }
+})
+</script>
+
+<div id="{{ groupId }}" class="{{ rootClasses }}" data-stx-code-group data-sync-key="{{ syncKey }}" data-active="{{ activeIndex }}">
+  <div class="{{ tabListClasses }}" role="tablist" aria-label="{{ label }}">
+    @foreach(tabs as tab)
+    <button
+      type="button"
+      id="{{ tabIdPrefix }}-{{ tab.index }}"
+      class="{{ tabClasses }}"
+      role="tab"
+      data-stx-code-tab
+      data-index="{{ tab.index }}"
+      data-language="{{ tab.language }}"
+      data-selected="{{ tab.index === activeIndex ? 'true' : 'false' }}"
+      aria-selected="{{ tab.index === activeIndex ? 'true' : 'false' }}"
+      tabindex="{{ tab.index === activeIndex ? '0' : '-1' }}"
+    >{{ tab.label }}</button>
+    @endforeach
+  </div>
+  <div class="mt-2" data-stx-code-panels>
+    <slot />
+  </div>
+</div>
+
+<style>
+/*
+ * Which block shows before any script runs: the one at `data-active`. Blocks
+ * are the panels container's div children (a CodeBlock renders as one div,
+ * its scripts beside it), counted by type so those scripts do not shift the
+ * count. Written out to twelve tabs; past that the client's `hidden` decides.
+ */
+[data-stx-code-group][data-active="0"] [data-stx-code-panels] > div:not(:nth-of-type(1)),
+[data-stx-code-group][data-active="1"] [data-stx-code-panels] > div:not(:nth-of-type(2)),
+[data-stx-code-group][data-active="2"] [data-stx-code-panels] > div:not(:nth-of-type(3)),
+[data-stx-code-group][data-active="3"] [data-stx-code-panels] > div:not(:nth-of-type(4)),
+[data-stx-code-group][data-active="4"] [data-stx-code-panels] > div:not(:nth-of-type(5)),
+[data-stx-code-group][data-active="5"] [data-stx-code-panels] > div:not(:nth-of-type(6)),
+[data-stx-code-group][data-active="6"] [data-stx-code-panels] > div:not(:nth-of-type(7)),
+[data-stx-code-group][data-active="7"] [data-stx-code-panels] > div:not(:nth-of-type(8)),
+[data-stx-code-group][data-active="8"] [data-stx-code-panels] > div:not(:nth-of-type(9)),
+[data-stx-code-group][data-active="9"] [data-stx-code-panels] > div:not(:nth-of-type(10)),
+[data-stx-code-group][data-active="10"] [data-stx-code-panels] > div:not(:nth-of-type(11)),
+[data-stx-code-group][data-active="11"] [data-stx-code-panels] > div:not(:nth-of-type(12)) {
+  display: none;
+}
+[data-stx-code-panels] [data-stx-code-block][hidden] {
+  display: none;
+}
+[data-stx-code-tab] {
+  border-color: transparent;
+  color: var(--stx-fg-soft, oklch(55.6% 0 0));
+}
+[data-stx-code-tab]:hover {
+  color: var(--stx-fg, oklch(20.5% 0 0));
+}
+[data-stx-code-tab][aria-selected="true"] {
+  border-color: var(--stx-accent, oklch(54.6% 0.245 262.881));
+  color: var(--stx-fg, oklch(20.5% 0 0));
+}
+</style>

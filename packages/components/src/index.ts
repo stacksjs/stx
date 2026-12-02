@@ -1,5 +1,7 @@
 // Export shared components (these will be imported as .stx files)
 export { default as CodeBlock } from './components/CodeBlock.stx'
+export { default as CodeGroup } from './components/CodeGroup.stx'
+export { type CodeTab, defaultTabIndex, readCodeTabs } from './components/code-group'
 
 export { default as Footer } from './components/Footer.stx'
 export { default as Hero } from './components/Hero.stx'
@@ -114,6 +116,18 @@ export interface CodeBlockProps extends ComponentProps {
   theme?: 'light' | 'dark' | 'auto'
   lineNumbers?: boolean
   copyable?: boolean
+  /** The tab name inside a `<CodeGroup>`. Default: the language. */
+  label?: string
+  /** Inside a `<CodeGroup>`, the tab shown first. */
+  default?: boolean
+}
+
+export interface CodeGroupProps extends ComponentProps {
+  /** Groups with the same key share the chosen language, stored in localStorage under it. Default `code-language`. */
+  syncKey?: string
+  /** Accessible name of the tab list. Default `Code examples`. */
+  label?: string
+  id?: string
 }
 
 export interface HeroProps extends ComponentProps {

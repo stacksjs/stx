@@ -416,7 +416,8 @@ Use `pressToToggle` for a dedicated help button. Each activation opens or closes
 
 | Tag | Props (default) | Emits | Slots |
 |---|---|---|---|
-| `<CodeBlock>` | `code` (`''`), `language` (`'typescript'`), `theme` (`'auto'`), `lineNumbers` (`true`), `copyable` (`true`), `highlighter` (`null`), `className` (`''`) | — | — |
+| `<CodeBlock>` | `code` (`''`), `language` (`'typescript'`), `theme` (`'auto'`), `lineNumbers` (`true`), `copyable` (`true`), `highlighter` (`null`), `className` (`''`), `label` (`''`), +1 more | — | — |
+| `<CodeGroup>` | `syncKey` (`'code-language'`), `label` (`'Code examples'`), `className` (`''`), `id` | — | default |
 | `<Footer>` | `author` (`'@chrisbbreuer'`), `authorUrl` (`'https://github.com/chrisbbreuer'`), `project` (`'@stacksjs'`), `projectUrl` (`'https://github.com/stacksjs/stacks'`), `twitterUrl` (`'https://twitter.com/chrisbbreuer'`), `sponsorUrl` (`'https://github.com/sponsors/chrisbbreuer'`), `coffeeUrl` (`'https://www.buymeacoffee.com/xlbd'`) | — | — |
 | `<Hero>` | `title` (`'Component'`), `description` (`'A modern component built with STX'`), `githubUrl` (`'#'`) | — | `demo` |
 | `<Installation>` | `packageName` (`'@stacksjs/component'`) | — | — |

@@ -219,6 +219,7 @@ console.log('Building individual components...')
 const componentsDir = './src/components'
 const componentFiles = [
   'CodeBlock.stx',
+  'CodeGroup.stx',
   'Hero.stx',
   'Footer.stx',
   'Installation.stx',

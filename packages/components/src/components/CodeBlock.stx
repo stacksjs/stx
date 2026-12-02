@@ -14,6 +14,9 @@ export const theme = $props.theme || 'auto'
 export const lineNumbers = $bool($props.lineNumbers, true)
 export const copyable = $bool($props.copyable, true)
 export const className = $props.className || ''
+/* The tab name inside a <CodeGroup>, the language when not given; `default` picks the tab shown first. */
+export const label = $props.label || ''
+export const isDefault = $bool($props.default)
 
 /*
  * `lineNumbers` is still not passed on. `highlight()` can number lines now (as
@@ -124,7 +127,7 @@ effect(() => {
 })
 </script>
 
-<div class="relative group">
+<div class="relative group" data-stx-code-block data-language="{{ language }}" data-label="{{ label }}" @if(isDefault)data-default@endif>
   {{-- The server's render, until a bound `code` changes; then the browser's. --}}
   <div :show="!liveHtml()">{!! highlightedCode !!}</div>
   <div class="{{ liveClasses }}" :show="liveHtml()" :html="liveHtml()"></div>
