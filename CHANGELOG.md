@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.997...v0.2.998)
+
+## ✨ Features
+
+- **native**: type recorded-walk health and location calls, map paw-print ([1424914](https://github.com/stacksjs/stx/commit/1424914)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **stx**: bound the module-bundles disk store by disuse ([282e48f](https://github.com/stacksjs/stx/commit/282e48f)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **router**: keep a page's authored styles after its utilities on navigation ([fd2e9e2](https://github.com/stacksjs/stx/commit/fd2e9e2)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.996...v0.2.997)
 
 ## ✅ Tests
