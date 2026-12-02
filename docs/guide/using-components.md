@@ -223,11 +223,11 @@ Generated from component source. `Props` lists each prop with its default; `Emit
 | `<Calendar>` | `value` (`null`), `minDate` (`null`), `maxDate` (`null`), `disabledDates` (`[]`), `locale` (`'en-US'`), `firstDayOfWeek` (`0`), `showToday` (`true`), `className` (`''`), +1 more | `@change` | — |
 | `<DateTimePicker>` | `value` (`null`), `timeZone` (`'UTC'`), `locale` (`'en-US'`), `minDate`, `maxDate`, `suggestedTime`, `minuteStep` (`1`), `disabled` (`false`), `clearable` (`true`), `label` (`'Schedule'`), `placeholder`, `className` | `@change`, `@open`, `@close` | — |
 | `<Checkbox>` | `checked` (`false`), `disabled` (`false`), `indeterminate` (`false`), `size` (`'md'`), `label` (`''`), `description` (`''`), `error` (`false`), `required` (`false`), +3 more | `@change` | — |
-| `<Combobox>` | `value`, `className` (`''`), `as` (`'div'`) | `@change`, `@query` | default |
+| `<Combobox>` | `value`, `className` (`''`), `as` (`'div'`), `source`, `debounce` (`150`), `minLength` (`1`), `limit` (`0`) | `@change`, `@query`, `@search`, `@results`, `@error` | default |
 | `<ComboboxButton>` | `className` (`''`), `as` (`'button'`) | — | — |
 | `<ComboboxInput>` | `displayValue`, `className` (`''`), `placeholder` (`''`), `disabled` (`false`) | — | — |
 | `<ComboboxOption>` | `value`, `disabled` (`false`), `className` (`''`), `as` (`'li'`) | — | default |
-| `<ComboboxOptions>` | `className` (`''`), `as` (`'ul'`) | — | default |
+| `<ComboboxOptions>` | `className` (`''`), `as` (`'ul'`) | — | default, `loading`, `empty`, `error` |
 | `<EmailInput>` | `value` (`''`), `placeholder` (`'Enter your email'`), `disabled` (`false`), `readonly` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), +2 more | — | — |
 | `<Form>` | `action` (`''`), `method` (`'POST'`), `validationSchema` (`{}`), `className` (`''`), `initialValues` (`{}`), `validateOnChange` (`false`), `validateOnBlur` (`false`) | `@error`, `@submit` | default |
 | `<Listbox>` | `value`, `multiple` (`false`), `className` (`''`), `as` (`'div'`) | `@change` | default |

@@ -3,6 +3,15 @@ export const value = $props.value
 export const valueJson = JSON.stringify(value === undefined ? null : value)
 export const className = $props.className || ''
 export const as = $props.as || 'div'
+/*
+ * Remote suggestions (stacksjs/stx#2319). `source` is a client function,
+ * `(query, { signal }) => Promise<Option[]>`, so it can only arrive through a
+ * bound attribute (`:source="search"`) and the client reads it live. These are
+ * the knobs around it.
+ */
+export const debounce = $num($props.debounce, 150)
+export const minLength = $num($props.minLength, 1)
+export const limit = $num($props.limit, 0)
 
 const baseClasses = 'relative'
 export const comboboxClasses = `${baseClasses} ${className}`.trim()
@@ -25,6 +34,26 @@ const comboboxInstanceId = {{ comboboxInstanceId }}
  * (stacksjs/stx#1981).
  */
 const initialValue = {!! valueJson !!}
+const liveSource = useReactiveProp('source', null, { parse: v => v })
+const isRemote = () => typeof liveSource() === 'function'
+/*
+ * The WHEN of remote suggestions (debounce, abort, out-of-order answers) is
+ * useSuggestions; this file draws what it answers into the options panel.
+ */
+const remote = useSuggestions({
+  source: (q, ctx) => {
+    const source = liveSource()
+    return typeof source === 'function' ? source(q, ctx) : []
+  },
+  debounceMs: {{ debounce }},
+  minLength: {{ minLength }},
+  limit: {{ limit }} > 0 ? {{ limit }} : undefined,
+  onSearch: q => emit('search', q),
+  onResults: (q, options) => emit('results', q, options),
+  onError: (error, q) => emit('error', error, q),
+})
+/* The value each rendered remote option selects, by element. */
+const remoteValues = new WeakMap()
 
 const isOpen = state(false)
 const selected = state(initialValue)
@@ -58,10 +87,13 @@ function syncOptionStates() {
   if (!rootEl) return
   const options = rootEl.querySelectorAll('[data-stx-combobox-option]')
   for (const opt of options) {
-    const raw = opt.dataset.optionValue
     let v
-    try { v = JSON.parse(raw ?? 'null') }
-    catch { v = raw }
+    if (remoteValues.has(opt)) v = remoteValues.get(opt)
+    else {
+      const raw = opt.dataset.optionValue
+      try { v = JSON.parse(raw ?? 'null') }
+      catch { v = raw }
+    }
     const sel = isSelectedValue(v)
     opt.setAttribute('aria-selected', sel ? 'true' : 'false')
     opt.setAttribute('data-selected', sel ? 'true' : 'false')
@@ -198,7 +230,124 @@ function onQuery(event) {
   syncActiveOption()
   if (!isOpen()) open()
   emit('query', event.detail)
+  if (isRemote()) remote.search(event.detail)
 }
+
+/*
+ * Remote options are plain strings or `{ value, label, description, disabled }`.
+ * An object without `value` selects itself, so a geocoder result keeps its
+ * coordinates through the change event.
+ */
+function optionLabel(option) {
+  if (option == null) return ''
+  if (typeof option !== 'object') return String(option)
+  if (option.label != null) return String(option.label)
+  if (option.name != null) return String(option.name)
+  return option.value != null ? String(option.value) : ''
+}
+function optionValue(option) {
+  if (option != null && typeof option === 'object' && 'value' in option) return option.value
+  return option
+}
+
+/*
+ * Draw the remote results into the options panel, after any static options,
+ * with text nodes only: a suggestion is data and is never parsed as markup.
+ */
+function renderRemote() {
+  if (!rootEl) return
+  const list = rootEl.querySelector('[data-stx-combobox-options]')
+  if (!list) return
+  for (const old of list.querySelectorAll('[data-stx-combobox-remote]')) old.remove()
+  const results = remote.results()
+  const tag = list.tagName === 'UL' || list.tagName === 'OL' ? 'li' : 'div'
+  const anchor = list.querySelector('[data-stx-combobox-status]')
+  const doc = rootEl.ownerDocument
+  for (const option of results) {
+    const el = doc.createElement(tag)
+    el.className = 'relative cursor-pointer select-none py-2 pl-10 pr-4 text-fg hover:bg-accent-soft'
+    el.setAttribute('data-stx-combobox-option', '')
+    el.setAttribute('data-stx-combobox-remote', '')
+    el.setAttribute('role', 'option')
+    el.setAttribute('aria-selected', 'false')
+    const disabled = !!(option && typeof option === 'object' && option.disabled)
+    if (disabled) {
+      el.setAttribute('aria-disabled', 'true')
+      el.className += ' opacity-50 cursor-not-allowed'
+    }
+    const check = doc.createElement('span')
+    check.className = 'absolute inset-y-0 left-0 flex items-center pl-3 text-accent'
+    check.setAttribute('data-stx-combobox-check', '')
+    check.setAttribute('aria-hidden', 'true')
+    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('class', 'h-5 w-5')
+    svg.setAttribute('viewBox', '0 0 20 20')
+    svg.setAttribute('fill', 'currentColor')
+    const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('fill-rule', 'evenodd')
+    path.setAttribute('clip-rule', 'evenodd')
+    path.setAttribute('d', 'M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z')
+    svg.appendChild(path)
+    check.appendChild(svg)
+    el.appendChild(check)
+    const label = doc.createElement('span')
+    label.className = 'block truncate'
+    label.textContent = optionLabel(option)
+    el.appendChild(label)
+    if (option && typeof option === 'object' && option.description != null) {
+      const description = doc.createElement('span')
+      description.className = 'block truncate text-xs text-fg-soft'
+      description.textContent = String(option.description)
+      el.appendChild(description)
+    }
+    const value = optionValue(option)
+    remoteValues.set(el, value)
+    el.addEventListener('click', (event) => {
+      if (disabled) return
+      const input = rootEl && rootEl.querySelector('[data-stx-combobox-input]')
+      if (input) input.value = optionLabel(option)
+      event.currentTarget.dispatchEvent(new CustomEvent('stx:combobox-select', { bubbles: true, detail: value }))
+    })
+    list.insertBefore(el, anchor)
+  }
+  activeIndex.set(-1)
+  syncOptionStates()
+  syncActiveOption()
+}
+
+/*
+ * Which of the panel's states is showing: `idle` (no query yet, panel hidden),
+ * `loading`, `results`, `empty` or `error`. The slots in <ComboboxOptions>
+ * are shown by CSS on this attribute; the live region says the same thing
+ * once, politely, since the status rows are hidden from the accessibility
+ * tree to keep the listbox to its options.
+ */
+const asyncState = derived(() => {
+  if (!isRemote()) return ''
+  if (remote.loading()) return remote.results().length ? 'results' : 'loading'
+  if (remote.error()) return 'error'
+  if (remote.empty()) return 'empty'
+  return remote.results().length ? 'results' : 'idle'
+})
+const announcement = derived(() => {
+  if (!isRemote() || remote.loading()) return ''
+  if (remote.error()) return 'Suggestions could not be loaded.'
+  if (remote.empty()) return 'No results.'
+  const count = remote.results().length
+  if (!count) return ''
+  return count === 1 ? '1 result available.' : count + ' results available.'
+})
+
+// A subscription, not an effect: only the results decide when to redraw, and
+// an effect would also track the active index the redraw reads and resets.
+const stopRemoteRender = remote.results.subscribe(() => renderRemote())
+
+effect(() => {
+  const busy = isRemote() && remote.loading()
+  if (!rootEl) return
+  const list = rootEl.querySelector('[data-stx-combobox-options]')
+  if (list) list.setAttribute('aria-busy', busy ? 'true' : 'false')
+})
 
 /*
  * Escape dismisses it, from anywhere rather than only from inside the panel.
@@ -232,6 +381,7 @@ onMount(() => {
   }
   document.addEventListener('click', outsideHandler, true)
   document.addEventListener('keydown', onComboboxKey)
+  renderRemote()
 })
 
 /*
@@ -248,6 +398,8 @@ effect(() => {
 })
 
 onDestroy(() => {
+  remote.destroy()
+  stopRemoteRender()
   window.stx.overlays.close(comboboxInstanceId)
   if (outsideHandler) document.removeEventListener('click', outsideHandler, true)
   document.removeEventListener('keydown', onComboboxKey)
@@ -255,7 +407,7 @@ onDestroy(() => {
 
 const dataState = derived(() => isOpen() ? 'open' : 'closed')
 
-defineExpose({ isOpen, selected, query, activeIndex, toggle, open, close, selectValue })
+defineExpose({ isOpen, selected, query, activeIndex, toggle, open, close, selectValue, results: remote.results, loading: remote.loading, error: remote.error })
 </script>
 
 <component
@@ -264,15 +416,28 @@ defineExpose({ isOpen, selected, query, activeIndex, toggle, open, close, select
   data-stx-combobox
   data-combobox-id="{{ comboboxInstanceId }}"
   :data-state="dataState()"
+  :data-async-state="asyncState()"
   @stx:combobox-toggle="onToggle($event)"
   @stx:combobox-select="onSelect($event)"
   @stx:combobox-query="onQuery($event)"
 >
   <slot />
+  <span class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-stx-combobox-live x-text="announcement()"></span>
 </component>
 
 <style>
-[data-stx-combobox][data-state="closed"] [data-stx-combobox-options] {
+[data-stx-combobox][data-state="closed"] [data-stx-combobox-options],
+[data-stx-combobox][data-async-state="idle"] [data-stx-combobox-options]:not(:has([data-stx-combobox-option]:not([data-stx-combobox-remote]))) {
   display: none;
+}
+
+/* Remote-suggestion status rows: one shows at a time, per data-async-state. */
+[data-stx-combobox-status] {
+  display: none;
+}
+[data-stx-combobox][data-async-state="loading"] [data-stx-combobox-status="loading"],
+[data-stx-combobox][data-async-state="empty"] [data-stx-combobox-status="empty"],
+[data-stx-combobox][data-async-state="error"] [data-stx-combobox-status="error"] {
+  display: block;
 }
 </style>

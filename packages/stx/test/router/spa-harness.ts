@@ -314,9 +314,23 @@ export async function boot(app: SpaApp, pathname: string, options: BootOptions =
       return
     const previous = currentScript
     currentScript = el
+    // In a browser `window[name] = fn` makes a bare global. Here `window` is
+    // happy-dom's object and scripts run against Node's global, so the names
+    // the runtime (window.state, ...) and the framework-composables bundle
+    // publish are mirrored onto it: a bundled composable calls `state` bare.
+    const publishes = el.hasAttribute('data-stx-framework-composables') || el.hasAttribute('data-stx-runtime')
+    const before = publishes ? new Set(Object.keys(window)) : null
     try {
       // eslint-disable-next-line no-new-func
       new Function(code + exposeTopLevelFunctions(code))()
+      if (before) {
+        for (const key of Object.keys(window)) {
+          if (before.has(key) || key in globalThis)
+            continue
+          saved.set(key, undefined)
+          setGlobal(key, window[key])
+        }
+      }
     }
     catch (error) {
       errors.push(`${(el.getAttribute('data-stx-route-script') || el.getAttribute('data-stx-page') !== null) ? 'injected' : 'parsed'} script: ${String(error)}`)

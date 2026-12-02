@@ -51,7 +51,7 @@ export const SERVER_ONLY_COMPOSABLES: readonly string[] = [
   'useMutationObserver', 'useNetwork', 'useNotification', 'useOnline', 'useOutbox', 'useParallax',
   'usePermission', 'usePermissions', 'usePointer', 'usePost', 'useResizeObserver',
   'useResizeObserverMultiple', 'useSSE', 'useScroll', 'useSelectionPopup', 'useShare',
-  'useSpeechRecognition', 'useSpeechSynthesis', 'useStorage', 'useTextObserver',
+  'useSpeechRecognition', 'useSpeechSynthesis', 'useStorage', 'useSuggestions', 'useTextObserver',
   'useTextSelection', 'useTitle', 'useVirtualList', 'useVisibility', 'useWakeLock', 'useWindowSize'
 ]
 

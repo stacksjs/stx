@@ -488,6 +488,7 @@ export { defineForm, useForm } from './use-form'
 // Inline AI-style ghost text for a text field: debounce, abort, stale discard, accept.
 // Demand-bundled for client scripts like useForm.
 export { useCompletion, type Completion, type CompletionContext, type CompletionMeta, type UseCompletionOptions } from './use-completion'
+export { useSuggestions, type SuggestionContext, type Suggestions, type SuggestionSource, type UseSuggestionsOptions } from './use-suggestions'
 
 // A long list drawn through a window of its rows. Demand-bundled for client scripts.
 export { useVirtualList, type UseVirtualList, type UseVirtualListOptions, type VirtualRow } from './use-virtual-list'

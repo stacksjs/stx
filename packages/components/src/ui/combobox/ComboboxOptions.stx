@@ -1,9 +1,15 @@
 <script server>
 export const className = $props.className || ''
 export const as = $props.as || 'ul'
+/*
+ * The status rows for remote suggestions (stacksjs/stx#2319) are list items in
+ * a list and divs otherwise, so a `<ul>` keeps only `<li>` children.
+ */
+export const statusTag = as === 'ul' || as === 'ol' ? 'li' : 'div'
 
 const baseClasses = 'absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-panel bg-panel py-1 text-base shadow-lg ring-1 ring-line focus:outline-none'
 export const optionsClasses = `${baseClasses} ${className}`.trim()
+export const statusClasses = 'relative cursor-default select-none py-2 px-4 text-sm text-fg-soft'
 </script>
 
 <component
@@ -13,4 +19,18 @@ export const optionsClasses = `${baseClasses} ${className}`.trim()
   role="listbox"
 >
   <slot />
+  {{--
+    Shown one at a time by the parent <Combobox> through data-async-state, only
+    when it has a `source`. Hidden from the accessibility tree so the listbox
+    holds only options; the combobox's live region announces the same states.
+  --}}
+  @if(statusTag === 'li')
+  <li class="{{ statusClasses }}" data-stx-combobox-status="loading" aria-hidden="true"><slot name="loading">Searching…</slot></li>
+  <li class="{{ statusClasses }}" data-stx-combobox-status="empty" aria-hidden="true"><slot name="empty">No results</slot></li>
+  <li class="{{ statusClasses }} text-danger" data-stx-combobox-status="error" aria-hidden="true"><slot name="error">Suggestions could not be loaded. Keep typing to try again.</slot></li>
+  @else
+  <div class="{{ statusClasses }}" data-stx-combobox-status="loading" aria-hidden="true"><slot name="loading">Searching…</slot></div>
+  <div class="{{ statusClasses }}" data-stx-combobox-status="empty" aria-hidden="true"><slot name="empty">No results</slot></div>
+  <div class="{{ statusClasses }} text-danger" data-stx-combobox-status="error" aria-hidden="true"><slot name="error">Suggestions could not be loaded. Keep typing to try again.</slot></div>
+  @endif
 </component>
