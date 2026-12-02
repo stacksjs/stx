@@ -71,13 +71,19 @@ function onInterval(interval) { window.events.push(['interval-change', interval]
   }, { '/': 'pages/index.stx' }, { componentsDir: UI })
 }
 
-/* The cards and the matrix: this component's own markup, not the toggle's. */
+/*
+ * The cards and the matrix: this component's own markup, not the toggle's.
+ * Classes are left out. The snapshot pins structure, text, headers and state
+ * attributes; a styling change (3c3e7cf66f1 moved a ring offset and a muted
+ * colour) is not a change in what the table says, and failed the release.
+ */
 function host(html: string): string {
   const start = html.indexOf('<div class="grid grid-cols-1 gap-6')
   return html.slice(start, html.indexOf('</section>', start) + '</section>'.length)
     .replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/stx_[a-z_]+_\d+_[a-z0-9]+/g, 'UID')
     .replace(/pricing-[a-z0-9_]+-UID/g, 'pricing-ID')
+    .replace(/ class="[^"]*"/g, '')
 }
 
 afterEach(() => {

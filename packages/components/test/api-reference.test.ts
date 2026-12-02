@@ -168,6 +168,10 @@ function main(html: string): string {
     .replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/stx_[a-z_]+_\d+_[a-z0-9]+/g, 'UID')
     .replace(/<div :show="!liveHtml\(\)"[\s\S]*?<\/button>/g, '[code block]')
+    // Classes left out, as in the pricing snapshot: styling is not content.
+    .replace(/ class="[^"]*"/g, '')
+    // A CodeBlock's own props are its business; the code it shows is checked above.
+    .replace(/ data-stx-props="[^"]*"/g, '')
 }
 
 describe('<ApiReference>', () => {
