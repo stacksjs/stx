@@ -14,7 +14,9 @@ export const className = $props.className || ''
 <script client>
 const emit = defineEmits()
 
-const isVisible = state({{ initialShow }})
+// Live, so a parent's `:show="saved()"` shows and hides it after mount, as it
+// does a Tooltip (stacksjs/stx#2327).
+const isVisible = useReactiveProp('show', {{ initialShow }})
 const title = state({{ initialTitle }})
 const message = state({{ initialMessage }})
 const type = state({{ initialType }})
@@ -79,8 +81,14 @@ function open(opts) {
   scheduleAutoHide()
 }
 
-onMount(() => {
-  if (isVisible()) scheduleAutoHide()
+// However it became visible, by `open()` or by the parent's `:show`, it
+// hides itself after `duration`.
+let wasVisible = false
+effect(() => {
+  const visible = isVisible()
+  if (visible && !wasVisible) scheduleAutoHide()
+  if (!visible) clearAutoHide()
+  wasVisible = visible
 })
 
 onDestroy(() => {

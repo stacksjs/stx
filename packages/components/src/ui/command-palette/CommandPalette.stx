@@ -11,7 +11,9 @@ export const paletteInstanceId = $uid
 <script client>
 const emit = defineEmits()
 const paletteInstanceId = {{ paletteInstanceId }}
-const isOpen = state({{ open }})
+// Live, so a parent's `:open="paletteOpen()"` opens and closes it after mount,
+// as it does a Dialog or Drawer (stacksjs/stx#2327).
+const isOpen = useReactiveProp('open', {{ open }})
 const query = state({{ initialQuery }})
 
 function close() {

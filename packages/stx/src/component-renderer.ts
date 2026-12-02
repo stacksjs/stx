@@ -1368,7 +1368,7 @@ async function processCustomElementTags(
       // wrap the component in an inert <template>; the listener belongs on the
       // concrete component root inside that wrapper.
       if (Object.keys(resolvedProps.clientReactive).length > 0) {
-        finalContent = emitClientReactiveAttrs(finalContent, resolvedProps.clientReactive)
+        finalContent = emitClientReactiveAttrs(finalContent, resolvedProps.clientReactive, renderMetadata.consumedProps)
       }
 
       // Replace the tag with processed content
@@ -1405,9 +1405,17 @@ async function processCustomElementTags(
  * conditionals.
  */
 // eslint-disable-next-line pickier/no-unused-vars
-function emitClientReactiveAttrs(html: string, clientReactive: Record<string, string>): string {
+function emitClientReactiveAttrs(html: string, clientReactive: Record<string, string>, consumedProps: Set<string> = new Set()): string {
   const componentControlBindings = new Set(['if', 'for'])
-  const rootStructuralBindings = new Set(['show'])
+  /*
+   * `:show` hides the rendered root, unless the component reads `show` as a
+   * prop of its own (`useReactiveProp('show')`, as Notification and Tooltip
+   * do): then the parent's binding is that prop and the component decides
+   * what showing means. Bound as the root's display instead, the prop never
+   * arrived and `<Notification :show="saved()">` stayed hidden
+   * (stacksjs/stx#2327).
+   */
+  const rootStructuralBindings = new Set(consumedProps.has('show') ? [] : ['show'])
   const rootBindings = Object.entries(clientReactive)
     .filter(([key]) => !componentControlBindings.has(key))
   const parentBindings = rootBindings
