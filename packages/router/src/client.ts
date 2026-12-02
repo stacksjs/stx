@@ -2540,6 +2540,13 @@ else {
       }
 
       var incoming=[];
+      // The page's own styles that follow its generated sheets in the
+      // destination document. promoteGeneratedCss moves those sheets to the
+      // end of <head> below, so these go back after them: on a direct load an
+      // authored rule tied in specificity with a utility wins because it
+      // comes later, and a client-side navigation must not reverse that.
+      var lateStyles=[];
+      var firstGenerated=doc.head.querySelector('link[data-css][href]');
       newStyles.forEach(function(s){
         if(!keepIds[s.id]&&!readAttr(s,'data-css')&&!hasAttr(s,'data-stx-css-group')){
           var ns=ce('style');
@@ -2547,6 +2554,7 @@ else {
           ns.setAttribute('data-stx-incoming','');
           dhead().appendChild(ns);
           incoming.push(ns);
+          if(firstGenerated&&(firstGenerated.compareDocumentPosition(s)&4))lateStyles.push(ns);
         }
       });
 
@@ -2603,6 +2611,7 @@ else {
       var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return readAttr(link,'href')});
       promoteGeneratedCss(docGeneratedCss,docBase);
       applyCssGroup(docCssGroup,docBase);
+      lateStyles.forEach(function(s){dhead().appendChild(s)});
 
       // ── Swap content ──
       // For layout changes: swap the entire <body> to replace layout chrome (nav, footer, etc.)

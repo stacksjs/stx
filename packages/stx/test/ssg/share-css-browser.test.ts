@@ -62,7 +62,7 @@ async function snapshot(base: string, page: string, width: number, from?: string
       await view.evaluate(`(() => { window.__sameDocument = true; document.querySelector('a[data-stx-link][href="/${page === 'index' ? '' : page}"]').click() })()`)
       expect(await until(`document.querySelector('#probe')?.textContent === ${JSON.stringify(LABELS[page])}`)).toBe(true)
       expect(await view.evaluate('window.__sameDocument === true'), 'a client-side navigation, not a reload').toBe(true)
-      expect(await until(`![...document.querySelectorAll('link[data-stx-css-pending]')].length`)).toBe(true)
+      expect(await until(`![...document.querySelectorAll('link[data-stx-css-pending]')].length && [...document.querySelectorAll('link[rel=stylesheet]')].every(l => l.sheet)`)).toBe(true)
     }
     else {
       await view.navigate(`${base}/${page === 'index' ? '' : page}`)
@@ -118,15 +118,15 @@ it.each(Object.keys(PAGES).flatMap(page => [[page, 390], [page, 1100]] as const)
 }, 60_000)
 
 /*
- * Compared with the unshared build after the SAME navigation, not with a direct
- * load: the router moves a destination's generated sheet to the end of <head>,
- * after the page's own <style>, so an authored rule tied in specificity with a
- * utility loses after a client-side navigation in either build. Sharing must
- * not change that either way.
+ * Compared with a direct load of the unshared build. The router moves a
+ * destination's generated sheets to the end of <head>; it used to leave them
+ * after the page's own <style>, so on `about` an authored rule tied in
+ * specificity with a utility lost after a client-side navigation and won on a
+ * direct load, in either build.
  */
-it.each([['index', 'about'], ['about', 'pricing'], ['pricing', 'contact'], ['contact', 'index']] as const)('%s reached from %s looks the same as without sharing', async (page, from) => {
+it.each([['index', 'about'], ['about', 'pricing'], ['pricing', 'contact'], ['contact', 'index']] as const)('%s reached from %s looks the same as a direct load without sharing', async (page, from) => {
   for (const width of [390, 1100])
-    expect(await snapshot(on, page, width, from)).toEqual(await snapshot(off, page, width, from))
+    expect(await snapshot(on, page, width, from)).toEqual(await snapshot(off, page, width))
 }, 60_000)
 
 
@@ -140,7 +140,7 @@ it('gives a named group one full stylesheet without adding its rules to other pa
 
   for (const width of [390, 1100]) {
     expect(await snapshot(grouped, 'index', width)).toEqual(await snapshot(off, 'index', width))
-    expect(await snapshot(grouped, 'about', width, 'index')).toEqual(await snapshot(off, 'about', width, 'index'))
-    expect(await snapshot(grouped, 'pricing', width, 'about')).toEqual(await snapshot(off, 'pricing', width, 'about'))
+    expect(await snapshot(grouped, 'about', width, 'index')).toEqual(await snapshot(off, 'about', width))
+    expect(await snapshot(grouped, 'pricing', width, 'about')).toEqual(await snapshot(off, 'pricing', width))
   }
 }, 60_000)
