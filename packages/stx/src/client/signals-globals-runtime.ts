@@ -52,6 +52,7 @@ export const SIGNALS_GLOBALS_RUNTIME = `  // Also expose globally for convenienc
   window.useHead = useHead;
   window.useSeoMeta = useSeoMeta;
   window.toast = toast;
+  window.useToast = useToast;
   window.modal = modal;
   window.drawer = drawer;
   window.stxAlert = stxAlert;

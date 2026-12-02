@@ -56,7 +56,7 @@ export const STX_RUNTIME_GLOBALS: readonly string[] = [
   'useModel', 'useMutation', 'useNativeDesktop', 'useOptimistic', 'usePreferredContrast', 'usePreferredDark',
   'usePreferredLight', 'usePreferredReducedMotion', 'useQuery', 'useReactiveProp',
   'useRef', 'useRoute', 'useRouteParam', 'useRouteParams', 'useScrollLock', 'useSearchParams', 'useSeoMeta', 'useSessionStorage', 'useSlots', 'useStore',
-  'useThrottle', 'useThrottleFn', 'useTimeout', 'useTimeoutFn', 'useToggle', 'useWebSocket', 'watch', 'watchEffect', 'watchMultiple', 'withDefaults',
+  'useThrottle', 'useThrottleFn', 'useTimeout', 'useTimeoutFn', 'useToast', 'useToggle', 'useWebSocket', 'watch', 'watchEffect', 'watchMultiple', 'withDefaults',
 ]
 
 /**

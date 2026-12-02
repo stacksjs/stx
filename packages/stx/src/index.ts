@@ -239,6 +239,7 @@ export * from './template-hydrator'
 export * from './streaming'
 export * from './suspense'
 export * from './teleport'
+export * from './toast-flash'
 export * from './transitions'
 export * from './type-checker'
 // Type-checking the TypeScript inside .stx script blocks, and the CLI behind

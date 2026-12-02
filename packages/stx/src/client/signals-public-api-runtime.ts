@@ -102,6 +102,7 @@ export function signalsPublicApiRuntime(componentApiRuntime: string): string {
     // call it safely.
     definePageMeta: function() {},
     toast,
+    useToast,
     modal,
     drawer,
     overlays,

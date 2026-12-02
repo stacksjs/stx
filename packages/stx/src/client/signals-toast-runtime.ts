@@ -17,8 +17,27 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
     warning: '#d97706'
   };
 
+  /*
+   * The outlet, moved to <body> the first time it is used. A <ToastOutlet>
+   * written inside page content would otherwise be replaced, with every toast
+   * in it, by the next router fragment swap (stacksjs/stx#2328). A second
+   * outlet arriving with a new page defers to the one already on <body>.
+   */
+  var _toastOutlet = null;
   function _getToastContainer() {
-    return document.getElementById('stx-toast-container');
+    var all = document.querySelectorAll('#stx-toast-container');
+    var container = _toastOutlet && _toastOutlet.isConnected ? _toastOutlet : null;
+    for (var i = 0; !container && i < all.length; i++) {
+      if (all[i].parentNode === document.body) container = all[i];
+    }
+    if (!container) container = all[0] || null;
+    if (!container) return null;
+    for (var j = 0; j < all.length; j++) {
+      if (all[j] !== container && all[j].parentNode) all[j].parentNode.removeChild(all[j]);
+    }
+    if (container.parentNode !== document.body && document.body) document.body.appendChild(container);
+    _toastOutlet = container;
+    return container;
   }
 
   function _getToastAnimClass(container) {
@@ -80,7 +99,7 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
   function addToast(type, message, options) {
     var container = _getToastContainer();
     if (!container) {
-      console.warn('[stx:toast] No <StxToast /> container found. Add <StxToast /> to your layout.');
+      console.warn('[stx:toast] No toast outlet found. Add <ToastOutlet /> (or <StxToast />) to your layout.');
       return -1;
     }
     var opts = options || {};
@@ -291,4 +310,78 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
         removeToast(tid);
       }
     }
-  };`
+  };
+
+  /*
+   * useToast(): the toast API for a component or page, reaching the one
+   * outlet from any scope (stacksjs/stx#2328).
+   *
+   *   const toasts = useToast()
+   *   toasts.show({ title: 'Saved', message: 'Your key was created', type: 'success' })
+   *
+   * \`show\` returns the toast's handle (its \`id\` when one was given), which
+   * \`dismiss\` takes; \`dismiss()\` with nothing clears them all.
+   */
+  function useToast() {
+    function show(input) {
+      var opts = input && typeof input === 'object' ? input : { message: String(input == null ? '' : input) };
+      var type = toast[opts.type] && opts.type !== 'dismiss' ? opts.type : 'info';
+      var options = {};
+      for (var k in opts) if (k !== 'type' && k !== 'message') options[k] = opts[k];
+      var handle = addToast(type, opts.message == null ? '' : String(opts.message), options);
+      return opts.id != null ? String(opts.id) : handle;
+    }
+    return {
+      show: show,
+      success: function(message, options) { return toast.success(message, options); },
+      error: function(message, options) { return toast.error(message, options); },
+      info: function(message, options) { return toast.info(message, options); },
+      warning: function(message, options) { return toast.warning(message, options); },
+      dismiss: function(id) { toast.dismiss(id); }
+    };
+  }
+
+  /*
+   * A flash: toasts the server queued for the next page (\`flashToast\` in
+   * @stacksjs/stx sets the \`stx-toast\` cookie on a redirect). Shown once,
+   * then the cookie is cleared. Only the plain fields are taken from it, and
+   * they are drawn as text, so a cookie cannot carry markup or handlers.
+   */
+  var FLASH_COOKIE = 'stx-toast';
+  function _readFlash() {
+    if (typeof document === 'undefined' || !document.cookie) return [];
+    var parts = document.cookie.split('; ');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq < 0 || parts[i].slice(0, eq) !== FLASH_COOKIE) continue;
+      document.cookie = FLASH_COOKIE + '=; Max-Age=0; Path=/; SameSite=Lax';
+      try {
+        var value = JSON.parse(decodeURIComponent(parts[i].slice(eq + 1)));
+        return Array.isArray(value) ? value : [value];
+      }
+      catch (e) { return []; }
+    }
+    return [];
+  }
+  function showFlashedToasts() {
+    var queued = _readFlash();
+    if (!queued.length || !_getToastContainer()) return;
+    var api = useToast();
+    for (var i = 0; i < queued.length; i++) {
+      var item = queued[i];
+      if (!item || typeof item !== 'object') continue;
+      api.show({
+        type: typeof item.type === 'string' ? item.type : 'info',
+        title: typeof item.title === 'string' ? item.title : undefined,
+        message: typeof item.message === 'string' ? item.message : '',
+        duration: typeof item.duration === 'number' ? item.duration : undefined,
+        id: typeof item.id === 'string' ? item.id : undefined
+      });
+    }
+  }
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showFlashedToasts);
+    else Promise.resolve().then(showFlashedToasts);
+    // A page the router fetched may have set one too.
+    window.addEventListener('stx:load', showFlashedToasts);
+  }`
