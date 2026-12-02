@@ -18,10 +18,10 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
   };
 
   /*
-   * The outlet, moved to <body> the first time it is used. A <ToastOutlet>
+   * The outlet, moved to document.body the first time it is used. A <ToastOutlet>
    * written inside page content would otherwise be replaced, with every toast
    * in it, by the next router fragment swap (stacksjs/stx#2328). A second
-   * outlet arriving with a new page defers to the one already on <body>.
+   * outlet arriving with a new page defers to the one already on document.body.
    */
   var _toastOutlet = null;
   function _getToastContainer() {

@@ -128,6 +128,7 @@ declare module 'stx' {
   export const useThrottleFn: typeof globalThis.useThrottleFn
   export const useTimeout: typeof globalThis.useTimeout
   export const useTimeoutFn: typeof globalThis.useTimeoutFn
+  export const useToast: typeof globalThis.useToast
   export const useToggle: typeof globalThis.useToggle
   export const useWebSocket: typeof globalThis.useWebSocket
   export const watch: typeof globalThis.watch

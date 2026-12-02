@@ -924,6 +924,18 @@ interface StxToast {
 
 declare const toast: StxToast
 
+interface StxToastShowInput extends StxToastOptions {
+  type?: 'success' | 'error' | 'info' | 'warning'
+  message?: string
+}
+
+interface StxToastApi extends StxToast {
+  /** Show a toast using an options object or plain message string. */
+  show: (input: string | StxToastShowInput) => string | number
+}
+
+declare function useToast(): StxToastApi
+
 // ============================================================================
 // Modal system
 // ============================================================================
