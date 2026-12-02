@@ -203,7 +203,7 @@ export function timeTicks(min: number, max: number, count = 5): { ticks: number[
   if (months) {
     let y = start.getUTCFullYear()
     let m = Math.ceil(start.getUTCMonth() / months) * months
-    for (;;) {
+    for (;; ) {
       const t = Date.UTC(y, m, 1)
       if (t > max)
         break
