@@ -14,6 +14,7 @@ export * from './utils/overlays'
 export * from './theme'
 // Export UI components
 export * from './ui/accordion'
+export * from './ui/api-reference'
 export * from './ui/app-frame'
 export * from './ui/appearance-picker'
 export * from './ui/audio'

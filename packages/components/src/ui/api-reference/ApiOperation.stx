@@ -1,0 +1,82 @@
+<script server cache>
+/*
+ * <ApiOperation> (stacksjs/stx#2324): one operation from buildApiReference,
+ * as a section with its own anchor: method and path, summary, description,
+ * deprecation, the auth it needs, parameters, the request body, each response
+ * with its schema, and request examples in curl, JavaScript and Python as a
+ * CodeGroup, so the reader's language follows them across the page.
+ */
+export const op = $props.operation && typeof $props.operation === 'object' ? $props.operation : null
+export const syncKey = $props.syncKey || 'code-language'
+export const className = $props.className || ''
+const methodTone = { GET: 'bg-info-soft text-info-soft-ink', POST: 'bg-success-soft text-success-soft-ink', PUT: 'bg-warning-soft text-warning-soft-ink', PATCH: 'bg-warning-soft text-warning-soft-ink', DELETE: 'bg-danger-soft text-danger-soft-ink' }
+export const methodClasses = `inline-flex items-center rounded px-2 py-0.5 font-mono text-xs font-semibold ${op ? (methodTone[op.method] || 'bg-surface-sunken text-fg') : ''}`
+export const groups = op ? ['path', 'query', 'header', 'cookie'].map(place => ({ place, title: `${place.charAt(0).toUpperCase()}${place.slice(1)} parameters`, items: op.parameters.filter(p => p.in === place) })).filter(g => g.items.length) : []
+export const statusTone = op ? op.responses.map(r => r.status.startsWith('2') ? 'text-success' : r.status.startsWith('4') || r.status.startsWith('5') ? 'text-danger' : 'text-fg-soft') : []
+</script>
+
+@if(op)
+<section id="{{ op.anchor }}" class="scroll-mt-20 border-t border-line py-10 {{ className }}" data-stx-api-operation="{{ op.id }}" aria-labelledby="{{ op.anchor }}-title">
+  <h3 id="{{ op.anchor }}-title" class="flex flex-wrap items-center gap-2 text-xl font-semibold text-fg">
+    <a href="#{{ op.anchor }}" class="hover:underline">{{ op.summary || op.method + ' ' + op.path }}</a>
+    @if(op.deprecated)<span class="rounded bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-soft-ink">Deprecated</span>@endif
+  </h3>
+  <p class="mt-2 flex items-center gap-2"><span class="{{ methodClasses }}">{{ op.method }}</span><code class="font-mono text-sm text-fg">{{ op.path }}</code></p>
+  @if(op.description)<p class="mt-3 text-sm text-fg-muted">{{ op.description }}</p>@endif
+
+  <p class="mt-3 text-sm text-fg-muted" data-stx-api-security>
+    @if(op.security.length)
+    Requires
+    @foreach(op.security as i => alternative)@if(i > 0) or @endif@foreach(alternative as j => requirement)@if(j > 0) and @endif<a href="#{{ requirement.anchor }}" class="font-medium text-link hover:underline">{{ requirement.name }}</a>@if(requirement.scopes.length) ({{ requirement.scopes.join(', ') }})@endif@endforeach@endforeach
+    @else
+    No authentication.
+    @endif
+  </p>
+
+  @foreach(groups as group)
+  <h4 class="mt-6 text-sm font-semibold text-fg">{{ group.title }}</h4>
+  <table class="mt-2 w-full border-collapse text-left text-sm">
+    <caption class="sr-only">{{ group.title }}</caption>
+    <thead>
+      <tr class="border-b border-line text-xs uppercase tracking-wide text-fg-soft"><th scope="col" class="py-2 pr-4 font-medium">Name</th><th scope="col" class="py-2 pr-4 font-medium">Type</th><th scope="col" class="py-2 font-medium">Description</th></tr>
+    </thead>
+    <tbody>
+      @foreach(group.items as param)
+      <tr class="border-b border-line align-top">
+        <th scope="row" class="py-2 pr-4 font-mono text-[13px] font-normal text-fg">{{ param.name }}@if(param.required)<span class="ml-1 text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>@endif</th>
+        <td class="py-2 pr-4 font-mono text-[13px] text-fg-muted">{{ param.type }}</td>
+        <td class="py-2 text-fg-muted">{{ param.description }}@if(param.deprecated) <span class="text-warning">Deprecated.</span>@endif</td>
+      </tr>
+      @endforeach
+    </tbody>
+  </table>
+  @endforeach
+
+  @if(op.body)
+  <h4 class="mt-6 text-sm font-semibold text-fg">Request body <span class="font-mono text-xs font-normal text-fg-soft">{{ op.body.mediaType }}</span>@if(op.body.ref) <a href="#{{ op.body.ref }}" class="font-mono text-xs font-normal text-link hover:underline">{{ op.body.schema }}</a>@endif@if(op.body.required)<span class="ml-1 text-xs font-normal text-danger">required</span>@endif</h4>
+  @if(op.body.description)<p class="mt-1 text-sm text-fg-muted">{{ op.body.description }}</p>@endif
+  <ApiSchema :rows="op.body.rows" caption="Request body fields" />
+  @endif
+
+  <h4 class="mt-6 text-sm font-semibold text-fg">Responses</h4>
+  <dl class="mt-2 space-y-4">
+    @foreach(op.responses as i => response)
+    <div data-stx-api-response="{{ response.status }}">
+      <dt class="flex items-center gap-2 text-sm"><span class="font-mono font-semibold {{ statusTone[i] }}">{{ response.status }}</span><span class="text-fg-muted">{{ response.description }}</span>@if(response.ref)<a href="#{{ response.ref }}" class="font-mono text-xs text-link hover:underline">{{ response.schema }}</a>@endif@if(response.mediaType)<span class="font-mono text-xs text-fg-soft">{{ response.mediaType }}</span>@endif</dt>
+      @if(response.rows.length)
+      <dd><ApiSchema :rows="response.rows" :caption="response.status + ' response fields'" /></dd>
+      @endif
+    </div>
+    @endforeach
+  </dl>
+
+  <h4 class="mt-6 text-sm font-semibold text-fg">Example request</h4>
+  <div class="mt-2">
+    <CodeGroup :syncKey="syncKey" label="Example request">
+      <CodeBlock language="bash" label="curl" :code="op.examples.curl" />
+      <CodeBlock language="javascript" label="JavaScript" :code="op.examples.javascript" />
+      <CodeBlock language="python" label="Python" :code="op.examples.python" />
+    </CodeGroup>
+  </div>
+</section>
+@endif

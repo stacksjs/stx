@@ -1,0 +1,96 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Maps API", "version": "1.2.0", "description": "Geocoding and API keys." },
+  "servers": [{ "url": "https://api.maps.test/v1" }],
+  "security": [{ "ApiKeyHeader": [] }],
+  "tags": [
+    { "name": "Geocoding", "description": "Turn addresses into places." },
+    { "name": "Keys", "description": "Manage API keys." }
+  ],
+  "paths": {
+    "/geocode": {
+      "get": {
+        "operationId": "geocode",
+        "tags": ["Geocoding"],
+        "summary": "Search for places",
+        "description": "Forward geocoding.",
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "description": "What to search for.", "schema": { "type": "string" }, "example": "Berlin" },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 } }
+        ],
+        "responses": {
+          "200": { "description": "The places found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PlaceList" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "description": "Rate limited.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/keys": {
+      "post": {
+        "operationId": "createKey",
+        "tags": ["Keys"],
+        "summary": "Create a key",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewKey" } } }
+        },
+        "responses": {
+          "201": { "description": "Created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Key" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/keys/{keyId}": {
+      "parameters": [{ "name": "keyId", "in": "path", "required": true, "schema": { "type": "string" }, "example": "key_123" }],
+      "delete": {
+        "operationId": "revokeKey",
+        "tags": ["Keys"],
+        "summary": "Revoke a key",
+        "deprecated": true,
+        "responses": { "204": { "description": "Revoked." }, "404": { "description": "No such key.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Health check",
+        "security": [],
+        "responses": { "200": { "description": "OK." } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyHeader": { "type": "apiKey", "in": "header", "name": "X-Api-Key", "description": "Your secret key." }
+    },
+    "responses": {
+      "Unauthorized": { "description": "Missing or invalid key.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Place": {
+        "type": "object",
+        "description": "A place on the map.",
+        "required": ["id", "name", "location"],
+        "properties": {
+          "id": { "type": "string", "example": "pl_1" },
+          "name": { "type": "string", "example": "Berlin" },
+          "location": { "type": "object", "required": ["lat", "lng"], "properties": { "lat": { "type": "number", "example": 52.52 }, "lng": { "type": "number", "example": 13.405 } } },
+          "kind": { "type": "string", "enum": ["city", "street", "poi"] },
+          "parent": { "$ref": "#/components/schemas/Place" }
+        }
+      },
+      "PlaceList": { "type": "object", "required": ["data"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Place" } } } },
+      "NewKey": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 64, "example": "Production" },
+          "restriction": { "oneOf": [{ "$ref": "#/components/schemas/HostRestriction" }, { "type": "object", "properties": { "ips": { "type": "array", "items": { "type": "string" } } } }] }
+        }
+      },
+      "HostRestriction": { "type": "object", "properties": { "hosts": { "type": "array", "items": { "type": "string" }, "example": ["maps.example.com"] } } },
+      "Key": { "allOf": [{ "$ref": "#/components/schemas/NewKey" }, { "type": "object", "required": ["id"], "properties": { "id": { "type": "string", "example": "key_123" }, "createdAt": { "type": "string", "format": "date-time" } } }] },
+      "Error": { "type": "object", "required": ["message"], "properties": { "message": { "type": "string", "example": "Invalid key" } } }
+    }
+  }
+}

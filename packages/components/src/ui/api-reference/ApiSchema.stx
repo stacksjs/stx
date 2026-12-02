@@ -1,0 +1,47 @@
+<script server cache>
+/*
+ * <ApiSchema> (stacksjs/stx#2324): a schema's fields as a table. Given a
+ * named `schema` from buildApiReference it is a section with its own anchor
+ * (`schema-<name>`); given only `rows` it is the table, as an operation's
+ * body and responses use it. A field whose type is a named schema links to
+ * that schema's section rather than expanding it again.
+ */
+const named = $props.schema && typeof $props.schema === 'object' ? $props.schema : null
+export const schema = named
+export const rows = named ? named.rows : (Array.isArray($props.rows) ? $props.rows : [])
+export const caption = $props.caption || (named ? `${named.name} fields` : 'Fields')
+export const className = $props.className || ''
+export const indent = rows.map(row => `padding-left: ${row.depth * 1.25}rem`)
+</script>
+
+@if(schema)
+<section id="{{ schema.anchor }}" class="scroll-mt-20 {{ className }}" data-stx-api-schema="{{ schema.name }}" aria-labelledby="{{ schema.anchor }}-title">
+  <h3 id="{{ schema.anchor }}-title" class="text-lg font-semibold text-fg"><a href="#{{ schema.anchor }}" class="hover:underline">{{ schema.name }}</a> <span class="ml-1 font-mono text-sm font-normal text-fg-soft">{{ schema.type }}</span></h3>
+  @if(schema.description)<p class="mt-1 text-sm text-fg-muted">{{ schema.description }}</p>@endif
+@endif
+@if(rows.length)
+  <div class="mt-3 overflow-x-auto">
+    <table class="w-full border-collapse text-left text-sm">
+      <caption class="sr-only">{{ caption }}</caption>
+      <thead>
+        <tr class="border-b border-line text-xs uppercase tracking-wide text-fg-soft">
+          <th scope="col" class="py-2 pr-4 font-medium">Field</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Type</th>
+          <th scope="col" class="py-2 font-medium">Description</th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach(rows as i => row)
+        <tr class="border-b border-line align-top">
+          <th scope="row" class="py-2 pr-4 font-mono text-[13px] font-normal text-fg" style="{{ indent[i] }}">{{ row.name }}@if(row.required)<span class="ml-1 text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>@endif</th>
+          <td class="py-2 pr-4 font-mono text-[13px] text-fg-muted">@if(row.ref)<a href="#{{ row.ref }}" class="text-link hover:underline">{{ row.type }}</a>@else{{ row.type }}@endif</td>
+          <td class="py-2 text-fg-muted">{{ row.description }}@foreach(row.notes as note)<span class="ml-1 inline-block rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-fg-soft">{{ note }}</span>@endforeach</td>
+        </tr>
+        @endforeach
+      </tbody>
+    </table>
+  </div>
+@endif
+@if(schema)
+</section>
+@endif

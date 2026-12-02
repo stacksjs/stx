@@ -1,0 +1,100 @@
+<script server>
+import { buildApiReference, loadOpenApi } from './openapi'
+
+/*
+ * <ApiReference> (stacksjs/stx#2324): a whole API reference from an OpenAPI
+ * 3.0 or 3.1 document, read at build time.
+ *
+ *   <ApiReference spec="./openapi.json" />
+ *
+ * `spec` is a path (JSON or YAML), a URL, or the parsed document. Everything
+ * is rendered on the server: a table of contents, the authentication
+ * schemes, each tag's operations (<ApiOperation>) and every named schema
+ * (<ApiSchema>), each with a stable anchor. No script is needed to read it;
+ * the examples' language tabs are a CodeGroup.
+ *
+ * A document that does not validate renders the error, naming the offending
+ * path, in place of the reference, and logs it. A build that must fail on it
+ * calls `loadOpenApi` itself, which throws the same error.
+ */
+let model = null
+let failure = ''
+try {
+  model = buildApiReference(await loadOpenApi($props.spec), { baseUrl: $props.baseUrl || '' })
+}
+catch (error) {
+  failure = error && error.message ? error.message : String(error)
+  console.error(`[stx] <ApiReference>: ${failure}`)
+}
+export const reference = model
+export const error = failure
+export const syncKey = $props.syncKey || 'code-language'
+export const showToc = $bool($props.toc, true)
+export const className = $props.className || ''
+/* The search index entries, for a docs site's search to read off the page (escaped as an attribute). */
+export const searchJson = model ? JSON.stringify(model.search) : '[]'
+</script>
+
+@if(error)
+<div role="alert" class="rounded-panel border border-danger-line bg-danger-soft p-4 text-sm text-danger-soft-ink {{ className }}" data-stx-api-reference-error>{{ error }}</div>
+@elseif(reference)
+<div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-10 {{ className }}" data-stx-api-reference data-search-index="{{ searchJson }}">
+  @if(showToc)
+  <nav class="mb-8 text-sm lg:sticky lg:top-6 lg:mb-0 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto" aria-label="API reference">
+    <ul class="space-y-4" role="list">
+      @foreach(reference.toc as section)
+      <li>
+        <a href="#{{ section.anchor }}" class="font-semibold text-fg hover:underline">{{ section.text }}</a>
+        <ul class="mt-2 space-y-1 border-l border-line pl-3" role="list">
+          @foreach(section.children as item)
+          <li><a href="#{{ item.anchor }}" class="flex items-baseline gap-2 text-fg-muted hover:text-fg">@if(item.method)<span class="w-12 shrink-0 font-mono text-[10px] font-semibold text-fg-soft">{{ item.method }}</span>@endif<span>{{ item.text }}</span></a></li>
+          @endforeach
+        </ul>
+      </li>
+      @endforeach
+    </ul>
+  </nav>
+  @endif
+
+  <div class="min-w-0">
+    <header>
+      <h1 class="text-3xl font-semibold tracking-tight text-fg">{{ reference.title }}@if(reference.version) <span class="align-middle text-sm font-normal text-fg-soft">v{{ reference.version }}</span>@endif</h1>
+      @if(reference.description)<p class="mt-2 text-fg-muted">{{ reference.description }}</p>@endif
+      <p class="mt-2 text-sm text-fg-soft">Base URL <code class="font-mono text-fg">{{ reference.baseUrl }}</code></p>
+    </header>
+
+    @if(reference.securitySchemes.length)
+    <section id="authentication" class="scroll-mt-20 mt-10" aria-labelledby="authentication-title">
+      <h2 id="authentication-title" class="text-2xl font-semibold text-fg"><a href="#authentication" class="hover:underline">Authentication</a></h2>
+      <dl class="mt-4 space-y-3">
+        @foreach(reference.securitySchemes as scheme)
+        <div id="{{ scheme.anchor }}" class="scroll-mt-20" data-stx-api-security-scheme="{{ scheme.name }}">
+          <dt class="font-mono text-sm font-semibold text-fg">{{ scheme.name }}</dt>
+          <dd class="text-sm text-fg-muted">{{ scheme.summary }}@if(scheme.description). {{ scheme.description }}@endif</dd>
+        </div>
+        @endforeach
+      </dl>
+    </section>
+    @endif
+
+    @foreach(reference.tags as tag)
+    <section id="{{ tag.anchor }}" class="scroll-mt-20 mt-12" aria-labelledby="{{ tag.anchor }}-title" data-stx-api-tag="{{ tag.name }}">
+      <h2 id="{{ tag.anchor }}-title" class="text-2xl font-semibold text-fg"><a href="#{{ tag.anchor }}" class="hover:underline">{{ tag.name }}</a></h2>
+      @if(tag.description)<p class="mt-2 text-fg-muted">{{ tag.description }}</p>@endif
+      @foreach(tag.operations as operation)
+      <ApiOperation :operation="operation" :syncKey="syncKey" />
+      @endforeach
+    </section>
+    @endforeach
+
+    @if(reference.schemas.length)
+    <section id="schemas" class="scroll-mt-20 mt-12 space-y-10" aria-labelledby="schemas-title">
+      <h2 id="schemas-title" class="text-2xl font-semibold text-fg"><a href="#schemas" class="hover:underline">Schemas</a></h2>
+      @foreach(reference.schemas as schema)
+      <ApiSchema :schema="schema" />
+      @endforeach
+    </section>
+    @endif
+  </div>
+</div>
+@endif

@@ -423,6 +423,9 @@ Use `pressToToggle` for a dedicated help button. Each activation opens or closes
 | `<Footer>` | `author` (`'@chrisbbreuer'`), `authorUrl` (`'https://github.com/chrisbbreuer'`), `project` (`'@stacksjs'`), `projectUrl` (`'https://github.com/stacksjs/stacks'`), `twitterUrl` (`'https://twitter.com/chrisbbreuer'`), `sponsorUrl` (`'https://github.com/sponsors/chrisbbreuer'`), `coffeeUrl` (`'https://www.buymeacoffee.com/xlbd'`) | — | — |
 | `<Hero>` | `title` (`'Component'`), `description` (`'A modern component built with STX'`), `githubUrl` (`'#'`) | — | `demo` |
 | `<Installation>` | `packageName` (`'@stacksjs/component'`) | — | — |
+| `<ApiReference>` | `spec`, `baseUrl`, `syncKey` (`'code-language'`), `toc` (`true`), `className` (`''`) | — | — |
+| `<ApiOperation>` | `operation`, `syncKey` (`'code-language'`), `className` (`''`) | — | — |
+| `<ApiSchema>` | `schema`, `rows`, `caption`, `className` (`''`) | — | — |
 
 ### Utility
 

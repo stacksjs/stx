@@ -338,6 +338,8 @@ Each component has its own README with prop docs and examples in `packages/compo
 
 **Charts:** LineChart, AreaChart, BarChart, Sparkline
 
+**Docs:** ApiReference, ApiOperation, ApiSchema (from an OpenAPI 3.x document), CodeGroup
+
 **Navigation:** Breadcrumb, Navigator, Sidebar (`Sidebar`, `SidebarHeader`, `SidebarItem`, `SidebarSection`, `SidebarFooter`)
 
 **Media:** Audio, Video, Image
