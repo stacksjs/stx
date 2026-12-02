@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.996...v0.2.997)
+
+## ✅ Tests
+
+- **components**: pin pricing and API reference structure, not their classes ([a170861](https://github.com/stacksjs/stx/commit/a170861)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.997 ([5ac2915](https://github.com/stacksjs/stx/commit/5ac2915)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.995...v0.2.996)
 
 ## 🐛 Bug Fixes
