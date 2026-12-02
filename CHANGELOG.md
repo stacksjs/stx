@@ -1,5 +1,28 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.991...v0.2.992)
+
+## ✨ Features
+
+- **components**: PricingTable and PricingPlan from plan data ([ec78b72](https://github.com/stacksjs/stx/commit/ec78b72)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2322](https://github.com/stacksjs/stx/issues/2322))
+- **components**: CodeGroup language tabs with a remembered choice ([9a363d2](https://github.com/stacksjs/stx/commit/9a363d2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2321](https://github.com/stacksjs/stx/issues/2321))
+- **components**: LineChart, AreaChart, BarChart and Sparkline ([5fc339d](https://github.com/stacksjs/stx/commit/5fc339d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2318](https://github.com/stacksjs/stx/issues/2318))
+- **components**: StatCard and StatGroup for dashboard numbers ([bd411cb](https://github.com/stacksjs/stx/commit/bd411cb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2323](https://github.com/stacksjs/stx/issues/2323), [#2318](https://github.com/stacksjs/stx/issues/2318))
+- **components**: SecretField for API keys, and serverOnlyProps ([fed254a](https://github.com/stacksjs/stx/commit/fed254a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2320](https://github.com/stacksjs/stx/issues/2320))
+- **components**: async suggestion source for Combobox ([e07df51](https://github.com/stacksjs/stx/commit/e07df51)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2319](https://github.com/stacksjs/stx/issues/2319))
+
+## 🐛 Bug Fixes
+
+- harden native host cloning/insert, reactive Select/Combobox/Popover, and watchEffect cleanup ([4386882](https://github.com/stacksjs/stx/commit/4386882)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.992 ([c307dc1](https://github.com/stacksjs/stx/commit/c307dc1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.990...v0.2.991)
 
 ## 🐛 Bug Fixes
