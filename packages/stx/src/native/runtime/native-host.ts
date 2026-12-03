@@ -870,7 +870,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       }
       record.classMemo = memo
     }
-    if (forStyle)
+    if (forStyle || memo.style)
       return memo.style ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: record.type === 'TextInput', focusWithin: true, rules: options.stylesheetRules, appearance: colorScheme, pointer: options.pointer === true }))
     return memo.props ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: record.type === 'TextInput', focusWithin: true, rules: options.stylesheetRules }))
   }
@@ -1101,8 +1101,24 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     if (record.materialized) {
       // Keys the style no longer has are cleared on the native view.
       const patch: Record<string, null> = {}
-      for (const key in record.style) if (!(key in style)) patch[key] = null
-      const changed = !onlyIfChanged || JSON.stringify(record.style) !== JSON.stringify(style)
+      let changed = !onlyIfChanged
+      const prev = record.style
+      for (const key in prev) {
+        if (!(key in style)) {
+          patch[key] = null
+          changed = true
+        }
+      }
+      if (!changed) {
+        for (const key in style) {
+          const nextVal = style[key]
+          const prevVal = prev[key]
+          if (nextVal !== prevVal && (typeof nextVal !== 'object' || nextVal === null || typeof prevVal !== 'object' || prevVal === null || JSON.stringify(prevVal) !== JSON.stringify(nextVal))) {
+            changed = true
+            break
+          }
+        }
+      }
       if (changed) emit({ op: 'updateNode', id, patch: { style: { ...patch, ...style } } })
     }
     record.style = style
@@ -1148,7 +1164,8 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     let derived: Record<string, unknown> | undefined
     if (record.type === 'Icon' && classes.icon && !record.explicitSymbol) {
       const icon = resolveNodeIcon(id, record, classes.icon)
-      derived = { symbol: icon.symbol, iconify: icon.iconify }
+      if (record.props.symbol !== icon.symbol || record.props.iconify !== icon.iconify)
+        derived = { symbol: icon.symbol, iconify: icon.iconify }
     }
     if (classes.numberOfLines !== undefined) {
       record.classNumberOfLines = true
@@ -1303,8 +1320,21 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     const owner = node.__stxOwner
     if (!owner || !isBindingNode(owner))
       return
-    owner.childNodes = owner.childNodes.filter(child => child.__stxId !== node.__stxId)
-    owner.children = owner.children.filter(child => child.__stxId !== node.__stxId)
+    const id = node.__stxId
+    const cn = owner.childNodes
+    for (let i = cn.length - 1; i >= 0; i--) {
+      if (cn[i]!.__stxId === id) {
+        cn.splice(i, 1)
+        break
+      }
+    }
+    const ch = owner.children
+    for (let i = ch.length - 1; i >= 0; i--) {
+      if (ch[i]!.__stxId === id) {
+        ch.splice(i, 1)
+        break
+      }
+    }
   }
 
   function insertIntoBindingParent(parent: NativeNode, node: NativeNode, index: number): void {

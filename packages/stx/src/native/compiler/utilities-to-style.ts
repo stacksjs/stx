@@ -773,6 +773,42 @@ function parseWidth(className: string, style: STXStyle): boolean {
   return false
 }
 
+function parseFlexBasis(className: string, style: STXStyle): boolean {
+  if (!className.startsWith('basis-')) return false
+  const value = className.slice(6)
+
+  if (value === 'full') {
+    style.flexBasis = '100%'
+    return true
+  }
+  if (value === 'auto') {
+    style.flexBasis = 'auto'
+    return true
+  }
+
+  const fraction = /^(\d+)\/(\d+)$/.exec(value)
+  if (fraction) {
+    const num = Number(fraction[1])
+    const denom = Number(fraction[2])
+    if (denom > 0) {
+      const percent = (num / denom) * 100
+      if (Number.isFinite(percent)) {
+        style.flexBasis = `${percent}%`
+        return true
+      }
+    }
+    return false
+  }
+
+  const size = resolveSize(value)
+  if (size !== undefined) {
+    style.flexBasis = size
+    return true
+  }
+
+  return false
+}
+
 function parseHeight(className: string, style: STXStyle): boolean {
   if (!className.startsWith('h-')) return false
   const value = className.slice(2)
@@ -1772,6 +1808,7 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
       if (parseMargin(className, style)) return
       if (parseWidth(className, style)) return
       if (parseHeight(className, style)) return
+      if (parseFlexBasis(className, style)) return
       if (parseBorderRadius(className, style)) return
       if (parseBorderWidth(className, style)) return
       if (parseBorderColor(className, style)) return

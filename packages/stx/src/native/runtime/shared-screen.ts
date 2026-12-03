@@ -1,7 +1,21 @@
 import type { BindingManifest } from '../../binding-manifest'
 import type { NativeBridgeInterface } from '../bridge/protocol'
-import type { STXDocument } from '../compiler/ir'
+import type { STXDocument, STXNode } from '../compiler/ir'
 import { createNode } from '../compiler/ir'
+
+/** Strip compiler-only tables and per-node source metadata before sending RENDER over the native bridge. */
+function stripCompilerMetadata(node: STXNode): STXNode {
+  const out: STXNode = {
+    id: node.id,
+    type: node.type,
+    ...(node.key === undefined ? {} : { key: node.key }),
+    props: node.props,
+    style: node.style,
+    events: node.events,
+    children: node.children.map(child => typeof child === 'string' ? child : stripCompilerMetadata(child)),
+  }
+  return out
+}
 import { STXBridge } from '../bridge/protocol'
 import { materializeNativeBindingTree } from './binding-tree'
 import { createBindingDiagnostics } from './binding-diagnostics'
@@ -155,7 +169,7 @@ export function prepareSharedNativeScreen(
       // example `modalRequested()`) instead of the handler id registered by
       // the shared runtime. Keep the initial render as the first bridge
       // message, then flush the hydrated values and handler ids immediately.
-      protocol.render(toHost(document.root))
+      protocol.render(toHost(stripCompilerMetadata(document.root)))
       rendered = true
       host.flush()
     },
