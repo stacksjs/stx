@@ -241,8 +241,9 @@ describe('what route files of one build share', () => {
       const actual = renderedDocument(readFileSync(routed.routes![name]!, 'utf8'), name, routed.runtime)
       expect(actual).toEqual(expected)
     }
-    // The stylesheets are there at all, or the comparison proves nothing.
-    expect(JSON.stringify(renderedDocument(single.code, 'Alpha'))).toContain('alpha-only')
+    // The stylesheets applied to the rendered document, or the comparison proves nothing.
+    expect(renderedDocument(single.code, 'Alpha').style).toEqual({ padding: 8, margin: 4 })
+    expect(renderedDocument(single.code, 'Beta').style).toEqual({ padding: 8, margin: 6 })
   })
 
   it('holds the style vocabulary, the route names and the stylesheets in the runtime, not in each route', async () => {
