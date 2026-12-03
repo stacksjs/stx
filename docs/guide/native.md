@@ -353,6 +353,26 @@ On Craft's AppKit host (`craft.platform === 'macos'`) the shared `Button` is the
 
 `Select` feeds the picker its choices as `options` as well as `items`, which is the name the AppKit host's NSPopUpButton reads. With `variant="mac"` a `Select` is as wide as its longest choice, a `TextInput` and a `PasswordInput` are AppKit's fields at 22pt and 13pt (170pt wide unless `className` says otherwise, the secure one without a reveal button), a `Checkbox` and a `Switch` set their labels at 13pt, and a `SegmentedControl` draws 24pt segments. The shared `SegmentedControl` is drawn from views on every host. `NativeSegmentedControl`, `Slider` and `DatePicker` are the AppKit host's own NSSegmentedControl, NSSlider and NSDatePicker.
 
+#### Moving a map's camera
+
+A `<Map>` ref moves the native map, as a web map's does, when the host advertises `mapCamera` (`craft.capabilities.mapCamera`): Craft's iOS and Android hosts, and its macOS host when built with `maps: true`. Each call resolves `true` once the host has started the move.
+
+```html
+<script client>
+const map = useRef('map')
+function show(place) {
+  map().flyTo({ center: [place.lng, place.lat], zoom: 14, duration: 800 })
+}
+</script>
+<Map x-ref="map" fitToBounds @region-change-complete="moved($event)"> … </Map>
+```
+
+- `flyTo({ center, zoom | span, pitch, heading, duration })`: `center` is `{ latitude, longitude }` or `[longitude, latitude]`, `zoom` the web map zoom level, `duration` milliseconds (0 jumps).
+- `fitBounds(bounds, { padding, duration })`: `{ north, south, east, west }` or `[[west, south], [east, north]]`.
+- `animateCamera({ center, distance, pitch, heading }, { duration })`: `distance` in metres.
+
+A new move replaces the one under way, a person's gesture stops it, and the map reports `onRegionChangeComplete` once, at its end, with `source: 'api'` (a person's own moves say `source: 'user'`). With the system's reduce-motion setting on, moves jump. Setting `animated` on the map animates a `region` change or the fit; without it a `region` change jumps, as before. Arguments outside the world, a negative duration or half a bounding box are refused with `INVALID_ARGUMENT` before anything reaches the host; a host without `mapCamera` refuses with `UNSUPPORTED`.
+
 #### TextInput resolution and event compatibility
 
 Native `TextInput` uses the installed shared implementation for

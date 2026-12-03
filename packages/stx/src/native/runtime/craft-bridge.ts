@@ -108,6 +108,7 @@ function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
     viewFocus: capabilities.has('viewFocus'),
     viewMeasure: capabilities.has('viewMeasure'),
     viewNonModalPresentation: capabilities.has('viewNonModalPresentation'),
+    mapCamera: capabilities.has('mapCamera'),
     nativePlatformControls: capabilities.has('nativePlatformControls'),
   }
 }

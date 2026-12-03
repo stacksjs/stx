@@ -110,3 +110,62 @@ it('rejects malformed host results rather than inventing geometry or successful 
     await expect(operations.measure('field')).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
   }
 })
+
+describe('native map camera (craft#622)', () => {
+  const mapSource = `<script client>
+const map = useRef('map')
+window.probe = { map }
+</script><div><Map testID="map" x-ref="map" fitToBounds><MapMarker id="a" :coordinate="{ latitude: 52.52, longitude: 13.405 }" /></Map></div>`
+
+  it('sends flyTo, fitBounds and animateCamera to the mounted map by node id', async () => {
+    const { code } = await compileNativeScreen(mapSource)
+    const calls: unknown[][] = []
+    const phone = mountNativeScreen(code, 'Screen', { platform: 'ios', capabilities: ['mapCamera'], native(module, method, args) { calls.push([module, method, args]); return true } })
+    try {
+      await phone.settle()
+      expect(phone.context.craft.capabilities.mapCamera).toBe(true)
+      const id = phone.byTestID('map')!.id
+      const map = phone.context.probe.map()
+      expect(await map.flyTo({ center: [2.35, 48.85], zoom: 11, duration: 600 })).toBe(true)
+      expect(calls.at(-1)).toEqual(['Map', 'flyTo', [{ center: [2.35, 48.85], zoom: 11, duration: 600, nodeId: id }]])
+      expect(await map.fitBounds([[11.5, 48.1], [13.5, 52.6]], { padding: 24 })).toBe(true)
+      expect(calls.at(-1)).toEqual(['Map', 'fitBounds', [{ padding: 24, bounds: [[11.5, 48.1], [13.5, 52.6]], nodeId: id }]])
+      expect(await map.animateCamera({ heading: 90, pitch: 30, distance: 2000 }, { duration: 0 })).toBe(true)
+      expect(calls.at(-1)).toEqual(['Map', 'animateCamera', [{ duration: 0, camera: { heading: 90, pitch: 30, distance: 2000 }, nodeId: id }]])
+    }
+    finally { phone.unmount() }
+  }, 30_000)
+
+  it('refuses bad moves before the bridge and a host without mapCamera', async () => {
+    const { code } = await compileNativeScreen(mapSource)
+    const calls: unknown[][] = []
+    const phone = mountNativeScreen(code, 'Screen', { capabilities: ['mapCamera'], native(module, method, args) { calls.push([module, method, args]); return true } })
+    try {
+      await phone.settle()
+      const map = phone.context.probe.map()
+      await expect(map.flyTo({ center: { latitude: 123, longitude: 0 } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+      await expect(map.flyTo({ duration: -1 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+      await expect(map.fitBounds({ north: 1, south: 2, east: 0, west: 0 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+      await expect(map.animateCamera({ heading: 'east' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+      expect(calls).toHaveLength(0)
+    }
+    finally { phone.unmount() }
+    const older = mountNativeScreen(code, 'Screen', { capabilities: [], native() { return true } })
+    try {
+      await older.settle()
+      expect(older.context.craft.capabilities.mapCamera).toBe(false)
+      await expect(older.context.probe.map().flyTo({ center: [0, 0] })).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    }
+    finally { older.unmount() }
+  }, 30_000)
+
+  it('passes a host refusal through', async () => {
+    const { code } = await compileNativeScreen(mapSource)
+    const phone = mountNativeScreen(code, 'Screen', { capabilities: ['mapCamera'], native() { throw { code: 'VIEW_NOT_FOUND', message: 'No map' } } })
+    try {
+      await phone.settle()
+      await expect(phone.context.probe.map().flyTo({ center: [0, 0] })).rejects.toMatchObject({ code: 'VIEW_NOT_FOUND' })
+    }
+    finally { phone.unmount() }
+  }, 30_000)
+})

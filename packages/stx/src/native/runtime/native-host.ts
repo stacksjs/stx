@@ -49,7 +49,7 @@ import { BindingElement, cloneNativeBindingNode, cloneNativeBindingNodeWith, typ
 import { NATIVE_FORM_ENTRIES } from './jsc-globals'
 import { createNativeOverlayPresenter, type NativeOverlayEntry } from './overlay-presenter'
 import { prepareInitialMedia } from './initial-media-mutations'
-import { nativeViewError, type NativeFocusOptions, type NativeViewBounds, type NativeViewOperations } from './view-operations'
+import { nativeViewError, type NativeFocusOptions, type NativeMapBounds, type NativeMapCamera, type NativeMapCameraMethod, type NativeMapFlyToOptions, type NativeViewBounds, type NativeViewOperations } from './view-operations'
 
 /** Controls that draw one line centred in their own height: a text size's implied line box is not theirs. */
 const SINGLE_LINE_CONTROLS = new Set(['TextInput', 'Button', 'Pressable'])
@@ -214,6 +214,8 @@ export interface NativeHost {
   readonly bindingElement?: BindingElementClass
   focus: (node: NativeNode, options?: NativeFocusOptions) => Promise<true>
   measure: (node: NativeNode) => Promise<NativeViewBounds>
+  /** A mounted `<Map>`'s camera move (`flyTo`, `fitBounds`, `animateCamera`). */
+  mapCamera: (node: NativeNode, method: NativeMapCameraMethod, options: Record<string, unknown>) => Promise<true>
   syncOverlays: (entries: NativeOverlayEntry[]) => void
   parent: (node: NativeNode) => NativeNode | null
   getAttribute: (node: NativeNode, name: string) => string | null
@@ -618,6 +620,15 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
   }
 
   function decorateControl(node: NativeNode, type: string): void {
+    if (type === 'Map') {
+      // A map ref moves its camera, as a web map's does: `map().flyTo({ center, zoom })`.
+      Object.defineProperties(node, {
+        flyTo: { configurable: true, writable: true, value: (options: NativeMapFlyToOptions = {}) => host.mapCamera(node, 'flyTo', { ...options }) },
+        fitBounds: { configurable: true, writable: true, value: (bounds: NativeMapBounds, options: { padding?: number, duration?: number } = {}) => host.mapCamera(node, 'fitBounds', { ...options, bounds }) },
+        animateCamera: { configurable: true, writable: true, value: (camera: NativeMapCamera, options: { duration?: number } = {}) => host.mapCamera(node, 'animateCamera', { ...options, camera }) },
+      })
+      return
+    }
     const own = descriptorOf(node)
     // Nearly every node is neither a control nor a form: nothing to decorate.
     if (type !== 'TextInput' && type !== 'Picker' && type !== 'Checkbox' && own?.props.type !== 'hidden' && !own?.props['data-stx-form'])
@@ -1565,6 +1576,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     bindingElement: HostElement,
     focus: (node, focusOptions) => withMountedView(node, views => views.focus(node.__stxId, focusOptions)),
     measure: node => withMountedView(node, views => views.measure(node.__stxId)),
+    mapCamera: (node, method, options) => withMountedView(node, views => views.mapCamera(node.__stxId, method, options)),
     syncOverlays: entries => overlayPresenter.sync(entries),
     parent(node) { return node?.__stxOwner ?? null },
     getAttribute(node, name) {
