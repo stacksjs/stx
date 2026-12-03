@@ -21,6 +21,10 @@ const NATIVE_PROP_NAMES = [
   'underlayColor', 'windowSize',
   'initialRegion', 'tileOverlay', 'edgePadding', 'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'mapType', 'fillColor', 'strokeColor', 'pinColor',
   'showsCompass', 'showsScale', 'cameraPitch', 'cameraHeading',
+  // A Map's vector basemap and the headers its tile requests carry (craft-native/craft#621).
+  'styleUrl', 'vectorTiles', 'requestHeaders',
+  // A one-line TextInput's anchored suggestions list (craft-native/craft#623).
+  'suggestionsLoading', 'suggestionsEmptyText', 'suggestionsMaxHeight',
   'autoScrollBottom', 'scrollKey',
   // An inline completion drawn after the caret of a multi-line TextInput.
   'ghostText',
@@ -53,7 +57,7 @@ export const NATIVE_BOOLEAN_PROPS = new Set([
   'refreshing', 'scrollEnabled', 'secureTextEntry', 'selectable', 'selectTextOnFocus', 'showsHorizontalScrollIndicator',
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
-  'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse',
+  'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse', 'suggestionsLoading',
 ])
 
 const nativePropNames = new Map(

@@ -373,6 +373,30 @@ function show(place) {
 
 A new move replaces the one under way, a person's gesture stops it, and the map reports `onRegionChangeComplete` once, at its end, with `source: 'api'` (a person's own moves say `source: 'user'`). With the system's reduce-motion setting on, moves jump. Setting `animated` on the map animates a `region` change or the fit; without it a `region` change jumps, as before. Arguments outside the world, a negative duration or half a bounding box are refused with `INVALID_ARGUMENT` before anything reaches the host; a host without `mapCamera` refuses with `UNSUPPORTED`.
 
+A `<Map>` also takes `styleUrl`, `vectorTiles` and `requestHeaders` for a vector basemap and authenticated tiles, and reports source problems through `@error`; see Craft's native guide for which hosts draw vector tiles.
+
+#### Suggestions under a text field
+
+A one-line `TextInput` with `:suggestions` shows them in a native list anchored under the field on Craft's macOS, iOS and Android hosts. The screen supplies the rows; the host shows them, moves the highlight with the arrow keys, picks with Return or a tap, and closes with Escape, while the field keeps focus.
+
+```html
+<script client>
+const query = state('')
+const results = state([])
+const searching = state(false)
+async function search(event) {
+  searching.set(true)
+  results.set(await geocoder.suggest(event.text)) // [{ id, title, subtitle?, icon? }]
+  searching.set(false)
+}
+function pick(event) { query.set(results().find(row => String(row.id) === event.id)?.title ?? query()) }
+</script>
+<TextInput x-model="query" @input="search($event)" :suggestions="results()" :suggestionsLoading="searching()"
+  suggestionsEmptyText="No matches" @suggestion-select="pick($event)" @suggestions-dismiss="results.set([])" />
+```
+
+`@suggestion-highlight` receives `{ id, index }`, `@suggestion-select` `{ id, index, title }` (a number id arrives as its text) and `@suggestions-dismiss` nothing. `suggestionsMaxHeight` caps the list's height (320 by default). A picked or dismissed list stays closed until the next edit, so writing the picked title back into the field does not reopen it. A field without `suggestions` is unchanged.
+
 #### TextInput resolution and event compatibility
 
 Native `TextInput` uses the installed shared implementation for
