@@ -1,6 +1,6 @@
 {
   "name": "create-stx",
-  "version": "0.2.1001",
+  "version": "0.2.1002",
   "description": "Create a new STX application",
   "type": "module",
   "bin": {

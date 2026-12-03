@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1001...v0.2.1002)
+
+## ✅ Tests
+
+- **native**: assert applied stylesheet styles on rendered document ([ee8773b](https://github.com/stacksjs/stx/commit/ee8773b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1002 ([00ecc13](https://github.com/stacksjs/stx/commit/00ecc13)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1000...v0.2.1001)
 
 ## ⚡ Performance Improvements
