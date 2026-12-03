@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1000...v0.2.1001)
+
+## ⚡ Performance Improvements
+
+- **native**: strip compiler tables from RENDER, add basis-* support, avoid duplicate class compilation and O(N^2) removals ([3987158](https://github.com/stacksjs/stx/commit/3987158)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1001 ([dcb86ab](https://github.com/stacksjs/stx/commit/dcb86ab)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.999...v0.2.1000)
 
 ## 🐛 Bug Fixes
