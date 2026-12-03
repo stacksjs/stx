@@ -333,6 +333,46 @@ interface MenubarOptions {
 }
 ```
 
+### Menu-bar apps on native screens
+
+A native-screen app on Craft's AppKit host has its own menu-bar API on
+`craft.desktop`. It is present when the host advertises the `statusItem` and
+`globalShortcuts` capabilities. A status item's popover shows a native screen by
+route, not an HTML page:
+
+```typescript
+const items = craft.desktop.statusItem
+await items?.create({
+  id: 'geocode',
+  icon: 'mappin.and.ellipse', // an SF Symbol, drawn as a template image
+  tooltip: 'Quick geocode',
+  popover: { route: 'QuickGeocode', width: 320, height: 420 },
+  menu: [{ id: 'open-studio', label: 'Open Studio' }, { separator: true }, { id: 'quit', label: 'Quit' }],
+})
+items?.onPopoverShow(({ id }) => focusSearch(id))
+
+try {
+  await craft.desktop.shortcuts?.register('summon', 'cmd+shift+space')
+}
+catch (error) {
+  // error.code is SHORTCUT_TAKEN or INVALID_ACCELERATOR; error.message says why.
+}
+craft.desktop.onGlobalShortcut?.(({ id }) => {
+  if (id === 'summon')
+    items?.show('geocode')
+})
+```
+
+- With both a menu and a popover, a left click opens the popover and a right
+  click opens the menu. Menu choices arrive through `craft.desktop.onCommand`.
+- The popover closes on Escape and on a click outside it, unless
+  `setPinned(id, true)` pins it.
+- Shortcuts use the menu `shortcut` syntax or the web-view runtime's
+  (`CommandOrControl+Shift+K`). A press arrives whichever app is frontmost.
+- The desktop config can declare status items, global shortcuts and a
+  menu-bar-only mode (no Dock icon, no window at launch). The Craft macOS README
+  ("Menu-bar apps") lists every option.
+
 ---
 
 ## Modals & Dialogs

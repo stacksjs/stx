@@ -124,6 +124,77 @@ describe('links from other apps', () => {
   })
 })
 
+describe('menu-bar items and global shortcuts', () => {
+  it('exposes each only when the host advertises it', async () => {
+    const plain = await runtime(['desktop'])
+    expect(plain.scope.craft.desktop.statusItem).toBeUndefined()
+    expect(plain.scope.craft.desktop.shortcuts).toBeUndefined()
+    expect(plain.scope.craft.desktop.onGlobalShortcut).toBeUndefined()
+    expect(plain.scope.craft.capabilities).toMatchObject({ statusItem: false, globalShortcuts: false })
+    const host = await runtime(['desktop', 'statusItem', 'globalShortcuts'])
+    expect(host.scope.craft.capabilities).toMatchObject({ statusItem: true, globalShortcuts: true })
+  })
+
+  it('creates, changes and removes status items and hears their clicks and popovers', async () => {
+    const host = await runtime(['desktop', 'statusItem'])
+    const items = host.scope.craft.desktop.statusItem
+    const created = items.create({ id: 'geocode', icon: 'mappin', popover: { route: 'QuickGeocode', width: 320 } })
+    expect(host.requests().at(-1)!.payload).toMatchObject({ module: 'StatusItem', method: 'create', args: [{ id: 'geocode', icon: 'mappin', popover: { route: 'QuickGeocode', width: 320 } }] })
+    host.answer(host.requests().at(-1)!, { id: 'geocode', shown: false })
+    expect(await created).toEqual({ id: 'geocode', shown: false })
+    for (const [call, method, args] of [
+      [() => items.update({ id: 'geocode', title: 'Geo' }), 'update', [{ id: 'geocode', title: 'Geo' }]],
+      [() => items.show('geocode'), 'show', ['geocode']],
+      [() => items.hide('geocode'), 'hide', ['geocode']],
+      [() => items.setPinned('geocode', true), 'setPinned', ['geocode', true]],
+      [() => items.list(), 'list', []],
+      [() => items.remove('geocode'), 'remove', ['geocode']],
+    ] as Array<[() => Promise<unknown>, string, unknown[]]>) {
+      call().catch(() => {}) // left unanswered on purpose
+      expect(host.requests().at(-1)!.payload).toMatchObject({ module: 'StatusItem', method, args })
+    }
+    const seen: string[] = []
+    const stop = items.onClick(({ id }: { id: string }) => seen.push(`click:${id}`))
+    items.onRightClick(({ id }: { id: string }) => seen.push(`right:${id}`))
+    items.onPopoverShow(({ id }: { id: string }) => seen.push(`show:${id}`))
+    items.onPopoverHide(({ id }: { id: string }) => seen.push(`hide:${id}`))
+    for (const type of ['click', 'rightClick', 'popoverShow', 'popoverHide', 'other'])
+      host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftStatusItem', detail: { id: 'geocode', type } } })
+    stop()
+    host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftStatusItem', detail: { id: 'geocode', type: 'click' } } })
+    expect(seen).toEqual(['click:geocode', 'right:geocode', 'show:geocode', 'hide:geocode'])
+  })
+
+  it('registers shortcuts in either form, passes on the host\'s refusal, and hears presses', async () => {
+    const host = await runtime(['desktop', 'globalShortcuts'])
+    const shortcuts = host.scope.craft.desktop.shortcuts
+    const positional = shortcuts.register('summon', 'CommandOrControl+Shift+Space')
+    expect(host.requests().at(-1)!.payload).toMatchObject({ module: 'Shortcuts', method: 'register', args: [{ id: 'summon', accelerator: 'CommandOrControl+Shift+Space' }] })
+    host.answer(host.requests().at(-1)!, { id: 'summon', accelerator: 'CommandOrControl+Shift+Space' })
+    expect(await positional).toEqual({ id: 'summon', accelerator: 'CommandOrControl+Shift+Space' })
+    const taken = shortcuts.register({ id: 'dup', accelerator: 'cmd+space' })
+    const request = host.requests().at(-1)!
+    expect(request.payload).toMatchObject({ module: 'Shortcuts', method: 'register', args: [{ id: 'dup', accelerator: 'cmd+space' }] })
+    host.receive({ type: 'API_ERROR', correlationId: request.id, payload: { version: 1, requestId: request.id, code: 'SHORTCUT_TAKEN', message: 'cmd+space is used by macOS.' } })
+    await expect(taken).rejects.toMatchObject({ code: 'SHORTCUT_TAKEN', message: 'cmd+space is used by macOS.' })
+    for (const [call, method, args] of [
+      [() => shortcuts.unregister('summon'), 'unregister', ['summon']],
+      [() => shortcuts.unregisterAll(), 'unregisterAll', []],
+      [() => shortcuts.isRegistered('summon'), 'isRegistered', ['summon']],
+      [() => shortcuts.list(), 'list', []],
+    ] as Array<[() => Promise<unknown>, string, unknown[]]>) {
+      call().catch(() => {}) // left unanswered on purpose
+      expect(host.requests().at(-1)!.payload).toMatchObject({ module: 'Shortcuts', method, args })
+    }
+    const pressed: unknown[] = []
+    const stop = host.scope.craft.desktop.onGlobalShortcut((event: unknown) => pressed.push(event))
+    host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftGlobalShortcut', detail: { id: 'summon', accelerator: 'cmd+shift+space' } } })
+    stop()
+    host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftGlobalShortcut', detail: { id: 'summon' } } })
+    expect(pressed).toEqual([{ id: 'summon', accelerator: 'cmd+shift+space' }])
+  })
+})
+
 describe('appearance', () => {
   it('reports the scheme now and each change of it, until unsubscribed', async () => {
     const host = await runtime([])

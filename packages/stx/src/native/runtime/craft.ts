@@ -902,12 +902,104 @@ export interface NativeUpdater {
   onChange: (callback: (status: NativeUpdateStatus) => void) => () => void
 }
 
+/** A menu entry: the `setMenus` item shape. Its choice arrives through `craft.desktop.onCommand` as its `id`. */
+export interface NativeMenuItem {
+  id?: string
+  label?: string
+  /** `cmd+shift+k`: shown beside the label. */
+  shortcut?: string
+  separator?: boolean
+  disabled?: boolean
+  checked?: boolean
+  /** An SF Symbol. */
+  icon?: string
+}
+
+/** A menu-bar item (`craft.desktop.statusItem.create`). */
+export interface NativeStatusItemOptions {
+  id: string
+  title?: string
+  /** An SF Symbol, drawn as a template image so it follows light, dark and tinted menu bars. */
+  icon?: string
+  /** `false` keeps the symbol's own colours. Default true. */
+  template?: boolean
+  tooltip?: string
+  accessibilityLabel?: string
+  visible?: boolean
+  /** Opens on a click, or on a right click when the item also has a popover. */
+  menu?: NativeMenuItem[]
+  /** A native screen shown under the item on a click. It closes on Escape and on a click outside it unless pinned. */
+  popover?: { route: string, width?: number, height?: number, params?: Record<string, unknown>, pinned?: boolean }
+}
+
+/** What the host reports about a status item. */
+export interface NativeStatusItemState {
+  id: string
+  title: string
+  tooltip: string
+  icon: string | null
+  template: boolean
+  visible: boolean
+  /** How many menu entries it has. */
+  menu: number
+  /** Its popover's route, if it has one. */
+  popover: string | null
+  shown: boolean
+  pinned: boolean
+}
+
+/** Menu-bar items (`capabilities.statusItem`). Each listener returns its unsubscribe. */
+export interface NativeStatusItems {
+  /** Adds the item, or replaces the one with the same id. */
+  create: (options: NativeStatusItemOptions) => Promise<NativeStatusItemState>
+  /** Changes only the options given. */
+  update: (options: Partial<NativeStatusItemOptions> & { id: string }) => Promise<NativeStatusItemState>
+  remove: (id: string) => Promise<boolean>
+  /** Opens the item's popover. */
+  show: (id: string) => Promise<boolean>
+  hide: (id: string) => Promise<boolean>
+  /** A pinned popover stays open through Escape and outside clicks. */
+  setPinned: (id: string, pinned: boolean) => Promise<boolean>
+  list: () => Promise<NativeStatusItemState[]>
+  onClick: (callback: (event: { id: string }) => void) => () => void
+  onRightClick: (callback: (event: { id: string }) => void) => () => void
+  onPopoverShow: (callback: (event: { id: string }) => void) => () => void
+  onPopoverHide: (callback: (event: { id: string }) => void) => () => void
+}
+
+/** A registered global shortcut, or one from the desktop config that could not be registered. */
+export interface NativeGlobalShortcut {
+  id: string
+  accelerator: string
+  registered: boolean
+  /** Why a declared shortcut is not registered. */
+  error?: string
+}
+
+/**
+ * System-wide shortcuts (`capabilities.globalShortcuts`), in the menu
+ * `shortcut` syntax (`cmd+shift+k`) or the web-view runtime's
+ * (`CommandOrControl+Shift+K`). `register` rejects with `code`
+ * `SHORTCUT_TAKEN` (another app, macOS or another id holds it) or
+ * `INVALID_ACCELERATOR`, and a readable message.
+ */
+export interface NativeGlobalShortcuts {
+  register: {
+    (id: string, accelerator: string): Promise<{ id: string, accelerator: string }>
+    (options: { id: string, accelerator: string }): Promise<{ id: string, accelerator: string }>
+  }
+  unregister: (id: string) => Promise<boolean>
+  unregisterAll: () => Promise<boolean>
+  isRegistered: (id: string) => Promise<boolean>
+  list: () => Promise<NativeGlobalShortcut[]>
+}
+
 export interface NativeDesktop {
   /** `floating` keeps the window above others (a small window for a link from another app). */
   openWindow: (options: { name: string, route: string, title?: string, titlebarStyle?: 'standard' | 'transparent', width?: number, height?: number, minWidth?: number, minHeight?: number, floating?: boolean, params?: Record<string, unknown> }) => Promise<{ name: string }>
   closeWindow: () => Promise<void>
   focus: (identifier: string) => Promise<void>
-  setMenus: (menus: Array<{ label: string, items: Array<{ id?: string, label?: string, shortcut?: string, separator?: boolean, disabled?: boolean }> }>) => Promise<boolean>
+  setMenus: (menus: Array<{ label: string, items: NativeMenuItem[] }>) => Promise<boolean>
   contextMenu: (items: Array<{ id?: string, title?: string, icon?: string, checked?: boolean, separator?: boolean, disabled?: boolean }>) => Promise<string | null>
   pickFiles: () => Promise<Array<{ path: string, name: string, type: string }>>
   uploadFiles: <T = unknown>(files: Array<{ path: string, name: string, type: string }>, url: string) => Promise<T>
@@ -935,6 +1027,12 @@ export interface NativeDesktop {
   isDefaultBrowser: () => Promise<boolean>
   /** Asks macOS to make this app the browser; the person confirms. Resolves whether it now is. */
   setDefaultBrowser: () => Promise<boolean>
+  /** Menu-bar items, on a host with `capabilities.statusItem`. */
+  statusItem?: NativeStatusItems
+  /** System-wide shortcuts, on a host with `capabilities.globalShortcuts`. */
+  shortcuts?: NativeGlobalShortcuts
+  /** A registered global shortcut was pressed, whichever app is frontmost. Returns the unsubscribe. */
+  onGlobalShortcut?: (callback: (event: { id: string, accelerator: string }) => void) => () => void
 }
 
 /** What a tab reports: in `create`, `state` and `list` answers and in every `state` event. */

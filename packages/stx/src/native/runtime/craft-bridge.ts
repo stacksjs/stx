@@ -30,6 +30,8 @@ export interface CraftBridgeOptions {
 function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
   return {
     desktop: capabilities.has('desktop'),
+    statusItem: capabilities.has('statusItem'),
+    globalShortcuts: capabilities.has('globalShortcuts'),
     updater: capabilities.has('updater'),
     haptics: capabilities.has('haptics'),
     rawMotionSensors: capabilities.has('rawMotionSensors'),
@@ -541,6 +543,48 @@ export function installCraftBridge(
       }),
       isDefaultBrowser: () => request('Desktop', 'isDefaultBrowser', []),
       setDefaultBrowser: () => request('Desktop', 'setDefaultBrowser', []),
+    }
+
+    // Menu-bar items (Craft's AppKit host, `capabilities.statusItem`): each
+    // click and popover change arrives as the CRAFT_EVENT `craftStatusItem`,
+    // its detail `{ id, type }`, in every screen of the app.
+    if (capabilities.has('statusItem')) {
+      const onStatusItem = (type: string) => (callback: (event: { id: string }) => void) => protocol.on<AnyRecord>('CRAFT_EVENT', ({ payload }) => {
+        if (payload?.event === 'craftStatusItem' && payload.detail?.type === type && typeof payload.detail?.id === 'string') callback({ id: payload.detail.id })
+      })
+      craft.desktop.statusItem = {
+        create: (options: AnyRecord) => request('StatusItem', 'create', [options]),
+        update: (options: AnyRecord) => request('StatusItem', 'update', [options]),
+        remove: (id: string) => request('StatusItem', 'remove', [id]),
+        show: (id: string) => request('StatusItem', 'show', [id]),
+        hide: (id: string) => request('StatusItem', 'hide', [id]),
+        setPinned: (id: string, pinned: boolean) => request('StatusItem', 'setPinned', [id, pinned]),
+        list: () => request('StatusItem', 'list', []),
+        onClick: onStatusItem('click'),
+        onRightClick: onStatusItem('rightClick'),
+        onPopoverShow: onStatusItem('popoverShow'),
+        onPopoverHide: onStatusItem('popoverHide'),
+      }
+    }
+
+    // System-wide shortcuts (`capabilities.globalShortcuts`): a press arrives
+    // as the CRAFT_EVENT `craftGlobalShortcut`, whichever app is frontmost.
+    // `register` takes the web-view runtime's `(id, accelerator)` or the
+    // `{ id, accelerator }` object, and rejects with the host's reason
+    // (`SHORTCUT_TAKEN`, `INVALID_ACCELERATOR`).
+    if (capabilities.has('globalShortcuts')) {
+      craft.desktop.shortcuts = {
+        register: (id: string | { id: string, accelerator: string }, accelerator?: string) =>
+          request('Shortcuts', 'register', [typeof id === 'string' ? { id, accelerator } : id]),
+        unregister: (id: string) => request('Shortcuts', 'unregister', [id]),
+        unregisterAll: () => request('Shortcuts', 'unregisterAll', []),
+        isRegistered: (id: string) => request('Shortcuts', 'isRegistered', [id]),
+        list: () => request('Shortcuts', 'list', []),
+      }
+      craft.desktop.onGlobalShortcut = (callback: (event: { id: string, accelerator: string }) => void) => protocol.on<AnyRecord>('CRAFT_EVENT', ({ payload }) => {
+        if (payload?.event === 'craftGlobalShortcut' && typeof payload.detail?.id === 'string')
+          callback({ id: payload.detail.id, accelerator: String(payload.detail.accelerator ?? '') })
+      })
     }
   }
 
