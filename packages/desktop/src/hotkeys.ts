@@ -72,7 +72,7 @@ let documentListenerAttached = false
  * - 'CmdOrCtrl+S' (Cmd on macOS, Ctrl on others)
  */
 export function parseShortcut(shortcut: string): ParsedShortcut {
-  const parts = shortcut.split('+').map(p => p.trim())
+  const trimmed = shortcut.trim()
   const result: ParsedShortcut = {
     key: '',
     meta: false,
@@ -80,6 +80,16 @@ export function parseShortcut(shortcut: string): ParsedShortcut {
     shift: false,
     alt: false,
   }
+
+  if (trimmed === '+') {
+    result.key = '+'
+    return result
+  }
+
+  const trailingPlus = /\+\s*\+$/.test(trimmed)
+  const parts = (trailingPlus ? trimmed.replace(/\+\s*\+$/, '') : trimmed)
+    .split('+')
+    .map(p => p.trim())
 
   for (const part of parts) {
     const lower = part.toLowerCase()
@@ -121,6 +131,10 @@ export function parseShortcut(shortcut: string): ParsedShortcut {
     }
   }
 
+  if (trailingPlus) {
+    result.key = '+'
+  }
+
   return result
 }
 
@@ -142,17 +156,22 @@ export function formatShortcut(parsed: ParsedShortcut): string {
 }
 
 function matchesEvent(event: KeyboardEvent, parsed: ParsedShortcut): boolean {
-  if (parsed.meta !== event.metaKey)
+  if (!parsed.key)
     return false
-  if (parsed.ctrl !== event.ctrlKey)
+  if (parsed.meta !== Boolean(event.metaKey))
     return false
-  if (parsed.shift !== event.shiftKey)
+  if (parsed.ctrl !== Boolean(event.ctrlKey))
     return false
-  if (parsed.alt !== event.altKey)
+  if (parsed.shift !== Boolean(event.shiftKey))
+    return false
+  if (parsed.alt !== Boolean(event.altKey))
     return false
 
-  const eventKey = event.key.toLowerCase()
-  return eventKey === parsed.key || event.code.toLowerCase() === `key${parsed.key}`
+  const eventKey = (event.key || '').toLowerCase()
+  const eventCode = (event.code || '').toLowerCase()
+  if (parsed.key === 'space' && (eventKey === ' ' || eventCode === 'space'))
+    return true
+  return eventKey === parsed.key || eventCode === parsed.key || eventCode === `key${parsed.key}`
 }
 
 function handleKeyDown(event: KeyboardEvent): void {

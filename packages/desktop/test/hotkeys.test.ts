@@ -170,6 +170,29 @@ describe('parseShortcut', () => {
       shift: false,
       alt: false,
     })
+
+    // Plus key as target (standalone or with modifiers)
+    expect(parseShortcut('+')).toEqual({
+      key: '+',
+      meta: false,
+      ctrl: false,
+      shift: false,
+      alt: false,
+    })
+    expect(parseShortcut('Cmd++')).toEqual({
+      key: '+',
+      meta: true,
+      ctrl: false,
+      shift: false,
+      alt: false,
+    })
+    expect(parseShortcut('Ctrl + Shift + +')).toEqual({
+      key: '+',
+      meta: false,
+      ctrl: true,
+      shift: true,
+      alt: false,
+    })
   })
 })
 
@@ -214,6 +237,29 @@ describe('registerHotkey and keydown dispatch', () => {
     // On macOS Option+K produces '˚' as event.key while event.code is still 'KeyK'
     dispatchKey({ key: '˚', code: 'KeyK', altKey: true })
     expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  test('matches Space shortcut against spacebar events and ignores events missing code or modifier-only shortcuts', () => {
+    const spaceHandler = mock(() => {})
+    const plusHandler = mock(() => {})
+    const modOnlyHandler = mock(() => {})
+    registerHotkey('Cmd+Space', spaceHandler)
+    registerHotkey('Cmd++', plusHandler)
+    registerHotkey('Cmd', modOnlyHandler)
+
+    dispatchKey({ key: ' ', code: 'Space', metaKey: true })
+    expect(spaceHandler).toHaveBeenCalledTimes(1)
+
+    dispatchKey({ key: '+', code: 'Equal', metaKey: true })
+    expect(plusHandler).toHaveBeenCalledTimes(1)
+
+    // Modifier-only shortcut with empty key must not match empty-key events
+    dispatchKey({ key: '', code: '', metaKey: true })
+    expect(modOnlyHandler).not.toHaveBeenCalled()
+
+    // Synthetic event with undefined code/modifiers must not throw
+    const bare = new KeyboardEvent('keydown', { bubbles: true, cancelable: true })
+    expect(() => document.dispatchEvent(bare)).not.toThrow()
   })
 
   test('rejects events when any modifier is missing or an extra modifier is held', () => {

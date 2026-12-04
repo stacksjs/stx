@@ -111,6 +111,7 @@ class PreferencesImpl<T extends Record<string, unknown>> implements Preferences<
   private _anyChangeHandlers: Set<ChangeHandler> = new Set()
   private _watcher: ReturnType<typeof watch> | null = null
   private _writeTimer: ReturnType<typeof setTimeout> | null = null
+  private _writingTimer: ReturnType<typeof setTimeout> | null = null
   private _writing = false
 
   constructor(options: PreferencesOptions<T>) {
@@ -177,6 +178,10 @@ class PreferencesImpl<T extends Record<string, unknown>> implements Preferences<
   reset(): void {
     const oldData = { ...this._data }
     this._data = {}
+    if (this._writeTimer) {
+      clearTimeout(this._writeTimer)
+      this._writeTimer = null
+    }
     this._save()
 
     // Notify all changed keys
@@ -218,6 +223,11 @@ class PreferencesImpl<T extends Record<string, unknown>> implements Preferences<
       // Flush pending writes
       this._save()
     }
+    if (this._writingTimer) {
+      clearTimeout(this._writingTimer)
+      this._writingTimer = null
+    }
+    this._writing = false
   }
 
   // --------------------------------------------------------------------------
@@ -247,8 +257,12 @@ class PreferencesImpl<T extends Record<string, unknown>> implements Preferences<
       console.error(`Failed to save preferences to ${this._path}:`, err)
     }
     finally {
-      // Small delay before re-enabling watcher to avoid self-trigger
-      setTimeout(() => {
+      // Reset suppression window so consecutive saves do not clear _writing early
+      if (this._writingTimer) {
+        clearTimeout(this._writingTimer)
+      }
+      this._writingTimer = setTimeout(() => {
+        this._writingTimer = null
         this._writing = false
       }, 100)
     }

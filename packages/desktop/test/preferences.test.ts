@@ -185,9 +185,26 @@ describe('createPreferences — defaults, get/set/has/delete/getAll/reset', () =
       { key: 'theme', value: 'dark', oldValue: 'light' },
     ])
 
-    // Disk file should contain defaults immediately after reset
+    // Disk file should contain defaults immediately after reset, and no stale debounced write should overwrite later edits
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
     expect(saved).toEqual(DEFAULT_PREFS)
+  })
+
+  test('reset cancels pending debounced writes so stale timer does not fire redundantly', async () => {
+    const file = makeTempFile('reset-debounce.json')
+    const prefs = track(createPreferences<AppPrefs>({
+      name: 'test-reset-debounce',
+      defaults: DEFAULT_PREFS,
+      path: file,
+      watch: false,
+    }))
+
+    prefs.set('theme', 'light')
+    prefs.reset()
+    // Overwrite file externally to verify no stale debounced write from set('theme', 'light') clobbers it
+    fs.writeFileSync(file, JSON.stringify({ ...DEFAULT_PREFS, fontSize: 99 }, null, 2), 'utf8')
+    await new Promise(resolve => setTimeout(resolve, 90))
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).fontSize).toBe(99)
   })
 })
 
