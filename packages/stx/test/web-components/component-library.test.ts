@@ -700,3 +700,51 @@ function disconnectedCallback() { this._observer?.disconnect() }
       .rejects.toThrow(/"disconnectedCallback" is reserved; define "onDisconnect" instead/)
   })
 })
+
+describe('dynamic attribute expression bindings', () => {
+  it('compiles complex boolean and loop expressions without emitting literal :attr attributes', async () => {
+    const { input, output } = await workspace()
+    await fixture(input, 'Filter.stx', `<script component>{"tag":"dynamic-filter-widget","properties":{"status":{"type":"string","default":""},"items":{"type":"array","default":[]}}}</script>
+<template>
+  <select name="status">
+    <option value="" :selected="!this.status">All</option>
+    <option value="open" :selected="this.status === 'open'">Open</option>
+    <option value="resolved" :selected="this.status === 'resolved'">Resolved</option>
+  </select>
+  @foreach(this.items as item)
+    <button type="button" :disabled="item.locked" :aria-pressed="item.active ? 'true' : 'false'">{{ item.name }}</button>
+  @endforeach
+</template>
+`)
+    await buildComponentLibrary({ inputDir: input, outputDir: output, bundle: false })
+    const module = await readFile(path.join(output, 'dynamic-filter-widget.js'), 'utf8')
+    expect(module).not.toContain(':selected')
+    expect(module).not.toContain(':disabled')
+    expect(module).not.toContain(':aria-pressed')
+    expect(module).toContain('this._bindings.push')
+
+    await import(`${path.join(output, 'dynamic-filter-widget.js')}?test=${Date.now()}`)
+    const element = document.createElement('dynamic-filter-widget') as HTMLElement & { renderRoot: ParentNode, status: string, items: Array<{ name: string, locked: boolean, active: boolean }> }
+    element.status = 'open'
+    element.items = [
+      { name: 'First', locked: true, active: false },
+      { name: 'Second', locked: false, active: true },
+    ]
+    document.body.appendChild(element)
+    await Promise.resolve()
+
+    const options = [...element.renderRoot.querySelectorAll('option')]
+    expect(options.map(option => option.hasAttribute('selected'))).toEqual([false, true, false])
+
+    const buttons = [...element.renderRoot.querySelectorAll('button')]
+    expect(buttons.map(button => button.hasAttribute('disabled'))).toEqual([true, false])
+    expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+
+    element.status = 'resolved'
+    await Promise.resolve()
+    const updatedOptions = [...element.renderRoot.querySelectorAll('option')]
+    expect(updatedOptions.map(option => option.hasAttribute('selected'))).toEqual([false, false, true])
+
+    element.remove()
+  })
+})

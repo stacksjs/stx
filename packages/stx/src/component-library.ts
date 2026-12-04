@@ -453,7 +453,11 @@ export function parseNativeComponentLoop(expression: string): { iterable: string
   return pair ? { iterable: pair[1]!, key: pair[2], value: pair[3]! } : undefined
 }
 
-function compileTemplateToRender(template: string, handlers: string[]): string {
+function compileTemplateToRender(
+  template: string,
+  handlers: string[],
+  bindings: Array<{ id: number, name: string, expression: string }> = [],
+): string {
   const parts: string[] = []
   let cursor = 0
 
@@ -484,17 +488,25 @@ function compileTemplateToRender(template: string, handlers: string[]): string {
     // Interpolation splits the literal, so the pieces around it are emitted as
     // string constants and the expressions as real JavaScript.
     let index = 0
-    const interpolation = /\{!!\s*([\s\S]*?)\s*!!\}|\{\{\s*([\s\S]*?)\s*\}\}|(data-stx-on-[\w:-]+=")(\d+)(")/g
+    const interpolation = /\{!!\s*([\s\S]*?)\s*!!\}|\{\{\s*([\s\S]*?)\s*\}\}|(data-stx-on-[\w:-]+=")(\d+)(")|(data-stx-bind-)(\d+)=""/g
     let hit: RegExpExecArray | null
     while ((hit = interpolation.exec(raw))) {
       if (hit.index > index) parts.push(`out += ${JSON.stringify(raw.slice(index, hit.index))};`)
       // `{!! !!}` is the author saying "this is markup". `{{ }}` is the author
       // saying "this is a value", and a value is escaped, always.
-      parts.push(hit[3] !== undefined
-        ? `out += ${JSON.stringify(hit[3])} + (this._handlers.push(${handlers[Number(hit[4])]}) - 1) + ${JSON.stringify(hit[5])};`
-        : hit[1] !== undefined
-          ? `out += __raw(${hit[1]});`
-          : `out += __escape(${hit[2]});`)
+      if (hit[3] !== undefined) {
+        parts.push(`out += ${JSON.stringify(hit[3])} + (this._handlers.push(${handlers[Number(hit[4])]}) - 1) + ${JSON.stringify(hit[5])};`)
+      }
+      else if (hit[6] !== undefined) {
+        const binding = bindings[Number(hit[7])]!
+        parts.push(`out += ${JSON.stringify(`${hit[6]}${binding.id}="`)} + (this._bindings.push([${binding.id}, ${JSON.stringify(binding.name)}, (${binding.expression})]) - 1) + '"';`)
+      }
+      else if (hit[1] !== undefined) {
+        parts.push(`out += __raw(${hit[1]});`)
+      }
+      else {
+        parts.push(`out += __escape(${hit[2]});`)
+      }
       index = hit.index + hit[0].length
     }
     if (index < raw.length) parts.push(`out += ${JSON.stringify(raw.slice(index))};`)
@@ -727,7 +739,7 @@ function compileDynamicBindings(template: string): {
 } {
   const bindings: Array<{ id: number, name: string, expression: string }> = []
   const compiled = template.replace(
-    /\s:([a-z][\w:-]*)\s*=\s*(["'])([\w$.]+)\2/gi,
+    /\s:([a-z][\w:-]*)\s*=\s*(["'])([\s\S]*?)\2/gi,
     (_match, name: string, _quote: string, expression: string) => {
       const id = bindings.length
       bindings.push({ id, name, expression })
@@ -791,7 +803,7 @@ async function compileComponent(
     scope.imports.push(...hoistScriptImports(source.slice(script.bodyStart, script.bodyEnd)).imports)
   }
   scope.imports = [...new Set(scope.imports)]
-  const render = compileTemplateToRender(bindingCompilation.template, eventCompilation.handlers)
+  const render = compileTemplateToRender(bindingCompilation.template, eventCompilation.handlers, bindingCompilation.bindings)
 
   // A prop declared with defineProps is part of the element's public surface,
   // so it becomes a real property here. Without this the component compiles
@@ -1165,21 +1177,33 @@ ${signals ? `  _beginScope() {
     this.dispatchEvent?.(new CustomEvent('stx:updated', { bubbles: false }));
   }
 
+  _applyBindingValue(element, name, value) {
+    if (name === 'class') element.className = value || '';
+    else if (name === 'style' && typeof value === 'object') {
+      Object.assign(element.style, value);
+    }
+    else if (typeof value === 'boolean') {
+      element.toggleAttribute(name, value);
+      if (name in element) element[name] = value;
+    }
+    else if (value == null || value === false) element.removeAttribute(name);
+    else element.setAttribute(name, String(value));
+  }
+
   _applyBindings() {
+    if (Array.isArray(this._bindings)) {
+      for (let i = 0; i < this._bindings.length; i++) {
+        const [id, name, value] = this._bindings[i];
+        const element = this.renderRoot.querySelector('[data-stx-bind-' + id + '="' + i + '"]');
+        if (!element) continue;
+        this._applyBindingValue(element, name, value);
+      }
+      return;
+    }
     for (const binding of this.constructor.definition.bindings || []) {
       const element = this.renderRoot.querySelector('[data-stx-bind-' + binding.id + ']');
       if (!element) continue;
-      const value = valueAt(this, binding.expression);
-      if (binding.name === 'class') element.className = value || '';
-      else if (binding.name === 'style' && typeof value === 'object') {
-        Object.assign(element.style, value);
-      }
-      else if (typeof value === 'boolean') {
-        element.toggleAttribute(binding.name, value);
-        if (binding.name in element) element[binding.name] = value;
-      }
-      else if (value == null || value === false) element.removeAttribute(binding.name);
-      else element.setAttribute(binding.name, String(value));
+      this._applyBindingValue(element, binding.name, valueAt(this, binding.expression));
     }
   }
 }
@@ -1299,6 +1323,7 @@ function componentModule(component: CompiledComponent, runtimeImport = './runtim
       scope.body,
       component.scopeMethods.length ? `this._scopeMethods = { ${component.scopeMethods.join(', ')} };` : '',
       component.handlers.length ? 'this._handlers = [];' : '',
+      component.bindings.length ? 'this._bindings = [];' : '',
       `let out = '';`,
       component.render,
       scope.apis.length ? `${scopeOwner}.finish();` : '',
