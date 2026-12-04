@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1003...v0.2.1004)
+
+## 🐛 Bug Fixes
+
+- **web-components**: resolve this.prop dynamic bindings via valueAt so native DOM property overlaps keep declared defaults ([70f046c](https://github.com/stacksjs/stx/commit/70f046c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1004 ([33032be](https://github.com/stacksjs/stx/commit/33032be)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1002...v0.2.1003)
 
 ## ✨ Features
