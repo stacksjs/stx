@@ -74,12 +74,15 @@ export async function autoGenerateStories(
 
   for (const componentPath of componentFiles) {
     const storyPath = componentPath.replace(/\.stx$/, '.story.stx')
-    const storyExists = await fileExists(storyPath)
+    const actualStoryPath = outputDir === componentsDir
+      ? storyPath
+      : path.join(outputDir, path.basename(storyPath))
+    const storyExists = await fileExists(actualStoryPath)
 
     if (storyExists && !overwrite) {
       results.push({
         componentPath,
-        storyPath,
+        storyPath: actualStoryPath,
         content: '',
         status: 'skipped',
       })
@@ -96,10 +99,6 @@ export async function autoGenerateStories(
     })
 
     // Write story file
-    const actualStoryPath = outputDir === componentsDir
-      ? storyPath
-      : path.join(outputDir, path.basename(storyPath))
-
     await fs.promises.mkdir(path.dirname(actualStoryPath), { recursive: true })
     await fs.promises.writeFile(actualStoryPath, content)
 
@@ -264,11 +263,15 @@ async function findComponentFiles(
  * Simple glob matching
  */
 function matchGlob(str: string, pattern: string): boolean {
-  // Convert glob to regex
+  // Convert glob to regex; `**/` matches zero or more leading directories so
+  // `**/*.stx` matches both top-level `Button.stx` and nested `ui/Button.stx`.
   const regex = pattern
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*\//g, '{{GLOBSTAR_SLASH}}')
     .replace(/\*\*/g, '{{GLOBSTAR}}')
     .replace(/\*/g, '[^/]*')
     .replace(/\?/g, '.')
+    .replace(/\{\{GLOBSTAR_SLASH\}\}/g, '(?:.*/)?')
     .replace(/\{\{GLOBSTAR\}\}/g, '.*')
 
   return new RegExp(`^${regex}$`).test(str)

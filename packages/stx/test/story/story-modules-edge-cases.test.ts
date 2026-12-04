@@ -1,102 +1,20 @@
 import type { AddonContext, StoryAddon } from '../../src/story/addons'
 import type { AnalyzedComponent, ServerStoryFile, StoryAnalyzedProp, StoryContext } from '../../src/story/types'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {
-  a11yAddon,
-  actionsAddon,
-  applyDecorators,
-  backgroundsAddon,
-  docsAddon,
-  getAddon,
-  getAddonPanels,
-  getAddons,
-  getToolbarItems,
-  i18nAddon,
-  initializeAddons,
-  measureAddon,
-  outlineAddon,
-  performanceAddon,
-  registerAddon,
-  registerBuiltinAddons,
-  stateAddon,
-  unregisterAddon,
-  viewportAddon,
-} from '../../src/story/addons'
-import {
-  autoGenerateCommand,
-  autoGenerateStories,
-  generateStoryContent,
-  generateStoryForComponent,
-} from '../../src/story/auto-stories'
-import {
-  BookmarksManager,
-  getBookmarksPanelHtml,
-  getBookmarksPanelStyles,
-  getBookmarksScript,
-} from '../../src/story/bookmarks'
-import {
-  generateCompiledOutputPanel,
-  getCompiledOutput,
-  getCompiledOutputScript,
-  getCompiledOutputStyles,
-} from '../../src/story/compiled-output'
-import {
-  exportDesignTokens,
-  generateComponentCatalog,
-  generateComponentDocs,
-  generateDocsIndex,
-  generateStoryDocs,
-} from '../../src/story/docs-generator'
-import {
-  cssColorToFigma,
-  exportToFigma,
-  exportToFigmaFile,
-  figmaColorToCss,
-  generateFigmaImportCode,
-  generateFigmaPluginManifest,
-} from '../../src/story/figma-export'
-import {
-  defaultShortcuts,
-  formatShortcutKey,
-  getShortcutsModalHtml,
-  getShortcutsScript,
-  getShortcutsStyles,
-} from '../../src/story/keyboard-shortcuts'
-import {
-  formatValidationResult,
-  generateValidationErrorsHTML,
-  getValidationScript,
-  getValidationStyles,
-  validateProps,
-} from '../../src/story/props-validation'
-import {
-  buildPersistedSearchIndex,
-  getOrBuildSearchIndex,
-  isIndexStale,
-  loadSearchIndex,
-  saveSearchIndex,
-  searchIndex,
-} from '../../src/story/search-index'
-import {
-  generateCodePanel,
-  getCodePanelStyles,
-  getComponentSource,
-  getCopyCodeScript,
-  getHighlightStyles,
-  getOpenInVSCodeScript,
-  getPropsJson,
-  getStoryCode,
-  highlightCode,
-} from '../../src/story/ui/code-panel'
-import {
-  createControlsPanelState,
-  generateAutoPropsDisabled,
-  generateControlsPanel,
-  getControlsPanelStyles,
-} from '../../src/story/ui/controls-panel'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { a11yAddon, actionsAddon, applyDecorators, backgroundsAddon, docsAddon, getAddon, getAddonPanels, getAddons, getToolbarItems, i18nAddon, initializeAddons, measureAddon, outlineAddon, performanceAddon, registerAddon, registerBuiltinAddons, stateAddon, unregisterAddon, viewportAddon } from '../../src/story/addons'
+import { autoGenerateCommand, autoGenerateStories, generateStoryContent, generateStoryForComponent } from '../../src/story/auto-stories'
+import { BookmarksManager, getBookmarksPanelHtml, getBookmarksPanelStyles, getBookmarksScript } from '../../src/story/bookmarks'
+import { generateCompiledOutputPanel, getCompiledOutput, getCompiledOutputScript, getCompiledOutputStyles } from '../../src/story/compiled-output'
+import { exportDesignTokens, generateComponentCatalog, generateComponentDocs, generateDocsIndex, generateStoryDocs } from '../../src/story/docs-generator'
+import { cssColorToFigma, exportToFigma, exportToFigmaFile, figmaColorToCss, generateFigmaImportCode, generateFigmaPluginManifest } from '../../src/story/figma-export'
+import { defaultShortcuts, formatShortcutKey, getShortcutsModalHtml, getShortcutsScript, getShortcutsStyles } from '../../src/story/keyboard-shortcuts'
+import { formatValidationResult, generateValidationErrorsHTML, getValidationScript, getValidationStyles, validateProps } from '../../src/story/props-validation'
+import { buildPersistedSearchIndex, getOrBuildSearchIndex, isIndexStale, loadSearchIndex, saveSearchIndex, searchIndex } from '../../src/story/search-index'
+import { generateCodePanel, getCodePanelStyles, getComponentSource, getCopyCodeScript, getHighlightStyles, getOpenInVSCodeScript, getPropsJson, getStoryCode, highlightCode } from '../../src/story/ui/code-panel'
+import { createControlsPanelState, generateAutoPropsDisabled, generateControlsPanel, getControlsPanelStyles } from '../../src/story/ui/controls-panel'
 
 function makeStoryContext(root: string, storyFiles: ServerStoryFile[] = []): StoryContext {
   return {
@@ -408,20 +326,22 @@ describe('Auto Stories (auto-stories.ts)', () => {
     expect(third.length).toBe(1)
     expect(third[0].status).toBe('updated')
 
-    // Writing to a separate outputDir with overwrite: true
-    const toOut = await autoGenerateStories({ componentsDir: compDir, outputDir: outDir, overwrite: true })
+    // Writing to a separate outputDir creates even with overwrite: false when outputDir has no story yet
+    const toOut = await autoGenerateStories({ componentsDir: compDir, outputDir: outDir, overwrite: false })
+    expect(toOut[0].status).toBe('created')
     expect(toOut[0].storyPath).toBe(path.join(outDir, 'Alert.story.stx'))
     expect(fs.existsSync(path.join(outDir, 'Alert.story.stx'))).toBe(true)
 
-    // Note: top-level files require '*.stx' in include because default '**/*.stx' regex requires a '/'
+    // Re-running into outputDir without overwrite skips existing story in outputDir
+    const toOutSkip = await autoGenerateStories({ componentsDir: compDir, outputDir: outDir, overwrite: false })
+    expect(toOutSkip[0].status).toBe('skipped')
+    expect(toOutSkip[0].storyPath).toBe(path.join(outDir, 'Alert.story.stx'))
+
+    // Default '**/*.stx' glob discovers top-level component files directly inside componentsDir too
     const topFile = path.join(compDir, 'TopBadge.stx')
     await fs.promises.writeFile(topFile, '<span>Badge</span>')
-    const withTopInclude = await autoGenerateStories({
-      componentsDir: compDir,
-      include: ['*.stx', '**/*.stx'],
-      exclude: ['*.story.stx', '**/*.story.stx'],
-    })
-    expect(withTopInclude.some(r => r.componentPath === topFile && r.status === 'created')).toBe(true)
+    const withDefaultGlob = await autoGenerateStories({ componentsDir: compDir })
+    expect(withDefaultGlob.some(r => r.componentPath === topFile && r.status === 'created')).toBe(true)
   })
 
   it('autoGenerateCommand runs without throwing and prints summary', async () => {
@@ -511,8 +431,9 @@ describe('Bookmarks (bookmarks.ts)', () => {
     expect(reloaded.getBookmark(b1.id)?.name).toBe('Merged Name')
     expect(reloaded.getBookmark('bm-imported')?.storyId).toBe('card')
 
-    // merge=false appends without deduplicating
+    // merge=false replaces existing bookmarks cleanly without leaving stale/duplicate entries
     expect(reloaded.importBookmarks(JSON.stringify({ version: 1, bookmarks: [{ id: 'bm-extra', name: 'Extra', storyId: 'x', variantId: 'y', props: {}, created: 2 }] }), false)).toBe(1)
+    expect(reloaded.getAllBookmarks().map(b => b.id)).toEqual(['bm-extra'])
     expect(reloaded.deleteBookmark('bm-extra')).toBe(true)
     expect(reloaded.deleteBookmark('bm-extra')).toBe(false)
 
@@ -737,6 +658,11 @@ describe('Figma Export (figma-export.ts)', () => {
   })
 
   it('converts CSS colors to Figma colors and back', () => {
+    // 3-digit and 4-digit shorthand hex
+    expect(cssColorToFigma('#fff')).toEqual({ r: 1, g: 1, b: 1, a: 1 })
+    expect(cssColorToFigma('#f0a')).toEqual({ r: 1, g: 0, b: 170 / 255, a: 1 })
+    expect(cssColorToFigma('#f008').a).toBeCloseTo(136 / 255, 5)
+
     // 6-digit hex
     const white = cssColorToFigma('#ffffff')
     expect(white).toEqual({ r: 1, g: 1, b: 1, a: 1 })

@@ -404,9 +404,12 @@ export async function exportToFigmaFile(
  * Convert CSS color to Figma color
  */
 export function cssColorToFigma(cssColor: string): FigmaColor {
-  // Handle hex colors
+  // Handle hex colors (#rgb, #rgba, #rrggbb, #rrggbbaa)
   if (cssColor.startsWith('#')) {
-    const hex = cssColor.slice(1)
+    let hex = cssColor.slice(1)
+    if (hex.length === 3 || hex.length === 4) {
+      hex = hex.split('').map(c => c + c).join('')
+    }
     const r = Number.parseInt(hex.slice(0, 2), 16) / 255
     const g = Number.parseInt(hex.slice(2, 4), 16) / 255
     const b = Number.parseInt(hex.slice(4, 6), 16) / 255

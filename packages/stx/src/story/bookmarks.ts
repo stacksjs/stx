@@ -194,6 +194,13 @@ export class BookmarksManager {
     const data = JSON.parse(json) as BookmarksStorage
     let imported = 0
 
+    if (!merge) {
+      if (this.storage.bookmarks.length > 0) {
+        this.dirty = true
+      }
+      this.storage.bookmarks = []
+    }
+
     for (const bookmark of data.bookmarks) {
       if (merge) {
         const existing = this.storage.bookmarks.find(b => b.id === bookmark.id)
