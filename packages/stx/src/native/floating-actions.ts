@@ -1,4 +1,4 @@
-import type { NativeAccessoryMenuItem, NativeTabAccessory } from './runtime/craft'
+import type { NativeAccessoryMenuItem, NativeOpenOptions, NativeTabAccessory, NativeTabAccessorySearchBar } from './runtime/craft'
 
 /**
  * One floating action: a round control over the screen that opens a path of
@@ -174,5 +174,96 @@ export function floatingActions(actions: ReadonlyArray<NativeFloatingAction | nu
     badge: badgeText(primary.badge),
     ...(layout === 'separate' ? { iconOnly: true } : { layout }),
     companions,
+  }
+}
+
+/** Center search capsule configuration for `<FloatingSearchBar>` / `floatingSearchBar()`. */
+export interface NativeFloatingSearchTarget {
+  /** Placeholder text inside the glass capsule (default "Search"). */
+  placeholder?: string
+  /** Destination route opened on tap (`/search` or `/discover`). */
+  path?: string
+  /** Web path override when the website route differs from the app's. */
+  href?: string
+  /** Leading SF Symbol name (default `magnifyingglass`). */
+  symbol?: string
+  /** Web icon class (e.g. `i-hugeicons-search-01`). */
+  icon?: string
+  /** VoiceOver / TalkBack / aria-label override. */
+  accessibilityLabel?: string
+  /** `'cover'` opens `path` over everything; omit to push. */
+  presentation?: NativeOpenOptions['presentation']
+}
+
+/** Options for the Apple Mail-style Liquid Glass floating bottom dock. */
+export interface NativeFloatingSearchBarOptions {
+  /** Trailing circular glass orb (right side, e.g. Cart or Compose). */
+  trailing: NativeFloatingAction
+  /** Optional leading circular glass orb (left side, e.g. Filter, Group, or Menu). */
+  leading?: NativeFloatingAction | null | false
+  /** Center floating glass search capsule. */
+  search?: NativeFloatingSearchTarget
+  /** When true (default), replaces the bottom tab bar on this screen (Mail.app style). */
+  replacesTabBar?: boolean
+}
+
+function validatePath(owner: string, path: unknown): string {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//'))
+    throw new TypeError(`${owner}: "${String(path)}" is not a path of the app`)
+  return path
+}
+
+/**
+ * Build the `tabAccessory` payload for the Apple Mail-style Liquid Glass
+ * floating bottom dock (`[Leading Orb] [Search Capsule] [Trailing Orb]`).
+ */
+export function floatingSearchBar(options: NativeFloatingSearchBarOptions | null | undefined): NativeTabAccessorySearchBar | null {
+  if (!options) return null
+  const { trailing, leading, search = {}, replacesTabBar = true } = options
+  if (!trailing) return null
+  validatePath('floatingSearchBar trailing', trailing.path)
+  if (!trailing.label || !trailing.symbol)
+    throw new TypeError(`floatingSearchBar: ${trailing.path} needs a label and a symbol`)
+
+  const searchPath = search.path !== undefined ? validatePath('floatingSearchBar search', search.path) : undefined
+  if (search.presentation !== undefined && search.presentation !== 'cover')
+    throw new TypeError(`floatingSearchBar: search has unknown presentation "${String(search.presentation)}"`)
+
+  let leadingPayload: NativeTabAccessorySearchBar['leading']
+  if (leading) {
+    validatePath('floatingSearchBar leading', leading.path)
+    if (!leading.label || !leading.symbol)
+      throw new TypeError(`floatingSearchBar: ${leading.path} needs a label and a symbol`)
+    const leadingBadge = badgeText(leading.badge)
+    leadingPayload = {
+      path: leading.path,
+      title: leading.label,
+      symbol: leading.symbol,
+      ...(leading.accessibilityLabel ? { accessibilityLabel: leading.accessibilityLabel } : {}),
+      ...(leading.active ? { selected: true } : {}),
+      ...(leadingBadge ? { badge: leadingBadge } : {}),
+      ...(leading.menu?.length ? { menu: hostMenu(leading.path, leading.menu) } : {}),
+    }
+  }
+
+  return {
+    layout: 'searchBar',
+    path: trailing.path,
+    title: trailing.label,
+    symbol: trailing.symbol,
+    ...(trailing.accessibilityLabel ? { accessibilityLabel: trailing.accessibilityLabel } : {}),
+    ...(trailing.accessibilityValue !== undefined ? { accessibilityValue: String(trailing.accessibilityValue) } : {}),
+    ...(trailing.active ? { selected: true } : {}),
+    badge: badgeText(trailing.badge),
+    ...(trailing.menu?.length ? { menu: hostMenu(trailing.path, trailing.menu) } : {}),
+    ...(leadingPayload ? { leading: leadingPayload } : {}),
+    search: {
+      placeholder: (search.placeholder || 'Search').slice(0, 80),
+      ...(searchPath ? { path: searchPath } : {}),
+      symbol: search.symbol || 'magnifyingglass',
+      ...(search.accessibilityLabel ? { accessibilityLabel: search.accessibilityLabel } : {}),
+      ...(search.presentation ? { presentation: search.presentation } : {}),
+    },
+    replacesTabBar: Boolean(replacesTabBar),
   }
 }

@@ -923,7 +923,10 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
       if (ended) return
       const accessory = floatingAction()
       if (!accessory) throw new Error('no floating actions are showing')
-      const controls = [...(accessory.companions ?? []), accessory] as Array<{ path: string, menu?: Array<{ path: string }> }>
+      const extra: Array<{ path: string, menu?: Array<{ path: string }> }> = []
+      if ('leading' in accessory && accessory.leading) extra.push(accessory.leading)
+      if ('search' in accessory && accessory.search?.path) extra.push({ path: accessory.search.path })
+      const controls = [...(accessory.companions ?? []), ...extra, accessory] as Array<{ path: string, menu?: Array<{ path: string }> }>
       const control = controls.find(candidate => candidate.path === path)
       // As with a bar button: the host opens the menu and reports nothing, so a
       // test chooses an item of it.

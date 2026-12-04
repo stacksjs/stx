@@ -1,0 +1,69 @@
+{{--
+  FloatingSearchBar: the Apple Mail-style Liquid Glass floating bottom dock
+  ([Leading Circular Orb]  [Search Capsule]  [Trailing Circular Orb]).
+
+    <FloatingSearchBar
+      :leading="{ path: '/community', label: 'Group order', symbol: 'person.2', icon: 'i-hugeicons-user-add-01' }"
+      :search="{ path: '/search', placeholder: 'Search', symbol: 'magnifyingglass', icon: 'i-hugeicons-search-01' }"
+      :trailing="{ path: '/carts', label: 'Cart', symbol: 'bag', icon: 'i-hugeicons-shopping-bag-02', badge: cartCount() }"
+    />
+
+  On Craft native hosts (iOS 26 UIGlassEffect, macOS, Android) the native shell
+  draws the three interactive glass surfaces and reserves scroll clearance
+  automatically. On web pages it renders the matching translucent Liquid Glass
+  floating dock with zero-specificity `:where()` styling so utility classes
+  passed via `class`, `orbClass`, `pillClass`, `badgeClass`, `menuClass`, or
+  `activeClass` always win.
+--}}
+<script client>
+import { floatingSearchBar } from '../floating-actions'
+import { mountFloatingSearchBarWeb } from '../floating-search-bar-web'
+
+const dockLeading = useReactiveProp('leading', null)
+const dockSearch = useReactiveProp('search', null)
+const dockTrailing = useReactiveProp('trailing', null)
+const dockReplacesTabBar = useReactiveProp('replacesTabBar', true)
+const dockClass = useReactiveProp('class', '')
+const dockClassName = useReactiveProp('className', '')
+const dockOrbClass = useReactiveProp('orbClass', '')
+const dockPillClass = useReactiveProp('pillClass', '')
+const dockBadgeClass = useReactiveProp('badgeClass', '')
+const dockMenuClass = useReactiveProp('menuClass', '')
+const dockActiveClass = useReactiveProp('activeClass', '')
+
+const dockHost = typeof craft !== 'undefined' && craft && craft.navigation ? craft.navigation : null
+const dockWeb = !dockHost && typeof document !== 'undefined' ? mountFloatingSearchBarWeb(document) : null
+let dockSent = ''
+
+effect(() => {
+  const trailing = dockTrailing()
+  const leading = dockLeading()
+  const search = dockSearch() || {}
+  const replacesTabBar = dockReplacesTabBar() !== false && dockReplacesTabBar() !== 'false'
+  const options = trailing ? { trailing, leading, search, replacesTabBar } : null
+
+  if (dockWeb) {
+    dockWeb.update(options, {
+      group: String(dockClassName() || dockClass() || ''),
+      orb: String(dockOrbClass() || ''),
+      pill: String(dockPillClass() || ''),
+      badge: String(dockBadgeClass() || ''),
+      menu: String(dockMenuClass() || ''),
+      active: String(dockActiveClass() || ''),
+    })
+    return
+  }
+  if (!dockHost) return
+  const accessory = floatingSearchBar(options)
+  const next = JSON.stringify(accessory)
+  if (next === dockSent || (accessory === null && !dockSent)) return
+  dockSent = next
+  dockHost.setOptions({ tabAccessory: accessory })
+})
+
+onDestroy(() => {
+  if (dockWeb) dockWeb.dispose()
+  if (dockHost && dockSent && dockSent !== 'null') dockHost.setOptions({ tabAccessory: null })
+})
+</script>
+<div data-native="View" class="hidden" aria-hidden="true" data-floating-search-bar-anchor></div>

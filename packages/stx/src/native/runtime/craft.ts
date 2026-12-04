@@ -151,8 +151,40 @@ export interface NativeTabAccessoryBeside extends Omit<NativeAccessoryCompanion,
   iconOnly?: never
 }
 
-/** What the host draws floating actions from (see `floatingActions` in `@stacksjs/stx/native`). */
-export type NativeTabAccessory = NativeTabAccessoryGroup | NativeTabAccessoryBeside
+/** Center search capsule inside a Mail-style Liquid Glass floating bottom dock. */
+export interface NativeTabAccessorySearchConfig {
+  /** Placeholder text drawn inside the glass capsule (default "Search"). */
+  placeholder?: string
+  /** Destination route opened when the glass capsule is tapped (e.g. "/search"). */
+  path?: string
+  /** Leading SF Symbol name inside the search capsule (default "magnifyingglass"). */
+  symbol?: string
+  /** VoiceOver / TalkBack label for the search capsule. */
+  accessibilityLabel?: string
+  /** Presentation mode when opening `path`. */
+  presentation?: NativeOpenOptions['presentation']
+}
+
+/**
+ * Apple Mail-style Liquid Glass floating search bar dock: an optional circular
+ * leading orb, a flexible center glass search capsule, and a trailing circular
+ * action orb (with optional badge or menu).
+ */
+export interface NativeTabAccessorySearchBar extends Omit<NativeAccessoryCompanion, 'menu'> {
+  layout: 'searchBar'
+  badge?: string | null
+  accessibilityValue?: string
+  menu?: NativeAccessoryMenuItem[]
+  leading?: NativeAccessoryCompanion & { badge?: string | null }
+  search: NativeTabAccessorySearchConfig
+  /** When true (default), replaces the bottom tab bar while this dock is active. */
+  replacesTabBar?: boolean
+  companions?: never
+  iconOnly?: never
+}
+
+/** What the host draws floating actions from (see `floatingActions` / `floatingSearchBar` in `@stacksjs/stx/native`). */
+export type NativeTabAccessory = NativeTabAccessoryGroup | NativeTabAccessoryBeside | NativeTabAccessorySearchBar
 
 export interface NativeNavigationOptions {
   title?: string

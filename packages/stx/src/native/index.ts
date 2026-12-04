@@ -34,6 +34,7 @@ export type * from './runtime/craft'
 export * from './runtime/shared-screen'
 export * from './live-activity'
 export * from './floating-actions'
+export * from './floating-search-bar-web'
 export * from './session'
 
 // Bridge exports
