@@ -161,3 +161,96 @@ describe('sleep timer', () => {
     expect(sound.faded).toBe(false)
   })
 })
+
+describe('audio session', () => {
+  function session(type = 'auto') {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    const audioSession = { type, history: [] as string[] }
+    const tracked = new Proxy(audioSession, {
+      set(target, key, value) {
+        if (key === 'type') target.history.push(value)
+        ;(target as any)[key] = value
+        return true
+      },
+    })
+    Object.defineProperty(globalThis, 'navigator', { value: { ...(had?.value ?? {}), audioSession: tracked }, configurable: true, writable: true })
+    const previous = restore
+    restore = () => {
+      previous?.()
+      if (had) Object.defineProperty(globalThis, 'navigator', had)
+      else delete (globalThis as any).navigator
+    }
+    return audioSession
+  }
+
+  it('plays a bed as media, heard through the silent switch, and puts the page\'s type back after', async () => {
+    install()
+    const audio = session('ambient')
+    const sound = useAmbientSound()
+    await sound.start('rain', 0.4)
+    expect(audio.type).toBe('playback')
+    // Another bed keeps it; nothing is handed back in between.
+    await sound.start('ocean')
+    expect(audio.history).toEqual(['playback'])
+    await sound.stop()
+    expect(audio.type).toBe('ambient')
+  })
+
+  it('leaves the session alone for breath tones and a chime only', async () => {
+    install()
+    const audio = session()
+    const sound = useAmbientSound()
+    expect(await sound.prepare()).toBe(true)
+    await sound.start('none')
+    expect(audio.history).toEqual([])
+    await sound.stop()
+    expect(audio.type).toBe('auto')
+  })
+
+  it('lets go when music is switched off for silence', async () => {
+    install()
+    const audio = session()
+    const sound = useAmbientSound()
+    await sound.start('drone', 0.3)
+    await sound.start('none')
+    expect(audio.type).toBe('auto')
+    await sound.stop()
+    expect(audio.history).toEqual(['playback', 'auto'])
+  })
+
+  it('keeps playback while a second engine (a preview beside a session) still plays', async () => {
+    install()
+    const audio = session()
+    const playing = useAmbientSound()
+    const preview = useAmbientSound()
+    await playing.start('rain', 0.5)
+    await preview.start('ocean', 0.5)
+    await preview.stop()
+    expect(audio.type).toBe('playback')
+    await playing.stop()
+    expect(audio.type).toBe('auto')
+  })
+
+  it('changes nothing where the host has no audio session, or no Web Audio', async () => {
+    const sound = useAmbientSound()
+    await sound.start('rain', 0.4)
+    expect(sound.playing).toBe(false)
+    install()
+    await sound.start('rain', 0.4)
+    expect(sound.playing).toBe(true)
+    await sound.stop()
+  })
+
+  it('hands the session back when the host has no Web Audio to play on', async () => {
+    const audio = session()
+    const before = (globalThis as any).AudioContext
+    delete (globalThis as any).AudioContext
+    try {
+      const sound = useAmbientSound()
+      await sound.start('rain', 0.4)
+      expect(sound.playing).toBe(false)
+      expect(audio.type).toBe('auto')
+    }
+    finally { (globalThis as any).AudioContext = before }
+  })
+})

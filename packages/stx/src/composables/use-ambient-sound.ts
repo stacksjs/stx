@@ -26,6 +26,15 @@
  * An AudioContext may only start from a user gesture: call `start` from a
  * click. `stop()` releases everything.
  *
+ * Music someone chose to hear plays as media: while a bed plays, the page's
+ * audio session (`navigator.audioSession`, the W3C Audio Session API that
+ * Safari and Craft's native screens provide) is `'playback'`, so the iPhone's
+ * silent switch does not mute it and, in an app with the audio background
+ * mode, it plays on with the screen locked. Breath tones and the chime alone
+ * (`prepare()`) leave the session as it was. The last bed to stop puts back
+ * the type the page had. Where there is no `navigator.audioSession`, nothing
+ * changes.
+ *
  * @example
  * ```ts
  * const sound = useAmbientSound()
@@ -64,6 +73,16 @@ function hz(midi: number): number {
 
 interface Voice { stop: (at: number) => void }
 
+/** The page's W3C audio session, where the host has one. */
+function audioSession(): { type: string } | null {
+  const session = typeof navigator === 'undefined' ? null : (navigator as any).audioSession
+  return session && typeof session === 'object' && 'type' in session ? session : null
+}
+
+/** Engines playing a bed now, and the session type to put back when the last stops. */
+let playbackHolders = 0
+let typeBefore: string | null = null
+
 export class AmbientSound {
   private context: AudioContext | null = null
   private music: GainNode | null = null
@@ -78,6 +97,7 @@ export class AmbientSound {
   private level = 0.5
   private generation = 0
   private fade: AmbientFade | null = null
+  private holdsPlayback = false
 
   get playing(): boolean {
     return !!this.context && !!this.genre
@@ -87,11 +107,18 @@ export class AmbientSound {
   async start(genre: AmbientGenre | 'none', volume = this.level): Promise<void> {
     const request = ++this.generation
     this.level = clamp(volume)
+    // Before the context wakes: the host picks the session's category when audio activates.
+    if (genre !== 'none') this.claimPlayback()
     const context = await this.ensureContext()
-    if (request !== this.generation || !context) return
+    if (request !== this.generation) return
+    if (!context) {
+      this.releasePlayback()
+      return
+    }
     this.stopMusic(context.currentTime)
     if (genre === 'none') {
       this.genre = null
+      this.releasePlayback()
       return
     }
     this.genre = genre
@@ -240,6 +267,36 @@ export class AmbientSound {
     this.reverb = null
     this.hiss = null
     if (context && context.state !== 'closed') await context.close().catch(() => {})
+    this.releasePlayback()
+  }
+
+  /** Hold the page's audio session as media while this engine plays a bed. */
+  private claimPlayback(): void {
+    if (this.holdsPlayback) return
+    const session = audioSession()
+    if (!session) return
+    try {
+      if (playbackHolders === 0) typeBefore = session.type
+      session.type = 'playback'
+      playbackHolders++
+      this.holdsPlayback = true
+    }
+    catch {}
+  }
+
+  /** Let it go; the last engine to let go puts back the type the page had. */
+  private releasePlayback(): void {
+    if (!this.holdsPlayback) return
+    this.holdsPlayback = false
+    playbackHolders = Math.max(0, playbackHolders - 1)
+    if (playbackHolders > 0) return
+    const session = audioSession()
+    const previous = typeBefore ?? 'auto'
+    typeBefore = null
+    try {
+      if (session) session.type = previous
+    }
+    catch {}
   }
 
   // -------------------------------------------------------------------------
