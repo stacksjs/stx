@@ -153,14 +153,15 @@ describe('sanitizer deep edge cases', () => {
       }
     })
 
-    it('documents tagRegex truncation when a quoted attribute value contains ">"', () => {
-      // tagRegex uses /<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g, so ">" inside a quoted
-      // attribute terminates the tag early (the dangerous href is still stripped,
-      // but trailing text after ">" remains outside the tag).
+    it('handles ">" inside quoted attribute values without truncating the tag', () => {
       const info = sanitizeWithInfo('<a href="data:text/html,<script>alert(1)</script>">click</a>', 'relaxed')
-      expect(info.html).not.toContain('data:text/html')
-      expect(info.html).not.toContain('<script>')
+      expect(info.html).toBe('<a>click</a>')
+      expect(info.removedAttributes).toEqual(['href'])
       expect(info.modified).toBe(true)
+
+      const safeTitle = sanitizeWithInfo('<a href="https://example.com" title="a > b">click</a>', 'basic')
+      expect(safeTitle.html).toBe('<a href="https://example.com" title="a > b">click</a>')
+      expect(safeTitle.modified).toBe(false)
     })
 
     it('allows relative, fragment, and query URLs without colons', () => {
@@ -220,11 +221,24 @@ describe('sanitizer deep edge cases', () => {
       expect(sanitize('<a href="https://other.example/no">no</a>', opts)).toBe('<a>no</a>')
     })
 
-    it('blocks relative URLs containing a colon when allowedSchemes is non-empty (colon check quirk)', () => {
-      const info = sanitizeWithInfo('<a href="/search?time=12:30">time</a>', 'basic')
-      expect(info.html).toBe('<a>time</a>')
-      expect(info.modified).toBe(true)
-      expect(info.removedAttributes).toEqual(['href'])
+    it('allows relative URLs containing a colon in path, query, or hash when allowedSchemes is non-empty', () => {
+      for (const url of ['/search?time=12:30', './item:1', '#section:top', '?filter=a:b']) {
+        const info = sanitizeWithInfo(`<a href="${url}">time</a>`, 'basic')
+        expect(info.html).toBe(`<a href="${url}">time</a>`)
+        expect(info.modified).toBe(false)
+        expect(info.removedAttributes).toBeUndefined()
+      }
+    })
+
+    it('blocks entity-encoded dangerous schemes even when allowedSchemes is empty and survives out-of-range code points', () => {
+      const opts = {
+        allowedTags: ['a'],
+        allowedAttributes: { a: ['href'] },
+        allowedSchemes: [],
+      }
+      expect(sanitize('<a href="&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;alert(1)">x</a>', opts)).toBe('<a>x</a>')
+      expect(sanitize('<a href="&#x6a;avascript:alert(1)">x</a>', opts)).toBe('<a>x</a>')
+      expect(() => sanitize('<a href="&#99999999999;test">x</a>', opts)).not.toThrow()
     })
   })
 
@@ -350,11 +364,13 @@ describe('sanitizer deep edge cases', () => {
       expect(out).toBe('<div style="background-image: url(https://cdn.example.com/bg.png)">x</div>')
     })
 
-    it('emits bare style attribute when all CSS properties are filtered out', () => {
-      const html = '<div style="position: absolute; width: expression(1)">x</div>'
-      const out = sanitize(html, styleOpts)
+    it('omits style attribute and records it in removedAttributes when all CSS properties are filtered out', () => {
+      const html = '<div style="position: absolute; width: expression(1); background-image: url(vbscript:x)">x</div>'
+      const info = sanitizeWithInfo(html, styleOpts)
 
-      expect(out).toBe('<div style>x</div>')
+      expect(info.html).toBe('<div>x</div>')
+      expect(info.modified).toBe(true)
+      expect(info.removedAttributes).toEqual(['style'])
     })
 
     it('passes style attribute through unchanged when allowedStyles is omitted', () => {

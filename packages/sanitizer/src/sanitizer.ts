@@ -85,9 +85,9 @@ export function sanitizeWithInfo(
     }
   }
 
-  // Parse and sanitize tags
+  // Parse and sanitize tags (consuming quoted attribute values as units so '>' inside quotes does not truncate the tag)
   // eslint-disable-next-line regexp/use-ignore-case
-  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g
+  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g
   result = result.replace(tagRegex, (match, closing, tagName, attributesStr) => {
     const lowerTag = tagName.toLowerCase()
 
@@ -204,7 +204,13 @@ function sanitizeAttributes(
 
     // Sanitize style attribute
     if (lowerName === 'style' && options.allowedStyles) {
-      sanitized[name] = sanitizeStyle(value, options.allowedStyles)
+      const sanitizedStyle = sanitizeStyle(value, options.allowedStyles)
+      if (sanitizedStyle) {
+        sanitized[name] = sanitizedStyle
+      }
+      else if (!removedAttributes.includes(lowerName)) {
+        removedAttributes.push(lowerName)
+      }
     }
     else {
       sanitized[name] = value
@@ -265,8 +271,20 @@ function isUrlSafe(url: string, options: SanitizerOptions): boolean {
     return options.urlValidator(url)
   }
 
+  // Decode numeric character references so entity-encoded schemes (e.g. &#106;avascript:)
+  // are caught by dangerous-protocol checks even when allowedSchemes is empty.
+  const decoded = url
+    .replace(/&#x([0-9a-f]+);?/gi, (m, hex) => {
+      const code = Number.parseInt(hex, 16)
+      return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
+    })
+    .replace(/&#(\d+);?/g, (m, dec) => {
+      const code = Number.parseInt(dec, 10)
+      return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
+    })
+
   // Check for javascript: protocol and other dangerous schemes
-  const trimmed = url.trim().toLowerCase()
+  const trimmed = decoded.trim().toLowerCase()
 
   // Remove common whitespace/encoding tricks
   // eslint-disable-next-line no-control-regex
@@ -282,16 +300,15 @@ function isUrlSafe(url: string, options: SanitizerOptions): boolean {
 
   // Check allowed schemes
   if (options.allowedSchemes && options.allowedSchemes.length > 0) {
-    // Relative URLs are allowed
-    if (!cleaned.includes(':')) {
+    // Only treat as a scheme if a valid scheme token precedes ':' at the start;
+    // relative URLs with colons in path/query/hash (e.g. /search?time=12:30) are allowed.
+    const schemeMatch = cleaned.match(/^([a-z][a-z0-9+.-]*):/)
+    if (!schemeMatch) {
       return true
     }
 
-    const hasAllowedScheme = options.allowedSchemes.some((scheme) => {
-      return cleaned.startsWith(`${scheme}:`)
-    })
-
-    if (!hasAllowedScheme) {
+    const scheme = schemeMatch[1]
+    if (!options.allowedSchemes.includes(scheme)) {
       return false
     }
   }
@@ -317,7 +334,13 @@ function sanitizeStyle(style: string, allowedStyles: string[]): string {
     // Check if property is allowed
     if (allowedStyles.includes(name)) {
       // Additional validation for dangerous values
-      if (!value.toLowerCase().includes('javascript:') && !value.toLowerCase().includes('expression(')) {
+      const lowerVal = value.toLowerCase()
+      if (
+        !lowerVal.includes('javascript:')
+          && !lowerVal.includes('vbscript:')
+          && !lowerVal.includes('data:text/html')
+          && !lowerVal.includes('expression(')
+      ) {
         sanitized.push(`${name}: ${value}`)
       }
     }
