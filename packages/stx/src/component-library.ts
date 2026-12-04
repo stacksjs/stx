@@ -499,7 +499,11 @@ function compileTemplateToRender(
       }
       else if (hit[6] !== undefined) {
         const binding = bindings[Number(hit[7])]!
-        parts.push(`out += ${JSON.stringify(`${hit[6]}${binding.id}="`)} + (this._bindings.push([${binding.id}, ${JSON.stringify(binding.name)}, (${binding.expression})]) - 1) + '"';`)
+        const expr = binding.expression.trim()
+        const resolvedExpr = /^this\.[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*$/.test(expr)
+          ? `__valueAt(this, ${JSON.stringify(expr)})`
+          : `(${binding.expression})`
+        parts.push(`out += ${JSON.stringify(`${hit[6]}${binding.id}="`)} + (this._bindings.push([${binding.id}, ${JSON.stringify(binding.name)}, ${resolvedExpr}]) - 1) + '"';`)
       }
       else if (hit[1] !== undefined) {
         parts.push(`out += __raw(${hit[1]});`)
@@ -1225,6 +1229,7 @@ const RENDER_HELPERS = {
   // whole page over one empty list, which is never what the author meant.
   values: (value) => value == null ? [] : (value[Symbol.iterator] ? value : Object.values(value)),
   entries: (value) => value == null ? [] : (Array.isArray(value) ? value.entries() : Object.entries(value)),
+  valueAt,
 };
 
 export function defineComponent(Component, definition) {
@@ -1353,7 +1358,7 @@ function componentModule(component: CompiledComponent, runtimeImport = './runtim
   render(__helpers) {
     this._scopeRenderDepth = (this._scopeRenderDepth || 0) + 1;
     try {
-      const { escape: __escape, raw: __raw, values: __values, entries: __entries } = __helpers;
+      const { escape: __escape, raw: __raw, values: __values, entries: __entries, valueAt: __valueAt } = __helpers;
 ${indent(indent(compiled.trim()))}
     } finally {
       this._scopeRenderDepth--;
