@@ -1,148 +1,27 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import {
-  getBatteryLevel,
-  hasBattery,
-  isCharging,
-  useBattery,
-} from '../../src/composables/use-battery'
-import {
-  broadcast,
-  isBroadcastChannelSupported,
-  useBroadcastChannel,
-} from '../../src/composables/use-broadcast-channel'
+import { getBatteryLevel, hasBattery, isCharging, useBattery } from '../../src/composables/use-battery'
+import { broadcast, isBroadcastChannelSupported, useBroadcastChannel } from '../../src/composables/use-broadcast-channel'
 import { useChannel } from '../../src/composables/use-channel'
-import {
-  isDeviceMotionSupported,
-  isDeviceOrientationSupported,
-  requestMotionPermission,
-  requestOrientationPermission,
-  useDeviceMotion,
-  useDeviceOrientation,
-  useParallax,
-} from '../../src/composables/use-device-orientation'
-import {
-  isEventSourceSupported,
-  useEventSource,
-  useSSE,
-} from '../../src/composables/use-event-source'
-import {
-  hexToHsl,
-  hexToRgb,
-  isEyeDropperSupported,
-  pickColor,
-  useColorHistory,
-  useEyeDropper,
-} from '../../src/composables/use-eye-dropper'
-import {
-  isInFullscreen,
-  toggleFullscreen,
-  useFullscreen,
-} from '../../src/composables/use-fullscreen'
-import {
-  calculateDistance,
-  getCurrentPosition,
-  useGeolocation,
-  useGeolocationWatch,
-} from '../../src/composables/use-geolocation'
-import {
-  useAutoLogout,
-  useIdle,
-  useIdleState,
-  useLastActive,
-} from '../../src/composables/use-idle'
-import {
-  useElementVisibility,
-  useInfiniteScroll,
-  useIntersectionObserver,
-  useIntersectionObserverMultiple,
-  useLazyLoad,
-} from '../../src/composables/use-intersection-observer'
-import {
-  shortcuts,
-  useHotkey,
-  useKeyboard,
-  useKeyPressed,
-  useKeySequence,
-} from '../../src/composables/use-keyboard'
-import {
-  breakpoints,
-  useBreakpoint,
-  useIsDesktop,
-  useIsMobile,
-  useIsTablet,
-  useMediaQuery,
-  usePreferredContrast,
-  usePreferredDark,
-  usePreferredLight,
-  usePreferredReducedMotion,
-} from '../../src/composables/use-media-query'
+import { isDeviceMotionSupported, isDeviceOrientationSupported, requestMotionPermission, requestOrientationPermission, useDeviceMotion, useDeviceOrientation, useParallax } from '../../src/composables/use-device-orientation'
+import { isEventSourceSupported, useEventSource, useSSE } from '../../src/composables/use-event-source'
+import { hexToHsl, hexToRgb, isEyeDropperSupported, pickColor, useColorHistory, useEyeDropper } from '../../src/composables/use-eye-dropper'
+import { isInFullscreen, toggleFullscreen, useFullscreen } from '../../src/composables/use-fullscreen'
+import { calculateDistance, getCurrentPosition, useGeolocation, useGeolocationWatch } from '../../src/composables/use-geolocation'
+import { useAutoLogout, useIdle, useIdleState, useLastActive } from '../../src/composables/use-idle'
+import { useElementVisibility, useInfiniteScroll, useIntersectionObserver, useIntersectionObserverMultiple, useLazyLoad } from '../../src/composables/use-intersection-observer'
+import { shortcuts, useHotkey, useKeyboard, useKeyPressed, useKeySequence } from '../../src/composables/use-keyboard'
+import { breakpoints, useBreakpoint, useIsDesktop, useIsMobile, useIsTablet, useMediaQuery, usePreferredContrast, usePreferredDark, usePreferredLight, usePreferredReducedMotion } from '../../src/composables/use-media-query'
 import { useMeta } from '../../src/composables/use-meta'
-import {
-  useMouse,
-  useMouseInElement,
-  usePointer,
-} from '../../src/composables/use-mouse'
-import {
-  isMutationObserverSupported,
-  useAttributeObserver,
-  useChildListObserver,
-  useMutationObserver,
-  useTextObserver,
-} from '../../src/composables/use-mutation-observer'
+import { useMouse, useMouseInElement, usePointer } from '../../src/composables/use-mouse'
+import { isMutationObserverSupported, useAttributeObserver, useChildListObserver, useMutationObserver, useTextObserver } from '../../src/composables/use-mutation-observer'
 import { useNetwork, useOnline } from '../../src/composables/use-network'
-import {
-  canNotify,
-  notifications,
-  notify,
-  requestNotificationPermission,
-  useNotification,
-} from '../../src/composables/use-notification'
-import {
-  hasCameraPermission,
-  hasGeolocationPermission,
-  hasMicrophonePermission,
-  hasNotificationPermission,
-  isPermissionGranted,
-  permissionGroups,
-  requestMediaPermissions,
-  usePermission,
-  usePermissions,
-} from '../../src/composables/use-permissions'
-import {
-  hasResizeObserver,
-  useElementSize,
-  useResizeObserver,
-  useResizeObserverMultiple,
-} from '../../src/composables/use-resize-observer'
-import {
-  createShareableFile,
-  share,
-  shareCurrentPage,
-  shareFiles,
-  shareText,
-  shareURL,
-  shareWithFallback,
-  useShare,
-} from '../../src/composables/use-share'
-import {
-  useCopySelection,
-  useElementTextSelection,
-  useSelectionPopup,
-  useTextSelection,
-} from '../../src/composables/use-text-selection'
-import {
-  isWakeLockSupported,
-  useAutoWakeLock,
-  useConditionalWakeLock,
-  useWakeLock,
-} from '../../src/composables/use-wake-lock'
-import {
-  useFavicon,
-  useScroll,
-  useTitle,
-  useVisibility,
-  useWindowSize,
-} from '../../src/composables/use-window'
+import { canNotify, notifications, notify, requestNotificationPermission, useNotification } from '../../src/composables/use-notification'
+import { hasCameraPermission, hasGeolocationPermission, hasMicrophonePermission, hasNotificationPermission, isPermissionGranted, permissionGroups, requestMediaPermissions, usePermission, usePermissions } from '../../src/composables/use-permissions'
+import { hasResizeObserver, useElementSize, useResizeObserver, useResizeObserverMultiple } from '../../src/composables/use-resize-observer'
+import { createShareableFile, share, shareCurrentPage, shareFiles, shareText, shareURL, shareWithFallback, useShare } from '../../src/composables/use-share'
+import { useCopySelection, useElementTextSelection, useSelectionPopup, useTextSelection } from '../../src/composables/use-text-selection'
+import { isWakeLockSupported, useAutoWakeLock, useConditionalWakeLock, useWakeLock } from '../../src/composables/use-wake-lock'
+import { useFavicon, useScroll, useTitle, useVisibility, useWindowSize } from '../../src/composables/use-window'
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -435,20 +314,36 @@ describe('use-idle composables', () => {
     })
     const unsubLogout = autoLogout.subscribe(() => {})
 
+    let noWarnLoggedOut = 0
+    const autoLogoutNoWarn = useAutoLogout(50, () => {
+      noWarnLoggedOut++
+    }, { warningTime: 30 })
+    const unsubNoWarn = autoLogoutNoWarn.subscribe(() => {})
+
+    const infiniteIdle = useIdle({ timeout: Number.POSITIVE_INFINITY })
+    const unsubInf = infiniteIdle.subscribe(() => {})
+
     try {
       expect(idleState.get()).toBe(false)
       expect(lastActive.get()).toBeGreaterThan(0)
-      await wait(60)
+      await wait(40)
+      // Non-finite timeout never overflows setTimeout to 1ms
+      expect(infiniteIdle.isIdle()).toBe(false)
       expect(idleState.get()).toBe(true)
       expect(warned).toBeGreaterThanOrEqual(1)
-      // Reset cancels the warning interval cleanly
+      // Reset cancels both warning interval and no-warning logout timer cleanly
       autoLogout.reset()
+      autoLogoutNoWarn.reset()
+      await wait(45)
       expect(loggedOut).toBe(0)
+      expect(noWarnLoggedOut).toBe(0)
     }
     finally {
       unsubState()
       unsubLast()
       unsubLogout()
+      unsubNoWarn()
+      unsubInf()
     }
   })
 })

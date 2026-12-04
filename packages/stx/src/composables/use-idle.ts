@@ -162,6 +162,7 @@ export function useIdle(options: IdleOptions = {}): IdleRef {
   function resetTimer() {
     if (idleTimer) {
       clearTimeout(idleTimer)
+      idleTimer = null
     }
 
     // Update last active time
@@ -171,9 +172,15 @@ export function useIdle(options: IdleOptions = {}): IdleRef {
 
     setIdle(false)
 
-    idleTimer = setTimeout(() => {
-      setIdle(true)
-    }, timeout)
+    // Non-finite timeouts (e.g. Number.POSITIVE_INFINITY from useLastActive)
+    // mean "never go idle" — avoid passing Infinity to setTimeout, which
+    // overflows the 32-bit signed int delay to 1ms.
+    if (Number.isFinite(timeout)) {
+      const clamped = Math.max(0, Math.min(timeout, 2_147_483_647))
+      idleTimer = setTimeout(() => {
+        setIdle(true)
+      }, clamped)
+    }
   }
 
   function handleActivity() {
@@ -185,11 +192,14 @@ export function useIdle(options: IdleOptions = {}): IdleRef {
       // Treat tab hidden as idle-like state
       if (idleTimer) {
         clearTimeout(idleTimer)
+        idleTimer = null
       }
-      // Set idle after a short delay when tab is hidden
-      idleTimer = setTimeout(() => {
-        setIdle(true)
-      }, Math.min(timeout, 5000))
+      if (Number.isFinite(timeout)) {
+        // Set idle after a short delay when tab is hidden
+        idleTimer = setTimeout(() => {
+          setIdle(true)
+        }, Math.max(0, Math.min(timeout, 5000)))
+      }
     }
     else {
       resetTimer()
@@ -324,11 +334,25 @@ export function useAutoLogout(
   const { warningTime = 30000, onWarning } = options
 
   let warningInterval: ReturnType<typeof setInterval> | null = null
+  let logoutTimer: ReturnType<typeof setTimeout> | null = null
   let warningStarted = false
 
+  function clearLogoutTimers() {
+    warningStarted = false
+    if (warningInterval) {
+      clearInterval(warningInterval)
+      warningInterval = null
+    }
+    if (logoutTimer) {
+      clearTimeout(logoutTimer)
+      logoutTimer = null
+    }
+  }
+
   const idle = useIdle({
-    timeout: timeout - warningTime,
+    timeout: Math.max(0, timeout - warningTime),
     onIdle: () => {
+      clearLogoutTimers()
       if (onWarning) {
         warningStarted = true
         let remaining = warningTime
@@ -338,10 +362,7 @@ export function useAutoLogout(
         warningInterval = setInterval(() => {
           remaining -= 1000
           if (remaining <= 0) {
-            if (warningInterval) {
-              clearInterval(warningInterval)
-              warningInterval = null
-            }
+            clearLogoutTimers()
             onLogout()
           }
           else {
@@ -350,23 +371,33 @@ export function useAutoLogout(
         }, 1000)
       }
       else {
-        setTimeout(onLogout, warningTime)
+        warningStarted = true
+        logoutTimer = setTimeout(() => {
+          logoutTimer = null
+          warningStarted = false
+          onLogout()
+        }, Math.max(0, warningTime))
       }
     },
     onActive: () => {
       if (warningStarted) {
-        warningStarted = false
-        if (warningInterval) {
-          clearInterval(warningInterval)
-          warningInterval = null
-        }
+        clearLogoutTimers()
       }
     },
   })
 
   return {
-    reset: idle.reset,
+    reset: () => {
+      clearLogoutTimers()
+      idle.reset()
+    },
     get: idle.get,
-    subscribe: idle.subscribe,
+    subscribe: (fn) => {
+      const unsub = idle.subscribe(fn)
+      return () => {
+        clearLogoutTimers()
+        unsub()
+      }
+    },
   }
 }
