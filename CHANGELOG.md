@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1004...v0.2.1005)
+
+## 🐛 Bug Fixes
+
+- **composables**: play ambient beds as media through navigator.audioSession ([b8ddcaa](https://github.com/stacksjs/stx/commit/b8ddcaa)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **composables**: report initial broadcast connection failures ([15281a7](https://github.com/stacksjs/stx/commit/15281a7)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **ssg**: preserve complete multiline variable initializers ([c557677](https://github.com/stacksjs/stx/commit/c557677)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2331](https://github.com/stacksjs/stx/issues/2331))
+- **composables,web-components**: fix broadcast stream CRLF framing, fetch timeouts, reconnect timer leaks and non-bubbling events ([0ea318f](https://github.com/stacksjs/stx/commit/0ea318f)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1005 ([14c5dea](https://github.com/stacksjs/stx/commit/14c5dea)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1003...v0.2.1004)
 
 ## 🐛 Bug Fixes
