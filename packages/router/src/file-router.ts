@@ -49,6 +49,26 @@ function scanDirectory(dir: string, extensions: string[]): string[] {
   return files
 }
 
+function compareRoutes(a: Route, b: Route): number {
+  if (!a.isDynamic && b.isDynamic) return -1
+  if (a.isDynamic && !b.isDynamic) return 1
+
+  const aCatchAll = /:\w+\*/.test(a.pattern)
+  const bCatchAll = /:\w+\*/.test(b.pattern)
+  if (!aCatchAll && bCatchAll) return -1
+  if (aCatchAll && !bCatchAll) return 1
+
+  const aOptional = /:\w+\?/.test(a.pattern)
+  const bOptional = /:\w+\?/.test(b.pattern)
+  if (!aOptional && bOptional) return -1
+  if (aOptional && !bOptional) return 1
+
+  const aSegments = a.pattern.split('/').length
+  const bSegments = b.pattern.split('/').length
+  if (aSegments !== bSegments) return bSegments - aSegments
+  return a.pattern.localeCompare(b.pattern)
+}
+
 export class Router {
   routes: Route[]
   private pagesDir: string
@@ -125,15 +145,8 @@ export class Router {
       }
     }
 
-    // Sort: static before dynamic, more segments first
-    this.routes.sort((a, b) => {
-      if (!a.isDynamic && b.isDynamic) return -1
-      if (a.isDynamic && !b.isDynamic) return 1
-      const aSegments = a.pattern.split('/').length
-      const bSegments = b.pattern.split('/').length
-      if (aSegments !== bSegments) return bSegments - aSegments
-      return a.pattern.localeCompare(b.pattern)
-    })
+    // Sort: static before dynamic, non-catch-all before catch-all, required before optional, more segments first
+    this.routes.sort(compareRoutes)
 
     // Generate type declarations and route manifest into the state directory,
     // unless the caller only came to read the routes.
@@ -176,11 +189,7 @@ export class Router {
 
   addRoute(route: Route): void {
     this.routes.push(route)
-    this.routes.sort((a, b) => {
-      if (!a.isDynamic && b.isDynamic) return -1
-      if (a.isDynamic && !b.isDynamic) return 1
-      return a.pattern.localeCompare(b.pattern)
-    })
+    this.routes.sort(compareRoutes)
   }
 
   getLayout(route: Route): string | null {

@@ -151,11 +151,7 @@ describe('resolveLayoutChain', () => {
     expect(resolveLayoutChain(routeFile, pagesDir)).toEqual([])
   })
 
-  test('sibling directory sharing pagesDir string prefix documents startsWith boundary behavior', () => {
-    // Note: resolveLayoutChain checks `dir.startsWith(pagesDir)` without a path
-    // separator boundary, so a sibling directory like `pages-extra` matches the
-    // prefix of `pages` and collects layouts inside `pages-extra` before stopping
-    // at the parent directory.
+  test('ignores sibling directory sharing pagesDir string prefix and handles trailing slash on pagesDir', () => {
     const root = makeTempDir('stx-layouts-prefix-')
     const pagesDir = path.join(root, 'pages')
     const siblingDir = path.join(root, 'pages-extra')
@@ -166,9 +162,11 @@ describe('resolveLayoutChain', () => {
     writeFile(siblingLayout, 'sibling-layout')
     writeFile(routeFile, 'sibling-page')
 
-    const chain = resolveLayoutChain(routeFile, pagesDir)
-    expect(chain).toEqual([siblingLayout])
-    expect(chain).not.toContain(path.join(pagesDir, '_layout.stx'))
+    expect(resolveLayoutChain(routeFile, pagesDir)).toEqual([])
+
+    const realPage = path.join(pagesDir, 'sub', 'index.stx')
+    writeFile(realPage, 'real')
+    expect(resolveLayoutChain(realPage, `${pagesDir}${path.sep}`)).toEqual([path.join(pagesDir, '_layout.stx')])
   })
 })
 
@@ -340,16 +338,14 @@ describe('matcher edge cases', () => {
       expect(router.match('/docs/api')?.params).toEqual({ section: 'api' })
     })
 
-    test('documents alphabetical tie-break when dynamic and catch-all share segment count', () => {
-      // Router.sort compares isDynamic, then segment count, then localeCompare(pattern).
-      // Because `/blog/:rest*` and `/blog/:slug` have the same segment count (3) and
-      // `:rest*` sorts before `:slug`, the catch-all wins single-segment `/blog/hello`.
+    test('prioritizes single-segment dynamic routes over catch-all routes with equal segment count', () => {
       const root = makeTempDir('stx-router-catchall-tie-')
       writeFile(path.join(root, 'pages', 'blog', '[slug].stx'), 'slug')
       writeFile(path.join(root, 'pages', 'blog', '[...rest].stx'), 'catch-all')
 
       const router = new Router(root, { pagesDir: 'pages', emit: false })
-      expect(router.match('/blog/hello')?.route.pattern).toBe('/blog/:rest*')
+      expect(router.match('/blog/hello')?.route.pattern).toBe('/blog/:slug')
+      expect(router.match('/blog/a/b')?.route.pattern).toBe('/blog/:rest*')
     })
   })
 })
@@ -396,13 +392,18 @@ describe('named-routes edge cases', () => {
     expect(route('profile', { id: '42', tab: 'activity' })).toBe('/users/42?tab=activity&lang=en')
   })
 
-  test('handles numeric, boolean, and array values for params', () => {
+  test('handles catch-all arrays/paths, optional params (present & omitted), and numeric/boolean values', () => {
     defineRoute('blog', '/blog/:slug*')
-    // :(\w+) replaces :slug and leaves trailing * untouched; arrays stringify with commas
-    expect(route('blog', { slug: ['2026', '12', 'post'] })).toBe('/blog/2026%2C12%2Cpost*')
+    expect(route('blog', { slug: ['2026', '12', 'my post'] })).toBe('/blog/2026/12/my%20post')
+    expect(route('blog', { slug: '2026/12/post' })).toBe('/blog/2026/12/post')
 
     defineRoute('optional', '/docs/:section?')
-    expect(route('optional', { section: 'guide' })).toBe('/docs/guide?')
+    expect(route('optional', { section: 'guide' })).toBe('/docs/guide')
+    expect(route('optional')).toBe('/docs')
+
+    defineRoute('rootOptional', '/:lang?')
+    expect(route('rootOptional')).toBe('/')
+    expect(route('rootOptional', { lang: 'fr' })).toBe('/fr')
 
     defineRoute('page', '/pages/:num')
     expect(route('page', { num: 0, draft: false })).toBe('/pages/0?draft=false')

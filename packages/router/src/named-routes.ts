@@ -41,17 +41,32 @@ export function route(
   const mergedParams = { ...r.params, ...params }
   let routePath = r.path
 
-  routePath = routePath.replace(/:(\w+)/g, (_, paramName) => {
+  routePath = routePath.replace(/(\/?):(\w+)([?*])?/g, (_, leadingSlash: string, paramName: string, modifier?: string) => {
     const value = mergedParams[paramName]
 
     if (value === undefined) {
+      if (modifier === '?') {
+        return ''
+      }
       console.warn(`Missing parameter [${paramName}] for route [${name}].`)
-      return `:${paramName}`
+      return `${leadingSlash}:${paramName}${modifier || ''}`
     }
 
     delete mergedParams[paramName]
-    return encodeURIComponent(String(value))
+
+    if (modifier === '*') {
+      const segments = Array.isArray(value)
+        ? value.map(v => encodeURIComponent(String(v)))
+        : String(value).split('/').map(s => encodeURIComponent(s))
+      return `${leadingSlash}${segments.join('/')}`
+    }
+
+    return `${leadingSlash}${encodeURIComponent(String(value))}`
   })
+
+  if (!routePath) {
+    routePath = '/'
+  }
 
   const remainingParams = Object.entries(mergedParams)
   if (remainingParams.length > 0) {
