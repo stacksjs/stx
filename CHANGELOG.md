@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1005...v0.2.1006)
+
+## ✨ Features
+
+- **native**: add macOS craft-bridge fallbacks for browser.open and share plus navigation capability flag ([483f26e](https://github.com/stacksjs/stx/commit/483f26e)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1004...v0.2.1005)
 
 ## 🐛 Bug Fixes
