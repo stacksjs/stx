@@ -5545,7 +5545,11 @@ function __stxOverlay(errs){
                   // cache holding the document hands it back to the router,
                   // which swaps a whole <html> tree inside the container.
                   ...spaNavVaryHeaders(),
-                  'Cache-Control': 'no-store',
+                  // `no-cache` forces revalidation on every navigation without
+                  // blocking browser back/forward cache (bfcache). Keep
+                  // `no-store` for 500 error pages and form-action redraws that
+                  // set cookies.
+                  'Cache-Control': (pageRenderFailed || (reqCtx.actionCookies?.length ?? 0) > 0) ? 'no-store' : 'no-cache',
                   ...corsHeaders,
                 })
                 // What the page asked for, last so it can correct the
@@ -5590,7 +5594,7 @@ function __stxOverlay(errs){
                     status: reqCtx.responseStatus ?? 200,
                     headers: {
                       'Content-Type': 'text/html; charset=utf-8',
-                      'Cache-Control': 'no-store',
+                      'Cache-Control': 'no-cache',
                       ...corsHeaders,
                     },
                   })

@@ -207,12 +207,14 @@ export function mergeCssConfig(base: Dict = {}, user: Dict = {}): MergedCssConfi
     output: '',
   }
 
+  const isProduction = process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production'
+
   return {
     config,
     safelist,
     shortcuts,
     includePreflight: user.preflight !== false,
-    minify: user.minify === true,
+    minify: typeof user.minify === 'boolean' ? user.minify : isProduction,
     /*
      * Colour roles, then shape, then density, in one block. Neither of the
      * last two has a `.dark` counterpart - a radius or a padding does not

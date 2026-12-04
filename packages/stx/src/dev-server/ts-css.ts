@@ -484,7 +484,7 @@ export async function resolveUserCssConfig(resolveRoot: string): Promise<CssConf
           ...stxConfig.css,
           content: stxConfig.css.content || [],
           preflight: stxConfig.css.preflight ?? true,
-          minify: stxConfig.css.minify ?? false,
+          ...(typeof stxConfig.css.minify === 'boolean' ? { minify: stxConfig.css.minify } : {}),
         } as CssConfig
         if (stxConfig.css.config) {
           const configPath = path.isAbsolute(stxConfig.css.config) ? stxConfig.css.config : path.resolve(resolveRoot, stxConfig.css.config)
@@ -831,7 +831,11 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
     // before that held.
     const orderedClasses = [...classes].sort()
     const classSetKey = orderedClasses.join(' ')
-    const cacheKey = `${CSS_ORDER}::${cssEngineStamp}::${rootConfig.fingerprint || 'default'}::${classSetKey}`
+    const isProduction = process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production'
+    const effectiveMinify = typeof (rootConfig.config as any)?.minify === 'boolean'
+      ? Boolean((rootConfig.config as any).minify)
+      : isProduction
+    const cacheKey = `${CSS_ORDER}::${cssEngineStamp}::${effectiveMinify ? 'min' : 'raw'}::${rootConfig.fingerprint || 'default'}::${classSetKey}`
     const cached = cssByClassSet.get(cacheKey)
     if (cached !== undefined) {
       // LRU bump — re-insert to mark as most-recently-used.
@@ -951,6 +955,8 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
     // an app's own stylesheet — which comes after — can still override (#1930).
     // Web fonts ahead of even those, once: an `@import` after any rule is void.
     css = renderFontCSS(hw.CSSGenerator, merged) + tokenCSS + css
+    if (minify)
+      css = minifyCssText(css)
 
     setLruCache(cacheKey, css)
     // Best-effort persistence so the next request after a server
@@ -962,6 +968,84 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
     console.warn('Failed to generate Css CSS:', error)
     return ''
   }
+}
+
+/**
+ * Safely minify generated CSS (including role token blocks and custom preflights).
+ * Strips comments and redundant whitespace while preserving quoted strings,
+ * calc()/clamp() operator spacing, descendant pseudo-selectors (`.a :hover`),
+ * `@media (...)` spacing, and empty custom properties (`--tw-empty: ;`).
+ */
+export function minifyCssText(css: string): string {
+  if (!css)
+    return ''
+
+  const out: string[] = []
+  let quote: string | null = null
+  let pendingSpace = false
+  let lastNonSpace = ''
+  const len = css.length
+
+  const isSpace = (ch: string) => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f'
+  const stripBefore = (ch: string) => ch === '{' || ch === '}' || ch === ';' || ch === ',' || ch === ')'
+  const stripAfter = (ch: string) => ch === '{' || ch === '}' || ch === ';' || ch === ',' || ch === ':' || ch === '('
+
+  for (let i = 0; i < len; i++) {
+    const ch = css[i]!
+
+    if (quote) {
+      out.push(ch)
+      if (ch === '\\' && i + 1 < len) {
+        out.push(css[++i]!)
+      }
+      else if (ch === quote) {
+        quote = null
+        lastNonSpace = ch
+      }
+      continue
+    }
+
+    if (ch === '"' || ch === '\'') {
+      if (pendingSpace && !stripAfter(lastNonSpace))
+        out.push(' ')
+      pendingSpace = false
+      quote = ch
+      out.push(ch)
+      lastNonSpace = ch
+      continue
+    }
+
+    if (ch === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2)
+      i = end === -1 ? len - 1 : end + 1
+      pendingSpace = true
+      continue
+    }
+
+    if (isSpace(ch)) {
+      pendingSpace = true
+      continue
+    }
+
+    // Preserve empty custom property values like `--tw-empty: ;`
+    if (pendingSpace && lastNonSpace === ':' && (ch === ';' || ch === '}')) {
+      out.push(' ')
+    }
+    else if (pendingSpace && out.length > 0 && !stripAfter(lastNonSpace) && !stripBefore(ch)) {
+      out.push(' ')
+    }
+    pendingSpace = false
+
+    // Drop redundant trailing semicolon right before `}`
+    if (ch === '}' && out.length > 0 && out[out.length - 1] === ';') {
+      out.pop()
+    }
+
+    out.push(ch)
+    lastNonSpace = ch
+  }
+
+  return out.join('').trim()
 }
 
 /**

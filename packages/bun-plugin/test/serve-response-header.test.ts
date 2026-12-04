@@ -131,11 +131,18 @@ describe('setResponseHeader', () => {
     expect(stayed.headers.get('location')).toBeNull()
   })
 
+  it('defaults ordinary rendered pages to no-cache so bfcache works without serving stale HTML', async () => {
+    const res = await fetch(`${BASE}/owner/newname`)
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-cache')
+  })
+
   it('sets several, and overrides a default the serve had already chosen', async () => {
     const res = await fetch(`${BASE}/cached`)
 
     expect(res.headers.get('x-answered-by')).toBe('the page')
-    // `no-store` is the serve's default for a rendered page. The page knows
+    // `no-cache` is the serve's default for a rendered page. The page knows
     // something this one does not, so the page wins.
     expect(res.headers.get('cache-control')).toBe('public, max-age=3600')
   })
