@@ -203,7 +203,7 @@ describe('convertIconData', () => {
     })
   })
 
-  it('falls back to defaults on zero width/height and omits extra iconify metadata fields', () => {
+  it('preserves explicit zero width/height and omits extra iconify metadata fields', () => {
     const raw: IconifyIconData = {
       body: '<path d="M1 1"/>',
       width: 0,
@@ -217,9 +217,9 @@ describe('convertIconData', () => {
     const converted = convertIconData(raw, 20, 20)
     expect(converted).toEqual({
       body: '<path d="M1 1"/>',
-      width: 20,
-      height: 20,
-      viewBox: '0 0 20 20',
+      width: 0,
+      height: 0,
+      viewBox: '0 0 0 0',
     })
     expect('left' in converted).toBe(false)
     expect('hFlip' in converted).toBe(false)
@@ -271,8 +271,8 @@ describe('generateIconComponent', () => {
     expect(component).toContain('<script>')
     expect(component).toContain('</script>')
     expect(component).toContain('{!! svg !!}')
-    expect(component).toContain('|| 32')
-    expect(component).toContain('|| 40')
+    expect(component).toContain('?? 32')
+    expect(component).toContain('?? 40')
     expect(component).toContain('const viewBox = "0 0 32 40"')
     expect(component).toContain('let body = "<path fill=\\"currentColor\\" d=\\"M1 1\\"/>"')
   })
@@ -280,7 +280,7 @@ describe('generateIconComponent', () => {
   it('falls back to 24x24 and derived viewBox when iconData omits them', () => {
     const component = generateIconComponent('bare', { body: '<circle r="5"/>' })
 
-    expect(component).toContain('|| 24')
+    expect(component).toContain('?? 24')
     expect(component).toContain('const viewBox = "0 0 24 24"')
   })
 
@@ -317,6 +317,10 @@ describe('generateIconComponent', () => {
       style: 'opacity: 0.5;',
     })).toBe(
       '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 24 24" class="star-icon" style="transform: scaleX(-1) scaleY(-1) rotate(180deg); opacity: 0.5;"><path fill="#ff0000" d="M0 0"/><path stroke="#ff0000" d="M1 1"/></svg>',
+    )
+
+    expect(evalComponent({ width: 0, size: 32 })).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="32" viewBox="0 0 24 24"><path fill="currentColor" d="M0 0"/><path stroke="currentColor" d="M1 1"/></svg>',
     )
   })
 })

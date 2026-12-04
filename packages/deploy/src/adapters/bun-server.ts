@@ -81,7 +81,7 @@ Bun.serve({
   },
 })
 
-console.log('Server running at http://${hostname}:${port}')
+console.log('Server running at ${config.tls ? 'https' : 'http'}://${hostname}:${port}')
 `
 }
 

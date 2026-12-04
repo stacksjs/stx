@@ -114,11 +114,13 @@ export async function fetchCollectionIcons(
  * Convert Iconify icon data to our IconData format
  */
 export function convertIconData(data: IconifyIconData, defaultWidth = 24, defaultHeight = 24): IconData {
+  const width = data.width ?? defaultWidth
+  const height = data.height ?? defaultHeight
   return {
     body: data.body,
-    width: data.width || defaultWidth,
-    height: data.height || defaultHeight,
-    viewBox: `0 0 ${data.width || defaultWidth} ${data.height || defaultHeight}`,
+    width,
+    height,
+    viewBox: `0 0 ${width} ${height}`,
   }
 }
 
@@ -148,10 +150,10 @@ export function generateIconComponent(
 ): string {
   return `<script>
 // Get props with defaults (handle undefined)
-const iconWidth = (typeof width !== 'undefined' ? width : null) || (typeof size !== 'undefined' ? size : null) || ${iconData.width || 24}
-const iconHeight = (typeof height !== 'undefined' ? height : null) || (typeof size !== 'undefined' ? size : null) || ${iconData.height || 24}
+const iconWidth = (typeof width !== 'undefined' ? width : null) ?? (typeof size !== 'undefined' ? size : null) ?? ${iconData.width ?? 24}
+const iconHeight = (typeof height !== 'undefined' ? height : null) ?? (typeof size !== 'undefined' ? size : null) ?? ${iconData.height ?? 24}
 const iconColor = typeof color !== 'undefined' ? color : 'currentColor'
-const viewBox = "${iconData.viewBox || `0 0 ${iconData.width || 24} ${iconData.height || 24}`}"
+const viewBox = "${iconData.viewBox || `0 0 ${iconData.width ?? 24} ${iconData.height ?? 24}`}"
 
 // Build transform
 const transforms = []

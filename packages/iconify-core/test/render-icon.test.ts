@@ -91,15 +91,15 @@ describe('renderIcon', () => {
       expect(bothOverride).toContain('width="3em" height="2em"')
     })
 
-    it('falls through on falsy 0 dimensions due to || precedence', () => {
+    it('preserves explicit 0 dimensions using ?? precedence', () => {
       const zeroWidth = renderIcon({ body: '', width: 32, height: 32 }, { width: 0, size: 40 })
-      expect(zeroWidth).toContain('width="40" height="40"')
+      expect(zeroWidth).toContain('width="0" height="40"')
 
       const zeroSize = renderIcon({ body: '', width: 18, height: 20 }, { size: 0 })
-      expect(zeroSize).toContain('width="18" height="20"')
+      expect(zeroSize).toContain('width="0" height="0"')
 
       const zeroData = renderIcon({ body: '', width: 0, height: 0 })
-      expect(zeroData).toContain('width="24" height="24" viewBox="0 0 24 24"')
+      expect(zeroData).toContain('width="0" height="0" viewBox="0 0 0 0"')
     })
   })
 

@@ -94,6 +94,7 @@ describe('bunServerAdapter edge cases', () => {
     expect(script).toContain('port: 0,')
     expect(script).toContain("hostname: '127.0.0.1',")
     expect(script).toContain("tls: { cert: Bun.file('/etc/ssl/cert.pem'), key: Bun.file('/etc/ssl/key.pem') },")
+    expect(script).toContain("console.log('Server running at https://127.0.0.1:0')")
     expect(script).toContain("headers.set('Content-Encoding', 'identity')")
     expect(script).toContain('Cache-Control')
     expect(script).toContain('image/webp')

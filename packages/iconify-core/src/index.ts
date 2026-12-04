@@ -82,9 +82,9 @@ export function renderIcon(iconData: IconData, props: IconProps = {}): string {
     style: customStyle = '',
   } = props
 
-  const width = propWidth || size || iconData.width || 24
-  const height = propHeight || size || iconData.height || 24
-  const viewBox = iconData.viewBox || `0 0 ${iconData.width || 24} ${iconData.height || 24}`
+  const width = propWidth ?? size ?? iconData.width ?? 24
+  const height = propHeight ?? size ?? iconData.height ?? 24
+  const viewBox = iconData.viewBox || `0 0 ${iconData.width ?? 24} ${iconData.height ?? 24}`
 
   // Build transform
   const transforms: string[] = []
