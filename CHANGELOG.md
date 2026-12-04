@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1002...v0.2.1003)
+
+## ✨ Features
+
+- **native**: TextInput suggestions and Map source props reach the host ([48dab21](https://github.com/stacksjs/stx/commit/48dab21)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([craft-native/craft#623](https://github.com/craft-native/craft/issues/623), [craft-native/craft#621](https://github.com/craft-native/craft/issues/621))
+- **native**: move a Map's camera from its ref ([87c84d6](https://github.com/stacksjs/stx/commit/87c84d6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: status items and global shortcuts on craft.desktop ([9f9ae3b](https://github.com/stacksjs/stx/commit/9f9ae3b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **web-components**: compile dynamic attribute expressions and loop bindings ([381a1c5](https://github.com/stacksjs/stx/commit/381a1c5)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: minify production CSS and emit bfcache-friendly no-cache headers on HTML pages ([f8d6396](https://github.com/stacksjs/stx/commit/f8d6396)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1003 ([2c84e47](https://github.com/stacksjs/stx/commit/2c84e47)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1001...v0.2.1002)
 
 ## ✅ Tests
