@@ -188,12 +188,32 @@ export function useWebSocket<T = unknown>(
     return { retries: 3, delay: 1000, maxDelay: 10000, onFailed: undefined }
   }
 
-  function connect() {
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+
+  function connect(isReconnect = false) {
     if (!isWebSocketSupported()) {
       return
     }
-
-    explicitlyClosed = false
+    if (isReconnect && explicitlyClosed) {
+      return
+    }
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    if (!isReconnect) {
+      explicitlyClosed = false
+    }
+    if (state.ws) {
+      const previous = state.ws
+      previous.onopen = null
+      previous.onmessage = null
+      previous.onclose = null
+      previous.onerror = null
+      try { previous.close() }
+      catch {}
+      state = { ...state, ws: null }
+    }
     state = { ...state, status: 'connecting' }
     notify()
 
@@ -202,6 +222,7 @@ export function useWebSocket<T = unknown>(
       state = { ...state, ws }
 
       ws.onopen = (event) => {
+        if (state.ws !== ws) return
         state = { ...state, status: 'open' }
         retryCount = 0
         notify()
@@ -211,6 +232,7 @@ export function useWebSocket<T = unknown>(
       }
 
       ws.onmessage = (event) => {
+        if (state.ws !== ws) return
         if (heartbeat && pongTimeout) {
           clearTimeout(pongTimeout)
           pongTimeout = null
@@ -231,6 +253,7 @@ export function useWebSocket<T = unknown>(
       }
 
       ws.onclose = (event) => {
+        if (state.ws !== ws) return
         resetHeartbeat()
         state = { ...state, status: 'closed', ws: null }
         notify()
@@ -247,7 +270,10 @@ export function useWebSocket<T = unknown>(
               config.maxDelay,
             )
             retryCount++
-            setTimeout(connect, delay)
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null
+              connect(true)
+            }, delay)
           }
           else {
             config.onFailed?.()
@@ -256,6 +282,7 @@ export function useWebSocket<T = unknown>(
       }
 
       ws.onerror = (event) => {
+        if (state.ws !== ws) return
         state = { ...state, error: event }
         notify()
         emitEvent('error', event)
@@ -281,6 +308,10 @@ export function useWebSocket<T = unknown>(
 
   function close(code?: number, reason?: string) {
     explicitlyClosed = true
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
     resetHeartbeat()
     if (state.ws) {
       state = { ...state, status: 'closing' }
@@ -315,7 +346,7 @@ export function useWebSocket<T = unknown>(
       }
     },
     send,
-    open: connect,
+    open: () => connect(false),
     close,
     ws: () => state.ws,
     on,

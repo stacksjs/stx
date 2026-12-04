@@ -992,7 +992,10 @@ export class StxElement extends HTMLElementBase {
       for (const cleanup of [...this._scopeDestroys.splice(0), ...this._scopeConnectionDestroys.splice(0), ...this._scopeMountCleanups.splice(0)]) {
         try { cleanup(); } catch (error) { console.error('[stx] scope cleanup failed', error); }
       }
-      for (const [event, listener] of this._listeners) this.renderRoot.removeEventListener(event, listener);
+      for (const [event, entry] of this._listeners) {
+        if (typeof entry === 'function') this.renderRoot.removeEventListener(event, entry);
+        else this.renderRoot.removeEventListener(event, entry.listener, entry.capture);
+      }
       this._listeners.clear();
     }
   }
@@ -1124,8 +1127,10 @@ ${signals ? `  _beginScope() {
   }
 
   _bindEvents() {
+    const nonBubbling = new Set(['focus', 'blur', 'mouseenter', 'mouseleave', 'scroll', 'load', 'error']);
     for (const event of this.constructor.definition.eventTypes || []) {
       if (this._listeners.has(event)) continue;
+      const capture = nonBubbling.has(event);
       const listener = ($event) => {
         const selector = '[data-stx-on-' + event + ']';
         const target = $event.target?.closest?.(selector);
@@ -1138,8 +1143,8 @@ ${signals ? `  _beginScope() {
         if (this._handlers?.[method]) this._handlers[method]($event);
         else if (typeof this[method] === 'function') this[method]($event);
       };
-      this.renderRoot.addEventListener(event, listener);
-      this._listeners.set(event, listener);
+      this.renderRoot.addEventListener(event, listener, capture);
+      this._listeners.set(event, { listener, capture });
     }
   }
 
@@ -1183,7 +1188,7 @@ ${signals ? `  _beginScope() {
 
   _applyBindingValue(element, name, value) {
     if (name === 'class') element.className = value || '';
-    else if (name === 'style' && typeof value === 'object') {
+    else if (name === 'style' && value !== null && typeof value === 'object') {
       Object.assign(element.style, value);
     }
     else if (typeof value === 'boolean') {

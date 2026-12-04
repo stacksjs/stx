@@ -160,26 +160,67 @@ export function useEventSource<T = unknown>(
     return { retries: 3, delay: 1000, onFailed: undefined }
   }
 
-  function connect() {
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+
+  function attachEvent(source: EventSource, eventName: string) {
+    source.addEventListener(eventName, (event: Event) => {
+      if (eventSource !== source) return
+      const messageEvent = event as MessageEvent
+      let parsedData: T
+      try {
+        parsedData = JSON.parse(messageEvent.data)
+      }
+      catch {
+        parsedData = messageEvent.data as T
+      }
+
+      state = {
+        ...state,
+        data: parsedData,
+        event: eventName,
+        lastEventId: messageEvent.lastEventId || null,
+      }
+      notify()
+      emitEvent(eventName, messageEvent)
+    })
+  }
+
+  function connect(isReconnect = false) {
     if (!isEventSourceSupported()) {
       return
     }
-
-    explicitlyClosed = false
+    if (isReconnect && explicitlyClosed) {
+      return
+    }
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    if (!isReconnect) {
+      explicitlyClosed = false
+    }
+    if (eventSource) {
+      try { eventSource.close() }
+      catch {}
+      eventSource = null
+    }
     state = { ...state, status: 'connecting' }
     notify()
 
     try {
-      eventSource = new EventSource(url.toString(), { withCredentials })
+      const current = new EventSource(url.toString(), { withCredentials })
+      eventSource = current
 
-      eventSource.onopen = (event) => {
+      current.onopen = (event) => {
+        if (eventSource !== current) return
         state = { ...state, status: 'open' }
         retryCount = 0
         notify()
         onOpen?.(event)
       }
 
-      eventSource.onmessage = (event) => {
+      current.onmessage = (event) => {
+        if (eventSource !== current) return
         let parsedData: T
         try {
           parsedData = JSON.parse(event.data)
@@ -199,13 +240,14 @@ export function useEventSource<T = unknown>(
         onMessage?.(event)
       }
 
-      eventSource.onerror = (event) => {
+      current.onerror = (event) => {
+        if (eventSource !== current) return
         state = { ...state, status: 'error', error: event }
         notify()
         onError?.(event)
 
         // Close and attempt reconnect
-        if (eventSource?.readyState === EventSource.CLOSED) {
+        if (current.readyState === EventSource.CLOSED) {
           state = { ...state, status: 'closed' }
           notify()
 
@@ -214,7 +256,10 @@ export function useEventSource<T = unknown>(
 
             if (retryCount < config.retries) {
               retryCount++
-              setTimeout(connect, config.delay * retryCount)
+              reconnectTimer = setTimeout(() => {
+                reconnectTimer = null
+                connect(true)
+              }, config.delay * retryCount)
             }
             else {
               config.onFailed?.()
@@ -223,27 +268,13 @@ export function useEventSource<T = unknown>(
         }
       }
 
-      // Add custom event listeners
-      for (const eventName of events) {
-        eventSource.addEventListener(eventName, (event: Event) => {
-          const messageEvent = event as MessageEvent
-          let parsedData: T
-          try {
-            parsedData = JSON.parse(messageEvent.data)
-          }
-          catch {
-            parsedData = messageEvent.data as T
-          }
-
-          state = {
-            ...state,
-            data: parsedData,
-            event: eventName,
-            lastEventId: messageEvent.lastEventId || null,
-          }
-          notify()
-          emitEvent(eventName, messageEvent)
-        })
+      // Attach both initial `options.events` and any dynamically registered `.on()` listeners.
+      const boundEvents = new Set<string>(events)
+      for (const name of eventListeners.keys()) {
+        if (name !== 'message') boundEvents.add(name)
+      }
+      for (const eventName of boundEvents) {
+        attachEvent(current, eventName)
       }
     }
     catch (error) {
@@ -254,6 +285,10 @@ export function useEventSource<T = unknown>(
 
   function close() {
     explicitlyClosed = true
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
     if (eventSource) {
       eventSource.close()
       eventSource = null
@@ -267,10 +302,8 @@ export function useEventSource<T = unknown>(
       eventListeners.set(eventName, new Set())
 
       // Add listener to EventSource if it exists and event wasn't in initial list
-      if (eventSource && !events.includes(eventName)) {
-        eventSource.addEventListener(eventName, (event: Event) => {
-          emitEvent(eventName, event as MessageEvent)
-        })
+      if (eventSource && eventName !== 'message' && !events.includes(eventName)) {
+        attachEvent(eventSource, eventName)
       }
     }
     eventListeners.get(eventName)!.add(callback)
@@ -294,7 +327,7 @@ export function useEventSource<T = unknown>(
         subscribers.delete(fn)
       }
     },
-    open: connect,
+    open: () => connect(false),
     close,
     eventSource: () => eventSource,
     on,

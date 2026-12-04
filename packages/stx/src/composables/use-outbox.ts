@@ -312,14 +312,16 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
   const delayFor = (attempts: number): number =>
     Math.min(opts.maxDelayMs ?? 300_000, (opts.retryDelayMs ?? 5000) * 2 ** Math.max(0, attempts - 1))
 
+  let stopped = false
+
   function schedule(list: OutboxEntry[]): void {
     if (timer) {
       clearTimeout(timer)
       timer = null
     }
-    if (!list.length || typeof setTimeout === 'undefined') return
+    if (stopped || !list.length || typeof setTimeout === 'undefined') return
     const soonest = Math.min(...list.map(entry => entry.nextAt))
-    timer = setTimeout(() => { void flush() }, Math.max(1000, soonest - Date.now()))
+    timer = setTimeout(() => { if (!stopped) void flush() }, Math.max(1000, soonest - Date.now()))
   }
 
   async function deliver(entry: OutboxEntry): Promise<'sent' | 'rejected' | 'kept'> {
@@ -354,7 +356,7 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
     if (!held) {
       // Another outbox over this queue is sending: look again shortly.
       if (timer) clearTimeout(timer)
-      timer = typeof setTimeout === 'undefined' ? null : setTimeout(() => { void flush(force) }, 5000)
+      timer = stopped || typeof setTimeout === 'undefined' ? null : setTimeout(() => { if (!stopped) void flush(force) }, 5000)
       return
     }
     try {
@@ -388,6 +390,7 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
         list.splice(at, 1)
         write(list)
       }
+      if (stopped && !force) break
     }
   }
 
@@ -420,7 +423,7 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
       if (!persistent) throw new Error('Persistent storage is unavailable. Keep this screen open and try again.')
       const result = keep(0)
       // Let the caller apply its optimistic result before delivery callbacks.
-      setTimeout(() => { void flush() }, 0)
+      setTimeout(() => { if (!stopped) void flush() }, 0)
       return result
     }
     // Behind something already waiting, a write must wait its turn too.
@@ -490,6 +493,7 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
       return () => { listeners.delete(callback) }
     },
     stop() {
+      stopped = true
       if (timer) clearTimeout(timer)
       timer = null
       if (typeof removeEventListener === 'function') {

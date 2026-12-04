@@ -315,10 +315,18 @@ function createFetch<T>(url: string | (() => string), options: FetchOptions<T>) 
       })
 
       for (let attempt = 0; ownsState(); attempt++) {
-        const timeoutId = setTimeout(() => controller.abort(), timeout)
+        const attemptController = new AbortController()
+        let timedOut = false
+        const onOuterAbort = () => attemptController.abort(controller.signal.reason)
+        if (controller.signal.aborted) return
+        controller.signal.addEventListener('abort', onOuterAbort, { once: true })
+        const timeoutId = setTimeout(() => {
+          timedOut = true
+          attemptController.abort()
+        }, timeout)
         try {
           if (!ownsState()) return
-          const response = await fetch(requestURL, init)
+          const response = await fetch(requestURL, { ...init, signal: attemptController.signal })
           clearTimeout(timeoutId)
           if (!ownsState() || controller.signal.aborted) return
           const reusable = cacheKey !== undefined && canReuseDataResponse(response, init)
@@ -384,11 +392,20 @@ function createFetch<T>(url: string | (() => string), options: FetchOptions<T>) 
           return payload
         }
         catch (err) {
-          if (!ownsState() || controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
-          if (!(attempt < retry)) throw err
+          if (!ownsState() || controller.signal.aborted) return
+          if (timedOut) {
+            const timeoutErr = new Error(`Request timed out after ${timeout}ms`)
+            timeoutErr.name = 'TimeoutError'
+            if (!(attempt < retry)) throw timeoutErr
+          }
+          else {
+            if (err instanceof Error && err.name === 'AbortError') return
+            if (!(attempt < retry)) throw err
+          }
         }
         finally {
           clearTimeout(timeoutId)
+          controller.signal.removeEventListener('abort', onOuterAbort)
         }
 
         // Cancel queued retries on supersession as well as active network work.
