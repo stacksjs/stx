@@ -30,6 +30,7 @@ export interface CraftBridgeOptions {
 function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
   return {
     desktop: capabilities.has('desktop'),
+    navigation: capabilities.has('navigation'),
     statusItem: capabilities.has('statusItem'),
     globalShortcuts: capabilities.has('globalShortcuts'),
     updater: capabilities.has('updater'),
@@ -479,6 +480,8 @@ export function installCraftBridge(
   // answers each, so they are never timed out.
   if (capabilities.has('browser'))
     craft.browser = { open: (url: string, options: AnyRecord = {}) => ask('Browser', 'open', [url, options]) }
+  else if (nativeBridge.platform === 'macos' && capabilities.has('linking'))
+    craft.browser = { open: (url: string) => request('Linking', 'openURL', [url]).then(ok => ({ ok: Boolean(ok), url })) }
 
   // The app itself: its site (where the API and its web pages are, so a
   // screen needs no page to have told it), version and build.
@@ -696,6 +699,13 @@ export function installCraftBridge(
   // something was shared, false when the sheet was dismissed.
   if (capabilities.has('share')) {
     const share = (options: AnyRecord = {}) => ask('Share', 'share', [options]).then(Boolean)
+    craft.share = Object.assign(share, { share })
+  }
+  else if (nativeBridge.platform === 'macos' && capabilities.has('clipboard')) {
+    const share = (options: AnyRecord = {}) => {
+      const text = String(options.url || options.text || options.title || '')
+      return text ? request('Clipboard', 'write', [text]).then(() => true) : Promise.resolve(false)
+    }
     craft.share = Object.assign(share, { share })
   }
 
