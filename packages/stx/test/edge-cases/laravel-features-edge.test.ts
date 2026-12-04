@@ -220,15 +220,15 @@ describe('Laravel-like Features Edge Cases', () => {
       // Get the actual result and adjust our expectations to match
       const actual = route('search')
 
-      // Test with no parameters provided - adjust expected format based on actual implementation
-      expect(actual).toBe('/search/default?&page=1')
+      // Test with no parameters provided
+      expect(actual).toBe('/search/default?page=1')
 
       // Test overriding default
-      expect(route('search', { query: 'test' })).toBe('/search/test?&page=1')
+      expect(route('search', { query: 'test' })).toBe('/search/test?page=1')
 
       // Test providing additional parameters
       expect(route('search', { query: 'test', page: 2, sort: 'asc' }))
-        .toBe('/search/test?&page=2&sort=asc')
+        .toBe('/search/test?page=2&sort=asc')
     })
   })
 
