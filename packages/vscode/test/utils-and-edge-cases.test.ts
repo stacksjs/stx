@@ -1,27 +1,15 @@
-import type * as vscode from 'vscode'
-import { afterAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { extractClassesFromDocument, extractClassesFromLine, getClassAtPosition } from '../src/ts-css/utils/class-matcher'
 import { extractAllColors, extractColorFromCSS, isColorClass } from '../src/ts-css/utils/color-extractor'
 import { addRemToPxComment, extractRuleForClass, formatCSSDeclarations, prettifyCSS } from '../src/ts-css/utils/css-parser'
-import {
-  findCssDefinitionForClass,
-  findCssStylesForClass,
-  isCssClassName,
-  isInScriptTag,
-  isInStyleTag,
-} from '../src/utils/cssUtils'
+import { findCssDefinitionForClass, findCssStylesForClass, isCssClassName, isInScriptTag, isInStyleTag } from '../src/utils/cssUtils'
 import { directiveDiagnosticAction } from '../src/utils/directive-code-actions'
 import { formatJSDoc } from '../src/utils/jsdocUtils'
 import { findForeachDeclarationForVariable } from '../src/utils/stxUtils'
-import {
-  COMPONENT_SEARCH_DIRECTORIES,
-  findTemplatePathReferences,
-  getTemplatePathCompletionContext,
-  TEMPLATE_SEARCH_DIRECTORIES,
-} from '../src/utils/template-paths'
+import { COMPONENT_SEARCH_DIRECTORIES, findTemplatePathReferences, getTemplatePathCompletionContext, TEMPLATE_SEARCH_DIRECTORIES } from '../src/utils/template-paths'
 
 const tempDirs: string[] = []
 
@@ -134,9 +122,9 @@ describe('stxUtils — findForeachDeclarationForVariable', () => {
     expect(findForeachDeclarationForVariable(doc, 2, 'account')).toBe(1)
     expect(findForeachDeclarationForVariable(doc, 2, 'missing')).toBeNull()
 
-    // Document current regex limitation: trailing whitespace before ')' does not match
+    // Handles trailing whitespace before ')'
     const docTrailingSpace = createMockDocument('@foreach(accounts as account )')
-    expect(findForeachDeclarationForVariable(docTrailingSpace, 0, 'account')).toBeNull()
+    expect(findForeachDeclarationForVariable(docTrailingSpace, 0, 'account')).toBe(0)
   })
 })
 
@@ -185,6 +173,13 @@ describe('cssUtils', () => {
 
     expect(findCssStylesForClass(doc, 'empty')).toEqual([])
     expect(findCssStylesForClass(doc, 'does-not-exist')).toEqual([])
+
+    // Single-quoted class attribute and class attribute at offset 0
+    const singleQuoteDoc = createMockDocument('<div style="color: green;" class=\'solo\'></div>')
+    expect(findCssStylesForClass(singleQuoteDoc, 'solo')).toContain('  color: green; /* inline - current element */')
+
+    const offsetZeroDoc = createMockDocument('class="zero" style="opacity: 0.5;"')
+    expect(findCssStylesForClass(offsetZeroDoc, 'zero')).toContain('  opacity: 0.5; /* inline - current element */')
   })
 
   test('isInStyleTag and isInScriptTag detect boundaries across multiple blocks and attributes', () => {
@@ -306,6 +301,35 @@ describe('jsdocUtils — formatJSDoc', () => {
     expect(formatted).toContain('**⚠️ Deprecated** *Use newFn*')
     expect(formatted).toContain('configure({\n  a: 1,\n  b: 2\n})')
     expect(formatted).toContain('**See**: [`newFn`](#)')
+  })
+
+  test('strips closing */ cleanly, prevents cross-line tag bleed, and dedents multi-line @example blocks', () => {
+    const simple = '/**\n * Simple description.\n */'
+    expect(formatJSDoc(simple)).toBe('Simple description.')
+
+    const bareDeprecated = [
+      '/**',
+      ' * @returns {void}',
+      ' * @deprecated',
+      ' * @see replacementFn',
+      ' */',
+    ].join('\n')
+    const depFormatted = formatJSDoc(bareDeprecated)
+    expect(depFormatted).toContain('**Returns** *{void}*')
+    expect(depFormatted).not.toContain('*@deprecated*')
+    expect(depFormatted).toContain('**⚠️ Deprecated**')
+    expect(depFormatted).not.toContain('*@see replacementFn*')
+    expect(depFormatted).toContain('**See**: [`replacementFn`](#)')
+
+    const nestedExample = [
+      '/**',
+      ' * @example',
+      ' *   if (ok) {',
+      ' *     run()',
+      ' *   }',
+      ' */',
+    ].join('\n')
+    expect(formatJSDoc(nestedExample)).toBe('**Example**\n\n```typescript\nif (ok) {\n  run()\n}\n```')
   })
 
   test('returns empty string for blank JSDoc comment', () => {

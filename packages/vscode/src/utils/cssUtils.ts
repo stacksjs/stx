@@ -11,6 +11,8 @@ export function findCssStylesForClass(document: vscode.TextDocument, className: 
     const importedStyles: string[] = []
     const documentDir = path.dirname(document.uri.fsPath)
 
+    const escapedClassName = className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
     // Look for style blocks in the document
     const styleBlockRegex = /<style[^>]*>([\s\S]*?)<\/style>/g
     let styleMatch
@@ -19,7 +21,7 @@ export function findCssStylesForClass(document: vscode.TextDocument, className: 
       const styleContent = styleMatch[1]
 
       // Look for class selectors
-      const selectorRegex = new RegExp(`\\.${className}\\s*{([^}]*)}`, 'g')
+      const selectorRegex = new RegExp(`\\.${escapedClassName}\\s*{([^}]*)}`, 'g')
       let selectorMatch
 
       while ((selectorMatch = selectorRegex.exec(styleContent)) !== null) {
@@ -55,7 +57,7 @@ export function findCssStylesForClass(document: vscode.TextDocument, className: 
             const cssContent = fs.readFileSync(cssPath, 'utf8')
 
             // Find class styles in the external CSS
-            const externalSelectorRegex = new RegExp(`\\.${className}\\s*{([^}]*)}`, 'g')
+            const externalSelectorRegex = new RegExp(`\\.${escapedClassName}\\s*{([^}]*)}`, 'g')
             let externalMatch
 
             while ((externalMatch = externalSelectorRegex.exec(cssContent)) !== null) {
@@ -79,7 +81,7 @@ export function findCssStylesForClass(document: vscode.TextDocument, className: 
     }
 
     // Also look for inline styles on elements with this class
-    const inlineStyleRegex = new RegExp(`class=["'][^"']*${className}[^"']*["'][^>]*style=["']([^"']*)["']`, 'g')
+    const inlineStyleRegex = new RegExp(`class=["'][^"']*${escapedClassName}[^"']*["'][^>]*style=["']([^"']*)["']`, 'g')
     let inlineMatch
 
     while ((inlineMatch = inlineStyleRegex.exec(text)) !== null) {
@@ -97,7 +99,8 @@ export function findCssStylesForClass(document: vscode.TextDocument, className: 
     }
 
     // Also check for any style attribute in the same line
-    const classPos = text.indexOf(`class="${className}"`) || text.indexOf(`class='${className}'`)
+    const doubleQuotedPos = text.indexOf(`class="${className}"`)
+    const classPos = doubleQuotedPos !== -1 ? doubleQuotedPos : text.indexOf(`class='${className}'`)
     if (classPos !== -1) {
       const lineNum = document.positionAt(classPos).line
       const currentLine = document.lineAt(lineNum).text
@@ -189,7 +192,8 @@ export function findCssDefinitionForClass(document: vscode.TextDocument, classNa
       const styleStartOffset = styleMatch.index + styleMatch[0].indexOf('>') + 1
 
       // Look for class selectors within this style block
-      const selectorRegex = new RegExp(`\\.${className}\\s*{`, 'g')
+      const escapedClassName = className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const selectorRegex = new RegExp(`\\.${escapedClassName}\\s*{`, 'g')
 
       // We need to search within the style content but keep track of absolute position
       const relativeText = styleContent

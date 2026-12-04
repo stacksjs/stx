@@ -1,11 +1,11 @@
 /* eslint-disable no-cond-assign */
 // Format JSDoc comment for hover display
 export function formatJSDoc(comment: string): string {
-  // First, clean up the comment by removing asterisks and extra whitespace
+  // First, clean up the comment by removing delimiters, leading asterisks, and extra whitespace
   const cleanedComment = comment
-    .replace(/^\s*\*+/gm, '') // Remove leading asterisks on each line
     .replace(/\/\*\*/g, '') // Remove opening /**
     .replace(/\*\//g, '') // Remove closing */
+    .replace(/^\s*\*+/gm, '') // Remove leading asterisks on each line
     .trim()
 
   // Create a structured format to ensure line breaks
@@ -18,7 +18,7 @@ export function formatJSDoc(comment: string): string {
   }
 
   // Extract @param tags
-  const paramRegex = /@param\s+(?:\{([^}]+)\}\s*)?(\w+)(?:\s*-\s*(.*))?/g
+  const paramRegex = /@param[ \t]+(?:\{([^}]+)\}[ \t]*)?(\w+)(?:[ \t]*-[ \t]*([^\r\n]*))?/g
   let paramMatch
   const params: string[] = []
 
@@ -43,11 +43,11 @@ export function formatJSDoc(comment: string): string {
   }
 
   // Extract @returns tag
-  const returnsRegex = /@returns?\s+(?:\{([^}]+)\})?\s*(.*)/
+  const returnsRegex = /@returns?(?:[ \t]+\{([^}]+)\})?(?:[ \t]+([^\r\n]*))?/
   const returnsMatch = cleanedComment.match(returnsRegex)
   if (returnsMatch) {
     const returnType = returnsMatch[1] ? `*{${returnsMatch[1]}}*` : ''
-    const returnDesc = returnsMatch[2] || ''
+    const returnDesc = returnsMatch[2]?.trim() || ''
 
     let formattedReturns = '**Returns**'
     if (returnType) {
@@ -61,11 +61,11 @@ export function formatJSDoc(comment: string): string {
   }
 
   // Extract @throws tag
-  const throwsRegex = /@throws?\s+(?:\{([^}]+)\})?\s*(.*)/
+  const throwsRegex = /@throws?(?:[ \t]+\{([^}]+)\})?(?:[ \t]+([^\r\n]*))?/
   const throwsMatch = cleanedComment.match(throwsRegex)
   if (throwsMatch) {
     const throwType = throwsMatch[1] ? `*{${throwsMatch[1]}}*` : ''
-    const throwDesc = throwsMatch[2] || ''
+    const throwDesc = throwsMatch[2]?.trim() || ''
 
     let formattedThrows = '**Throws**'
     if (throwType) {
@@ -80,9 +80,9 @@ export function formatJSDoc(comment: string): string {
 
   // Extract @deprecated tag
   if (cleanedComment.includes('@deprecated')) {
-    const deprecatedRegex = /@deprecated\s*(.*)/
+    const deprecatedRegex = /@deprecated[ \t]*([^\r\n]*)/
     const deprecatedMatch = cleanedComment.match(deprecatedRegex)
-    const deprecatedDesc = deprecatedMatch ? deprecatedMatch[1] : ''
+    const deprecatedDesc = deprecatedMatch ? deprecatedMatch[1].trim() : ''
 
     let formattedDeprecated = '**⚠️ Deprecated**'
     if (deprecatedDesc) {
@@ -93,17 +93,18 @@ export function formatJSDoc(comment: string): string {
   }
 
   // Extract @example blocks
-  const exampleRegex = /@example\s+([\s\S]*?)(?=@\w|$)/g
+  const exampleRegex = /@example[ \t]*\r?\n?([\s\S]*?)(?=@\w|$)/g
   let exampleMatch
 
   while ((exampleMatch = exampleRegex.exec(cleanedComment)) !== null) {
-    const exampleCode = exampleMatch[1].trim()
+    // Strip leading/trailing blank lines while preserving indentation on content lines
+    const rawLines = exampleMatch[1].replace(/\r\n/g, '\n').split('\n')
+    while (rawLines.length > 0 && rawLines[0].trim() === '')
+      rawLines.shift()
+    while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '')
+      rawLines.pop()
 
-    // Format the example with line breaks and indentation
-    let formattedCode = exampleCode
-
-    // Normalize indentation to ensure consistent formatting
-    const codeLines = formattedCode.split('\n')
+    const codeLines = rawLines
 
     // Find the minimum indentation across all non-empty lines
     let minIndent = Infinity
@@ -135,7 +136,7 @@ export function formatJSDoc(comment: string): string {
     })
 
     // Rejoin with normalized indentation
-    formattedCode = alignedLines.join('\n')
+    let formattedCode = alignedLines.join('\n').trimEnd()
 
     // If it's a one-liner with objects, format it nicely
     if (!formattedCode.includes('\n') && formattedCode.includes('{') && formattedCode.includes('}')) {
