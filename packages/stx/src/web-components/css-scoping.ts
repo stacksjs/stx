@@ -152,9 +152,10 @@ function parseCssRules(css: string): CssRule[] {
               })
             }
             else {
-              // Other @-rules
+              // Other @-rules (e.g. @font-face has no params)
+              const trimmedParams = atParams.trim()
               rules.push({
-                selector: `@${atName} ${atParams.trim()}`,
+                selector: trimmedParams ? `@${atName} ${trimmedParams}` : `@${atName}`,
                 declarations: innerContent.trim(),
               })
             }
@@ -272,8 +273,13 @@ function scopeSelector(
         scopedSelectors.push(sel)
       }
       else {
-        // Replace :host with component selector
-        const hostReplacement = sel.replace(/:host(\([^)]*\))?/, `.${componentId}$1`)
+        // Replace :host and :host(<selector>) with valid compound component selectors
+        const hostReplacement = sel.replace(/:host(?:\(([^)]*)\))?/, (_match, inner?: string) => {
+          if (!inner)
+            return `.${componentId}`
+          const parts = inner.split(',').map(p => `.${componentId}${p.trim()}`)
+          return parts.length === 1 ? parts[0] : `:is(${parts.join(', ')})`
+        })
         scopedSelectors.push(hostReplacement)
       }
       continue

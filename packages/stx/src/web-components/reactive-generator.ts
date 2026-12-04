@@ -587,12 +587,17 @@ function getTypeScriptType(type: string): string {
  * @returns Minified runtime script
  */
 export function generateReactiveRuntime(): string {
+  const mixin = generateReactiveMixin()
+    .replace(/^\s*\/\/.*$/gm, '')
+    .trim()
+
   return `
 (function() {
   'use strict';
 
   // StxReactive mixin for dynamic component creation
-  window.StxReactive = ${generateReactiveMixin().replace(/\n/g, ' ').replace(/\s+/g, ' ')};
+  ${mixin}
+  window.StxReactive = StxReactive;
 
   // Helper to create reactive components dynamically
   window.createReactiveComponent = function(tag, config) {

@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import {
-  extractStyleFromTemplate,
-  generateComponentId,
-  generateShadowDomCss,
-  injectScopedCss,
-  scopeCss,
-} from '../../src/web-components/css-scoping'
-import {
-  generateReactiveComponentJS,
-  generateReactiveComponentTS,
-  generateReactiveMixin,
-  generateReactiveRuntime,
-} from '../../src/web-components/reactive-generator'
+import { extractStyleFromTemplate, generateComponentId, generateShadowDomCss, injectScopedCss, scopeCss } from '../../src/web-components/css-scoping'
+import { generateReactiveComponentJS, generateReactiveComponentTS, generateReactiveMixin, generateReactiveRuntime } from '../../src/web-components/reactive-generator'
 
 const flushMicrotasks = () => new Promise<void>(resolve => queueMicrotask(resolve))
 
@@ -73,11 +62,12 @@ describe('web-components css-scoping', () => {
       expect(preserved).toContain(':root .stx-h1 { --accent: teal; }')
       expect(preserved).toContain('#app .stx-h1 .card, #app .card.stx-h1 { padding: 8px; }')
 
-      const replaced = scopeCss(':host { display: block; } :host(.active) { color: green; }', 'stx-h2', {
+      const replaced = scopeCss(':host { display: block; } :host(.active) { color: green; } :host([disabled]) span { opacity: 0.5; }', 'stx-h2', {
         preserveHost: false,
       })
       expect(replaced).toContain('.stx-h2 { display: block; }')
-      expect(replaced).toContain('.stx-h2(.active) { color: green; }')
+      expect(replaced).toContain('.stx-h2.active { color: green; }')
+      expect(replaced).toContain('.stx-h2[disabled] span { opacity: 0.5; }')
     })
 
     it('scopes @keyframes definitions and references unless scopeKeyframes is false', () => {
@@ -115,7 +105,7 @@ describe('web-components css-scoping', () => {
       expect(scoped).toContain('@media (min-width: 768px) {\n  .stx-at .grid, .grid.stx-at { display: grid; }\n}')
       expect(scoped).toContain('@supports (display: flex) {\n  .stx-at .flex, .flex.stx-at { display: flex; }\n}')
       expect(scoped).toContain('@container (min-width: 400px) {\n  .stx-at .item, .item.stx-at { width: 50%; }\n}')
-      expect(scoped).toMatch(/@font-face\s+\{ font-family: Inter; \}/)
+      expect(scoped).toContain('@font-face { font-family: Inter; }')
     })
 
     it('optionally scopes CSS custom properties when scopeCustomProperties is true', () => {
@@ -404,10 +394,37 @@ describe('web-components reactive-generator', () => {
     expect(tsCode).toContain('export type { UserBadgeProps };')
   })
 
-  it('generates browser runtime script exposing window.StxReactive and window.createReactiveComponent', () => {
+  it('generates syntactically valid, executable browser runtime exposing window.StxReactive and window.createReactiveComponent', () => {
     const runtime = generateReactiveRuntime()
-    expect(runtime).toContain('window.StxReactive =')
+    expect(runtime).toContain('window.StxReactive = StxReactive;')
     expect(runtime).toContain('window.createReactiveComponent = function(tag, config)')
     expect(runtime).toContain('customElements.define(tag, DynamicComponent);')
+
+    // Runtime must parse and execute without syntax or ReferenceError
+    const fakeWindow: Record<string, unknown> = {}
+    const defined = new Map<string, unknown>()
+    class BaseEl {
+      innerHTML = ''
+      attachShadow() {
+        return { innerHTML: '' }
+      }
+    }
+    const runner = new Function('window', 'HTMLElement', 'customElements', runtime)
+    runner(fakeWindow, BaseEl, { define: (tag: string, cls: unknown) => defined.set(tag, cls) })
+
+    expect(typeof fakeWindow.StxReactive).toBe('function')
+    expect(typeof fakeWindow.createReactiveComponent).toBe('function')
+
+    const createFn = fakeWindow.createReactiveComponent as (tag: string, cfg: Record<string, unknown>) => new () => Record<string, unknown>
+    const Comp = createFn('x-runtime-test', {
+      shadow: false,
+      properties: { count: { type: 'number', default: 3 } },
+      template() { return `<span>${(this as { count: number }).count}</span>` },
+    })
+    expect(defined.get('x-runtime-test')).toBe(Comp)
+    const inst = new Comp()
+    expect(inst.count).toBe(3)
+    ;(inst.connectedCallback as () => void)()
+    expect(inst.innerHTML).toBe('<span>3</span>')
   })
 })
