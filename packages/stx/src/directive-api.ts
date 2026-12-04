@@ -268,6 +268,7 @@ function parseParams<P extends DirectiveParams>(
   defaults?: Partial<P>,
 ): P {
   const result: DirectiveParams = { ...defaults }
+  let positionalIndex = 0
 
   for (const param of params) {
     // Handle key=value or key: value format
@@ -285,7 +286,7 @@ function parseParams<P extends DirectiveParams>(
       if (value === 'true') value = true
       else if (value === 'false') value = false
       else if (value === 'null') value = null
-      else if (!Number.isNaN(Number(value))) value = Number(value)
+      else if (value !== '' && !Number.isNaN(Number(value))) value = Number(value)
       else if (typeof value === 'string' && value.startsWith('{')) {
         try {
           value = JSON.parse(value)
@@ -298,9 +299,9 @@ catch {
       result[key] = value
     }
 else {
-      // Positional parameter - use index as key or 'value' for first
-      const index = Object.keys(result).filter(k => !defaults || !(k in defaults)).length
-      result[index === 0 ? 'value' : `arg${index}`] = param
+      // Positional parameter - use 'value' for first, then 'arg1', 'arg2', ...
+      result[positionalIndex === 0 ? 'value' : `arg${positionalIndex}`] = param
+      positionalIndex++
     }
   }
 

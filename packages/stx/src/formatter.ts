@@ -58,9 +58,17 @@ export function formatStxContent(content: string, options: FormatterOptions = {}
 
   // Final pass: remove any trailing whitespace that might have been introduced
   if (opts.trimTrailingWhitespace) {
+    // Protect preformatted tags so trailing spaces before </pre>, </code>, </textarea> are preserved
+    const protectedFinal: string[] = []
+    formatted = formatted.replace(/(<(?:pre|code|textarea)\b[^>]*>)([\s\S]*?)(<\/(?:pre|code|textarea)>)/gi, (match) => {
+      const idx = protectedFinal.length
+      protectedFinal.push(match)
+      return `__STX_FMT_PROTECTED_${idx}__`
+    })
     formatted = formatted.replace(/[ \t]+$/gm, '')
     // Also remove whitespace before closing tags (but only when there's content before it on the same line)
     formatted = formatted.replace(/(\S)[ \t]+(<\/[^>]+>)/g, '$1$2')
+    formatted = formatted.replace(/__STX_FMT_PROTECTED_(\d+)__/g, (_, idx) => protectedFinal[Number(idx)] ?? '')
   }
 
   // Normalize line endings and ensure file ends with newline
@@ -209,8 +217,8 @@ function splitInlineTags(content: string): string {
   result = result.replace(/(@(?:if|foreach|for|while|unless|section|component|slot|push|prepend|error|auth|guest|can)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
   // Split closing directives
   result = result.replace(/(@end\w+)/g, '\n$1\n')
-  // Split middle directives - same pattern for nested parens/quotes
-  result = result.replace(/(@(?:else|elseif|empty)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
+  // Split middle directives - put `elseif` before `else` so `@elseif(...)` is never split into `@else` + `if(...)`
+  result = result.replace(/(@(?:elseif|else|empty)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
   // Split standalone directives (csrf, method, etc.)
   result = result.replace(/(@(?:csrf|method|include|extends|yield|stack|vite|asset)(?:\([^)]*\))?)/g, '\n$1\n')
 

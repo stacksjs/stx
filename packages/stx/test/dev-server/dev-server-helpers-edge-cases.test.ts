@@ -407,6 +407,13 @@ describe('bundle-analyzer collector', () => {
     const cssMod = stats.chunks.flatMap(c => c.modules).find(m => m.path.endsWith('app.css'))!
     expect(cssMod.parsedSize).toBe(Math.round(cssMod.size * 0.7))
 
+    // Already-minified .min.js > 1000 bytes keeps parsedSize === raw size
+    const minDir = makeTempDir()
+    const minContent = `export const a="${'z'.repeat(1500)}";`
+    fs.writeFileSync(path.join(minDir, 'vendor.min.js'), minContent)
+    const minStats = await collectBundleStats(minDir)
+    expect(minStats.chunks[0].modules[0].parsedSize).toBe(minContent.length)
+
     // Chunk flags & ordering
     const indexChunk = stats.chunks.find(c => c.name === 'index')!
     expect(indexChunk.isEntry).toBe(true)

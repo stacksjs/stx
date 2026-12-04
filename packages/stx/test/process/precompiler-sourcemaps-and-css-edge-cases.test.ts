@@ -412,11 +412,15 @@ describe('directive-api edge cases', () => {
       cfg: { a: 1 },
       badJson: '{not json}',
       url: 'https://a.test/x',
-      // Positional index counts all prior non-default keys in result
-      arg6: 'pos0',
-      arg7: 'pos1',
+      // Positional params always start at `value`, then `arg1`, independent of named params
+      value: 'pos0',
+      arg1: 'pos1',
     })
     expect(out).toBe('[body]<script>init(42)</script><style>.d{color:red}</style>')
+
+    // Empty named param (`key=`) stays empty string rather than coercing to 0
+    await dir.handler('body', ['blank='], {}, 'test.stx')
+    expect(seenParams.blank).toBe('')
 
     // Pure positional params map to `value` and `arg1`
     await dir.handler('body', ['first', 'second'], {}, 'test.stx')

@@ -78,6 +78,24 @@ async function render(template: string, context: Record<string, unknown> = {}, o
 // 1. processDirectives Torture Edge Cases
 // =============================================================================
 describe('processDirectives Torture Edge Cases', () => {
+  it('allows @while context variables named counter/result/maxIterations and emits maxWhileIterations truncation comment', async () => {
+    const ok = await render(
+      '@while(counter++ < 3)[{{ counter }}:{{ result }}:{{ maxIterations }}]@endwhile',
+      { counter: 0, result: 'keep', maxIterations: 99 },
+    )
+    expect(ok).toBe('[1:keep:99][2:keep:99][3:keep:99]')
+    expect(ok).not.toContain('While Error')
+
+    const runaway = await render(
+      '@while(alwaysTrue)x@endwhile',
+      { alwaysTrue: true },
+      { loops: { maxWhileIterations: 3 } },
+    )
+    expect(runaway).toContain('xxx')
+    expect(runaway).toContain('[While Error [1104]]')
+    expect(runaway).toContain('Maximum iterations (3) exceeded')
+  })
+
   it('handles deeply nested @if/@elseif/@else/@switch/@foreach/@for/@forelse/@while combinations', async () => {
     const tpl = `
 @foreach(groups as group)
@@ -769,6 +787,12 @@ const add = (x: number, y: number = 1) => x + y
     }
     expect(failures.some(f => f.kind === 'missing-binding')).toBe(true)
 
+    // Single-line TS interfaces must not swallow subsequent code
+    const singleLineStripped = stripTypeScript('interface User { name: string }\nconst active = true\nfunction run() { return active }')
+    expect(singleLineStripped).not.toContain('interface User')
+    expect(singleLineStripped).toContain('const active = true')
+    expect(singleLineStripped).toContain('function run()')
+
     // Helpers
     const extracted = extractScriptFromTemplate('<script>const a = 1</script><div>hi</div>')
     expect(extracted.scriptContent).toBe('const a = 1')
@@ -910,23 +934,14 @@ describe('i18n Edge Cases (i18n.ts)', () => {
     const fr = await loadTranslation('fr', opts)
     expect(fr.welcome).toBe('Welcome :user')
 
-    // processTranslateDirective handles inline + block forms and HTML-escapes translated output
-    const inlineRendered = await processTranslateDirective(
-      `@translate('welcome', {"user": "Ada"})`,
+    // processTranslateDirective handles inline + block forms together without bleeding across calls
+    const mixedRendered = await processTranslateDirective(
+      `@translate('welcome', {"user": "Ada"}) -- @translate('xss')fallback@endtranslate | @translate('missing.key')Fallback Text@endtranslate`,
       {},
       path.join(tempDir, 't.stx'),
       { ...opts, i18n: { ...opts.i18n!, fallbackToKey: false } },
     )
-    expect(inlineRendered).toContain('Welcome Ada')
-
-    const blockRendered = await processTranslateDirective(
-      `@translate('xss')fallback@endtranslate | @translate('missing.key')Fallback Text@endtranslate`,
-      {},
-      path.join(tempDir, 't.stx'),
-      { ...opts, i18n: { ...opts.i18n!, fallbackToKey: false } },
-    )
-    expect(blockRendered).toContain('&lt;b&gt;Bold&lt;/b&gt;')
-    expect(blockRendered).toContain('Fallback Text')
+    expect(mixedRendered).toContain('Welcome Ada -- &lt;b&gt;Bold&lt;/b&gt; | Fallback Text')
   })
 })
 
@@ -938,15 +953,17 @@ describe('Formatter Edge Cases (formatter.ts)', () => {
     expect(formatStxContent('')).toBe('\n')
     expect(formatStxContent('   \t\r\n  ')).toBe('\n')
 
-    const input = '<div z="1" class="box" id="main" a="2">\r\n@if(  a  &&  b )\r\n<p>{{foo}} {!!bar!!}</p>\r\n@else\r\n<br>\r\n<pre>  keep   spaces</pre>\r\n@endif\r\n</div>   '
+    const input = '<div z="1" class="box" id="main" a="2">\r\n@if(  a  &&  b )\r\n<p>{{foo}} {!!bar!!}</p>\r\n@elseif(c)\r\n<span>mid</span>\r\n@else\r\n<br>\r\n<pre>  keep   spaces  </pre>\r\n@endif\r\n</div>   '
     const formatted = formatStxContent(input, { sortAttributes: true, indentSize: 2 })
     expect(formatted).not.toContain('\r')
     expect(formatted.endsWith('\n')).toBe(true)
     expect(formatted).toContain('<div id="main" class="box" a="2" z="1">')
     expect(formatted).toContain('@if(a && b)')
+    expect(formatted).toContain('@elseif(c)')
+    expect(formatted).not.toContain('@else\nif(c)')
     expect(formatted).toContain('{{ foo }}')
     expect(formatted).toContain('{!! bar !!}')
-    expect(formatted).toContain('<pre>  keep   spaces</pre>')
+    expect(formatted).toContain('<pre>  keep   spaces  </pre>')
 
     // useTabs + normalizeWhitespace: false
     const tabbed = formatStxContent('<div>\n<p>{{a}}</p>\n</div>', { useTabs: true, normalizeWhitespace: false })

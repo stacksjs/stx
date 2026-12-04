@@ -209,8 +209,9 @@ export function stripTypeScript(scriptContent: string): string {
   result = result.replace(/^\s*import\s+.*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
   result = result.replace(/^\s*import\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
 
-  // Remove TypeScript interface declarations
-  result = result.replace(/^\s*interface\s+\w+\s*\{[\s\S]*?\n\}\s*$/gm, '')
+  // Remove TypeScript interface declarations (single-line first so they never swallow following code)
+  result = result.replace(/^\s*(?:export\s+)?interface\s+\w+(?:<[^>]*>)?(?:\s+extends\s+[^{]+)?\s*\{[^}\n]*\}\s*$/gm, '')
+  result = result.replace(/^\s*(?:export\s+)?interface\s+\w+(?:<[^>]*>)?(?:\s+extends\s+[^{]+)?\s*\{[\s\S]*?\n\}\s*$/gm, '')
 
   // Remove TypeScript type alias declarations
   result = result.replace(/^\s*type\s+\w+\s*=[\s\S]*?(?=\n(?:const|let|var|function|export|interface|type|$))/gm, '')

@@ -1440,8 +1440,8 @@ export async function processTranslateDirective(
 ): Promise<string> {
   let output = template
 
-  // More specific, less greedy regex for the translate directive with content blocks
-  const fixedTranslateRegex = /@translate\(\s*['"]([^'"]+)['"]\s*(?:,\s*(\{[^}]*\})\s*)?\)([\s\S]*?)@endtranslate/g
+  // Match @translate(...) ... @endtranslate blocks without crossing another @translate(...) call
+  const fixedTranslateRegex = /@translate\(\s*['"]([^'"]+)['"]\s*(?:,\s*(\{[^}]*\})\s*)?\)((?:(?!@translate\s*\()[\s\S])*?)@endtranslate/g
 
   // Get the i18n configuration
   const i18nConfig = {

@@ -1444,17 +1444,17 @@ function processWhileLoops(template: string, context: Record<string, any>, maxIt
 
       // eslint-disable-next-line no-new-func
       const whileFn = new Function(...loopKeys, '__stxRenderLoopValue', `
-        let result = '';
-        let maxIterations = ${maxIterations}; // Configurable safety limit
-        let counter = 0;
-        while (${condition} && counter < maxIterations) {
-          counter++;
-          result += \`${processedContent}\`;
+        let __stx_while_result = '';
+        let __stx_while_max = ${maxIterations}; // Configurable safety limit
+        let __stx_while_iter = 0;
+        while ((${condition}) && __stx_while_iter < __stx_while_max) {
+          __stx_while_iter++;
+          __stx_while_result += \`${processedContent}\`;
         }
-        if (counter > maxIterations) {
-          result += '<!-- [While Error [1104]]: Maximum iterations (${maxIterations}) exceeded in while loop. Configure via options.loops.maxWhileIterations -->';
+        if (__stx_while_iter >= __stx_while_max && (${condition})) {
+          __stx_while_result += '<!-- [While Error [1104]]: Maximum iterations (${maxIterations}) exceeded in while loop. Configure via options.loops.maxWhileIterations -->';
         }
-        return result;
+        return __stx_while_result;
       `)
 
       const result = whileFn(...loopValues, (offset: number, value: any, length: number) => renderLoopValue(content, offset, value, length))

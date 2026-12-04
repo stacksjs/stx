@@ -270,7 +270,7 @@ async function processFile(
   // Calculate sizes
   const size = content.length
   const gzipSize = calculateGzipSize(content)
-  const parsedSize = estimateParsedSize(content, ext)
+  const parsedSize = estimateParsedSize(content, ext, relativePath)
 
   // Calculate hash
   const hash = createHash('md5').update(content).digest('hex').slice(0, 8)
@@ -316,10 +316,10 @@ function calculateGzipSize(content: Buffer): number {
 /**
  * Estimate parsed/minified size
  */
-function estimateParsedSize(content: Buffer, ext: string): number {
+function estimateParsedSize(content: Buffer, ext: string, filePath = ''): number {
   // For already minified files, parsed size is close to raw size
   // For source files, estimate reduction
-  const isMinified = ext.includes('.min.') || content.length < 1000
+  const isMinified = filePath.toLowerCase().includes('.min.') || ext.includes('.min.') || content.length < 1000
 
   if (isMinified) {
     return content.length
