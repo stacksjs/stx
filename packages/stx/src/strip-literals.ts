@@ -204,12 +204,30 @@ export function stripCommentsAndLiterals(code: string): string { return stripLit
 /** Keep a literal terminator and template expression boundaries for binding scopes. */
 export function stripBindingLiterals(code: string): string { return stripLiterals(code, true) }
 
+/**
+ * Whether a JavaScript fragment has closed its literals and brackets. This
+ * checks lexical boundaries, not whether it is a valid complete expression.
+ * Used while collecting a server-script initializer across several lines.
+ */
+export function hasCompleteJavaScriptDelimiters(code: string): boolean {
+  const completion = { complete: true }
+  const stripped = stripLiterals(code, false, completion)
+  if (!completion.complete) return false
+  const stack: string[] = []
+  for (const char of stripped) {
+    const opening = '([{'.indexOf(char)
+    if (opening !== -1) stack.push(')]}'[opening])
+    else if (')]}'.includes(char) && stack.pop() !== char) return false
+  }
+  return stack.length === 0
+}
+
 /** The previous scanner's ASCII word characters, including JavaScript's $. */
 function isWordCode(unit: number): boolean {
   return unit === 36 || unit === 95 || (unit >= 48 && unit <= 57) || (unit >= 65 && unit <= 90) || (unit >= 97 && unit <= 122)
 }
 
-function stripLiterals(code: string, bindingBoundaries: boolean): string {
+function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { complete: boolean }): string {
   // Copy ordinary code in spans. Appending each token made the next reader
   // flatten thousands of rope segments even when most of the script was unchanged.
   const parts: string[] = []
@@ -251,6 +269,7 @@ function stripLiterals(code: string, bindingBoundaries: boolean): string {
 
     if (ch === '/' && code[i + 1] === '*') {
       const end = code.indexOf('*/', i)
+      if (end === -1 && completion) completion.complete = false
       const next = end === -1 ? code.length : end
       mask(i, next + 2, `${blankLiteral(code.slice(i, next))}  `)
       i = next + 2
@@ -274,6 +293,7 @@ function stripLiterals(code: string, bindingBoundaries: boolean): string {
         replacement += blankLiteral(code.slice(i, next))
         i = next
       }
+      if (code[i] !== quote && completion) completion.complete = false
       replacement += bindingBoundaries ? '$' : ' '
       i++
       mask(start, i, replacement)
@@ -310,8 +330,9 @@ function stripLiterals(code: string, bindingBoundaries: boolean): string {
         if (code[i] === '$' && code[i + 1] === '{') {
           const bodyStart = i + 2
           const bodyEnd = findInterpolationEnd(code, bodyStart)
+          if (bodyEnd === code.length && completion) completion.complete = false
           replacement += bindingBoundaries ? ' {' : '  '
-          replacement += stripLiterals(code.slice(bodyStart, bodyEnd), bindingBoundaries)
+          replacement += stripLiterals(code.slice(bodyStart, bodyEnd), bindingBoundaries, completion)
           if (bodyEnd < code.length)
             replacement += bindingBoundaries ? '}' : ' '
           i = bodyEnd + 1
@@ -324,6 +345,7 @@ function stripLiterals(code: string, bindingBoundaries: boolean): string {
         i = boundary.exec(code)?.index ?? code.length
         replacement += blankLiteral(code.slice(runStart, i))
       }
+      if (code[i] !== '`' && completion) completion.complete = false
       replacement += bindingBoundaries ? ')' : ' '
       i++
       mask(start, i, replacement)

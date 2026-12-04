@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'bun:test'
-import { bracketDepths, stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
+import { bracketDepths, hasCompleteJavaScriptDelimiters, stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
+
+describe('JavaScript fragment boundaries', () => {
+  it.each([
+    ['open map callback', "['a'].map(x => ({", false],
+    ['closed map callback', "['a'].map(x => ({ title: x }))", true],
+    ['quoted brackets', "['({[', ')}]']", true],
+    ['escaped backslash', String.raw`'\\'`, true],
+    ['regex brackets', '{ pattern: /[})]/ }', true],
+    ['unclosed quote', "'unfinished", false],
+    ['unclosed block comment', '[1] /* unfinished', false],
+    ['closed block comment', '[1] /* unmatched (\n*/', true],
+    ['unclosed template', '`before ${value}', false],
+    ['unclosed interpolation', '`before ${({ value: 1 })', false],
+    ['nested template', '`before ${`inner ${"}"}`} after`', true],
+    ['mismatched brackets', '([)]', false],
+  ] as const)('%s', (_name, source, complete) => {
+    expect(hasCompleteJavaScriptDelimiters(source)).toBe(complete)
+  })
+})
 
 describe('stripCommentsAndLiterals and regex literals', () => {
   it('keeps binding offsets after large generated literals and nested templates', () => {

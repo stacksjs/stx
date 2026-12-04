@@ -80,6 +80,7 @@ import { getPublicEnvDefine } from './public-env'
 import { isUsableParamName, safeEvaluate } from './safe-evaluator'
 import { responseBindings } from './page-response'
 import { contentKey, renderMemo } from './render-memo'
+import { hasCompleteJavaScriptDelimiters } from './strip-literals'
 
 /**
  * Transpiled server scripts by source and public env. Only the EXECUTION of a
@@ -2211,21 +2212,9 @@ function parseVariableDeclaration(lines: string[], startIndex: number): Variable
 
         const afterPattern = afterKeyword.slice(patternResult.endPos).trim()
         if (afterPattern.startsWith('=')) {
-          const initialValue = afterPattern.slice(1).trim()
-          let value = initialValue
-          // Start reading from after the joined destructuring lines
-          let currentIndex = Math.max(joinedEndIndex, startIndex)
-
-          if (needsMultilineReading(initialValue)) {
-            const result = readMultilineValue(lines, currentIndex, initialValue)
-            value = result.value
-            currentIndex = result.nextIndex
-          }
-          else {
-            currentIndex = currentIndex + 1
-          }
-
-          value = value.trim().replace(/;$/, '')
+          // Read the complete initializer, including chains after the pattern.
+          const result = readMultilineValue(lines, joinedEndIndex, afterPattern.slice(1).trim())
+          const value = result.value.trim().replace(/;$/, '')
 
           const destructuredNames = extractDestructuredNames(destructuringPattern)
           const uniqueName = `__stx_src_${startIndex}`
@@ -2238,7 +2227,7 @@ function parseVariableDeclaration(lines: string[], startIndex: number): Variable
             type,
             name: uniqueName,
             value: `${value}; ${type} ${destructuringPattern} = ${uniqueName};\n${destructuredExports}`,
-            nextIndex: currentIndex,
+            nextIndex: result.nextIndex,
           }
         }
       }
@@ -2248,37 +2237,13 @@ function parseVariableDeclaration(lines: string[], startIndex: number): Variable
   }
 
   const [, type, name, initialValue] = match
-  let value = initialValue
-  let currentIndex = startIndex
-
-  if (needsMultilineReading(initialValue)) {
-    const result = readMultilineValue(lines, startIndex, initialValue)
-    value = result.value
-    currentIndex = result.nextIndex
-  }
-  else {
-    currentIndex = startIndex + 1
-  }
-
-  // Handle method chaining continuation lines (e.g., .map().filter().sort())
-  while (currentIndex < lines.length) {
-    const nextLine = lines[currentIndex].trim()
-    if (nextLine.startsWith('.') || nextLine.startsWith('?.')) {
-      value += `\n${lines[currentIndex]}`
-      currentIndex++
-    }
-    else {
-      break
-    }
-  }
-
-  value = value.trim().replace(/;$/, '')
+  const result = readMultilineValue(lines, startIndex, initialValue)
 
   return {
     type,
     name,
-    value,
-    nextIndex: currentIndex,
+    value: result.value.trim().replace(/;$/, ''),
+    nextIndex: result.nextIndex,
   }
 }
 
@@ -2312,100 +2277,6 @@ function parseFunctionDeclaration(lines: string[], startIndex: number): Function
     functionCode,
     nextIndex: currentIndex,
   }
-}
-
-/**
- * Check if a value needs multi-line reading
- */
-function needsMultilineReading(value: string): boolean {
-  const trimmed = value.trim()
-
-  if (trimmed.startsWith('{')) {
-    const closePos = findMatchingDelimiter(trimmed, '{', '}', 0)
-    return closePos === -1
-  }
-
-  if (trimmed.startsWith('[')) {
-    const closePos = findMatchingDelimiter(trimmed, '[', ']', 0)
-    return closePos === -1
-  }
-
-  return !isValueComplete(trimmed)
-}
-
-/**
- * Check if a value expression is complete (all delimiters balanced)
- */
-function isValueComplete(value: string): boolean {
-  const depth = { paren: 0, bracket: 0, brace: 0 }
-  let inString: string | null = null
-  let inTemplateExpr = 0
-
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i]
-    const prevChar = i > 0 ? value[i - 1] : ''
-
-    // Handle escape sequences
-    if (prevChar === '\\' && inString) {
-      continue
-    }
-
-    // Handle string entry/exit
-    if ((char === '"' || char === '\'') && !inString) {
-      inString = char
-      continue
-    }
-    if (char === inString && inString !== '`') {
-      inString = null
-      continue
-    }
-
-    // Handle template string
-    if (char === '`' && !inString) {
-      inString = '`'
-      continue
-    }
-    if (char === '`' && inString === '`' && inTemplateExpr === 0) {
-      inString = null
-      continue
-    }
-
-    // Handle template expression ${
-    if (inString === '`' && char === '$' && value[i + 1] === '{') {
-      inTemplateExpr++
-      i++ // Skip {
-      continue
-    }
-    if (inTemplateExpr > 0 && char === '{') {
-      inTemplateExpr++
-      continue
-    }
-    if (inTemplateExpr > 0 && char === '}') {
-      inTemplateExpr--
-      continue
-    }
-
-    // Skip if in string
-    if (inString) {
-      continue
-    }
-
-    // Track delimiters
-    if (char === '(')
-      depth.paren++
-    else if (char === ')')
-      depth.paren--
-    else if (char === '[')
-      depth.bracket++
-    else if (char === ']')
-      depth.bracket--
-    else if (char === '{')
-      depth.brace++
-    else if (char === '}')
-      depth.brace--
-  }
-
-  return depth.paren === 0 && depth.bracket === 0 && depth.brace === 0 && inString === null
 }
 
 /**
@@ -2454,7 +2325,7 @@ function needsMultilineFunctionReading(functionLine: string): boolean {
 }
 
 /**
- * Read multi-line values (objects, arrays)
+ * Read a complete initializer and its method-chain continuations.
  */
 function readMultilineValue(lines: string[], startIndex: number, initialValue: string): {
   value: string
@@ -2463,22 +2334,15 @@ function readMultilineValue(lines: string[], startIndex: number, initialValue: s
   let value = initialValue
   let i = startIndex + 1
 
-  while (i < lines.length && !isValueComplete(value)) {
-    const nextLine = lines[i]
-    value += `\n${nextLine}`
-    i++
-  }
-
-  // Continue reading method chaining continuation lines (e.g., .map().filter().sort())
+  // A closed leading literal does not finish ['a'].map(x => ({ ... })).
+  // Every appended chain can open another multiline callback, so check the
+  // whole expression again before publishing its variable (#2331).
   while (i < lines.length) {
     const nextLine = lines[i].trim()
-    if (nextLine.startsWith('.') || nextLine.startsWith('?.')) {
-      value += `\n${lines[i]}`
-      i++
-    }
-    else {
+    if (hasCompleteJavaScriptDelimiters(value) && !nextLine.startsWith('.') && !nextLine.startsWith('?.'))
       break
-    }
+    value += `\n${lines[i]}`
+    i++
   }
 
   return { value, nextIndex: i }
