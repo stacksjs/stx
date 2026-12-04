@@ -99,13 +99,21 @@ describe('components utils/i18n edge cases', () => {
       expect(i18n.locale).toBe('en')
       expect(warnSpy).toHaveBeenCalled()
 
-      // Add new locale and switch to it
-      i18n.addMessages('de', { a: 'A-de' })
-      i18n.addMessages('de', { b: 'B-de' })
+      // Add new locale and deep-merge nested namespaces without wiping sibling keys
+      i18n.addMessages('de', { a: 'A-de', nav: { home: 'Start', docs: 'Doku' } })
+      i18n.addMessages('de', { b: 'B-de', nav: { about: 'Über' } })
       i18n.setLocale('de')
       expect(i18n.locale).toBe('de')
       expect(i18n.t('a')).toBe('A-de')
       expect(i18n.t('b')).toBe('B-de')
+      expect(i18n.t('nav.home')).toBe('Start')
+      expect(i18n.t('nav.docs')).toBe('Doku')
+      expect(i18n.t('nav.about')).toBe('Über')
+
+      // Inherited Object.prototype keys must not resolve as translations
+      expect(i18n.te('toString')).toBe(false)
+      expect(i18n.t('toString')).toBe('toString')
+      expect(i18n.te('constructor')).toBe(false)
 
       i18n.removeLocale('de')
       expect(i18n.availableLocales).toEqual(['en'])
@@ -217,7 +225,9 @@ describe('components utils/i18n edge cases', () => {
   it('detects RTL locales with region subtags and casing', () => {
     expect(isRTL('ar')).toBe(true)
     expect(isRTL('ar-SA')).toBe(true)
+    expect(isRTL('ar_SA')).toBe(true)
     expect(isRTL('HE-IL')).toBe(true)
+    expect(isRTL('he_IL')).toBe(true)
     expect(isRTL('fa-IR')).toBe(true)
     expect(isRTL('ur')).toBe(true)
     expect(isRTL('yi')).toBe(true)
@@ -774,10 +784,13 @@ describe('components composables/utilities edge cases', () => {
     const store = useLocalStorage('counter', 10)
     expect(store.value).toBe(10)
     store.setValue(20)
+    expect(store.value).toBe(20)
     expect(window.localStorage.getItem('counter')).toBe('20')
     store.setValue(prev => prev + 5)
+    expect(store.value).toBe(25)
     expect(window.localStorage.getItem('counter')).toBe('25')
     store.removeValue()
+    expect(store.value).toBe(10)
     expect(window.localStorage.getItem('counter')).toBeNull()
 
     // Pre-existing value with custom serializer/deserializer
@@ -811,7 +824,12 @@ describe('components composables/utilities edge cases', () => {
       const mq = useMediaQuery('(min-width: 768px)')
       expect(mq.matches).toBe(true)
       expect(typeof mq.updateMatches).toBe('function')
+      // Change event updates live getter
+      listeners[0]({ matches: false } as MediaQueryListEvent)
+      expect(mq.matches).toBe(false)
+      // updateMatches re-reads current MediaQueryList.matches
       mq.updateMatches()
+      expect(mq.matches).toBe(true)
 
       expect(useBreakpoint('md').matches).toBe(true)
       expect(useIsMobile().matches).toBe(true)

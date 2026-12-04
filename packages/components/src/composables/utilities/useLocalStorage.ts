@@ -125,7 +125,9 @@ export function useLocalStorage<T>(
   }
 
   return {
-    value,
+    get value() {
+      return value
+    },
     setValue,
     removeValue,
   }

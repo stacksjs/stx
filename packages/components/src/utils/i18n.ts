@@ -102,7 +102,35 @@ const defaultPluralRule: PluralRule = (count: number) => {
  * Get nested property from object by path
  */
 function getNestedProperty(obj: any, path: string): any {
-  return path.split('.').reduce((current, key) => current?.[key], obj)
+  return path.split('.').reduce((current, key) => {
+    if (current != null && typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, key)) {
+      return current[key]
+    }
+    return undefined
+  }, obj)
+}
+
+function deepMergeMessages(target: Messages, source: Messages): Messages {
+  const result: Messages = { ...target }
+  for (const key of Object.keys(source)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      continue
+    }
+    const sourceVal = source[key]
+    const targetVal = Object.prototype.hasOwnProperty.call(result, key) ? result[key] : undefined
+    if (
+      sourceVal !== null
+        && typeof sourceVal === 'object'
+        && targetVal !== null
+        && typeof targetVal === 'object'
+    ) {
+      result[key] = deepMergeMessages(targetVal, sourceVal)
+    }
+    else {
+      result[key] = sourceVal
+    }
+  }
+  return result
 }
 
 /**
@@ -139,10 +167,10 @@ function interpolate(template: string, params: Record<string, any> = {}): string
  * ```
  */
 export function createI18n(config: I18nConfig): I18n {
+  const messages: LocaleMessages = { ...config.messages }
   let {
     locale,
     fallbackLocale = 'en',
-    messages,
     pluralRules = {},
     dateTimeFormats = {},
     numberFormats = {},
@@ -261,10 +289,7 @@ export function createI18n(config: I18nConfig): I18n {
     }
 
     // Deep merge messages
-    messages[addLocale] = {
-      ...messages[addLocale],
-      ...newMessages,
-    }
+    messages[addLocale] = deepMergeMessages(messages[addLocale], newMessages)
   }
 
   /**
@@ -500,7 +525,7 @@ export const numberFormats: Record<string, Intl.NumberFormatOptions> = {
  */
 export function isRTL(locale: string): boolean {
   const rtlLocales = ['ar', 'he', 'fa', 'ur', 'yi']
-  const lang = locale.split('-')[0].toLowerCase()
+  const lang = locale.split(/[-_]/)[0].toLowerCase()
   return rtlLocales.includes(lang)
 }
 

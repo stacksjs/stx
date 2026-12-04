@@ -58,7 +58,12 @@ export function useMediaQuery(
     }
   }
 
-  return { matches, updateMatches }
+  return {
+    get matches() {
+      return matches
+    },
+    updateMatches,
+  }
 }
 
 /**
