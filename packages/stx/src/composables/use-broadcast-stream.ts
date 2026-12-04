@@ -19,7 +19,6 @@ export function useBroadcastStream(options: BroadcastStreamClientOptions): { clo
     timer = null
     if (closed) return
     abort = new AbortController()
-    let connected = false
     try {
       const response = await options.request(options.endpoint, { signal: abort.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } })
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
@@ -31,7 +30,6 @@ export function useBroadcastStream(options: BroadcastStreamClientOptions): { clo
       const decoder = new TextDecoder()
       let buffer = ''
       attempts = 0
-      connected = true
       options.onStatus?.(true)
       options.onConnected?.()
       try {
@@ -60,7 +58,8 @@ export function useBroadcastStream(options: BroadcastStreamClientOptions): { clo
     }
     catch { /* A fresh authenticated request is made after reconnecting. */ }
     finally {
-      if (connected && !closed) options.onStatus?.(false)
+      // Initial failures must also release consumers waiting for the stream.
+      if (!closed) options.onStatus?.(false)
       if (!closed) timer = setTimeout(connect, Math.min((options.reconnectDelay ?? 1000) * 2 ** Math.min(attempts++, 30), 30000))
     }
   }

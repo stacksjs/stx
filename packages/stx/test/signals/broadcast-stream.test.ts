@@ -10,6 +10,37 @@ beforeAll(() => {
 
 for (const name of ['module', 'runtime'] as const) {
   describe(`authenticated broadcast stream (${name})`, () => {
+    for (const failure of ['refused response', 'rejected request'] as const) {
+      it(`reports an initial ${failure} before reconnecting`, async () => {
+        const useBroadcastStream: typeof moduleStream = name === 'module'
+          ? moduleStream
+          : (globalThis as unknown as { window: { stx: { useBroadcastStream: typeof moduleStream } } }).window.stx.useBroadcastStream
+        const statuses: boolean[] = []
+        let requests = 0
+        let connected = 0
+        const stream = useBroadcastStream({
+          endpoint: '/notifications/events', reconnectDelay: 30000,
+          request: async () => {
+            requests++
+            if (failure === 'rejected request') throw new Error('Offline')
+            return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+          },
+          onStatus: value => { statuses.push(value) },
+          onConnected: () => { connected++ },
+          onMessage: () => {},
+        })
+        try {
+          // The immediately settled request and body cancellation finish in
+          // microtasks; observe the result on the next event-loop turn.
+          await Bun.sleep(0)
+          expect(statuses).toEqual([false])
+          expect(requests).toBe(1)
+          expect(connected).toBe(0)
+        }
+        finally { stream.close() }
+      })
+    }
+
     it('reads split frames and closes without reconnecting', async () => {
       const useBroadcastStream: typeof moduleStream = name === 'module'
         ? moduleStream
