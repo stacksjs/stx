@@ -280,12 +280,12 @@ describe('source-maps edge cases', () => {
     expect(extractInlineSourceMap('no map here')).toBeNull()
     expect(extractInlineSourceMap('<!--# sourceMappingURL=data:application/json;base64,!!!notjson!!! -->')).toBeNull()
 
-    // Note: removeInlineSourceMap's HTML regex `[^-]+` fails when the URL contains `-` (such as `charset=utf-8`),
-    // while hyphen-free HTML comments, JS comments, and CSS comments are stripped.
-    expect(removeInlineSourceMap(`a${htmlComment}b`)).toBe(`a${htmlComment}b`)
+    // removeInlineSourceMap strips HTML (including charset=utf-8 hyphens), JS, and CSS inline comments
+    expect(removeInlineSourceMap(`a${htmlComment}b`)).toBe('ab')
     expect(removeInlineSourceMap('a<!--# sourceMappingURL=map.json -->b')).toBe('ab')
     expect(removeInlineSourceMap(`a\n${jsComment}`).trim()).toBe('a')
     expect(removeInlineSourceMap(`a${cssComment}b`).trim()).toBe('ab')
+    expect(removeInlineSourceMap(`${cssComment}keep${cssComment}`)).toBe('keep')
   })
 
   it('tracks positions with TemplateTracker and round-trips offsetToPosition / positionToOffset', () => {

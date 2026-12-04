@@ -132,23 +132,26 @@ describe('expression-parser edge cases', () => {
       expect(matches[0]!.expression).toBe('"🎉 café 日本語" +\r\n  user.name')
     })
 
-    it('documents current behavior on tight object closing before }} (no space)', () => {
-      // Because findExpressionEnd decrements depth.brace before checking closeDelim,
-      // `{{ {a: 1}}}` closes early at the object's closing `}`.
+    it('handles tight object literals immediately before }} without truncating', () => {
       const tight = findExpressions('{{ {a: 1}}}')
       expect(tight).toHaveLength(1)
-      expect(tight[0]!.expression).toBe('{a: 1')
+      expect(tight[0]!.expression).toBe('{a: 1}')
 
-      // Adding a space between object `}` and `}}` avoids early termination.
+      const nested = findExpressions('{{ {a: {b: 1}}}}')
+      expect(nested).toHaveLength(1)
+      expect(nested[0]!.expression).toBe('{a: {b: 1}}')
+
       const spaced = findExpressions('{{ {a: 1} }}')
       expect(spaced).toHaveLength(1)
       expect(spaced[0]!.expression).toBe('{a: 1}')
     })
 
-    it('documents current behavior on escaped backslash before closing quote', () => {
-      // prevChar === '\\' does not count consecutive backslashes, so `"a\\"` leaves string open.
+    it('handles escaped backslashes immediately before closing quotes in expressions and arguments', () => {
       const matches = findExpressions('{{ "a\\\\" }}')
-      expect(matches).toEqual([])
+      expect(matches).toHaveLength(1)
+      expect(matches[0]!.expression).toBe('"a\\\\"')
+
+      expect(parseArguments('"a\\\\", "b"')).toEqual(['"a\\\\"', '"b"'])
     })
   })
 
@@ -409,17 +412,8 @@ describe('expression-parser edge cases', () => {
       expect(parseScriptDeclarations('let uninitialized;')).toEqual([])
       expect(parseScriptDeclarations('const { unclosed = 1')).toEqual([])
       expect(parseScriptDeclarations('function noBody(a, b)')).toEqual([])
-      // Unclosed function body does not consume its inner tokens, so inner const is seen
-      expect(parseScriptDeclarations('function unclosedBody() { const x = 1')).toEqual([
-        {
-          type: 'variable',
-          name: 'x',
-          value: '1',
-          exported: false,
-          start: 26,
-          end: 37,
-        },
-      ])
+      // Unclosed function body extends to EOF and does not leak inner vars as top-level
+      expect(parseScriptDeclarations('function unclosedBody() { const x = 1')).toEqual([])
     })
 
     it('handles comments interspersed between keywords and initializers', () => {

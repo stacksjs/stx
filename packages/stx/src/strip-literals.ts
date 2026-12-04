@@ -268,11 +268,16 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
     }
 
     if (ch === '/' && code[i + 1] === '*') {
-      const end = code.indexOf('*/', i)
-      if (end === -1 && completion) completion.complete = false
-      const next = end === -1 ? code.length : end
-      mask(i, next + 2, `${blankLiteral(code.slice(i, next))}  `)
-      i = next + 2
+      const end = code.indexOf('*/', i + 2)
+      if (end === -1) {
+        if (completion) completion.complete = false
+        mask(i, code.length, blankLiteral(code.slice(i)))
+        i = code.length
+      }
+      else {
+        mask(i, end + 2, `${blankLiteral(code.slice(i, end))}  `)
+        i = end + 2
+      }
       continue
     }
 
@@ -284,8 +289,14 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
       const boundary = quote === '"' ? /["\\]/g : /['\\]/g
       while (i < code.length && code[i] !== quote) {
         if (code[i] === '\\') {
-          replacement += '  '
-          i += 2
+          if (i + 1 < code.length) {
+            replacement += '  '
+            i += 2
+          }
+          else {
+            replacement += ' '
+            i += 1
+          }
           continue
         }
         boundary.lastIndex = i
@@ -293,9 +304,13 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
         replacement += blankLiteral(code.slice(i, next))
         i = next
       }
-      if (code[i] !== quote && completion) completion.complete = false
-      replacement += bindingBoundaries ? '$' : ' '
-      i++
+      if (i < code.length && code[i] === quote) {
+        replacement += bindingBoundaries ? '$' : ' '
+        i++
+      }
+      else if (completion) {
+        completion.complete = false
+      }
       mask(start, i, replacement)
       lastSig = LITERAL_END
       lastWord = ''

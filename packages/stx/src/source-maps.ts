@@ -713,9 +713,9 @@ export function extractInlineSourceMap(content: string): SourceMapV3 | null {
  */
 export function removeInlineSourceMap(content: string): string {
   return content
-    .replace(/<!--#\s*sourceMappingURL=[^-]+-->/g, '')
+    .replace(/<!--#\s*sourceMappingURL=[\s\S]*?-->/g, '')
     .replace(/\/\/#\s*sourceMappingURL=.+$/gm, '')
-    .replace(/\/\*#\s*sourceMappingURL=.+\*\//g, '')
+    .replace(/\/\*#\s*sourceMappingURL=[\s\S]*?\*\//g, '')
 }
 
 /**

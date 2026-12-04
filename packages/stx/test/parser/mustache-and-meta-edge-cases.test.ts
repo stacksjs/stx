@@ -534,12 +534,21 @@ describe('strip-literals edge cases', () => {
     expect(stripCommentsAndLiterals(plain)).toBe(plain)
   })
 
-  it('documents unclosed block comment length growth quirk', () => {
-    // When `/*` has no closing `*/`, stripLiterals appends two trailing spaces.
-    const unclosed = 'const x = 1; /* unterminated'
-    const stripped = stripCommentsAndLiterals(unclosed)
-    expect(stripped.startsWith('const x = 1; ')).toBe(true)
-    expect(stripped.length).toBe(unclosed.length + 2)
+  it('preserves exact source length on unclosed block comments, /*/ comments, and unterminated strings at EOF', () => {
+    const unclosedComment = 'const x = 1; /* unterminated'
+    const strippedComment = stripCommentsAndLiterals(unclosedComment)
+    expect(strippedComment.startsWith('const x = 1; ')).toBe(true)
+    expect(strippedComment.length).toBe(unclosedComment.length)
+
+    const slashStarSlash = 'const x = 1; /*/ still comment'
+    const strippedSlash = stripCommentsAndLiterals(slashStarSlash)
+    expect(strippedSlash.startsWith('const x = 1; ')).toBe(true)
+    expect(strippedSlash.length).toBe(slashStarSlash.length)
+    expect(strippedSlash).not.toContain('still')
+
+    const unclosedStr = 'const s = "unterminated\\'
+    const strippedStr = stripCommentsAndLiterals(unclosedStr)
+    expect(strippedStr.length).toBe(unclosedStr.length)
   })
 })
 

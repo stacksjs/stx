@@ -92,6 +92,17 @@ export function findExpressions(source: string): ExpressionMatch[] {
 }
 
 /**
+ * Check whether the character at `pos` is escaped by an odd number of preceding backslashes.
+ */
+function isEscaped(source: string, pos: number): boolean {
+  let backslashes = 0
+  for (let j = pos - 1; j >= 0 && source[j] === '\\'; j--) {
+    backslashes++
+  }
+  return backslashes % 2 === 1
+}
+
+/**
  * Find the end of an expression, respecting strings and nested structures
  */
 function findExpressionEnd(source: string, startPos: number, closeDelim: string): number {
@@ -102,10 +113,9 @@ function findExpressionEnd(source: string, startPos: number, closeDelim: string)
 
   while (pos < source.length) {
     const char = source[pos]
-    const prevChar = pos > 0 ? source[pos - 1] : ''
 
-    // Handle escape sequences
-    if (prevChar === '\\' && inString) {
+    // Handle escape sequences (count consecutive backslashes so `"a\\"` closes cleanly)
+    if (inString && isEscaped(source, pos)) {
       pos++
       continue
     }
@@ -159,6 +169,15 @@ function findExpressionEnd(source: string, startPos: number, closeDelim: string)
       continue
     }
 
+    // Check for closing delimiter BEFORE decrementing brace depth so tight
+    // object literals like `{{ {a: 1}}}` match their own `}` first and only
+    // terminate at `}}` once brace depth is back to 0.
+    if (depth.paren === 0 && depth.bracket === 0 && depth.brace === 0) {
+      if (source.slice(pos, pos + closeDelim.length) === closeDelim) {
+        return pos
+      }
+    }
+
     // Track delimiters
     if (char === '(') {
       depth.paren++
@@ -176,13 +195,8 @@ function findExpressionEnd(source: string, startPos: number, closeDelim: string)
       depth.brace++
     }
     else if (char === '}') {
-      depth.brace--
-    }
-
-    // Check for closing delimiter when balanced
-    if (depth.paren === 0 && depth.bracket === 0 && depth.brace <= 0) {
-      if (source.slice(pos, pos + closeDelim.length) === closeDelim) {
-        return pos
+      if (depth.brace > 0) {
+        depth.brace--
       }
     }
 
@@ -273,10 +287,9 @@ export function parseArguments(argsString: string): string[] {
 
   for (let i = 0; i < argsString.length; i++) {
     const char = argsString[i]
-    const prevChar = i > 0 ? argsString[i - 1] : ''
 
-    // Handle escape sequences
-    if (prevChar === '\\' && inString) {
+    // Handle escape sequences (count consecutive backslashes so `"a\\"` closes cleanly)
+    if (inString && isEscaped(argsString, i)) {
       current += char
       continue
     }
@@ -527,17 +540,19 @@ export function parseScriptDeclarations(scriptContent: string): ScriptDeclaratio
 
         if (bodyStart !== -1) {
           const bodyEnd = findMatchingDelimiter(scriptContent, '{', '}', bodyStart)
-          if (bodyEnd !== -1) {
-            declarations.push({
-              type: 'function',
-              name,
-              value: scriptContent.slice(funcStart, bodyEnd + 1).replace(/^export\s+/, ''),
-              exported,
-              start: funcStart,
-              end: bodyEnd + 1,
-            })
-            i = findTokenIndexAtPosition(tokens, bodyEnd + 1)
+          if (bodyEnd === -1) {
+            // Unclosed function body extends to EOF; don't extract inner vars as top-level
+            break
           }
+          declarations.push({
+            type: 'function',
+            name,
+            value: scriptContent.slice(funcStart, bodyEnd + 1).replace(/^export\s+/, ''),
+            exported,
+            start: funcStart,
+            end: bodyEnd + 1,
+          })
+          i = findTokenIndexAtPosition(tokens, bodyEnd + 1)
         }
       }
     }
