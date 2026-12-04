@@ -74,7 +74,7 @@ export function renderGraph(graph: GraphScope[]): string {
     const pill = `<span class="pill ${n.type === 'derived' ? 'derived' : 'signal'}">${escapeHtml(n.type)}</span>`
     // A bar proportional to subscriber count makes "what's heavily depended on"
     // scannable; capped so a hot signal can't blow out the column.
-    const barW = Math.min(n.subscribers || 0, 12) * 7
+    const barW = Math.max(0, Math.min(n.subscribers || 0, 12)) * 7
     const subs = `${escapeHtml(n.subscribers)} <span class="subbar" style="width:${barW}px"></span>`
     return `<tr><td><code>${escapeHtml(n.name)}</code></td><td>${pill}</td>`
     + `<td>${fmtValue(n.value)}</td><td>${escapeHtml(n.setCount)}</td><td>${subs}</td></tr>`

@@ -42,7 +42,10 @@ export function createPortRelay(): PortRelay {
       panels.set(tabId, port)
       // panel → page (requests)
       port.onMessage((msg) => { pages.get(tabId)?.postMessage(msg) })
-      port.onDisconnect(() => { panels.delete(tabId) })
+      port.onDisconnect(() => {
+        if (panels.get(tabId) === port)
+          panels.delete(tabId)
+      })
       return
     }
     if (port.name === STX_DEVTOOLS_CHANNEL && typeof port.tabId === 'number') {
@@ -50,7 +53,10 @@ export function createPortRelay(): PortRelay {
       pages.set(tabId, port)
       // page → panel (responses)
       port.onMessage((msg) => { panels.get(tabId)?.postMessage(msg) })
-      port.onDisconnect(() => { pages.delete(tabId) })
+      port.onDisconnect(() => {
+        if (pages.get(tabId) === port)
+          pages.delete(tabId)
+      })
     }
   }
 

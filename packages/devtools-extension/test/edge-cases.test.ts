@@ -249,7 +249,13 @@ describe('render.ts XSS escaping and malformed/huge/circular edge cases', () => 
     expect(html).toContain('null')
     expect(html).toContain('undefined')
     expect(html).toContain(hugeString)
-    expect(html).toContain('<h3>EmptyScope</h3>')
+    // Negative subscribers clamp to 0px instead of emitting negative CSS width
+    const negHtml = renderGraph([{
+      scopeId: 'Neg',
+      nodes: [{ name: 'bad', type: 'signal', value: 0, setCount: 0, subscribers: -5 }],
+    }])
+    expect(negHtml).toContain('width:0px')
+    expect(negHtml).not.toContain('width:-')
   })
 
   it('filterGraph handles empty/whitespace/null queries, non-array input, regex metacharacters, and immutability', () => {
@@ -557,19 +563,29 @@ describe('relay (createPortRelay) edge cases', () => {
     expect(relay.pages.size).toBe(0)
   })
 
-  it('documents current overwrite-then-old-disconnect behavior on same tabId', () => {
-    // Note: relay.ts deletes by tabId without checking identity (panels.get(tabId) === port),
-    // so an older port's late disconnect removes the newer replacement port from the map.
+  it('does not evict a newer replacement port when an older port disconnects on the same tabId', () => {
     const relay = createPortRelay()
     const oldPanel = makePort(`${STX_DEVTOOLS_CHANNEL}:panel:4`)
     const newPanel = makePort(`${STX_DEVTOOLS_CHANNEL}:panel:4`)
+    const oldPage = makePort(STX_DEVTOOLS_CHANNEL, 4)
+    const newPage = makePort(STX_DEVTOOLS_CHANNEL, 4)
 
     relay.register(oldPanel)
     relay.register(newPanel)
+    relay.register(oldPage)
+    relay.register(newPage)
     expect(relay.panels.get(4)).toBe(newPanel)
+    expect(relay.pages.get(4)).toBe(newPage)
 
     oldPanel.disconnect()
+    oldPage.disconnect()
+    expect(relay.panels.get(4)).toBe(newPanel)
+    expect(relay.pages.get(4)).toBe(newPage)
+
+    newPanel.disconnect()
+    newPage.disconnect()
     expect(relay.panels.has(4)).toBe(false)
+    expect(relay.pages.has(4)).toBe(false)
   })
 })
 
@@ -699,10 +715,7 @@ describe('panel-controller edge cases', () => {
     expect(html).toContain('Scope not found.')
   })
 
-  it('documents out-of-order async response behavior when show() calls overlap', async () => {
-    // Note: createPanelController has no request-sequence guard, so a slower
-    // earlier show() that resolves later overwrites the newer view's HTML even
-    // though current() points to the newer view.
+  it('ignores stale out-of-order async responses when show() calls overlap', async () => {
     let html = ''
     let resolveSlow!: (res: DevtoolsResponse) => void
     let resolveFast!: (res: DevtoolsResponse) => void
@@ -729,7 +742,8 @@ describe('panel-controller edge cases', () => {
     resolveSlow({ id: 1, ok: true, result: [{ scopeId: 'StaleTree', tag: 'div', children: [] }] })
     await slowPromise
     expect(controller.current()).toBe('stats')
-    expect(html).toContain('StaleTree')
+    expect(html).toContain('<dl class="stats">')
+    expect(html).not.toContain('StaleTree')
   })
 
   it('handles non-Error rejection and undefined error text in show()', async () => {

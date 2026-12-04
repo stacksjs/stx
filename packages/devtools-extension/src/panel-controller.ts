@@ -44,16 +44,22 @@ export function createPanelController(deps: PanelDeps): PanelController {
   let graphFilter = ''
   // eslint-disable-next-line ts/no-explicit-any
   let lastGraph: any = null
+  let requestSeq = 0
 
   async function render(view: DevtoolsRequestType): Promise<void> {
+    const seq = ++requestSeq
     let res: DevtoolsResponse
     try {
       res = await deps.request(view)
     }
     catch (e) {
+      if (seq !== requestSeq)
+        return
       deps.setHtml(`<p class="empty">error: ${escapeHtml(e instanceof Error ? e.message : String(e))}</p>`)
       return
     }
+    if (seq !== requestSeq)
+      return
     if (!res.ok) {
       deps.setHtml(`<p class="empty">error: ${escapeHtml(res.error)}</p>`)
       return
@@ -71,14 +77,19 @@ export function createPanelController(deps: PanelDeps): PanelController {
   // Drill into a scope or store — both classify to the same shape, so both
   // render through renderScope.
   async function inspect(type: 'scope' | 'store', payload: Record<string, unknown>): Promise<void> {
+    const seq = ++requestSeq
     let res: DevtoolsResponse
     try {
       res = await deps.request(type, payload)
     }
     catch (e) {
+      if (seq !== requestSeq)
+        return
       deps.setHtml(`<p class="empty">error: ${escapeHtml(e instanceof Error ? e.message : String(e))}</p>`)
       return
     }
+    if (seq !== requestSeq)
+      return
     // eslint-disable-next-line ts/no-explicit-any
     deps.setHtml(res.ok ? renderScope(res.result as any) : `<p class="empty">error: ${escapeHtml(res.error)}</p>`)
   }
