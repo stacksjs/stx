@@ -1,5 +1,47 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1006...v0.2.1012)
+
+## ✨ Features
+
+- **native**: expose scanDownloads/answerDownload/downloadURL and add CommandBar shortcuts + drifted pin indicator ([eb7df01](https://github.com/stacksjs/stx/commit/eb7df01)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: enhance app-frame dark mode, media/badge states, and craft.web methods ([0cfc45e](https://github.com/stacksjs/stx/commit/0cfc45e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: add Apple Mail-style FloatingSearchBar Liquid Glass dock component ([78de693](https://github.com/stacksjs/stx/commit/78de693)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **typecheck**: don't take a call with an operator in its arguments for a condition alias ([0222039](https://github.com/stacksjs/stx/commit/0222039)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: keep selected native primitives ahead of package component dirs inside component libraries ([4eeb78d](https://github.com/stacksjs/stx/commit/4eeb78d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **desktop**: cancel stale timers in preferences and fix Space, plus-key, and null-safe matching in hotkeys ([5e9b70e](https://github.com/stacksjs/stx/commit/5e9b70e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: deep-merge i18n messages, guard prototype keys, detect underscore RTL locales, and return live getters in useLocalStorage/useMediaQuery ([af4ea89](https://github.com/stacksjs/stx/commit/af4ea89)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **deploy,iconify**: log https for TLS bun-server and preserve explicit 0 icon dimensions ([625c6a0](https://github.com/stacksjs/stx/commit/625c6a0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **vscode**: fix JSDoc formatting, @foreach trailing spaces, and single-quoted class lookup in cssUtils ([ffee585](https://github.com/stacksjs/stx/commit/ffee585)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **story**: match top-level components in auto-stories, check outputDir existence, expand 3/4-digit hex in figma-export, and clear bookmarks when merge=false ([80988a1](https://github.com/stacksjs/stx/commit/80988a1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **devtools-extension**: guard stale port disconnects, prevent out-of-order panel renders, and clamp negative subscriber bars ([107c4b5](https://github.com/stacksjs/stx/commit/107c4b5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: prevent Infinity setTimeout overflow in useIdle/useLastActive and cancel useAutoLogout timer on reset/unsubscribe ([28def9f](https://github.com/stacksjs/stx/commit/28def9f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: fix @while var collisions & limit guard, @elseif formatter split, @translate bleed, single-line TS interfaces, .min. detection, and directive-api parseParams ([b8f510b](https://github.com/stacksjs/stx/commit/b8f510b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **web-components**: emit valid executable reactive runtime and fix css-scoping :host() and parameterless at-rules ([83cc198](https://github.com/stacksjs/stx/commit/83cc198)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **parser**: fix tight object braces, escaped backslashes, unclosed function bodies, stripLiterals EOF length, and inline source-map removal ([ddb8c2f](https://github.com/stacksjs/stx/commit/ddb8c2f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: enforce path boundary in resolveLayoutChain, deprioritize catch-all routes, and support optional/catch-all params in route() ([1e40c2f](https://github.com/stacksjs/stx/commit/1e40c2f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **sanitizer**: handle quoted '>' in tags, relative URLs with colons, entity-encoded schemes, and empty styles ([b120e82](https://github.com/stacksjs/stx/commit/b120e82)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **native**: register FloatingSearchBar primitive in render-screen contract and align default route query test ([263eb2b](https://github.com/stacksjs/stx/commit/263eb2b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1012 ([f4ee2cd](https://github.com/stacksjs/stx/commit/f4ee2cd)) _(by Chris Breuer <chris@stacksjs.com>)_
+- release v0.2.1011 ([a92c462](https://github.com/stacksjs/stx/commit/a92c462)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- release v0.2.1010 ([31aae16](https://github.com/stacksjs/stx/commit/31aae16)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- release v0.2.1009 ([9805457](https://github.com/stacksjs/stx/commit/9805457)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- release v0.2.1008 ([b374d1f](https://github.com/stacksjs/stx/commit/b374d1f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- release v0.2.1007 ([2e5dcb3](https://github.com/stacksjs/stx/commit/2e5dcb3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1010...v0.2.1011)
 
 ## ✨ Features
