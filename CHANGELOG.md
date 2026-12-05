@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1010...v0.2.1011)
+
+## ✨ Features
+
+- **native**: expose scanDownloads/answerDownload/downloadURL and add CommandBar shortcuts + drifted pin indicator ([eb7df01](https://github.com/stacksjs/stx/commit/eb7df01)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1011 ([facff3d](https://github.com/stacksjs/stx/commit/facff3d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1009...v0.2.1010)
 
 ## 🐛 Bug Fixes
