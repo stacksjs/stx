@@ -637,7 +637,7 @@ export function installCraftBridge(
         if (payload?.event === 'craftWebView' && payload.detail && (type === '*' || payload.detail.type === type)) callback(payload.detail)
       }),
     }
-    const tabMethods = ['navigate', 'back', 'forward', 'reload', 'stop', 'close', 'state', 'focus', 'setZoom', 'setInspectable', 'evaluate', 'find', 'clearFind', 'history', 'goToHistory', 'setMuted', 'pauseMedia', 'mediaState', 'setUserAgent', 'savePDF', 'snapshot', 'print']
+    const tabMethods = ['navigate', 'back', 'forward', 'reload', 'stop', 'close', 'state', 'focus', 'setZoom', 'setInspectable', 'evaluate', 'find', 'clearFind', 'history', 'goToHistory', 'setMuted', 'pauseMedia', 'mediaState', 'setUserAgent', 'savePDF', 'downloadURL', 'snapshot', 'print']
     for (const method of tabMethods)
       web[method] = (id: string, ...args: unknown[]) => call(method, [String(id), ...args])
     // What applies to every tab: content blockers, user scripts, site data, downloads, permission answers.
@@ -661,6 +661,8 @@ export function installCraftBridge(
       clearData: (options: AnyRecord) => call('clearData', [options]),
       setCookies: (options: AnyRecord) => call('setCookies', [options]),
       cancelDownload: (id: string) => call('cancelDownload', [id]),
+      scanDownloads: (enabled: boolean) => call('scanDownloads', [Boolean(enabled)]),
+      answerDownload: (id: string, verdict: string, reason?: string) => call('answerDownload', reason === undefined ? [id, verdict] : [id, verdict, reason]),
       revealDownload: (path: string) => call('revealDownload', [path]),
       openDownload: (path: string) => call('openDownload', [path]),
     })

@@ -29,6 +29,8 @@ export interface SidebarRowItem {
   audioMuted?: boolean
   /** Optional trailing count or short label (e.g., folder item count). */
   badge?: string
+  /** Subtle indicator dot (e.g., a pinned tab that navigated away from its saved URL). */
+  drifted?: boolean
   /** Hover tooltip; defaults to `label`. */
   tooltip?: string
   /** Nesting level; each one indents 16pt. */
@@ -87,8 +89,10 @@ export interface CommandBarResult {
   title: string
   /** Secondary line beneath or beside the title (e.g., domain or path). */
   subtitle?: string
-  /** Right-aligned, quieter: "Switch to Tab", a shortcut, a kind. */
+  /** Right-aligned, quieter: "Switch to Tab", a kind. */
   detail?: string
+  /** Optional keyboard shortcut keycap hint (e.g., "⌘E", "⌘⇧K"). */
+  shortcut?: string
   image?: string
   symbol?: string
 }

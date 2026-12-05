@@ -35,5 +35,6 @@ const hoveredIndex = state(-1)
       <Text :if="result.subtitle" class="text-[11px]" :style="{ color: index === highlighted() ? '#ffffffb8' : dark() ? '#8e93b0' : '#6b6e8f' }" :numberOfLines="1">{{ result.subtitle }}</Text>
     </View>
     <Text :if="result.detail" class="text-[12px]" :style="{ color: index === highlighted() ? '#ffffffcc' : dark() ? '#8e93b0' : '#6b6e8f' }">{{ result.detail }}</Text>
+    <Text :if="result.shortcut" class="px-[6px] py-[2px] font-semibold text-[11px] rounded-[5px]" :style="{ color: index === highlighted() ? '#ffffff' : dark() ? '#b9bdd6' : '#4a4d6b', backgroundColor: index === highlighted() ? '#ffffff24' : dark() ? '#ffffff14' : '#0000000d' }">{{ result.shortcut }}</Text>
   </Pressable>
 </View>

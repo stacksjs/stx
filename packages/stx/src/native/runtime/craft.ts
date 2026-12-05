@@ -1115,10 +1115,10 @@ export type NativeWebEvent =
   | { type: 'navigationStart' | 'navigationFinish', tab: string, url: string }
   | { type: 'navigationError', tab: string, url: string, code: number, domain: string, message: string }
   | { type: 'favicon', tab: string, url: string }
-  /** `target=_blank` and `window.open` bring a ready `child` tab; a modifier click brings only the `url`. */
-  | { type: 'open', tab: string, url: string, child?: string, popup?: boolean, width?: number, height?: number, background?: boolean, reason: 'script' | 'modifier' }
+  /** `target=_blank` and `window.open` bring a ready `child` tab; a modifier or shift-peek click brings only the `url`. */
+  | { type: 'open', tab: string, url: string, child?: string, popup?: boolean, width?: number, height?: number, background?: boolean, shift?: boolean, reason: 'script' | 'modifier' | 'peek' }
   | { type: 'close' | 'crashed', tab: string, url?: string }
-  | { type: 'download', tab: string, id: string, state: 'started' | 'progress' | 'finished' | 'failed', path: string, name: string, url: string, received: number, total: number, fraction: number, message?: string, cancelled?: boolean }
+  | { type: 'download', tab: string, id: string, state: 'started' | 'progress' | 'scanning' | 'finished' | 'failed' | 'blocked', path: string, partialPath?: string, name: string, url: string, received: number, total: number, fraction: number, message?: string, cancelled?: boolean }
   /** A site asks for the camera or microphone; answer with `answerPermission(request, ...)`. */
   | { type: 'permission', tab: string, request: string, kind: 'camera' | 'microphone' | 'camera+microphone', origin: string, protocol: string, port: number, mainFrame: boolean }
   /** A user script with a `bridge` posted to it; answer with `answerBridge(request, ...)`, or let `onBridge` answer. */
@@ -1176,6 +1176,7 @@ export interface NativeWebTab {
   mediaState: () => Promise<{ state: 'playing' | 'paused' | 'suspended' | 'none', audible: boolean, muted: boolean }>
   setUserAgent: (userAgent?: string | null) => Promise<string>
   savePDF: (options?: { name?: string }) => Promise<NativeWebSavedPDF>
+  downloadURL: (url: string) => Promise<boolean>
   /** A JPEG data URL. */
   snapshot: (options?: { width?: number }) => Promise<string>
   /** Opens the print sheet. */
@@ -1227,6 +1228,7 @@ export interface NativeWeb {
   mediaState: (id: string) => Promise<{ state: 'playing' | 'paused' | 'suspended' | 'none', audible: boolean, muted: boolean }>
   setUserAgent: (id: string, userAgent?: string | null) => Promise<string>
   savePDF: (id: string, options?: { name?: string }) => Promise<NativeWebSavedPDF>
+  downloadURL: (id: string, url: string) => Promise<boolean>
   snapshot: (id: string, options?: { width?: number }) => Promise<string>
   print: (id: string) => Promise<boolean>
   /**
@@ -1263,6 +1265,10 @@ export interface NativeWeb {
    */
   setCookies: (options: { profile: string, private?: boolean, cookies: NativeWebCookie[] }) => Promise<{ set: number, skipped: number }>
   cancelDownload: (id: string) => Promise<boolean>
+  /** Hold completed downloads at `.part` in the `scanning` state until `answerDownload` runs. */
+  scanDownloads: (enabled: boolean) => Promise<boolean>
+  /** Verdict for a download in `scanning` state: `'allow'` reveals it, `'block'` removes it. */
+  answerDownload: (id: string, verdict: 'allow' | 'block', reason?: string) => Promise<boolean>
   /** Shows a downloaded file in Finder. Only files in ~/Downloads. */
   revealDownload: (path: string) => Promise<boolean>
   /** Opens a downloaded file; an app or script is revealed instead. Only files in ~/Downloads. */

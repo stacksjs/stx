@@ -22,8 +22,9 @@ const controls = useReactiveProp('controls', false)
 const copied = useReactiveProp('copied', false)
 /** Optional compact status badge (e.g., zoom level "125%"). */
 const badge = useReactiveProp('badge', '')
-/** Shows a Dia-style Ask AI button. */
+/** Shows an Ask assistant button. */
 const ask = useReactiveProp('ask', false)
+const askTooltip = useReactiveProp('askTooltip', 'Ask Buddy (⌘E)')
 const testId = useReactiveProp('testId', 'address')
 const emit = defineEmits(['open', 'copylink', 'controls', 'ask'])
 const touch = useMediaQuery('(hover: none)')
@@ -37,6 +38,6 @@ const actionsShown = derived(() => touch() || hovered())
   <Text class="flex-1 font-medium text-[14px]" :style="{ color: copied() ? '#1f8a4c' : tint(), opacity: copied() ? 1 : text() ? 0.75 : 0.45 }" :numberOfLines="1">{{ copied() ? 'Copied URL' : text() || placeholder() }}</Text>
   <Text :if="badge() && !actionsShown()" class="px-[5px] py-[1px] font-semibold text-[10px] rounded-[5px]" :style="{ color: tint(), opacity: 0.65, backgroundColor: tint() + '14' }">{{ badge() }}</Text>
   <Button :if="actionsShown() && text() && copyable()" :symbol="copied() ? 'checkmark' : 'link'" variant="ghost" iconOnly class="text-[12px]" :style="{ color: copied() ? '#1f8a4c' : tint() }" tooltip="Copy URL (⌘⇧C)" :testID="testId() + '-copy'" @click.stop="emit('copylink')" />
-  <Button :if="actionsShown() && ask()" symbol="sparkles" variant="ghost" iconOnly class="text-[12px]" :style="{ color: tint() }" tooltip="Ask AI (⌘E)" :testID="testId() + '-ask'" @click.stop="emit('ask')" />
+  <Button :if="actionsShown() && ask()" symbol="sparkles" variant="ghost" iconOnly class="text-[12px]" :style="{ color: tint() }" :tooltip="askTooltip()" :testID="testId() + '-ask'" @click.stop="emit('ask')" />
   <Button :if="actionsShown() && controls()" symbol="slider.horizontal.3" variant="ghost" iconOnly class="text-[12px]" :style="{ color: tint() }" tooltip="Site Controls" testID="site-controls" @click.stop="emit('controls')" />
 </Pressable>
