@@ -177,6 +177,37 @@ const row = ${condition}
     expect(diagnostics).toEqual([])
   })
 
+  // A `||` inside a call's arguments is not the initializer's own operator:
+  // `@if (post)` was expanded to the call, which narrows nothing.
+  it.each([
+    ['find(String(slug || \'\'))'],
+    ['find(slug !== undefined ? slug : \'\')'],
+    ['find(String(slug === \'a\'))'],
+  ])('does not take a call holding an operator, %s, for an alias', async (initializer) => {
+    const diagnostics = await check(`<script server>
+const slug = Math.random() > 0.5 ? 'a' : undefined
+function find(key: string): { date: string } | null { return key ? { date: key } : null }
+const post = ${initializer}
+</script>
+@if (post)
+  <p>{{ post.date }}</p>
+@endif`)
+    expect(diagnostics).toEqual([])
+  })
+
+  it('still expands a parenthesised condition alias', async () => {
+    const diagnostics = await check(`<script server>
+const user = Math.random() > 0.5 ? { name: 'a' } : null
+const missing = (!user || user.name === '')
+</script>
+@if (missing)
+  <p>none</p>
+@else
+  <p>{{ user.name }}</p>
+@endif`)
+    expect(diagnostics).toEqual([])
+  })
+
   it('does not take a condition continued by an operator on the next line', async () => {
     const diagnostics = await check(`<script server>
 const user = Math.random() > 0.5 ? { name: 'a' } : null

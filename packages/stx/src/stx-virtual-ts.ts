@@ -1800,7 +1800,12 @@ export function collectConditionAliases(codes: readonly string[]): Map<string, s
       }
       const original = code.slice(start, end).replace(/\s*\n\s*/g, ' ').trim().replace(/;$/, '').trim()
       const shape = stripped.slice(start, end)
-      const usable = CONDITION.test(shape)
+      // The operator has to be the initializer's own, outside any brackets:
+      // `blogArticle(String(params?.slug || ''))` holds a `||`, but inside a
+      // call, so it is a value. Taken for an alias, `@if (post)` became
+      // `if (blogArticle(...))`, which narrows nothing, and every `post.date`
+      // in the branch was "possibly null".
+      const usable = CONDITION.test(topLevelText(shape))
         && !/\bawait\b|=>|\bfunction\b|[{}]/.test(shape)
         // A ternary is a value, not a condition: `const row = flag && kind
         // === 'ssl' ? user : null` expanded into `@if (row)` narrowed `flag`
@@ -1813,6 +1818,29 @@ export function collectConditionAliases(codes: readonly string[]): Map<string, s
     }
   }
   return new Map([...found].filter((entry): entry is [string, string] => entry[1] !== null))
+}
+
+/**
+ * The part of a stripped initializer outside any brackets, after unwrapping
+ * parentheses around the whole of it, so `(a && b)` is still a condition.
+ */
+function topLevelText(shape: string): string {
+  let text = shape.trim()
+  while (text.startsWith('(') && text.endsWith(')')) {
+    const { depths } = bracketDepths(text)
+    // Only when the first parenthesis closes at the very end: `(a) && (b)` is
+    // two groups, not one.
+    if (depths.subarray(1, text.length - 1).includes(0))
+      break
+    text = text.slice(1, -1).trim()
+  }
+  const { depths } = bracketDepths(text)
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!
+    out += depths[i] === 0 && !'()[]{}'.includes(char) ? char : ' '
+  }
+  return out
 }
 
 /**
