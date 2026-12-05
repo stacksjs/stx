@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1008...v0.2.1009)
+
+## ✨ Features
+
+- **native**: enhance app-frame dark mode, media/badge states, and craft.web methods ([0cfc45e](https://github.com/stacksjs/stx/commit/0cfc45e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1009 ([c9ea515](https://github.com/stacksjs/stx/commit/c9ea515)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1007...v0.2.1008)
 
 ## ✅ Tests
