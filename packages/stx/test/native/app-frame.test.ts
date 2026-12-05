@@ -155,4 +155,22 @@ const results = [{ key: 'a', title: 'Arc', subtitle: 'arc.net', detail: 'Switch 
     expect(screen.texts()).toContain('mute,tidy,ask')
     expect(screen.byTestID('dark-panel')!.style.backgroundColor).toBe('#22242ef2')
   })
+
+  it('resolves native Image primitives inside @stacksjs/components without hitting web Image alt validation', async () => {
+    const root = createTempDir('stx-app-frame-pkg-')
+    await Bun.write(path.join(root, 'stx.config.ts'), `export default { componentsDir: 'node_modules/@stacksjs/components/src/ui' }`)
+    const pkgUi = path.join(root, 'node_modules/@stacksjs/components/src/ui')
+    await Bun.write(path.join(root, 'node_modules/@stacksjs/components/package.json'), JSON.stringify({ name: '@stacksjs/components' }))
+    await Bun.write(path.join(pkgUi, 'image/Image.stx'), Bun.file(path.join(import.meta.dir, '../../../components/src/ui/image/Image.stx')))
+    await Bun.write(path.join(pkgUi, 'app-frame/SidebarRow.stx'), Bun.file(path.join(LIBRARY, 'SidebarRow.stx')))
+    const file = path.join(root, 'Screen.stx')
+    await Bun.write(file, `<script client>
+const row = { label: 'Favicon', image: 'https://example.com/favicon.ico', testId: 'row-fav' }
+</script><View><SidebarRow :item="row" :theme="{ tint: '#11143f', touch: false }" /></View>`)
+    const { code } = await compileSharedScreenBundle(file, { root })
+    const screen = mountNativeScreen(code, 'Screen', { platform: 'macos', viewportWidth: 1280 })
+    await screen.settle()
+    expect(screen.texts()).toContain('Favicon')
+    expect(screen.all().some(node => node.type === 'Image')).toBe(true)
+  })
 })

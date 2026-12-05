@@ -1451,7 +1451,12 @@ export async function renderComponentWithSlot(
               if (at >= 0)
                 searchDirs.splice(at, 1)
             }
-            searchDirs.splice(packageDirCount, 0, ...selected)
+            // When the predicates explicitly selected the native primitive
+            // (`!targetIsFallback`), it must also win inside a component
+            // package like `@stacksjs/components` (`app-frame/SidebarRow.stx`
+            // rendering `<Image :src="..." />` without web `alt`), ahead of the
+            // package's own `src/ui/` shared web components.
+            searchDirs.splice(targetIsFallback ? packageDirCount : 0, 0, ...selected)
           }
         }
       }
