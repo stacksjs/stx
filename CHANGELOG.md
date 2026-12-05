@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1009...v0.2.1010)
+
+## 🐛 Bug Fixes
+
+- **native**: keep selected native primitives ahead of package component dirs inside component libraries ([4eeb78d](https://github.com/stacksjs/stx/commit/4eeb78d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1010 ([4ddab4e](https://github.com/stacksjs/stx/commit/4ddab4e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1008...v0.2.1009)
 
 ## ✨ Features
