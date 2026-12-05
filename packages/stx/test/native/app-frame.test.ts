@@ -129,4 +129,30 @@ const results = [{ key: 'a', title: 'Alpha', detail: 'Switch to Tab' }, { key: '
     const phone = await mount(bar, { platform: 'ios', viewportWidth: 390 })
     expect(panelWidth(phone)).toBe('94%')
   })
+
+  it('supports dark mode, subtitles, copied state, audio muting, badges, and secondary divider actions', async () => {
+    const screen = await mount(`<script client>
+const events = state([])
+const push = label => events.set([...events(), label])
+const row = { label: 'Music', symbol: 'music.note', audible: true, badge: '3', testId: 'row-music' }
+const results = [{ key: 'a', title: 'Arc', subtitle: 'arc.net', detail: 'Switch to Tab' }]
+</script>
+<View>
+  <SidebarRow :item="row" :theme="{ tint: '#eef0ff', touch: false }" @mute="push('mute')" />
+  <AddressField text="arc.net" :copied="true" :ask="true" badge="125%" @ask="push('ask')" />
+  <SidebarDivider action="Clear" secondary-action="Tidy" secondary-test-id="tidy-btn" test-id="clear-btn" @secondary="push('tidy')" @action="push('clear')" />
+  <CommandBar value="arc" :results="results" :highlighted="0" :dark="true" />
+  <FloatingPanel :dark="true" test-id="dark-panel"><Text>Panel</Text></FloatingPanel>
+  <Text>{{ events().join(',') }}</Text>
+</View>`, { platform: 'macos', viewportWidth: 1280 })
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Music', '3', 'Copied URL', 'arc.net', 'Tidy', 'Clear', 'Panel']))
+    screen.press(screen.byTestID('row-music-mute')!)
+    screen.press(screen.byTestID('tidy-btn')!)
+    screen.press(screen.byTestID('address')!, 'onHoverChange', { hovered: true })
+    await screen.settle()
+    screen.press(screen.byTestID('address-ask')!)
+    await screen.settle()
+    expect(screen.texts()).toContain('mute,tidy,ask')
+    expect(screen.byTestID('dark-panel')!.style.backgroundColor).toBe('#22242ef2')
+  })
 })

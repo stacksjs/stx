@@ -8,14 +8,18 @@
 const width = useReactiveProp('width', 300)
 const place = useReactiveProp('place', null)
 const padding = useReactiveProp('padding', 14)
+const dark = useReactiveProp('dark', false)
 const testId = useReactiveProp('testId', '')
 const panelStyle = derived(() => ({
   width: width(),
   padding: padding(),
+  backgroundColor: dark() ? '#22242ef2' : '#fffffff2',
+  borderWidth: 1,
+  borderColor: dark() ? '#ffffff1a' : '#00000012',
   ...(place() ? { position: 'absolute', zIndex: 30, ...place() } : {}),
 }))
 </script>
 
-<View class="gap-[10px] bg-white/95 rounded-[14px] shadow-2xl" material="hud" :style="panelStyle()" :testID="testId()">
+<View class="gap-[10px] rounded-[14px] shadow-2xl" material="hud" :style="panelStyle()" :testID="testId()">
   <slot />
 </View>

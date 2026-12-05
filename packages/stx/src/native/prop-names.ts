@@ -42,8 +42,8 @@ const NATIVE_PROP_NAMES = [
   'selectTextOnFocus',
   // A button drawn as its glyph alone, its words kept as its name.
   'iconOnly',
-  // Native UIContextMenuInteraction / PopupMenu items, milestone celebrations, and skeleton pulse.
-  'contextMenu', 'celebration', 'pulse',
+  // Native UIContextMenuInteraction / PopupMenu items, tooltips, milestone celebrations, and skeleton pulse.
+  'contextMenu', 'tooltip', 'celebration', 'pulse',
 ]
 
 /**

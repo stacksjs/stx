@@ -637,7 +637,7 @@ export function installCraftBridge(
         if (payload?.event === 'craftWebView' && payload.detail && (type === '*' || payload.detail.type === type)) callback(payload.detail)
       }),
     }
-    const tabMethods = ['navigate', 'back', 'forward', 'reload', 'stop', 'close', 'state', 'focus', 'setZoom', 'setInspectable', 'evaluate', 'find', 'snapshot', 'print']
+    const tabMethods = ['navigate', 'back', 'forward', 'reload', 'stop', 'close', 'state', 'focus', 'setZoom', 'setInspectable', 'evaluate', 'find', 'clearFind', 'history', 'goToHistory', 'setMuted', 'pauseMedia', 'mediaState', 'setUserAgent', 'savePDF', 'snapshot', 'print']
     for (const method of tabMethods)
       web[method] = (id: string, ...args: unknown[]) => call(method, [String(id), ...args])
     // What applies to every tab: content blockers, user scripts, site data, downloads, permission answers.

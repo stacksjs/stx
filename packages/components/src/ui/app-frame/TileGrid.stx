@@ -37,10 +37,11 @@ const grid = derived(() => {
 <View class="gap-[8px]" @drop="emit('drop', $event)">
   <View :for="row in grid()" :key="row.key" class="flex-row gap-[8px]">
     <View :for="cell in row.cells" :key="cell.key" class="flex-1">
-      <Pressable :if="cell.item" class="items-center justify-center hover:bg-black/10 rounded-[12px] duration-150 transition" :style="{ height: height(), backgroundColor: cell.item.active ? activeFill() : fill(), shadowColor: '#000000', shadowOpacity: cell.item.active ? 0.08 : 0, shadowRadius: cell.item.active ? 2 : 0, shadowOffset: { width: 0, height: cell.item.active ? 1 : 0 } }" :draggable="Boolean(cell.item.dragData)" :drag-data="cell.item.dragData || ''" :drag-url="cell.item.dragUrl || ''" :testID="cell.item.testId || ''" :accessibilityLabel="cell.item.label || ''" @press="emit('select', cell.item.id)" @contextmenu="emit('menu', cell.item.id)">
+      <Pressable :if="cell.item" class="items-center justify-center hover:bg-black/10 rounded-[12px] duration-150 transition" :style="{ height: height(), backgroundColor: cell.item.active ? activeFill() : fill(), shadowColor: '#000000', shadowOpacity: cell.item.active ? 0.08 : 0, shadowRadius: cell.item.active ? 2 : 0, shadowOffset: { width: 0, height: cell.item.active ? 1 : 0 } }" :draggable="Boolean(cell.item.dragData)" :drag-data="cell.item.dragData || ''" :drag-url="cell.item.dragUrl || ''" :tooltip="cell.item.tooltip || cell.item.label || ''" :testID="cell.item.testId || ''" :accessibilityLabel="cell.item.label || ''" @press="emit('select', cell.item.id)" @contextmenu="emit('menu', cell.item.id)">
         <Image :if="cell.item.image" :src="cell.item.image" class="h-[18px] w-[18px] rounded-[4px]" @error="emit('imageerror', cell.item.image)" />
         <Icon :if="!cell.item.image && cell.item.symbol" :symbol="cell.item.symbol" class="h-[18px] w-[18px]" :style="{ color: tint() }" />
         <Text :if="!cell.item.image && !cell.item.symbol" class="text-[16px]">{{ cell.item.emoji || (cell.item.label || '?').slice(0, 1).toUpperCase() }}</Text>
+        <Icon :if="cell.item.audible || cell.item.audioMuted" :symbol="cell.item.audioMuted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'" class="absolute bottom-[4px] right-[4px] h-[9px] w-[9px]" :style="{ color: tint(), opacity: cell.item.audioMuted ? 0.45 : 0.85 }" />
       </Pressable>
     </View>
   </View>

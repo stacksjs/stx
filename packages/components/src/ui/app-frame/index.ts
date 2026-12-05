@@ -21,6 +21,16 @@ export interface SidebarRowItem {
   strong?: boolean
   /** A quiet row (New Tab): the label at half strength. */
   muted?: boolean
+  /** A hibernated or unloaded tab: dims the leading icon. */
+  sleeping?: boolean
+  /** Actively playing audio: shows a muteable speaker icon. */
+  audible?: boolean
+  /** Tab audio is muted: shows a slashed speaker icon. */
+  audioMuted?: boolean
+  /** Optional trailing count or short label (e.g., folder item count). */
+  badge?: string
+  /** Hover tooltip; defaults to `label`. */
+  tooltip?: string
   /** Nesting level; each one indents 16pt. */
   depth?: number
   /** Offers a close button (on hover with a pointer, always on touch). */
@@ -54,6 +64,9 @@ export interface TileGridItem {
   symbol?: string
   emoji?: string
   active?: boolean
+  audible?: boolean
+  audioMuted?: boolean
+  tooltip?: string
   dragData?: string
   dragUrl?: string
   testId?: string
@@ -72,6 +85,8 @@ export interface SpaceSwitcherItem {
 export interface CommandBarResult {
   key: string
   title: string
+  /** Secondary line beneath or beside the title (e.g., domain or path). */
+  subtitle?: string
   /** Right-aligned, quieter: "Switch to Tab", a shortcut, a kind. */
   detail?: string
   image?: string

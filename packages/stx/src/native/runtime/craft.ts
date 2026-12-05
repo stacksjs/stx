@@ -1086,6 +1086,28 @@ export interface NativeWebTabState {
   themeColor?: string
   camera: boolean
   microphone: boolean
+  /** True when the tab's audio is muted. */
+  muted?: boolean
+  /** True when media is actively playing audio in the tab. */
+  audible?: boolean
+}
+
+export interface NativeWebHistoryItem {
+  title: string
+  url: string
+  /** Negative for back items (-1 is previous), positive for forward items (+1 is next). */
+  offset: number
+}
+
+export interface NativeWebHistory {
+  back: NativeWebHistoryItem[]
+  forward: NativeWebHistoryItem[]
+}
+
+export interface NativeWebSavedPDF {
+  path: string
+  name: string
+  bytes: number
 }
 
 export type NativeWebEvent =
@@ -1146,6 +1168,14 @@ export interface NativeWebTab {
   /** Runs in the page's own world, or `isolated` where the page's scripts cannot see it. */
   evaluate: <T = unknown>(script: string, options?: { isolated?: boolean }) => Promise<T>
   find: (text: string, options?: { backwards?: boolean, caseSensitive?: boolean, wraps?: boolean }) => Promise<{ found: boolean }>
+  clearFind: () => Promise<boolean>
+  history: () => Promise<NativeWebHistory>
+  goToHistory: (offset: number) => Promise<boolean>
+  setMuted: (muted?: boolean) => Promise<boolean>
+  pauseMedia: () => Promise<boolean>
+  mediaState: () => Promise<{ state: 'playing' | 'paused' | 'suspended' | 'none', audible: boolean, muted: boolean }>
+  setUserAgent: (userAgent?: string | null) => Promise<string>
+  savePDF: (options?: { name?: string }) => Promise<NativeWebSavedPDF>
   /** A JPEG data URL. */
   snapshot: (options?: { width?: number }) => Promise<string>
   /** Opens the print sheet. */
@@ -1189,6 +1219,14 @@ export interface NativeWeb {
   setInspectable: (id: string, inspectable: boolean) => Promise<boolean>
   evaluate: <T = unknown>(id: string, script: string, options?: { isolated?: boolean }) => Promise<T>
   find: (id: string, text: string, options?: { backwards?: boolean, caseSensitive?: boolean, wraps?: boolean }) => Promise<{ found: boolean }>
+  clearFind: (id: string) => Promise<boolean>
+  history: (id: string) => Promise<NativeWebHistory>
+  goToHistory: (id: string, offset: number) => Promise<boolean>
+  setMuted: (id: string, muted?: boolean) => Promise<boolean>
+  pauseMedia: (id: string) => Promise<boolean>
+  mediaState: (id: string) => Promise<{ state: 'playing' | 'paused' | 'suspended' | 'none', audible: boolean, muted: boolean }>
+  setUserAgent: (id: string, userAgent?: string | null) => Promise<string>
+  savePDF: (id: string, options?: { name?: string }) => Promise<NativeWebSavedPDF>
   snapshot: (id: string, options?: { width?: number }) => Promise<string>
   print: (id: string) => Promise<boolean>
   /**

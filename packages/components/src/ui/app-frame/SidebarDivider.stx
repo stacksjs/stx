@@ -5,13 +5,20 @@
  */
 const action = useReactiveProp('action', '')
 const actionSymbol = useReactiveProp('actionSymbol', 'arrow.down')
+const secondaryAction = useReactiveProp('secondaryAction', '')
+const secondarySymbol = useReactiveProp('secondarySymbol', 'sparkles')
+const secondaryTestId = useReactiveProp('secondaryTestId', '')
 const tint = useReactiveProp('tint', '#1b1d3a')
 const testId = useReactiveProp('testId', '')
-const emit = defineEmits(['action'])
+const emit = defineEmits(['action', 'secondary'])
 </script>
 
-<View class="flex-row gap-[8px] items-center pl-[10px] pr-[4px] h-[17px]">
+<View class="flex-row gap-[4px] items-center pl-[10px] pr-[4px] h-[17px]">
   <View class="flex-1 h-[1px]" :style="{ backgroundColor: tint(), opacity: 0.12 }"></View>
+  <Pressable :if="secondaryAction()" class="flex-row gap-[3px] items-center px-[5px] h-[17px] hover:bg-black/5 rounded-[5px]" :testID="secondaryTestId()" @press="emit('secondary')">
+    <Icon :symbol="secondarySymbol()" class="h-[9px] w-[9px]" :style="{ color: tint(), opacity: 0.5 }" />
+    <Text class="font-semibold text-[11px]" :style="{ color: tint(), opacity: 0.5 }">{{ secondaryAction() }}</Text>
+  </Pressable>
   <Pressable :if="action()" class="flex-row gap-[3px] items-center px-[5px] h-[17px] hover:bg-black/5 rounded-[5px]" :testID="testId()" @press="emit('action')">
     <Icon :symbol="actionSymbol()" class="h-[9px] w-[9px]" :style="{ color: tint(), opacity: 0.45 }" />
     <Text class="font-semibold text-[11px]" :style="{ color: tint(), opacity: 0.45 }">{{ action() }}</Text>
