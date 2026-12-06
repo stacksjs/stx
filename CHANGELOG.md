@@ -1,5 +1,32 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1014...v0.2.1015)
+
+## ✨ Features
+
+- **native,types**: add defaultViews, NativeCraft.accessibility, useNativePullRefresh, and server locale/t fallbacks ([55b147a](https://github.com/stacksjs/stx/commit/55b147a)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: add closeLabel prop to Drawer for localization ([3c65640](https://github.com/stacksjs/stx/commit/3c65640)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **composables**: harden useBroadcastStream with jitter, heartbeat timeout, Last-Event-ID, and terminal status handling ([f2efc56](https://github.com/stacksjs/stx/commit/f2efc56)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **bundler**: collect and emit transitive CSS from bundled client modules ([55cf643](https://github.com/stacksjs/stx/commit/55cf643)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **types**: tighten return and globalThis casts in useBroadcastStream and useNativePullRefresh ([8c38426](https://github.com/stacksjs/stx/commit/8c38426)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **render**: skip stx-build meta and cloak style in templateOnly mode ([15dda23](https://github.com/stacksjs/stx/commit/15dda23)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **reactivity**: guard nested requestAnimationFrame in afterRender and $nextTick ([2253431](https://github.com/stacksjs/stx/commit/2253431)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ♻️ Code Refactoring
+
+- **composables**: keep useBroadcastStream compact within minified runtime budget ([374bccd](https://github.com/stacksjs/stx/commit/374bccd)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1015 ([5e4f22f](https://github.com/stacksjs/stx/commit/5e4f22f)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1013...v0.2.1014)
 
 ## 🐛 Bug Fixes
