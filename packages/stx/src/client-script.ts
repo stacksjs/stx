@@ -61,8 +61,10 @@ import { contentKey, renderMemo } from './render-memo'
 // `?query`/`#hash` suffix are tolerated so callers can disambiguate variants
 // the same way they would with a bundler (`?inline`, `?raw`, etc. — the
 // suffix doesn't change resolution, just round-trips into the emitted
-// `data-stx-vendor` attribute for traceability).
-const CSS_SIDE_EFFECT_IMPORT_REGEX = /^[ \t]*import\s+['"]([^'"]+?\.css)(\?[^'"]*)?['"]\s*;?\s*$/gm
+// `data-stx-vendor` attribute for traceability). The space after `import` is
+// optional: Bun's TypeScript transpiler, which runs on a `lang="ts"` or
+// signal script before this, prints `import"./map.css";`.
+const CSS_SIDE_EFFECT_IMPORT_REGEX = /^[ \t]*import\s*['"]([^'"]+?\.css)(\?[^'"]*)?['"]\s*;?\s*$/gm
 
 export interface VendorCssImport {
   /** The original specifier as written in the import — kept verbatim for the data attribute. */
@@ -252,19 +254,26 @@ export function extractAndStripCssImports(
           throw new Error(`file not found: ${resolvedPath}`)
       }
       else {
-        // Try Bun's resolver first — it covers the simple cases (main entry,
-        // explicit subpath in `exports`) and respects the install layout.
+        // A package is looked up from the importing file outward, as Node
+        // and the bundler do, then from the project root: a component in a
+        // package or a nested app resolves against its own node_modules.
         let resolved: string | null = null
-        try {
-          resolved = Bun.resolveSync(spec, projectRoot)
-        }
-        catch {
-          // Bun.resolveSync currently misses wildcard `exports` patterns like
-          // `"./css/*": "./dist/css/*"` — common in libraries that ship
-          // multiple stylesheets. Fall back to a manual exports-aware walk
-          // so consumers can use the documented public CSS entry points
-          // without inlining the package's internal `dist/` path.
-          resolved = resolveByPackageExports(spec, projectRoot)
+        for (const from of templateDir === projectRoot ? [projectRoot] : [templateDir, projectRoot]) {
+          // Try Bun's resolver first — it covers the simple cases (main entry,
+          // explicit subpath in `exports`) and respects the install layout.
+          try {
+            resolved = Bun.resolveSync(spec, from)
+          }
+          catch {
+            // Bun.resolveSync currently misses wildcard `exports` patterns like
+            // `"./css/*": "./dist/css/*"` — common in libraries that ship
+            // multiple stylesheets. Fall back to a manual exports-aware walk
+            // so consumers can use the documented public CSS entry points
+            // without inlining the package's internal `dist/` path.
+            resolved = resolveByPackageExports(spec, from)
+          }
+          if (resolved)
+            break
         }
         if (!resolved)
           throw new Error(`could not resolve ${spec} (Bun.resolveSync + exports fallback both failed)`)

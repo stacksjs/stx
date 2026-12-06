@@ -9,8 +9,10 @@
  * @module signal-processing
  */
 
+import type { VendorCssImport } from './client-script'
+import path from 'node:path'
 import type { StxOptions } from './types'
-import { collectServerDataBindings, injectBrowserCoreAutoImports, serverDataBridge } from './client-script'
+import { collectServerDataBindings, extractAndStripCssImports, injectBrowserCoreAutoImports, renderBundledCssTags, renderVendorStyleTags, serverDataBridge } from './client-script'
 import { findIfBlocks } from './parser'
 import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRuntime } from './runtime-globals'
 import { escapeScriptBody } from './script-emit'
@@ -1757,15 +1759,34 @@ export async function processScriptSetup(
   // concatenate. Scripts are processed in document order, so later scripts
   // (usually the page) can see earlier declarations (usually the layout).
   const resolvedParts: string[] = []
+  // Stylesheets the scripts import, directly or through a bundled module. A
+  // side-effect `import 'pkg/styles.css'` is a syntax error inside the setup
+  // function and means nothing to the bundler's JS output, so it is taken out
+  // here, as `processClientScript` does for a plain client script, and the
+  // stylesheet goes on the page next to the setup.
+  const vendorStyles: VendorCssImport[] = []
+  const seenStyles = new Set<string>()
+  const bundledCss: string[] = []
   for (let i = 0; i < signalScripts.length; i++) {
+    const css = extractAndStripCssImports(signalScripts[i].bundled ?? signalScripts[i].content, {
+      filePath,
+      projectRoot: process.cwd(),
+    })
+    for (const style of css.styles) {
+      if (seenStyles.has(style.resolvedPath))
+        continue
+      seenStyles.add(style.resolvedPath)
+      vendorStyles.push(style)
+    }
     // Reuse the bundle the detection pass above already produced, if any.
-    let scriptContent = signalScripts[i].bundled ?? injectBrowserCoreAutoImports(signalScripts[i].content).code
+    let scriptContent = signalScripts[i].bundled ? css.code : injectBrowserCoreAutoImports(css.code).code
     if (!signalScripts[i].bundled && hasUserImports(scriptContent)) {
       // Forced native setup uses the same registry as component scripts.
       // Inlining here gave the screen a second instance of imported state
       // and subscriptions, disconnected from the components using it.
       scriptContent = await bundleClientScript(scriptContent, filePath || '', {
         projectRoot: process.cwd(),
+        collectCss: bundledCss,
       })
     }
     // Rewrite `import ... from 'stx'|'@stacksjs/stx'|'@stacksjs/browser'`
@@ -1821,7 +1842,9 @@ if(window.stx)window.stx._latestSetup=${setupFnName};
   const markerAt = findSetupMarkerInsertion(template)
   const output = rebuildSetupOwner(template, signalScripts, markerAt, setupFnName)
 
-  return { output, setupCode, ...(external && { sharedSource: setup.source }) }
+  const styleTags = `${renderVendorStyleTags(vendorStyles)}${renderBundledCssTags(bundledCss, filePath ? path.basename(filePath) : 'page-setup')}`
+
+  return { output, setupCode: `${styleTags}${setupCode}`, ...(external && { sharedSource: setup.source }) }
 }
 
 /**
