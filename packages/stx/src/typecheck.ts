@@ -778,6 +778,14 @@ export async function typecheckStxFiles(
     ['// Generated — the names stx auto-imports from @stacksjs/browser.',
       ...BROWSER_CORE_IMPORTS.map(name => `declare const ${name}: any`)].join('\n'),
     composableGlobalDeclarations(await listComposableModules()),
+    /*
+     * A stylesheet import in a client script (`import 'ts-maps/styles.css'`) is
+     * taken out before the script ships and put on the page as a `<style>`
+     * (`extractAndStripCssImports`), so it binds nothing. Without a module for
+     * it, TypeScript reports every such import (TS2882, since side-effect
+     * imports are checked).
+     */
+    '// Generated — stylesheets a script imports; stx puts them on the page.\ndeclare module \'*.css\' {}',
   ].filter(Boolean).join('\n')
 
   const workDir = `${stateDir()}/typecheck`
