@@ -17,9 +17,23 @@
 
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { processDirectives } from '../../stx/src/process'
 
-const source = readFileSync(join(__dirname, '../src/ui/drawer/Drawer.stx'), 'utf8')
+const rootDir = resolve(__dirname, '..')
+const drawerDir = join(rootDir, 'src/ui/drawer')
+const source = readFileSync(join(drawerDir, 'Drawer.stx'), 'utf8')
+
+async function renderDrawer(tag: string, native = false): Promise<string> {
+  const html = await processDirectives(
+    tag,
+    {},
+    join(rootDir, 'drawer-test.stx'),
+    { componentsDir: drawerDir, root: rootDir, buildMode: 'serve', cache: false, _nativeHostAttrs: native } as any,
+    new Set<string>(),
+  )
+  return html.replace(/<script[\s\S]*?<\/script>/g, '')
+}
 
 describe('Drawer', () => {
   test('goes on the shared overlay stack when it opens, with its own panel', () => {
@@ -148,5 +162,25 @@ describe('Drawer instance scoping', () => {
     // $uid is the framework's per-instance id (stacksjs/stx#1945); it is also
     // the drawer's id on the overlay stack, so two drawers are two entries.
     expect(source).toContain('drawerInstanceId = $uid')
+  })
+})
+
+describe('Drawer closeLabel localization', () => {
+  test('defaults the close button label to Close panel on web and native', async () => {
+    const webHtml = await renderDrawer('<Drawer title="Cart" />')
+    expect(webHtml).toContain('<span class="sr-only">Close panel</span>')
+
+    const nativeHtml = await renderDrawer('<Drawer title="Cart" />', true)
+    expect(nativeHtml).toContain('aria-label="Close panel"')
+  })
+
+  test('renders a custom closeLabel prop on both web and native', async () => {
+    const webHtml = await renderDrawer('<Drawer title="Warenkorb" closeLabel="Panel schliessen" />')
+    expect(webHtml).toContain('<span class="sr-only">Panel schliessen</span>')
+    expect(webHtml).not.toContain('Close panel')
+
+    const nativeHtml = await renderDrawer('<Drawer title="Warenkorb" closeLabel="Panel schliessen" />', true)
+    expect(nativeHtml).toContain('aria-label="Panel schliessen"')
+    expect(nativeHtml).not.toContain('Close panel')
   })
 })

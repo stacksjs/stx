@@ -8,5 +8,7 @@ export interface DrawerProps {
   onClose?: () => void
   position?: 'right' | 'left' | 'top' | 'bottom'
   title?: string
+  /** Accessible label for the close button (defaults to 'Close panel'). */
+  closeLabel?: string
   className?: string
 }
