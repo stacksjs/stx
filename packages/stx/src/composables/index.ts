@@ -494,7 +494,7 @@ export { useSuggestions, type SuggestionContext, type Suggestions, type Suggesti
 export { useVirtualList, type UseVirtualList, type UseVirtualListOptions, type VirtualRow } from './use-virtual-list'
 
 // Authenticated server broadcasts, demand-bundled for client scripts.
-export { useBroadcastStream, type BroadcastStreamFrame, type BroadcastStreamClientOptions } from './use-broadcast-stream'
+export { useBroadcastStream, type BroadcastStreamFrame, type BroadcastStreamClientOptions, type BroadcastStreamError } from './use-broadcast-stream'
 
 // Breathing exercises: a step-by-step pacer and generated ambient sound,
 // demand-bundled for client scripts. The pure helpers (positionAt, pacerScale,

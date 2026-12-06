@@ -85,5 +85,146 @@ for (const name of ['module', 'runtime'] as const) {
       }
       finally { stream.close() }
     })
+
+    for (const status of [401, 403, 404] as const) {
+      it(`stops retrying on terminal HTTP ${status} and surfaces error`, async () => {
+        const useBroadcastStream: typeof moduleStream = name === 'module'
+          ? moduleStream
+          : (globalThis as unknown as { window: { stx: { useBroadcastStream: typeof moduleStream } } }).window.stx.useBroadcastStream
+        const statuses: boolean[] = []
+        const errors: Array<{ status?: number, message: string, terminal: boolean }> = []
+        let requests = 0
+        const stream = useBroadcastStream({
+          endpoint: '/notifications/events',
+          reconnectDelay: 5,
+          request: async () => {
+            requests++
+            return new Response('Denied', { status })
+          },
+          onStatus: value => { statuses.push(value) },
+          onError: err => { errors.push(err) },
+          onMessage: () => {},
+        })
+        try {
+          await Bun.sleep(30)
+          expect(requests).toBe(1)
+          expect(statuses).toEqual([false])
+          expect(errors.length).toBe(1)
+          expect(errors[0]!.status).toBe(status)
+          expect(errors[0]!.terminal).toBe(true)
+        }
+        finally { stream.close() }
+      })
+    }
+
+    it('parses SSE id lines and sends Last-Event-ID on reconnect', async () => {
+      const useBroadcastStream: typeof moduleStream = name === 'module'
+        ? moduleStream
+        : (globalThis as unknown as { window: { stx: { useBroadcastStream: typeof moduleStream } } }).window.stx.useBroadcastStream
+      const encoder = new TextEncoder()
+      const seenLastEventIds: Array<string | null> = []
+      const frames: unknown[] = []
+      let resolveSecond!: () => void
+      const secondRequest = new Promise<void>(resolve => { resolveSecond = resolve })
+      let attempt = 0
+      const stream = useBroadcastStream({
+        endpoint: '/notifications/events',
+        reconnectDelay: 5,
+        request: async (_path, init) => {
+          attempt++
+          seenLastEventIds.push(new Headers(init?.headers).get('last-event-id'))
+          if (attempt === 1) {
+            return new Response(new ReadableStream({
+              start(controller) {
+                controller.enqueue(encoder.encode('id: evt-42\ndata: {"channel":"c","event":"e","data":1}\n\n'))
+                controller.close()
+              },
+            }), { headers: { 'content-type': 'text/event-stream' } })
+          }
+          resolveSecond()
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.close()
+            },
+          }), { headers: { 'content-type': 'text/event-stream' } })
+        },
+        onMessage: frame => { frames.push(frame) },
+      })
+      try {
+        await secondRequest
+        expect(frames).toEqual([{ channel: 'c', event: 'e', data: 1, id: 'evt-42' }])
+        expect(seenLastEventIds[0]).toBeNull()
+        expect(seenLastEventIds[1]).toBe('evt-42')
+      }
+      finally { stream.close() }
+    })
+
+    it('aborts and reconnects when heartbeatTimeoutMs elapses without bytes', async () => {
+      const useBroadcastStream: typeof moduleStream = name === 'module'
+        ? moduleStream
+        : (globalThis as unknown as { window: { stx: { useBroadcastStream: typeof moduleStream } } }).window.stx.useBroadcastStream
+      let attempts = 0
+      let firstSignal: AbortSignal | undefined
+      let resolveReconnect!: () => void
+      const reconnected = new Promise<void>(resolve => { resolveReconnect = resolve })
+      const stream = useBroadcastStream({
+        endpoint: '/notifications/events',
+        reconnectDelay: 5,
+        heartbeatTimeoutMs: 25,
+        request: async (_path, init) => {
+          attempts++
+          if (attempts === 1) {
+            firstSignal = init?.signal as AbortSignal
+            // Half-open socket: never enqueues or closes until aborted.
+            return new Response(new ReadableStream({ start() {} }), {
+              headers: { 'content-type': 'text/event-stream' },
+            })
+          }
+          resolveReconnect()
+          return new Response(new ReadableStream({ start() {} }), {
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+        onMessage: () => {},
+      })
+      try {
+        await reconnected
+        expect(firstSignal?.aborted).toBe(true)
+        expect(attempts).toBeGreaterThanOrEqual(2)
+      }
+      finally { stream.close() }
+    })
+
+    it('applies randomized jitter to reconnect backoff delays', async () => {
+      const useBroadcastStream: typeof moduleStream = name === 'module'
+        ? moduleStream
+        : (globalThis as unknown as { window: { stx: { useBroadcastStream: typeof moduleStream } } }).window.stx.useBroadcastStream
+      const origRandom = Math.random
+      const origSetTimeout = globalThis.setTimeout
+      const scheduledDelays: number[] = []
+      Math.random = () => 0.5
+      globalThis.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+        if (typeof ms === 'number' && ms >= 500)
+          scheduledDelays.push(ms)
+        return origSetTimeout(fn, ms, ...args)
+      }) as typeof setTimeout
+      const stream = useBroadcastStream({
+        endpoint: '/notifications/events',
+        reconnectDelay: 1000,
+        heartbeatTimeoutMs: 0,
+        request: async () => new Response('Unavailable', { status: 503 }),
+        onMessage: () => {},
+      })
+      try {
+        await Bun.sleep(10)
+        // baseDelay = 1000, Math.random() = 0.5 -> 1000 * (0.5 + 0.25) = 750
+        expect(scheduledDelays).toEqual([750])
+      }
+      finally {
+        stream.close()
+        Math.random = origRandom
+        globalThis.setTimeout = origSetTimeout
+      }
+    })
   })
 }
