@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1015...v0.2.1016)
+
+## ✅ Tests
+
+- **components**: update Drawer template snapshot for closeLabel prop ([82950f4](https://github.com/stacksjs/stx/commit/82950f4)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1016 ([526aee1](https://github.com/stacksjs/stx/commit/526aee1)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1014...v0.2.1015)
 
 ## ✨ Features
