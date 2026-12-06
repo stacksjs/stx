@@ -368,6 +368,90 @@ const TRANSPILE_RESULTS_MAX_ENTRIES = 256
 /**
  * Transpile TypeScript code to JavaScript using Bun (sync version)
  */
+/**
+ * Replace each `{!! expr !!}`, `{{{ expr }}}` and `{{ expr }}` that stands in
+ * CODE with `protect(match)`, leaving braces inside strings, template text and
+ * comments alone.
+ *
+ * A pattern over the whole text cannot tell the two apart: in
+ * `'{{' + name + '}}'` it matched from the first quote's braces to the last,
+ * swallowing the code between them into one "expression". A `${ }` inside a
+ * template literal is code again, and is scanned as such.
+ */
+export function protectTemplateExpressions(code: string, protect: (match: string) => string): string {
+  type State = 'code' | 'single' | 'double' | 'template' | 'line' | 'block'
+  let state: State = 'code'
+  // What each open `{` in code belongs to: a block, or a template's `${`.
+  const braces: Array<'block' | 'template'> = []
+  let out = ''
+  let i = 0
+  const take = (open: string, close: string): boolean => {
+    if (!code.startsWith(open, i))
+      return false
+    const end = code.indexOf(close, i + open.length)
+    if (end === -1)
+      return false
+    out += protect(code.slice(i, end + close.length))
+    i = end + close.length
+    return true
+  }
+  while (i < code.length) {
+    const c = code[i]!
+    if (state === 'code') {
+      if (take('{!!', '!!}') || take('{{{', '}}}') || take('{{', '}}'))
+        continue
+      if (c === '\'') state = 'single'
+      else if (c === '"') state = 'double'
+      else if (c === '`') state = 'template'
+      else if (c === '/' && code[i + 1] === '/') state = 'line'
+      else if (c === '/' && code[i + 1] === '*') state = 'block'
+      else if (c === '{') braces.push('block')
+      else if (c === '}' && braces.pop() === 'template') state = 'template'
+      out += c
+      i++
+      continue
+    }
+    if (state === 'single' || state === 'double' || state === 'template') {
+      if (c === '\\') {
+        out += code.slice(i, i + 2)
+        i += 2
+        continue
+      }
+      if (state === 'template' && c === '$' && code[i + 1] === '{') {
+        braces.push('template')
+        out += '${'
+        i += 2
+        state = 'code'
+        continue
+      }
+      if ((state === 'single' && c === '\'') || (state === 'double' && c === '"') || (state === 'template' && c === '`'))
+        state = 'code'
+      // An unterminated quote ends at the line, as the parser would complain.
+      else if (c === '\n' && state !== 'template')
+        state = 'code'
+      out += c
+      i++
+      continue
+    }
+    if (state === 'line') {
+      if (c === '\n') state = 'code'
+      out += c
+      i++
+      continue
+    }
+    // Block comment.
+    if (code.startsWith('*/', i)) {
+      out += '*/'
+      i += 2
+      state = 'code'
+      continue
+    }
+    out += c
+    i++
+  }
+  return out
+}
+
 export function transpileTypeScript(code: string): string {
   try {
     const transpiler = getSharedTranspiler({
@@ -391,38 +475,27 @@ export function transpileTypeScript(code: string): string {
 
     // Protect STX template expressions from the TypeScript transpiler.
     // {!! expr !!}, {{{ expr }}}, and {{ expr }} are not valid JS/TS syntax
-    // so we replace them with string placeholders before transpilation
-    // and restore them afterwards.
+    // so we replace them with placeholders before transpilation and restore
+    // them afterwards.
+    //
+    // The placeholder is an IDENTIFIER, never a string literal. The value it
+    // stands for is not known yet, and a constant is folded: with a string,
+    // `{{ renderedOnServer }} ? null : ''` came out as `null` and
+    // `{{ theme }} === 'light'` as `false`, whatever the server later put
+    // there. An identifier is an unknown the transpiler leaves alone, and it is
+    // still plain text inside a string or template literal the author wrote.
     const placeholders: string[] = []
-    // Replace {!! expr !!} (raw/unescaped output)
-    processedCode = processedCode.replace(/\{!![\s\S]*?!!\}/g, (match) => {
-      const idx = placeholders.length
+    const protect = (match: string): string => {
       placeholders.push(match)
-      return `"__STX_EXPR_${idx}__"`
-    })
-
-    // Replace {{{ expr }}} (triple-brace unescaped output)
-    processedCode = processedCode.replace(/\{\{\{[\s\S]*?\}\}\}/g, (match) => {
-      const idx = placeholders.length
-      placeholders.push(match)
-      return `"__STX_EXPR_${idx}__"`
-    })
-
-    // Replace {{ expr }} (escaped output)
-    processedCode = processedCode.replace(/\{\{[\s\S]*?\}\}/g, (match) => {
-      const idx = placeholders.length
-      placeholders.push(match)
-      return `"__STX_EXPR_${idx}__"`
-    })
+      return `__STX_EXPR_${placeholders.length - 1}__`
+    }
+    processedCode = protectTemplateExpressions(processedCode, protect)
 
     let result = transpiler.transformSync(processedCode)
 
-    // Restore STX template expressions (handle both quote styles since
-    // the transpiler may convert double quotes to single quotes)
-    for (let i = 0; i < placeholders.length; i++) {
-      result = result.replace(`"__STX_EXPR_${i}__"`, placeholders[i])
-      result = result.replace(`'__STX_EXPR_${i}__'`, placeholders[i])
-    }
+    // Restore STX template expressions.
+    if (placeholders.length > 0)
+      result = result.replace(/__STX_EXPR_(\d+)__/g, (text, index: string) => placeholders[Number(index)] ?? text)
 
     // Oldest first: a Map iterates in insertion order.
     if (results.size >= TRANSPILE_RESULTS_MAX_ENTRIES) {

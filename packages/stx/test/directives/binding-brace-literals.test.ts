@@ -48,8 +48,10 @@ describe('braces inside a binding string literal', () => {
 describe('braces inside a string literal in a client script', () => {
   it('survive a variable chip built in script code', async () => {
     const html = await render(`<script client>\nconst chip = name => '{{' + name + '}}'\nconst other = "{{" + 1 + "}}"\n</script>\n<p>x</p>`)
-    expect(html).toContain(`'{{' + name + '}}'`)
-    expect(html).toContain(`"{{" + 1 + "}}"`)
+    // The script is transpiled, which may rewrite a string's quotes; what
+    // matters is that each brace pair stays a literal and is never filled.
+    expect(html).toMatch(/(['"])\{\{\1 \+ name \+ \1\}\}\1/)
+    expect(html).toMatch(/(['"])\{\{\1 \+ 1 \+ \1\}\}\1/)
   })
 
   it('still substitute a server value written as a mustache in a string', async () => {

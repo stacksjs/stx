@@ -144,3 +144,34 @@ describe('#2014 — CodeBlock does not ship code it cannot copy', () => {
     expect(html).toContain('opacity-60')
   })
 })
+
+describe('CodeBlock bound to a value only the browser has', () => {
+  async function renderBound(attrs = ''): Promise<string> {
+    return processDirectives(
+      `<div><script client>const snippet = state('curl https://x/ping')</script><CodeBlock :code="snippet()" language="bash" ${attrs} /></div>`,
+      {},
+      path.join(COMPONENTS, 'page.stx'),
+      { debug: false, componentsDir: COMPONENTS } as never,
+      new Set(),
+    )
+  }
+
+  /*
+   * The server cannot know a client value, so it draws an empty block and the
+   * browser must draw the first value it receives. The check for that,
+   * `{{ renderedOnServer }} ? null : ''`, was folded to `null` by the
+   * TypeScript pass before the server's `false` was filled in, so the block
+   * waited for a SECOND value and stayed empty until the binding changed.
+   */
+  it('draws the first value instead of assuming the server drew it', async () => {
+    const script = clientScript(await renderBound())
+    expect(script).not.toMatch(/let renderedCode = null;/)
+    expect(script).toMatch(/let renderedCode = (?:false|__stxValues\[\d+\]) \? null : "";/)
+  })
+
+  it('keeps the theme comparison for the browser\'s own render', async () => {
+    const script = clientScript(await renderBound('theme="dark"'))
+    expect(script).toMatch(/const themeAttribute = (?:"dark"|__stxValues\[\d+\]) === "light"/)
+  })
+})
+
