@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1013...v0.2.1014)
+
+## 🐛 Bug Fixes
+
+- **types**: declare useRoute().fullPath and window.STX_ROUTER_OPTIONS ([cd64ab0](https://github.com/stacksjs/stx/commit/cd64ab0)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1014 ([cb52e99](https://github.com/stacksjs/stx/commit/cb52e99)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1012...v0.2.1013)
 
 ## 🐛 Bug Fixes
