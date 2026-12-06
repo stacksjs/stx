@@ -1,5 +1,28 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1016...v0.2.1017)
+
+## ✨ Features
+
+- **components**: follow client-bound data in charts, StatCard and SecretField ([808a571](https://github.com/stacksjs/stx/commit/808a571)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **stx**: tell a component which props its caller binds to client state ([f688352](https://github.com/stacksjs/stx/commit/f688352)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **components**: read StatCard's previous through $num ([1bc379f](https://github.com/stacksjs/stx/commit/1bc379f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **expressions**: fill a mustache inside a script string with its text ([40469cd](https://github.com/stacksjs/stx/commit/40469cd)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **transpile**: keep mustaches out of the transpiler's constant folding ([6ed4f3e](https://github.com/stacksjs/stx/commit/6ed4f3e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **typecheck**: accept side-effect stylesheet imports in scripts ([5f80cce](https://github.com/stacksjs/stx/commit/5f80cce)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **signals**: bundle the stylesheets a signal script imports ([c443fa2](https://github.com/stacksjs/stx/commit/c443fa2)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1017 ([396e95f](https://github.com/stacksjs/stx/commit/396e95f)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1015...v0.2.1016)
 
 ## ✅ Tests
