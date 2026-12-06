@@ -1124,19 +1124,21 @@ async function renderDirectives(
         // Fragments apply in push order, which puts the pipeline's ahead of the
         // two added here; nothing reads any of them by position.
         const headInjections = (context.__stx_head_injections as HeadInjections | undefined) ?? createHeadInjections()
-        const cloak = cloakStyleFragment(result)
-        if (cloak !== null)
-          headInjections.beforeClose.push(cloak)
-        // Stamp the build that rendered this page, so the router can spot a
-        // loaded runtime being asked to hydrate a fragment from a newer build
-        // and fall back to a full navigation instead (#1772).
-        const buildId = buildIdFragment(result)
-        if (buildId !== null)
-          headInjections.afterOpen.push(buildId)
-        // The offline worker, when the app keeps working without a network.
-        const offline = (options as { offline?: OfflineAppConfig }).offline
-        if (offline?.enabled && !result.includes('data-stx-offline'))
-          headInjections.beforeClose.push(generateOfflineRegisterScript(offline))
+        if (!context.__stx_template_only) {
+          const cloak = cloakStyleFragment(result)
+          if (cloak !== null)
+            headInjections.beforeClose.push(cloak)
+          // Stamp the build that rendered this page, so the router can spot a
+          // loaded runtime being asked to hydrate a fragment from a newer build
+          // and fall back to a full navigation instead (#1772).
+          const buildId = buildIdFragment(result)
+          if (buildId !== null)
+            headInjections.afterOpen.push(buildId)
+          // The offline worker, when the app keeps working without a network.
+          const offline = (options as { offline?: OfflineAppConfig }).offline
+          if (offline?.enabled && !result.includes('data-stx-offline'))
+            headInjections.beforeClose.push(generateOfflineRegisterScript(offline))
+        }
         result = applyHeadInjections(result, headInjections)
 
         // The color-mode boot script (#1794) keeps its own splice: it does not

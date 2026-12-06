@@ -351,6 +351,7 @@ export async function renderTemplateString(
     // the layout (sticky, z-50, w-60, backdrop-blur-xl, …) silently drop
     // out of the generated CSS.
     __stx_inject_css: renderOptions.injectCSS === true,
+    __stx_template_only: renderOptions.templateOnly === true,
     /**
      * Declared even when there is no request, so naming it is never a crash.
      *
