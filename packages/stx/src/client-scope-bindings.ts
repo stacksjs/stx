@@ -159,6 +159,19 @@ export function scopeProperties(source: string, names = extractExports(source).s
 }
 
 
+/**
+ * `scope` with the server-data bridge's names added. The bridge declares
+ * `var name = <json>` in the setup closure for values the client script does
+ * not declare, so they are missing from `scope`, which lists the script's own
+ * declarations; without them a template expression could not read a value
+ * sent with `defineClientPayload` (or scraped from the server scope).
+ */
+export function withBridgedNames(scope: string, names: readonly string[]): string {
+  if (names.length === 0)
+    return scope
+  return `Object.defineProperties(${scope}, { ${names.map(name => `${name}: ${scopePropertyDescriptor(name)}`).join(', ')} })`
+}
+
 /** A bundle's public namespace retains its module's live export descriptors. */
 export function scopeObject(source: string, names?: string[]): string {
   const object = `{ ${scopeProperties(source, names)} }`

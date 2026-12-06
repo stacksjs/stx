@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 // Import from expressions
-import { extractAndStripCssImports, extractBridgeData, generateServerDataBridge, injectBrowserCoreAutoImports, processClientScript, renderVendorStyleTags } from './client-script'
+import { collectServerDataBindings, extractAndStripCssImports, extractBridgeData, injectBrowserCoreAutoImports, processClientScript, renderVendorStyleTags, serverDataBridge } from './client-script'
 import {
   COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY,
   componentClientFactoriesRegisteredSince,
@@ -2625,14 +2625,21 @@ export async function renderComponentWithSlot(
         // different instances/requests keep their own values and JSON objects.
         // The bridge's values are lifted the same way: a declaration per name,
         // reading this call's values, so the body stays the same.
-        const bridge = liftBridgeValues(generateServerDataBridge(island.clientCode, extractBridgeData(componentContext)), values)
+        const bridged = collectServerDataBindings(island.clientCode, extractBridgeData(componentContext))
+        const bridge = liftBridgeValues(serverDataBridge(bridged), values)
+        // The bridged values join the component's scope before its body runs,
+        // so a template expression can read them as it can the script's own
+        // bindings. The body reuses the scope object it finds there.
+        const exposeBridged = bridged.length > 0
+          ? `var __stxBridgeScopes = window.stx._scopes = window.stx._scopes || {};\nvar __stxBridgeScope = __stxBridgeScopes[__scopeId] = __stxBridgeScopes[__scopeId] || {};\n${bridged.map(({ name }) => `Object.defineProperty(__stxBridgeScope, ${JSON.stringify(name)}, ${scopePropertyDescriptor(name)});`).join('\n')}\n`
+          : ''
         const { vendorStyleTags } = island
         // Still `function(__scopeId) {`, the shape the native compiler shares
         // across screens (shared-scripts.ts): the values arrive as the second
         // argument rather than a second parameter.
         const prelude = values.length > 0 ? `var ${LIFTED_SCRIPT_VALUES} = arguments[1];\n` : ''
         const factoryBody = bridge || prelude
-          ? `function(__scopeId) {\n${prelude}${bridge}\nreturn (${island.factoryBody})(__scopeId);\n}`
+          ? `function(__scopeId) {\n${prelude}${bridge}\n${exposeBridged}return (${island.factoryBody})(__scopeId);\n}`
           : island.factoryBody
         const factoryId = hydrateTrigger
           ? null

@@ -10,7 +10,7 @@
  */
 
 import type { StxOptions } from './types'
-import { collectServerDataBindings, generateServerDataBridge, injectBrowserCoreAutoImports } from './client-script'
+import { collectServerDataBindings, injectBrowserCoreAutoImports, serverDataBridge } from './client-script'
 import { findIfBlocks } from './parser'
 import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRuntime } from './runtime-globals'
 import { escapeScriptBody } from './script-emit'
@@ -21,7 +21,7 @@ import { evictOldest, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTag
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
 import { stripCommentsAndLiterals } from './strip-literals'
-import { extractExports, scopeObject } from './client-scope-bindings'
+import { extractExports, scopeObject, withBridgedNames } from './client-scope-bindings'
 import { LRUCache } from './performance-utils'
 import { requiresAsyncBody } from './module-syntax'
 import { contentKey, renderMemo } from './render-memo'
@@ -1617,7 +1617,7 @@ function sharedPageFactory(setup: PreparedClientSetup, names: string[]) {
   ${setup.runtimeGlobals}
 ${readValues}
 ${escapeScriptBody(setup.source)}
-  return ${setup.scope};
+  return ${withBridgedNames(setup.scope, names)};
   };
 }`
   const key = `__stx_page_factory_${Bun.hash(factory).toString(36)}`
@@ -1803,12 +1803,13 @@ export async function processScriptSetup(
   const isShareableSource = options.isShareableSource
   const external = isShareableSource && signalScripts.every(script => isShareableSource(script.authoredBody))
     && supportsSharedPageSetup(setup.source)
+  const bridged = external ? [] : collectServerDataBindings(setup.source, serverData)
   const setupCode = external ? await servePageSetup(setupFnName, setup, serverData) : `
 <script data-stx-scoped data-stx-page-setup>
 function ${setupFnName}() {
   ${setup.runtimeGlobals}
-${escapeScriptBody(`${generateServerDataBridge(setup.source, serverData)}${setup.source}`)}
-  return ${setup.scope};
+${escapeScriptBody(`${serverDataBridge(bridged)}${setup.source}`)}
+  return ${withBridgedNames(setup.scope, bridged.map(({ name }) => name))};
 }
 window.__stx_latestSetup=${setupFnName};
 if(window.stx)window.stx._latestSetup=${setupFnName};

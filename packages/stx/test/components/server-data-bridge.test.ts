@@ -91,6 +91,15 @@ describe('server data in signal component factories', () => {
     expect(scope.message()).toBe('Bitte E-Mail prüfen')
   })
 
+  it('puts a bridged server value in the component scope its template reads', async () => {
+    // A template expression such as `{{ cta.invalid }}` reads the scope, not
+    // the setup closure; the bridged value has to be there as well.
+    const fixture = app()
+    const [scope] = mount(await fixture.render('<Capture locale="de" />'))
+    expect(scope.cta).toEqual({ invalid: 'Bitte E-Mail prüfen' })
+    expect('unused' in scope).toBe(false)
+  })
+
   it('keeps different locales distinct when the compiled island is reused', async () => {
     const fixture = app()
     const scopes = mount(await fixture.render('<Capture locale="en" /><Capture locale="de" />'))

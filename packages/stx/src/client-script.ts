@@ -1000,7 +1000,11 @@ function warnAboutBridgedValue(name: string, json: string): void {
  * skipped so client-owned variables are never clobbered.
  */
 export function generateServerDataBridge(code: string, serverData?: Record<string, unknown>): string {
-  const bindings = collectServerDataBindings(code, serverData)
+  return serverDataBridge(collectServerDataBindings(code, serverData))
+}
+
+/** The `var name = <json>;` declarations for bindings `collectServerDataBindings` chose. */
+export function serverDataBridge(bindings: ReadonlyArray<{ name: string, json: string }>): string {
   if (!bindings.length)
     return ''
   return `  // stx: server -> client data bridge (seeded from server scope)\n${bindings.map(({ name, json }) => `  var ${name} = ${json};`).join('\n')}\n`
