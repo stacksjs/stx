@@ -1041,12 +1041,15 @@ export const STX_SERVER_CONTEXT = [
  *   A page has no component instance, so it is optional there.
  * - `$native` is true when a component renders for a native host (Craft),
  *   false in a browser.
+ * - `$bound` lists the props the caller binds to client state, which the
+ *   server has no value for (`:data="rows()"` puts `data` in it).
  */
 const TYPED_SERVER_CONTEXT: Record<string, string> = {
   $bool: 'declare function $bool(value: unknown, fallback?: boolean): boolean',
   $num: 'declare function $num(value: unknown, fallback?: number): number',
   $uid: 'declare var $uid: string',
   $native: 'declare var $native: boolean',
+  $bound: 'declare var $bound: readonly string[]',
 }
 
 export function serverContextDeclarations(typed: ReadonlySet<string> = new Set()): string {
@@ -1697,6 +1700,8 @@ export const STX_TEMPLATE_GLOBALS = [
   '$csrf',
   // A component's target: true when it renders for a native host.
   '$native',
+  // The props its caller binds to client state.
+  '$bound',
   'props',
   'slot',
 ] as const

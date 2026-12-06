@@ -1996,6 +1996,16 @@ export async function renderComponentWithSlot(
        * throwing on an undeclared name.
        */
       $native: options._nativeHostAttrs === true,
+      /*
+       * The props the caller binds to its client state (`:data="rows()"`),
+       * which the server has no value for. They reach the browser as bindings
+       * on the root instead, so a component that can follow one there draws
+       * the markup its client script fills: `$bound.includes('data')`. Always
+       * declared, as an empty list when nothing is bound.
+       */
+      $bound: [...new Set(renderMetadata?.reactiveProps ?? [])]
+        .filter(name => !['if', 'for', 'key', 'ref'].includes(name))
+        .sort(),
       ...props,
       props, // Allow `props.foo` syntax in addition to just `foo`
       slot: componentSlotContent,
@@ -2133,6 +2143,9 @@ export async function renderComponentWithSlot(
         // `$native` picks the markup, so a web and a native render of one
         // component never share an entry.
         native: options._nativeHostAttrs === true,
+        // `$bound` picks the markup too: a prop bound to client state draws
+        // the containers the client fills, the same prop given a value does not.
+        bound: [...new Set(renderMetadata?.reactiveProps ?? [])].sort(),
         // The same slot renders differently inside a client loop, where its
         // loop variables stay bindings instead of resolving on the server.
         clientLoopNames: [...clientLoopNames].sort(),
