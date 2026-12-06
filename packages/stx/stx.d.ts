@@ -195,6 +195,8 @@ declare function refresh(): Promise<boolean>
 declare function invalidateRoute(_url?: string): void
 declare function useRoute(): {
   path: string
+  /** Path, query string and hash: what the address bar shows after the origin. */
+  fullPath: string
   params: Record<string, string>
   query: Record<string, string>
   hash: string
@@ -1163,6 +1165,13 @@ interface Window {
   __STX_CURRENT_ELEMENT__?: HTMLElement | null
   __stxRouter?: boolean
   __stxRouterConfig?: Record<string, any>
+  /**
+   * A page's own router options, read after `__stxRouterConfig` (the app's
+   * `router` config) and winning over it: e.g. a layout that swaps only
+   * `<main>` with `{ container: 'main' }`. Set it in a plain `<script>` before
+   * the router starts.
+   */
+  STX_ROUTER_OPTIONS?: Record<string, any>
 }
 
 /** Native bridge accessor with mount-aware, exactly-once readiness and teardown. */

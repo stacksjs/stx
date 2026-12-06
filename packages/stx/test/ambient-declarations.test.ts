@@ -91,4 +91,16 @@ describe('ambient declarations vs the client runtime', () => {
     for (const name of ['useCookie', 'useId', 'useReactiveProp', 'definePageMeta', 'registerStoresClient'])
       expect(surface.has(name)).toBe(true)
   })
+
+  it('declares every field the runtime useRoute() returns', async () => {
+    // NativeNavBar read route.fullPath, which the runtime always returned and
+    // the declaration left out, so `stx typecheck` refused correct code.
+    const runtime = await Bun.file(new URL('../src/client/signals-navigation-runtime.ts', import.meta.url)).text()
+    const body = /function useRoute\(\) \{\s*return \{([\s\S]*?)\n\s*\};/.exec(runtime)?.[1] ?? ''
+    const returned = [...body.matchAll(/get (\w+)\(\)/g)].map(m => m[1]).sort()
+    const declared = /declare function useRoute\(\): \{([\s\S]*?)\n\}/.exec(declarations)?.[1] ?? ''
+    const fields = [...declared.matchAll(/^\s*(\w+):/gm)].map(m => m[1]).sort()
+    expect(returned.length).toBeGreaterThan(0)
+    expect(fields).toEqual(returned)
+  })
 })
