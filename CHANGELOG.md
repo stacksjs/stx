@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1012...v0.2.1013)
+
+## 🐛 Bug Fixes
+
+- expose defineClientPayload values to the template scope ([6642002](https://github.com/stacksjs/stx/commit/6642002)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1013 ([b98f9d0](https://github.com/stacksjs/stx/commit/b98f9d0)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1006...v0.2.1012)
 
 ## ✨ Features
