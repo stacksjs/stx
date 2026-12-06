@@ -1602,6 +1602,7 @@
         "ts-video-player": "^0.1.11",
       },
       "devDependencies": {
+        "@dtsx/bun": "^0.12.2",
         "better-dx": "^0.2.38",
       },
     },
@@ -1681,7 +1682,7 @@
         "ts-syntax-highlighter": "^0.2.1",
       },
       "devDependencies": {
-        "@dtsx/bun": "^0.11.48",
+        "@dtsx/bun": "^0.12.2",
       },
     },
     "packages/stx-vscode": {
@@ -1748,9 +1749,9 @@
 
     "@cwcss/crosswind": ["@cwcss/crosswind@0.2.19", "", { "dependencies": { "@stacksjs/clapp": "^0.2.0", "bunfig": "^0.15.17" }, "bin": { "crosswind": "./dist/cli.js" } }, "sha512-NswUZPNHbdkW4rxvmwjjIM7jyfQ/rr0X1J1uwjTUwixc3BXQs1Fk7pP5cC7MxkGGnmRTFs2O9J+U9tJ36ZJ7fQ=="],
 
-    "@dtsx/bun": ["@dtsx/bun@0.11.48", "", { "dependencies": { "@dtsx/dtsx": "0.11.48" } }, "sha512-qPlJUXBkXyxjJYlfGptreZ3kDjHbzV/BrfEPvpssAE6BlEAYkt9aHmIjX1vwRN5QVta51ITDr0bpcKMHpQN8Zw=="],
+    "@dtsx/bun": ["@dtsx/bun@0.12.2", "", { "dependencies": { "@dtsx/dtsx": "0.12.2" } }, "sha512-TVWbF+nhflwkjGLzcZyjBZN78rdzJqiFtBWA+X9iSe71zqwXs0b5xifkL4VS+fhDTf2Q5mvt0n9+WS4hn+aV0w=="],
 
-    "@dtsx/dtsx": ["@dtsx/dtsx@0.11.48", "", { "peerDependencies": { "prettier": "^3.9.10" }, "optionalPeers": ["prettier"], "bin": { "dtsx": "./dist/bin/cli.js" } }, "sha512-5X182/QbGQW2tXcCOfaF0ebQ6p3tjY6dqdymYY8T7NYWPgmBlbG2JYZ3M76zhuSVZXgA9I/p7IelldJi/MQ93A=="],
+    "@dtsx/dtsx": ["@dtsx/dtsx@0.12.2", "", { "peerDependencies": { "prettier": "^3.10.1" }, "optionalPeers": ["prettier"], "bin": { "dtsx": "./dist/bin/cli.js" } }, "sha512-Asyw9knppCUGQjHx7Gxl2rJCZKeE17TvHPxk3rlPr8BDmjr/HjkeEH+oR8+3AJJwN2D7QiLhy2n2ZyX7/A9HyQ=="],
 
     "@exodus/bytes": ["@exodus/bytes@1.15.1", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-S6mL0yNB/Abt9Ei4tq8gDhcczc4S3+vQ4ra7vxnAf+YHC02srtqxKKZghx2Dq6p0e66THKwR6r8N6P95wEty7Q=="],
 

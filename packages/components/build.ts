@@ -1,8 +1,8 @@
 import path, { join } from 'node:path'
 import process from 'node:process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dts } from '@dtsx/bun'
 import { Glob } from 'bun'
-import { dts } from 'bun-plugin-dtsx'
 import { createTempDir, removeTempDir } from '../stx/src/temp-dir'
 
 console.log('Building @stacksjs/components...')

@@ -150,6 +150,7 @@
     "ts-video-player": "^0.1.11"
   },
   "devDependencies": {
+    "@dtsx/bun": "^0.12.2",
     "better-dx": "^0.2.38"
   }
 }
