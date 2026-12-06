@@ -554,9 +554,12 @@ export class ProductionBuild {
     })
 
     // eslint-disable-next-line pickier/no-unused-vars
-    // Extract inline styles
+    // Extract inline styles (deduplicating identical blocks such as repeated vendor CSS)
+    const seenStyles = new Set<string>()
     output = output.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (match, css) => {
-      if (css.trim()) {
+      const trimmed = css.trim()
+      if (trimmed && !seenStyles.has(trimmed)) {
+        seenStyles.add(trimmed)
         styles.push(css)
       }
       return ''

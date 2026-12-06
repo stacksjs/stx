@@ -326,6 +326,30 @@ ${s.contents}
   }).join('\n')}\n`
 }
 
+/**
+ * Render transitive CSS artifacts emitted by Bun.build during client-script
+ * or module-registry bundling as deduplicated `<style data-stx-vendor>` tags.
+ */
+export function renderBundledCssTags(cssBlocks: readonly string[], source = 'bundled'): string {
+  if (cssBlocks.length === 0)
+    return ''
+  const seen = new Set<string>()
+  const styles: VendorCssImport[] = []
+  for (const block of cssBlocks) {
+    const trimmed = block.trim()
+    if (!trimmed || seen.has(trimmed))
+      continue
+    seen.add(trimmed)
+    const hash = Bun.hash(trimmed).toString(16).slice(0, 8)
+    styles.push({
+      source: `${source}:${hash}`,
+      resolvedPath: '',
+      contents: trimmed,
+    })
+  }
+  return renderVendorStyleTags(styles)
+}
+
 // =============================================================================
 // Auto-Import Configuration
 // =============================================================================
@@ -1471,7 +1495,6 @@ export async function processClientScript(
     projectRoot: options.projectRoot,
   })
   code = cssExtraction.code
-  const vendorStyleTags = renderVendorStyleTags(cssExtraction.styles)
 
   // Browser helpers are bundle inputs so inline scripts can use them
   // synchronously without waiting for a global module bootstrap.
@@ -1480,14 +1503,18 @@ export async function processClientScript(
   bundledBrowserImports = [...browserCoreImports.imports, ...browserCoreImports.models]
 
   // 0b. Bundle user imports via Bun.build (if any detected)
+  const bundledCss: string[] = []
   const { hasUserImports, bundleClientScript } = await importOnce('stx/client-script-bundler', () => import('./client-script-bundler'))
   if (hasUserImports(code)) {
     code = await bundleClientScript(code, options.filePath || '', {
       projectRoot: options.projectRoot,
       minify: options.production,
+      collectCss: bundledCss,
     })
     wasBundled = true
   }
+
+  const vendorStyleTags = `${renderVendorStyleTags(cssExtraction.styles)}${renderBundledCssTags(bundledCss, options.filePath ? path.basename(options.filePath) : 'client-script')}`
 
   // 1. Transform auto-imports from 'stx' and '@stacksjs/browser'
   if (options.autoImports !== false) {

@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 // Import from expressions
-import { collectServerDataBindings, extractAndStripCssImports, extractBridgeData, injectBrowserCoreAutoImports, processClientScript, renderVendorStyleTags, serverDataBridge } from './client-script'
+import { collectServerDataBindings, extractAndStripCssImports, extractBridgeData, injectBrowserCoreAutoImports, processClientScript, renderBundledCssTags, renderVendorStyleTags, serverDataBridge } from './client-script'
 import {
   COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY,
   componentClientFactoriesRegisteredSince,
@@ -3406,7 +3406,6 @@ async function buildComponentIsland(rawContent: string, componentFilePath: strin
     projectRoot: process.cwd(),
   })
   let bundledContent = cssExtraction.code
-  const vendorStyleTags = renderVendorStyleTags(cssExtraction.styles)
   bundledContent = injectBrowserCoreAutoImports(bundledContent).code
   const { hasUserImports, bundleClientScript } = await importOnce('stx/client-script-bundler', () => import('./client-script-bundler'))
   // Filled by the bundler itself rather than read back from its host-keyed
@@ -3416,6 +3415,7 @@ async function buildComponentIsland(rawContent: string, componentFilePath: strin
   // another script's dependency list, which is exactly the staleness the
   // snapshot exists to prevent.
   const bundleInputs: string[] = []
+  const bundledCss: string[] = []
   let bundleFellBack = false
   if (hasUserImports(bundledContent)) {
     const unbundled = bundledContent
@@ -3423,10 +3423,12 @@ async function buildComponentIsland(rawContent: string, componentFilePath: strin
       projectRoot: process.cwd(),
       minify,
       collectInputs: bundleInputs,
+      collectCss: bundledCss,
     })
     // Every fallback path hands the source back as it was.
     bundleFellBack = bundledContent === unbundled
   }
+  const vendorStyleTags = `${renderVendorStyleTags(cssExtraction.styles)}${renderBundledCssTags(bundledCss, path.basename(componentFilePath) || 'component')}`
   const { stripStxRuntimeImports } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
   bundledContent = stripStxRuntimeImports(bundledContent)
   // Transform store imports before IIFE wrapping (import statements can't be inside functions)

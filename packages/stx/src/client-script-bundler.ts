@@ -34,7 +34,8 @@ import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 // 8: server API sources must not survive in an older browser bundle cache.
 // 11: bundle namespaces preserve live exports assigned by lifecycle hooks.
 // 12: top-level await stays asynchronous through the bundle namespace.
-const BUNDLE_CACHE_VERSION = 12
+// 13: transitive CSS artifacts emitted by Bun.build are persisted alongside cached JS bundles.
+const BUNDLE_CACHE_VERSION = 13
 
 function isPrivateClientSource(file: string, root: string, serverApi: boolean | ServerApiOptions | undefined): boolean {
   return /^(?:(?:stx|ui)\.config\.[cm]?[jt]s|runtime-config-(?:server|loader)\.[cm]?[jt]s)$/.test(path.basename(file))
@@ -248,10 +249,11 @@ async function pruneBundleCache(cacheDir: string): Promise<void> {
     for (const entry of alive.slice(limit)) {
       const base = entry.name.slice(0, -3)
 
-      // The sidecar goes with it. Left behind, it is a dependency list for a
-      // bundle that no longer exists.
+      // The sidecar and any bundled CSS go with it. Left behind, they are
+      // orphaned artifacts for a bundle that no longer exists.
       await fs.promises.rm(path.join(cacheDir, `${base}.js`), { force: true })
       await fs.promises.rm(path.join(cacheDir, `${base}.deps.json`), { force: true })
+      await fs.promises.rm(path.join(cacheDir, `${base}.css`), { force: true })
     }
 
     logBundlerDiagnostic('pruned bundle cache to', limit, 'entries')
@@ -905,6 +907,23 @@ function createBundlePlugin(
           loader,
         }
       })
+
+      // Track and load transitive CSS files so Bun.build emits them as CSS
+      // assets and edits to imported stylesheets invalidate the bundle cache.
+      build.onLoad({ filter: /\.css$/ }, (args) => {
+        if (!isEntry(args.path))
+          inputFiles.add(args.path)
+        try {
+          if (fs.existsSync(args.path) && fs.statSync(args.path, { throwIfNoEntry: false })?.isFile()) {
+            return {
+              contents: fs.readFileSync(args.path, 'utf8'),
+              loader: 'css',
+            }
+          }
+        }
+        catch {}
+        return undefined
+      })
     },
   }
 }
@@ -946,9 +965,9 @@ const inFlightBundles = new Map<string, Promise<string>>()
  */
 // Bounded by bytes as well as count: a bundle can be megabytes, and 64 of
 // them held only by count could keep hundreds of MB alive.
-const bundleMemo = renderMemo<{ code: string, files: DepSnapshot[] }>(64, {
+const bundleMemo = renderMemo<{ code: string, css?: string[], files: DepSnapshot[] }>(64, {
   maxBytes: 64 * 1024 * 1024,
-  sizeOf: value => value.code.length * 2,
+  sizeOf: value => (value.code.length + (value.css?.reduce((sum, item) => sum + item.length, 0) ?? 0)) * 2,
 })
 const CLIENT_BUNDLE_QUEUE = Symbol.for('stx.client-bundle-build-queue')
 
@@ -1000,6 +1019,11 @@ export async function bundleClientScript(
      * hands each caller its own answer.
      */
     collectInputs?: string[]
+    /**
+     * Receives any transitive CSS emitted by Bun.build (for example when an
+     * imported TS module imports a package stylesheet).
+     */
+    collectCss?: string[]
     /**
      * Serve the script's own imports from the page registry instead of
      * inlining them (#1957). Default true; the registry's own build turns it
@@ -1076,12 +1100,15 @@ export async function bundleClientScript(
       const paths = remembered.files.map(dep => dep.path)
       recordBundleInputs(filePath, paths)
       options.collectInputs?.push(...paths)
+      if (remembered.css?.length)
+        options.collectCss?.push(...remembered.css)
       return remembered.code
     }
     bundleMemo.delete(cachePath)
     logBundlerDiagnostic('memo invalidated by dep change:', hash)
   }
   const depsPath = path.join(cacheDir, `${hash}.deps.json`)
+  const cssCachePath = path.join(cacheDir, `${hash}.css`)
   const cacheFile = Bun.file(cachePath)
   if (await cacheFile.exists()) {
     const depsFile = Bun.file(depsPath)
@@ -1113,6 +1140,15 @@ export async function bundleClientScript(
         options.collectInputs?.push(...storedFiles.map(dep => dep.path))
       }
       const code = await cacheFile.text()
+      const cssCacheFile = Bun.file(cssCachePath)
+      let cachedCss: string[] | undefined
+      if (await cssCacheFile.exists()) {
+        const text = (await cssCacheFile.text()).trim()
+        if (text) {
+          cachedCss = [text]
+          options.collectCss?.push(text)
+        }
+      }
       // A hit is a use: refresh the entry's mtime so the sweep, which keeps
       // the most recent, keeps what is being used and not only what was
       // written last. Without it a warm-up pass over a working set near the
@@ -1125,7 +1161,7 @@ export async function bundleClientScript(
       // on disk. Re-reading the file each render, as before, is both cheaper
       // than being wrong and self-correcting once the sidecar reappears.
       if (storedFiles)
-        bundleMemo.set(cachePath, { code, files: storedFiles })
+        bundleMemo.set(cachePath, { code, ...(cachedCss ? { css: cachedCss } : {}), files: storedFiles })
       return code
     }
     logBundlerDiagnostic('cache invalidated by dep change:', hash)
@@ -1139,14 +1175,17 @@ export async function bundleClientScript(
     // take the inputs from what it recorded. Without this a caller that merely
     // joined an in-flight build is handed an empty dependency list and would
     // remember its own artifact with nothing able to invalidate it.
+    const memoized = bundleMemo.get(cachePath)
     if (options.collectInputs)
-      options.collectInputs.push(...(bundleMemo.get(cachePath)?.files ?? []).map(dep => dep.path))
+      options.collectInputs.push(...(memoized?.files ?? []).map(dep => dep.path))
+    if (options.collectCss && memoized?.css?.length)
+      options.collectCss.push(...memoized.css)
     return shared
   }
 
   assertBundleBuildCanSettle(filePath)
   const build = queueClientBundleBuild(() =>
-    buildBundle(code, filePath, { projectRoot, minify, cacheDir, hash, cachePath, depsPath, collectInputs: options.collectInputs, externalizeUserModules, serverApi, expose, throwOnFailure: options.throwOnFailure, substitutes: substituted?.modules }),
+    buildBundle(code, filePath, { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, collectInputs: options.collectInputs, collectCss: options.collectCss, externalizeUserModules, serverApi, expose, throwOnFailure: options.throwOnFailure, substitutes: substituted?.modules }),
   )
   inFlightBundles.set(hash, build)
   try {
@@ -1255,7 +1294,9 @@ async function buildBundle(
     hash: string
     cachePath: string
     depsPath: string
+    cssCachePath: string
     collectInputs?: string[]
+    collectCss?: string[]
     externalizeUserModules: boolean
     serverApi?: boolean | ServerApiOptions
     expose?: readonly string[]
@@ -1263,7 +1304,7 @@ async function buildBundle(
     substitutes?: ReadonlyMap<string, string>
   },
 ): Promise<string> {
-  const { projectRoot, minify, cacheDir, hash, cachePath, depsPath, externalizeUserModules } = options
+  const { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, externalizeUserModules } = options
 
   // Keep the virtual entry in the project so Bun resolves bare packages
   // with its browser conditions even when STX_DIR points outside the checkout.
@@ -1420,12 +1461,26 @@ async function buildBundle(
       return code
     }
 
-    // Read the bundled output
+    // Read the bundled JS output and capture any transitive CSS artifacts emitted by Bun.build.
     let bundled = ''
+    const emittedCss: string[] = []
+    let fallbackOutput = ''
     for (const output of result.outputs) {
-      bundled = await output.text()
-      break
+      if (output.path.endsWith('.css') || output.type?.startsWith('text/css')) {
+        const cssText = (await output.text()).trim()
+        if (cssText)
+          emittedCss.push(cssText)
+        continue
+      }
+      if (!bundled && (output.kind === 'entry-point' || output.path.endsWith('.js') || output.path.endsWith('.mjs'))) {
+        bundled = await output.text()
+        continue
+      }
+      if (!fallbackOutput)
+        fallbackOutput = await output.text()
     }
+    if (!bundled)
+      bundled = fallbackOutput
 
     // Capture entry exports before stripping them. Bun may rename a page
     // declaration when it shadows an imported module binding (`items2 as
@@ -1549,6 +1604,11 @@ Object.keys(${namespace}).forEach(function(name) {
     // changed.
     fs.mkdirSync(cacheDir, { recursive: true })
     await Bun.write(cachePath, bundled)
+    const combinedCss = emittedCss.length > 0 ? emittedCss.join('\n') : ''
+    if (combinedCss)
+      await Bun.write(cssCachePath, combinedCss)
+    else
+      await fs.promises.rm(cssCachePath, { force: true }).catch(() => {})
     const depsSnapshot = snapshotDeps(inputFiles)
     await Bun.write(depsPath, JSON.stringify({
       metadataVersion: BUNDLE_CACHE_METADATA_VERSION,
@@ -1557,7 +1617,9 @@ Object.keys(${namespace}).forEach(function(name) {
 
     recordBundleInputs(filePath, depsSnapshot.map(dep => dep.path))
     options.collectInputs?.push(...depsSnapshot.map(dep => dep.path))
-    bundleMemo.set(cachePath, { code: bundled, files: depsSnapshot })
+    if (combinedCss)
+      options.collectCss?.push(combinedCss)
+    bundleMemo.set(cachePath, { code: bundled, ...(combinedCss ? { css: [combinedCss] } : {}), files: depsSnapshot })
 
     // After writing, not before: the entry just written is the most recent, so
     // it survives its own sweep. Awaited rather than left running, because a

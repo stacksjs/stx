@@ -1371,13 +1371,17 @@ catch (error: unknown) {
             // reported it on every navigation. Injecting the import both
             // supplies the helper and gives hasUserImports something to see,
             // which routes the script through the bundler that inlines it.
-            const { injectBrowserCoreAutoImports } = await import('./client-script')
+            const { injectBrowserCoreAutoImports, renderBundledCssTags } = await import('./client-script')
             scriptContent = injectBrowserCoreAutoImports(scriptContent).code
             const { hasUserImports, bundleClientScript } = await import('./client-script-bundler')
             if (hasUserImports(scriptContent)) {
+              const bundledCss: string[] = []
               scriptContent = await bundleClientScript(scriptContent, includeFilePath, {
                 projectRoot: process.cwd(),
+                collectCss: bundledCss,
               })
+              if (bundledCss.length > 0)
+                vendorStyleTags += renderBundledCssTags(bundledCss, path.basename(includeFilePath) || 'include')
             }
           }
           catch (err) {

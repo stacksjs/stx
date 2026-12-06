@@ -195,6 +195,11 @@ export async function buildModuleRegistryScript(
      * know, or upgrading a package leaves the page serving the old one.
      */
     collectInputs?: string[]
+    /**
+     * Receives any transitive CSS emitted while bundling the registry's
+     * modules (for example `import 'ts-maps/styles.css'` inside a helper).
+     */
+    collectCss?: string[]
   } = {},
 ): Promise<string | null> {
   if (ids.length === 0)
@@ -205,25 +210,31 @@ export async function buildModuleRegistryScript(
   let entry = registryEntry(ids, root, options.names)
 
   let code: string
+  const collectedCss: string[] = []
   try {
     const { bundleClientScript } = await import('./client-script-bundler')
     // Inline, not externalised: this bundle is where the modules actually live.
-    const bundle = (): Promise<string> => bundleClientScript(entry, path.join(root, '.stx-module-registry.ts'), {
+    const bundle = (attemptCss: string[]): Promise<string> => bundleClientScript(entry, path.join(root, '.stx-module-registry.ts'), {
       projectRoot: root,
       minify: options.minify,
       externalizeUserModules: false,
       collectInputs: options.collectInputs,
+      collectCss: attemptCss,
       throwOnFailure: true,
     })
     try {
-      code = await bundle()
+      const attemptCss: string[] = []
+      code = await bundle(attemptCss)
+      collectedCss.push(...attemptCss)
     }
     catch (error) {
       // A name read that the module does not export (a type, a re-export the
       // build cannot follow) fails only the narrowed build: serve the modules whole.
       if (!options.names) throw error
       entry = registryEntry(ids, root, undefined)
-      code = await bundle()
+      const attemptCss: string[] = []
+      code = await bundle(attemptCss)
+      collectedCss.push(...attemptCss)
     }
   }
   catch (error) {
@@ -263,6 +274,9 @@ try {` : `__stxBundles[${bundleKey}] = true;`,
 } catch(error) { delete __stxBundles[${bundleKey}]; __rejectBundle(error); throw error; }` : '',
     '})();',
   ].join('\n')
+  if (collectedCss.length > 0)
+    options.collectCss?.push(...collectedCss)
+
   // The wrapper awaits exactly when the body needed it; the tag builder asks
   // about the wrapped text, which would otherwise be analysed again.
   rememberAsyncBody(wrapped, asynchronous)

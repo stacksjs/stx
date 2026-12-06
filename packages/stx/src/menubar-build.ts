@@ -2,7 +2,7 @@
 import type { BunPlugin } from 'bun'
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { extractAndStripCssImports, renderVendorStyleTags } from './client-script'
+import { extractAndStripCssImports, renderBundledCssTags, renderVendorStyleTags } from './client-script'
 import { bundleClientScript, hasUserImports } from './client-script-bundler'
 import { scanScriptTags } from './signal-processing'
 
@@ -30,12 +30,14 @@ export async function menuBarTemplatePlugin(options: {
       // Formatting TS first also places declarations on separate lines for the
       // bundler's binding scan, preserving handlers used only in the template.
       const transpiler = new Bun.Transpiler({ loader: 'ts', target: 'browser' })
+      const bundledCss: string[] = []
       const code = imported ? await bundleClientScript(transpiler.transformSync(css.code), path, {
         projectRoot: options.projectRoot || process.cwd(),
         externalizeUserModules: false,
         throwOnFailure: true,
+        collectCss: bundledCss,
       }) : css.code
-      const replacement = `${renderVendorStyleTags(css.styles)}<script${script.attrs}>${code.replace(/<\/script/gi, '<\\/script')}</script>`
+      const replacement = `${renderVendorStyleTags(css.styles)}${renderBundledCssTags(bundledCss, 'menubar')}<script${script.attrs}>${code.replace(/<\/script/gi, '<\\/script')}</script>`
       source = source.slice(0, script.start) + replacement + source.slice(script.end)
     }
     templates.set(path, source)

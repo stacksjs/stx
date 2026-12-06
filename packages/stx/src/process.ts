@@ -351,7 +351,7 @@ export async function buildModulesTag(
   options: StxOptions,
   dependencies?: Set<string>,
   /** Receives the registry's code and the files it was built from (`collectInputs`). */
-  built?: { code?: string, inputs?: string[] },
+  built?: { code?: string, inputs?: string[], css?: string[] },
 ): Promise<string | null> {
   try {
     const { registeredModuleIdsIn, buildModuleRegistryScript } = await importOnce(
@@ -364,19 +364,26 @@ export async function buildModulesTag(
     // imports a package recorded no dependency on it, and upgrading the
     // package left the build cache serving the page with the old copy inlined.
     const inputs: string[] = []
+    const css: string[] = []
     const code = await buildModuleRegistryScript(registeredModuleIdsIn(...sources), {
       minify: minifiesClientCode(options.buildMode, options.minifyClient),
       collectInputs: inputs,
+      collectCss: css,
     })
     for (const input of inputs)
       dependencies?.add(input)
     if (built) {
       built.inputs = inputs
       built.code = code ?? undefined
+      built.css = css
     }
     if (!code)
       return null
-    return await registryTag(code, options)
+    const scriptTag = await registryTag(code, options)
+    if (css.length === 0)
+      return scriptTag
+    const { renderBundledCssTags } = await importOnce('stx/client-script', () => import('./client-script'))
+    return `${renderBundledCssTags(css, 'module-registry')}${scriptTag}`
   }
   catch {
     return null
@@ -417,13 +424,18 @@ async function buildDeferredModules(
   try {
     const { buildModuleRegistryScript } = await importOnce('stx/client-module-registry', () => import('./client-module-registry'))
     const inputs: string[] = []
-    const code = await buildModuleRegistryScript(ids, { minify: minifiesClientCode(options.buildMode, options.minifyClient), collectInputs: inputs })
+    const css: string[] = []
+    const code = await buildModuleRegistryScript(ids, { minify: minifiesClientCode(options.buildMode, options.minifyClient), collectInputs: inputs, collectCss: css })
     if (!code || code.startsWith(';console.error(') || requiresAsyncBody(code))
       return null
     const shared = new Set(eagerInputs)
     if (inputs.some(input => shared.has(input)))
       return null
-    const tag = (await registryTag(code, options)).replace('data-stx-modules', 'data-stx-modules data-stx-deferred-modules')
+    let tag = (await registryTag(code, options)).replace('data-stx-modules', 'data-stx-modules data-stx-deferred-modules')
+    if (css.length > 0) {
+      const { renderBundledCssTags } = await importOnce('stx/client-script', () => import('./client-script'))
+      tag = `${renderBundledCssTags(css, 'deferred-modules')}${tag}`
+    }
     return { deferred: { tag, ids, code }, code, inputs }
   }
   catch {
