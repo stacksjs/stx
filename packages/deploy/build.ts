@@ -1,4 +1,4 @@
-import plugin from 'bun-plugin-dtsx'
+import plugin from '@dtsx/bun'
 
 await Bun.build({
   entrypoints: ['./src/index.ts'],

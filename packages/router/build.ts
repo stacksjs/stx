@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { dts } from 'bun-plugin-dtsx'
+import { dts } from '@dtsx/bun'
 
 function collectEntrypoints(dir: string): string[] {
   const entries: string[] = []

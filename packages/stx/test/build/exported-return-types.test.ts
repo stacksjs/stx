@@ -2,7 +2,7 @@
  * Every exported function that returns a value must annotate its return type
  * (stacksjs/stx#1796).
  *
- * The shipped declarations are emitted by bun-plugin-dtsx, which is a syntactic
+ * The shipped declarations are emitted by @dtsx/bun, which is a syntactic
  * emitter — it does not run a type checker, so it cannot resolve an inferred
  * return type and falls back to `void`. An exported function that returns a
  * value without annotating it is therefore published to consumers as returning
@@ -202,7 +202,7 @@ describe('exported functions annotate their return types', () => {
       offenders.length === 0
         ? ''
         : `These exported functions return a value but do not annotate the return type,\n`
-          + `so bun-plugin-dtsx will ship them as \`: void\` (stacksjs/stx#1796):\n\n${report}\n`,
+          + `so @dtsx/bun will ship them as \`: void\` (stacksjs/stx#1796):\n\n${report}\n`,
     ).toBe('')
   })
 })
