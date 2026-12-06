@@ -1230,7 +1230,11 @@ export function computed<T, S = T>(
 function afterRender(fn: () => void): void {
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => {
-      requestAnimationFrame(fn)
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(fn)
+        return
+      }
+      setTimeout(fn, 0)
     })
     return
   }

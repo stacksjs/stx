@@ -620,7 +620,7 @@ window.__stx_reactive = (function() {
       get: function(target, prop) {
         if (prop === '$refs') return $refs;
         if (prop === '$el') return scopeEl;
-        if (prop === '$nextTick') return function(fn) { requestAnimationFrame(fn); };
+        if (prop === '$nextTick') return function(fn) { return typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 0); };
         if (prop === '$dispatch') return $dispatch;
         if (prop === '$watch') return $watch;
         if (prop === Symbol.unscopables) return undefined;
@@ -720,7 +720,7 @@ window.__stx_reactive = (function() {
     }
     scopeVars.$refs = $refs;
     scopeVars.$el = scopeEl;
-    scopeVars.$nextTick = function(fn) { requestAnimationFrame(fn); };
+    scopeVars.$nextTick = function(fn) { return typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 0); };
     scopeVars.$dispatch = $dispatch;
     scopeVars.$watch = $watch;
 
