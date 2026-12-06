@@ -595,6 +595,10 @@ export interface NativeCraft {
   session?: NativeSessionBridge
   snapshots: NativeSnapshots
   appearance: { colorScheme: () => 'light' | 'dark', onChange: (callback: (scheme: 'light' | 'dark') => void) => () => void }
+  /** Assistive technology announcements (VoiceOver / TalkBack), when exposed by the host. */
+  accessibility?: {
+    announce?: (message: string) => void | Promise<void>
+  }
   /** Feedback only: every call resolves, on every host (none of them rejects). */
   haptics: {
     impact: (style?: 'light' | 'medium' | 'heavy' | 'soft' | 'rigid' | (string & {})) => Promise<void>

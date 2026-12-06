@@ -132,3 +132,31 @@ const out = language(cookies)`
     expect(context.out).toBe('en')
   })
 })
+
+describe('locale and t fallbacks in requestless server scripts', () => {
+  const script = `function formatHeading() { return locale + ':' + t('nav.home') + ':' + t('hello.{name}', { name: 'Ada' }) }
+const out = formatHeading()`
+
+  it('defaults locale to en and t to a key-returning helper when absent', async () => {
+    const context: Record<string, unknown> = {}
+    await extractVariables(script, context, FILE)
+    expect(context.out).toBe('en:nav.home:hello.Ada')
+  })
+
+  it('preserves caller-supplied locale and t over defaults', async () => {
+    const context: Record<string, unknown> = {
+      locale: 'de',
+      t: (key: string) => key === 'nav.home' ? 'Startseite' : `DE:${key}`,
+    }
+    await extractVariables(script, context, FILE)
+    expect(context.out).toBe('de:Startseite:DE:hello.{name}')
+  })
+
+  it('reads locale from i18n options when context.locale is unset', async () => {
+    const context: Record<string, unknown> = {
+      __stx_options: { i18n: { defaultLocale: 'nl' } },
+    }
+    await extractVariables(script, context, FILE)
+    expect(context.out).toBe('nl:nav.home:hello.Ada')
+  })
+})

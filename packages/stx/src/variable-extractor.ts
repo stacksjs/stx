@@ -1128,6 +1128,55 @@ catch {
       }
     }
 
+    // Requestless renders (static builds, isolated component renders, tests) may
+    // evaluate `<script server>` blocks that read `locale` or call `t(...)`
+    // without a host request middleware supplying them. Bind harmless fallbacks
+    // here while always letting caller-supplied context, serve context, or
+    // explicit component props win.
+    if (!propsKeys.has('locale')) {
+      const stxOptions = context.__stx_options as StxOptions | undefined
+      const requestLocale = context.locale
+        ?? (context.__stxServeContext as { locale?: string } | undefined)?.locale
+        ?? stxOptions?.i18n?.locale
+        ?? stxOptions?.i18n?.defaultLocale
+        ?? 'en'
+      const localeIndex = filteredContextKeys.indexOf('locale')
+      if (localeIndex < 0) {
+        filteredContextKeys.push('locale')
+        filteredContextValues.push(requestLocale)
+      }
+      else if (filteredContextValues[localeIndex] === undefined) {
+        filteredContextValues[localeIndex] = requestLocale
+      }
+    }
+
+    if (!propsKeys.has('t')) {
+      const serveTranslator = (context.__stxServeContext as { t?: unknown } | undefined)?.t
+      const existingTranslator = typeof context.t === 'function'
+        ? context.t
+        : typeof serveTranslator === 'function'
+          ? serveTranslator
+          : undefined
+      const translator = existingTranslator ?? ((key: string, paramsOrFallback?: Record<string, unknown> | string): string => {
+        if (typeof paramsOrFallback === 'string')
+          return paramsOrFallback
+        if (paramsOrFallback && typeof paramsOrFallback === 'object') {
+          return String(key).replace(/\{(\w+)\}/g, (_match, name: string) =>
+            paramsOrFallback[name] !== undefined ? String(paramsOrFallback[name]) : `{${name}}`,
+          )
+        }
+        return String(key)
+      })
+      const translatorIndex = filteredContextKeys.indexOf('t')
+      if (translatorIndex < 0) {
+        filteredContextKeys.push('t')
+        filteredContextValues.push(translator)
+      }
+      else if (typeof filteredContextValues[translatorIndex] !== 'function') {
+        filteredContextValues[translatorIndex] = translator
+      }
+    }
+
     // Ensure `params` is always defined for dynamic route pages — even when
     // the page is pre-built with no request in flight. Without this, any
     // `<script server>` that writes `const id = params?.id ?? ...` throws

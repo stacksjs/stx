@@ -915,6 +915,11 @@ export interface StxConfig {
   /** Default layout to use for pages without DOCTYPE, relative to layoutsDir */
   defaultLayout?: string
   /**
+   * Enable or filter built-in default views (true for all, false for none, or an
+   * allowlist of view names).
+   */
+  defaultViews?: boolean | string[]
+  /**
    * Resolve the native primitives (`View`, `Text`, `ScrollView`, `Icon`, ...) as
    * components of last resort when rendering for the web, so a view written once
    * with them is also a web page. An app's own components and plugins' win by
