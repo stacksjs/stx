@@ -15,7 +15,7 @@ export interface NativePullRefresh {
  * even when `load()` throws.
  */
 export function useNativePullRefresh(load: () => Promise<void> | void): NativePullRefresh {
-  const globalRuntime = globalThis as {
+  const globalRuntime = globalThis as unknown as {
     stx?: { state?: typeof moduleState }
     window?: { stx?: { state?: typeof moduleState } }
   }

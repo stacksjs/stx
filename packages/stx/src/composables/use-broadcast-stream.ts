@@ -52,7 +52,7 @@ export function useBroadcastStream(options: BroadcastStreamClientOptions): { clo
   function readWithHeartbeat(
     reader: ReadableStreamDefaultReader<Uint8Array>,
     controller: AbortController,
-  ): Promise<ReadableStreamReadResult<Uint8Array>> {
+  ): ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']> {
     if (heartbeatTimeoutMs <= 0)
       return reader.read()
     return new Promise((resolve, reject) => {
