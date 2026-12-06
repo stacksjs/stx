@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1017...v0.2.1018)
+
+## 🐛 Bug Fixes
+
+- **components**: generate declarations with dtsx 0.12.2 and refuse to publish one that does not parse ([72bfcbf](https://github.com/stacksjs/stx/commit/72bfcbf)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1018 ([aa8b252](https://github.com/stacksjs/stx/commit/aa8b252)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1016...v0.2.1017)
 
 ## ✨ Features
