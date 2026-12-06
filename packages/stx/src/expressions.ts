@@ -1064,6 +1064,210 @@ function isBraceLiteralInCode(source: string, offset: number, expr: string): boo
 }
 
 /**
+ * The string literal a script's `{{` at `offset` is written inside: `'`, `"`
+ * or a backtick, or `null` when it is in code.
+ *
+ * `getElementById('{{ id }}')` wants the id's text inside the quotes the
+ * author wrote; `const id = {{ id }}` wants a JavaScript literal. Filling both
+ * with the literal put a quoted value inside quotes: `getElementById('"x"')`
+ * looked up an element that does not exist, and once the script had been
+ * transpiled (which may rewrite `'` as `"`) it was `getElementById(""x"")`, a
+ * SyntaxError that took the whole script down.
+ *
+ * Reads the body from its start: comments, the three kinds of string, `${}`
+ * inside a template literal (code again, to its matching brace), and other
+ * mustaches, which are skipped whole so the quotes inside one are not read as
+ * the script's. A `/` after an operator or an opening bracket starts a regular
+ * expression literal, whose quotes are not strings either.
+ */
+export function scriptStringContextAt(source: string, offset: number): ScriptQuote | null {
+  return scriptStringContexts(source)(offset)
+}
+
+type ScriptQuote = '\'' | '"' | '`'
+
+/**
+ * {@link scriptStringContextAt} for many offsets of one source, in increasing
+ * order (the mustaches of a script, as the interpolator meets them): the scan
+ * resumes where the last one stopped, so a script is read once however many
+ * mustaches it holds. An offset before the last starts over.
+ */
+export function scriptStringContexts(source: string): (offset: number) => ScriptQuote | null {
+  type State = 'code' | 'line' | 'block' | 'regex' | ScriptQuote
+  let state: State = 'code'
+  // One entry per open `${` in a template literal: the depth of plain braces inside it.
+  let templates: number[] = []
+  let lastSignificant = ''
+  let i = 0
+
+  const reset = (): void => {
+    state = 'code'
+    templates = []
+    lastSignificant = ''
+    i = 0
+  }
+
+  /** Past a mustache at `i`, wherever it stands; false when it does not close before `offset`. */
+  const skipMustache = (offset: number): boolean => {
+    const end = source.indexOf('}}', i + 2)
+    if (end === -1 || end + 2 > offset)
+      return false
+    i = end + 2
+    return true
+  }
+
+  return (offset: number) => {
+    if (offset < i)
+      reset()
+    while (i < offset) {
+      const c = source[i]!
+      const next = source[i + 1]
+      if (c === '{' && next === '{' && state !== 'line' && state !== 'block' && state !== 'regex') {
+        if (!skipMustache(offset))
+          break
+        if (state === 'code')
+          lastSignificant = 'x'
+        continue
+      }
+      switch (state) {
+        case 'line':
+          if (c === '\n')
+            state = 'code'
+          break
+        case 'block':
+          if (c === '*' && next === '/') {
+            state = 'code'
+            i++
+          }
+          break
+        case 'regex':
+          if (c === '\\') {
+            i++
+          }
+          else if (c === '[') {
+            // A class may hold an unescaped `/`.
+            while (i + 1 < offset && source[i + 1] !== ']') {
+              i++
+              if (source[i] === '\\')
+                i++
+            }
+          }
+          else if (c === '/' || c === '\n') {
+            state = 'code'
+            lastSignificant = 'x'
+          }
+          break
+        case '\'':
+        case '"':
+          if (c === '\\') {
+            i++
+          }
+          else if (c === state || c === '\n') {
+            state = 'code'
+            lastSignificant = 'x'
+          }
+          break
+        case '`':
+          if (c === '\\') {
+            i++
+          }
+          else if (c === '`') {
+            state = 'code'
+            lastSignificant = 'x'
+          }
+          else if (c === '$' && next === '{') {
+            templates.push(0)
+            state = 'code'
+            lastSignificant = '{'
+            i++
+          }
+          break
+        case 'code':
+          if (c === '/' && next === '/') {
+            state = 'line'
+            i++
+          }
+          else if (c === '/' && next === '*') {
+            state = 'block'
+            i++
+          }
+          else if (c === '/') {
+            if (lastSignificant === '' || '(,=:[!&|?{};+-*%<>~^'.includes(lastSignificant))
+              state = 'regex'
+            else
+              lastSignificant = c
+          }
+          else if (c === '\'' || c === '"' || c === '`') {
+            state = c
+          }
+          else if (templates.length > 0 && c === '}' && templates[templates.length - 1] === 0) {
+            templates.pop()
+            state = '`'
+          }
+          else {
+            if (templates.length > 0 && c === '{')
+              templates[templates.length - 1]!++
+            else if (templates.length > 0 && c === '}')
+              templates[templates.length - 1]!--
+            if (c !== ' ' && c !== '\t' && c !== '\n' && c !== '\r')
+              lastSignificant = c
+          }
+          break
+      }
+      i++
+    }
+    return state === '\'' || state === '"' || state === '`' ? state : null
+  }
+}
+
+/** A value as text: a string itself, null nothing, an object or array its JSON (as the literal form gave it), anything else its `String()`. */
+function scriptStringText(value: unknown): string {
+  if (typeof value === 'string')
+    return value
+  if (value === null)
+    return ''
+  if (typeof value === 'object')
+    return JSON.stringify(value) ?? String(value)
+  return String(value)
+}
+
+/**
+ * A value as the TEXT of a JavaScript string delimited by `quote`, safe
+ * inside a `<script>` element: what `{{ }}` writes between quotes the author
+ * wrote (scriptStringText).
+ */
+export function scriptStringContent(value: unknown, quote: ScriptQuote): string {
+  const text = scriptStringText(value)
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!
+    if (c === '\\')
+      out += '\\\\'
+    else if (c === quote)
+      out += `\\${c}`
+    else if (c === '\n')
+      out += '\\n'
+    else if (c === '\r')
+      out += '\\r'
+    else if (c === '\u2028' || c === '\u2029')
+      out += c === '\u2028' ? '\\u2028' : '\\u2029'
+    else if (quote === '`' && c === '$' && text[i + 1] === '{')
+      out += '\\$'
+    else if (c === '<')
+      out += '\\u003c'
+    else if (c === '@')
+      out += '\\u0040'
+    else if (c === '{' && (text[i + 1] === '{' || text[i + 1] === '!' || text[i - 1] === '{'))
+      out += '\\u007b'
+    else if (c < ' ')
+      out += `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+    else
+      out += c
+  }
+  return out
+}
+
+/**
  * Emit `undefined` for a server value that was not there, and say so.
  *
  * `undefined` rather than `null` or `''` because it is what actually happened:
@@ -1138,6 +1342,7 @@ export function interpolateScriptExpressions(
   })
 
   // {{ expr }} — safe JSON-stringified value (JS-aware, unlike HTML escaping)
+  const stringContextAt = scriptStringContexts(output)
   output = replaceInterpolations(output, (match, expr, offset) => {
     const trimmed = expr.trim()
     // Braces the author wrote inside a string literal: `'{{' + name + '}}'`.
@@ -1148,6 +1353,19 @@ export function interpolateScriptExpressions(
       const value = evaluateExpression(expr, context)
       if (value === undefined)
         return looksLikeServerValue(trimmed) ? unresolvedServerValue(trimmed, filePath) : match
+      // Between quotes the author wrote, the value is the string's text, not
+      // a literal (scriptStringContextAt). In a template literal a lifted
+      // value is read through `${}`, so instances still share the script; in
+      // a quoted string it is written in, which no other form allows everywhere
+      // a string may stand (an import specifier, an object key).
+      const quote = stringContextAt(offset)
+      if (quote) {
+        if (lifted && quote === '`') {
+          lifted.push(scriptStringText(value))
+          return `\${${LIFTED_SCRIPT_VALUES}[${lifted.length - 1}]}`
+        }
+        return scriptStringContent(value, quote)
+      }
       // Escaped for a <script> (scriptValueLiteral). A value with no JSON
       // form keeps its mustache, as it always has.
       const literal = scriptValueLiteral(value)
