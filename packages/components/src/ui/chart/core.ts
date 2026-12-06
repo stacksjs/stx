@@ -675,11 +675,7 @@ export function scriptJson(value: unknown): string {
     .replace(/\u2029/g, '\\u2029')
 }
 
-export interface PreparedChart {
-  model: ChartModel
-  empty: boolean
-  svg: string
-  modelJson: string
+export interface ChartText {
   summary: string
   /** Header row and body rows of the text alternative. */
   tableHead: string[]
@@ -687,17 +683,21 @@ export interface PreparedChart {
   legend: Array<{ label: string, color: string }>
 }
 
-/**
- * Everything a chart component's template needs, from its props. Each of the
- * four components calls this with its type, so they differ only in markup.
- */
-export function prepareChart(type: ChartType, props: Record<string, any>, width = 640): PreparedChart {
+export interface PreparedChart extends ChartText {
+  model: ChartModel
+  empty: boolean
+  svg: string
+  modelJson: string
+}
+
+/** The props a chart is drawn from, read the way every chart component reads them. */
+export function chartInput(type: ChartType, props: Record<string, any>): ChartInput {
   const num = (v: unknown): number | undefined => {
     const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN
     return Number.isFinite(n) ? n : undefined
   }
   const yDomain = Array.isArray(props.yDomain) ? props.yDomain as [number | null, number | null] : undefined
-  const model = buildChartModel({
+  return {
     type,
     data: props.data,
     x: props.x,
@@ -715,16 +715,155 @@ export function prepareChart(type: ChartType, props: Record<string, any>, width 
     timeZone: props.timeZone,
     ticks: num(props.ticks),
     fill: props.area === true || props.area === '' || props.area === 'true',
-  })
+  }
+}
+
+/** The words of a chart: its summary, its data table and its legend. */
+export function chartText(model: ChartModel, xLabel?: string): ChartText {
+  return {
+    summary: summarize(model),
+    tableHead: [xLabel || (model.xType === 'time' ? 'Time' : 'X'), ...model.series.map(s => s.label)],
+    tableRows: model.xs.map((_, i) => [model.xLabels[i] ?? '', ...model.series.map(s => s.labels[i] ?? '—')]),
+    legend: model.series.length > 1 ? model.series.map(s => ({ label: s.label, color: s.color })) : [],
+  }
+}
+
+/**
+ * Everything a chart component's template needs, from its props. Each of the
+ * four components calls this with its type, so they differ only in markup.
+ */
+export function prepareChart(type: ChartType, props: Record<string, any>, width = 640): PreparedChart {
+  const model = buildChartModel(chartInput(type, props))
   const empty = model.xs.length === 0
   return {
     model,
     empty,
     svg: empty ? '' : renderChartSvg(model, width),
     modelJson: scriptJson(model),
-    summary: summarize(model),
-    tableHead: [props.xLabel || (model.xType === 'time' ? 'Time' : 'X'), ...model.series.map(s => s.label)],
-    tableRows: model.xs.map((_, i) => [model.xLabels[i] ?? '', ...model.series.map(s => s.labels[i] ?? '—')]),
-    legend: model.series.length > 1 ? model.series.map(s => ({ label: s.label, color: s.color })) : [],
+    ...chartText(model, props.xLabel),
+  }
+}
+
+/*
+ * Client-bound charts.
+ *
+ * A chart whose `data` (or `series`, `yDomain`, `loading`, `label`) is bound
+ * to client state, `<LineChart :data="rows()" x="day" y="units" />`, has no
+ * data on the server: it arrives in the browser and changes there. The server
+ * draws what it can (usually the empty state) with the containers the client
+ * fills, and hands the client a spec: the props it needs to build the model
+ * again, each one JSON. A string accessor or a stat format name travels; a
+ * function cannot, so it stays on the server and the client uses the default.
+ */
+
+/** The props of a chart that can follow client state. */
+export const CHART_LIVE_PROPS = ['data', 'series', 'loading', 'yDomain', 'label'] as const
+
+/** Props whose change means building the model again, not only relabelling it. */
+const MODEL_PROPS = ['data', 'series', 'yDomain']
+
+/** The props a chart rebuilds from on the client, besides the bound ones. */
+const SPEC_PROPS = ['x', 'y', 'series', 'xType', 'yDomain', 'curve', 'colors', 'formatX', 'formatY', 'height', 'label', 'locale', 'timeZone', 'ticks', 'area', 'xLabel', 'emptyText']
+
+export interface ChartClientSpec {
+  type: ChartType
+  /** Which of `CHART_LIVE_PROPS` the caller bound to client state. */
+  bound: string[]
+  /** The other props, JSON-safe; functions left out. */
+  props: Record<string, unknown>
+  /** `loading` as the server read it, when it is not bound. */
+  loading: boolean
+}
+
+/** The live props among a component's `$bound`. */
+export function liveChartProps(bound: readonly string[] | undefined): string[] {
+  return (CHART_LIVE_PROPS as readonly string[]).filter(name => Array.isArray(bound) && bound.includes(name))
+}
+
+function hasFunction(value: unknown): boolean {
+  if (typeof value === 'function')
+    return true
+  if (Array.isArray(value))
+    return value.some(item => hasFunction(item))
+  if (value !== null && typeof value === 'object')
+    return typeof (value as { key?: unknown }).key === 'function'
+  return false
+}
+
+/* On globalThis: a dev server loads this module again with each change, and once means once. */
+const warningStore = globalThis as { __stxChartWarnings?: Set<string> }
+const warned = warningStore.__stxChartWarnings ??= new Set<string>()
+
+function isDevelopment(): boolean {
+  const env = typeof process !== 'undefined' ? process.env : undefined
+  return !env || env.NODE_ENV !== 'production'
+}
+
+/**
+ * Say once, in development, that a function accessor or formatter cannot
+ * follow client-bound data: the browser rebuilds the chart without it.
+ */
+export function warnServerOnlyFunctions(component: string, props: Record<string, unknown>, bound: readonly string[]): string[] {
+  if (!bound.some(name => MODEL_PROPS.includes(name)))
+    return []
+  const offending = ['x', 'y', 'series', 'formatX', 'formatY'].filter(name => !bound.includes(name) && hasFunction(props[name]))
+  if (!offending.length || !isDevelopment())
+    return offending
+  const key = `${component}\0${offending.join(',')}`
+  if (!warned.has(key)) {
+    warned.add(key)
+    console.warn(`[stx:${component}] ${offending.map(name => `\`${name}\``).join(', ')} ${offending.length > 1 ? 'are functions' : 'is a function'}, which only runs on the server, but the chart's data is bound to client state and is drawn in the browser, where the default is used instead. Pass a key (x="day") or a format name (formatY="duration").`)
+  }
+  return offending
+}
+
+/** The spec a client-bound chart rebuilds itself from, as JSON for its script. */
+export function chartClientSpec(type: ChartType, props: Record<string, unknown>, bound: readonly string[], loading = false): string {
+  const live = liveChartProps(bound)
+  const carried: Record<string, unknown> = {}
+  const keys = live.some(name => MODEL_PROPS.includes(name)) && !live.includes('data') ? [...SPEC_PROPS, 'data'] : SPEC_PROPS
+  for (const name of keys) {
+    const value = props[name]
+    if (value === undefined || live.includes(name) || hasFunction(value))
+      continue
+    carried[name] = name === 'data' && Array.isArray(value) ? value.map(d => toJsonSafe(d)) : toJsonSafe(value)
+  }
+  const spec: ChartClientSpec = { type, bound: live, props: carried, loading }
+  return scriptJson(spec)
+}
+
+/** Whether a change to `bound` props means building the model again. */
+export function rebuildsModel(bound: readonly string[]): boolean {
+  return bound.some(name => MODEL_PROPS.includes(name))
+}
+
+/**
+ * What `<LiveSparkline>` draws a bound sparkline from: its props as the
+ * server read them, JSON-safe, with the bound ones left for the browser.
+ */
+export function sparklineClientSpec(props: Record<string, unknown>, bound: readonly string[]): Record<string, unknown> {
+  const live = ['data', 'label'].filter(name => bound.includes(name))
+  if (live.includes('data'))
+    warnServerOnlyFunctions('Sparkline', props, live)
+  const spec: Record<string, unknown> = { bound: live }
+  for (const name of ['data', 'x', 'y', 'label', 'height', 'width', 'area', 'curve', 'colors', 'formatY', 'className']) {
+    const value = props[name]
+    if (value === undefined || live.includes(name) || hasFunction(value))
+      continue
+    spec[name] = name === 'data' && Array.isArray(value) ? value.map(d => toJsonSafe(d)) : toJsonSafe(value)
+  }
+  return spec
+}
+
+/** A sparkline drawn from a spec and its bound data, as `<Sparkline>` draws one on the server. */
+export function prepareSparkline(props: Record<string, unknown>): { empty: boolean, svg: string, height: number, label: string, description: string } {
+  const chart = prepareChart('sparkline', { ...props, height: Number(props.height) || 32, area: props.area === true }, Number(props.width) || 120)
+  const label = (props.label == null ? '' : String(props.label)) || 'Trend'
+  return {
+    empty: chart.empty,
+    svg: chart.empty ? '' : chart.svg,
+    height: chart.model.height,
+    label,
+    description: `${label}: ${chart.summary.replace(/^[^:]*:\s*/, '')}`,
   }
 }

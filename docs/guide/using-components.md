@@ -243,7 +243,7 @@ Generated from component source. `Props` lists each prop with its default; `Emit
 | `<RadioGroupLabel>` | `className` (`''`), `as` (`'label'`) | — | default |
 | `<RadioGroupOption>` | `value`, `disabled` (`false`), `className` (`''`), `as` (`'div'`) | — | default |
 | `<SearchInput>` | `value` (`''`), `placeholder` (`'Search...'`), `disabled` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), `loading` (`false`), +1 more | `@search` | — |
-| `<SecretField>` | `value` (server-only), `visiblePrefix` (`8`), `visibleSuffix` (`4`), `revealable` (`true`), `copyable` (`true`), `label` (`''`), `revealTimeout` (`30`), `src`, +3 more | `@reveal`, `@hide`, `@copy`, `@error` | — |
+| `<SecretField>` | `value` (server-only unless bound with `once`), `visiblePrefix` (`8`), `visibleSuffix` (`4`), `revealable` (`true`), `copyable` (`true`), `label` (`''`), `revealTimeout` (`30`), `src`, +3 more | `@reveal`, `@hide`, `@copy`, `@error` | — |
 | `<Select>` | `value` (`''`), `options` (`[]`), `placeholder` (`'Select an option'`), `disabled` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), +2 more | `@change` | default |
 | `<Switch>` | `checked` (`false`), `disabled` (`false`), `size` (`'md'`), `className` (`''`), `label` (`''`) | `@change` | — |
 | `<TextInput>` | `value` (`''`), `placeholder` (`''`), `disabled` (`false`), `readonly` (`false`), `size` (`'md'`), `error` (`false`), `label` (`''`), `helperText` (`''`), +17 more | `@input`, `@clear` | — |
@@ -347,7 +347,7 @@ Use `pressToToggle` for a dedicated help button. Each activation opens or closes
 | `<LineChart>` | `data`, `x` (`'x'`), `y` (`'y'`), `series`, `height` (`240`), `xType`, `yDomain`, `curve` (`'monotone'`), +10 more | `@hover` | — |
 | `<Pagination>` | `currentPage` (`1`), `totalPages` (`1`), `siblingCount` (`1`), `showFirstLast` (`true`), `showPrevNext` (`true`), `className` (`''`) | `@change` | — |
 | `<Sparkline>` | `data`, `x`, `y`, `label` (`'Trend'`), `height` (`32`), `area` (`false`), `curve`, `colors`, +2 more | — | — |
-| `<StatCard>` | `label`, `value`, `format` (`'number'`), `unit`, `locale` (`'en-US'`), `change`, `changeLabel`, `trend` (`'up-good'`), +4 more | — | — |
+| `<StatCard>` | `label`, `value`, `format` (`'number'`), `unit`, `locale` (`'en-US'`), `change`, `changeLabel`, `trend` (`'up-good'`), +5 more | — | — |
 | `<StatGroup>` | `columns` (`4`), `label`, `className` (`''`) | — | default |
 | `<TabPanel>` | `label` (`''`), `icon` (`''`), `className` (`''`) | — | default |
 | `<Table>` | `caption` (`''`), `captionVisible` (`false`), `className` (`''`), `striped` (`false`), `hoverable` (`true`) | — | default |

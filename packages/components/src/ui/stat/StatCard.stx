@@ -1,5 +1,5 @@
 <script server cache>
-import { formatChange, formatStat, isStatFormat } from './format'
+import { STAT_LIVE_PROPS, statCardView } from './card'
 
 /*
  * <StatCard>: one headline number for a dashboard (stacksjs/stx#2323).
@@ -9,29 +9,31 @@ import { formatChange, formatStat, isStatFormat } from './format'
  * reads. The visible pieces are aria-hidden and one sr-only phrase carries
  * "Requests: 12,345, up 12.5% vs last week", so the card reads as one
  * sentence rather than as five fragments.
+ *
+ * A card whose value (or change, series, loading...) is bound to client
+ * state, `:value="used()"`, is drawn by <LiveStatCard> instead, from the same
+ * view (card.ts); this one stays scriptless and cached for static use.
  */
-export const label = $props.label || ''
-export const format = isStatFormat($props.format) ? $props.format : 'number'
-export const unit = $props.unit || ''
-export const locale = $props.locale || 'en-US'
-export const changeLabel = $props.changeLabel || ''
-export const trend = ['up-good', 'down-good', 'neutral'].includes($props.trend) ? $props.trend : 'up-good'
+const view = statCardView({ ...$props, change: $num($props.change, Number.NaN) })
+export const label = view.label
+export const format = view.format
+export const unit = view.unit
+export const locale = view.locale
+export const changeLabel = view.changeLabel
+export const trend = view.trend
 export const loading = $bool($props.loading)
 export const href = $props.href || ''
 export const className = $props.className || ''
 export const loadingText = label ? `Loading ${label}` : 'Loading'
 
-const formatted = formatStat($props.value, format, { locale, unit })
-export const shortValue = formatted.short
-export const exactValue = formatted.exact
-export const change = formatChange($num($props.change, Number.NaN), trend, locale)
+export const shortValue = view.shortValue
+export const exactValue = view.exactValue
+export const change = view.change
 
-const toneClasses = { good: 'text-success', bad: 'text-danger', neutral: 'text-fg-soft' }
-export const changeClasses = `inline-flex items-center gap-1 text-sm font-medium ${change ? toneClasses[change.tone] : ''}`.trim()
-export const arrow = change ? (change.direction === 'up' ? '▲' : change.direction === 'down' ? '▼' : '–') : ''
+export const changeClasses = view.changeClasses
+export const arrow = view.arrow
 
-const spokenChange = change ? (changeLabel ? `${change.spoken} ${changeLabel}` : change.spoken) : ''
-export const phrase = [`${label || 'Value'}: ${exactValue}`, spokenChange].filter(Boolean).join(', ')
+export const phrase = view.phrase
 
 const base = 'block rounded-panel border border-line bg-panel p-5'
 const linkClasses = href ? 'transition-colors hover:border-line-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent' : ''
@@ -43,12 +45,36 @@ export const valueRowClasses = 'mt-1 flex h-9 items-center justify-between gap-3
  * A sparkline beside the value, in the same row as the value, so a card with one is
  * the same height as a card without and as its loading skeleton.
  */
-export const series = Array.isArray($props.series) && $props.series.length > 1 ? $props.series : null
-export const sparkColor = change && change.tone === 'bad' ? 'var(--stx-danger, #dc2626)' : change && change.tone === 'good' ? 'var(--stx-success, #16a34a)' : 'var(--stx-accent, #2563eb)'
+export const series = view.series
+export const sparkColor = view.sparkColor
 export const footerClasses = 'mt-1 flex h-5 items-center gap-2'
+
+const bound = STAT_LIVE_PROPS.filter(name => $bound.includes(name))
+export const live = bound.length > 0
+/* What <LiveStatCard> draws from: the props as given, the bound ones left to the browser. */
+export const liveSpec = live
+  ? {
+      bound,
+      label: $props.label,
+      value: $props.value,
+      previous: $props.previous,
+      change: $props.change,
+      format: $props.format,
+      unit: $props.unit,
+      locale: $props.locale,
+      changeLabel: $props.changeLabel,
+      trend: $props.trend,
+      series: $props.series,
+      loading,
+      href,
+      className,
+    }
+  : null
 </script>
 
-@if(loading)
+@if(live)
+<LiveStatCard :spec="liveSpec" />
+@elseif(loading)
 <div class="{{ cardClasses }}" data-stx-stat-card data-loading="true" aria-busy="true">
   <span class="sr-only">{{ loadingText }}</span>
   {{-- The same three lines as the loaded card, at the same heights. --}}

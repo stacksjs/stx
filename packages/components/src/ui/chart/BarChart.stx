@@ -1,5 +1,5 @@
 <script server>
-import { prepareChart } from './core'
+import { chartClientSpec, liveChartProps, prepareChart, warnServerOnlyFunctions } from './core'
 
 /*
  * <BarChart> (stacksjs/stx#2318). The SVG is drawn here, on the server, so
@@ -9,11 +9,22 @@ import { prepareChart } from './core'
  * The data and the accessors stay on the server (`serverOnlyProps`): the
  * client gets the prepared model, every label already formatted, so a
  * `formatY` function works and the records are not shipped twice.
+ *
+ * Unless the caller binds them to client state (`:data="rows()"`), which the
+ * server has no value for. Then the chart is `live`: the markup carries every
+ * container the client fills, hidden until it has something to show, and the
+ * client builds the model again from a spec of the other props on every
+ * change (live.ts). Keys and format names travel in the spec; a function
+ * cannot, so it is used on the server only, and a warning says so.
  */
 export const serverOnlyProps = ['data', 'x', 'y', 'series', 'formatX', 'formatY', 'colors', 'yDomain']
 const chart = prepareChart('bar', $props)
 export const label = $props.label || 'Chart'
 export const loading = $bool($props.loading)
+const bound = liveChartProps($bound)
+export const live = bound.length > 0
+warnServerOnlyFunctions('BarChart', $props, bound)
+export const specJson = live ? chartClientSpec('bar', $props, bound, loading) : 'null'
 export const emptyText = $props.emptyText || 'No data to show yet'
 export const empty = chart.empty
 export const svg = chart.svg
@@ -33,22 +44,75 @@ export const tooltipClasses = 'pointer-events-none absolute top-2 z-10 min-w-32 
 
 <script client>
 import { mountChart } from './interaction'
+import { liveChart, parseLiveProp } from './live'
 
 const emit = defineEmits(['hover'])
 const chartId = {{ chartId }}
 const model = {!! modelJson !!}
+const spec = {!! specJson !!}
+const onHover = detail => emit('hover', detail)
 let dispose = null
+let chart = null
+let latest = {}
+
+// A bound prop follows the caller's state; the chart is drawn again for each change.
+if (spec) {
+  const props = spec.bound.map(name => [name, useReactiveProp(name, undefined, { parse: raw => parseLiveProp(name, raw) })])
+  effect(() => {
+    const state = {}
+    for (const [name, read] of props) state[name] = read()
+    latest = state
+    if (chart) chart.update(state)
+  })
+}
 
 onMount(() => {
   const root = document.getElementById(chartId)
-  if (root) dispose = mountChart(root, model, { onHover: detail => emit('hover', detail) })
+  if (!root) return
+  if (spec) {
+    chart = liveChart(root, spec, model, { onHover })
+    chart.update(latest)
+  }
+  else {
+    dispose = mountChart(root, model, { onHover })
+  }
 })
 
-onDestroy(() => { if (dispose) dispose() })
+onDestroy(() => {
+  if (dispose) dispose()
+  if (chart) chart.dispose()
+  chart = null
+})
 </script>
 
 <figure id="{{ chartId }}" class="{{ figureClasses }}" data-stx-chart="bar" @if(!empty && !loading)tabindex="0" role="group" aria-label="{{ label }}" aria-describedby="{{ summaryId }}"@endif>
-  @if(loading)
+  @if(live)
+  {{-- Bound to client state: every state's container, the ones not showing hidden. --}}
+  <div aria-busy="true" data-stx-chart-loading @if(!loading)hidden@endif><span class="sr-only" data-stx-chart-loading-label>Loading {{ label }}</span><Skeleton variant="rect" :height="height" width="100%" /></div>
+  <div data-stx-chart-empty @if(loading || !empty)hidden@endif><EmptyState variant="bare" :title="emptyText" /></div>
+  <div data-stx-chart-body @if(loading || empty)hidden@endif>
+    <div data-stx-chart-legend @if(!legend.length)hidden@endif>
+      <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-soft" aria-hidden="true">
+        @foreach(legend as item)
+        <li class="inline-flex items-center gap-1.5"><span class="inline-block h-2 w-2 rounded-full" style="background: {{ item.color }}"></span>{{ item.label }}</li>
+        @endforeach
+      </ul>
+    </div>
+    <div class="{{ surfaceClasses }}" data-stx-chart-surface>{!! svg !!}</div>
+    <div class="{{ tooltipClasses }}" data-stx-chart-tooltip hidden aria-hidden="true"></div>
+    <p id="{{ summaryId }}" class="sr-only" data-stx-chart-summary>{{ summary }}. Use the arrow keys to step through the points.</p>
+    <table class="sr-only" data-stx-chart-table>
+      <caption>{{ label }}</caption>
+      <thead><tr>@foreach(tableHead as heading)<th scope="col">{{ heading }}</th>@endforeach</tr></thead>
+      <tbody>
+        @foreach(tableRows as row)
+        <tr>@foreach(row as cell)<td>{{ cell }}</td>@endforeach</tr>
+        @endforeach
+      </tbody>
+    </table>
+    <span class="sr-only" role="status" aria-live="polite" data-stx-chart-live></span>
+  </div>
+  @elseif(loading)
   <div aria-busy="true"><span class="sr-only">Loading {{ label }}</span><Skeleton variant="rect" :height="height" width="100%" /></div>
   @elseif(empty)
   <EmptyState variant="bare" :title="emptyText" />

@@ -1,0 +1,65 @@
+<script server>
+import { prepareSparkline, scriptJson } from './core'
+
+/*
+ * <LiveSparkline>: the browser half of a <Sparkline> whose `data` or `label`
+ * is bound to client state. <Sparkline> renders it in that case and passes
+ * its other props as `spec`; it is not meant to be used on its own.
+ *
+ * <Sparkline> itself has no script, so a page of static sparklines ships
+ * none. The caller's bindings land on this component's root, which is the
+ * root <Sparkline> rendered, and are read here with useReactiveProp.
+ */
+export const serverOnlyProps = ['spec']
+const spec = $props.spec && typeof $props.spec === 'object' ? $props.spec : { bound: [] }
+const drawn = prepareSparkline(spec)
+export const specJson = scriptJson(spec)
+export const sparkId = `sparkline-${$uid}`
+export const empty = drawn.empty
+export const svg = drawn.svg
+export const height = drawn.height
+export const ariaLabel = drawn.empty ? `${drawn.label}: no data` : drawn.description
+export const sparkClasses = `block ${spec.className || ''}`.trim()
+</script>
+
+<script client>
+import { prepareSparkline } from './core'
+import { parseLiveProp } from './live'
+
+const sparkId = {{ sparkId }}
+const spec = {!! specJson !!}
+const bound = Array.isArray(spec.bound) ? spec.bound : []
+const reads = bound.map(name => [name, useReactiveProp(name, undefined, { parse: raw => parseLiveProp(name, raw) })])
+let root = null
+let latest = spec
+
+function draw(props) {
+  const drawn = prepareSparkline(props)
+  root.innerHTML = drawn.svg
+  // Escaped by renderChartSvg; inert so the runtime never reads it as markup to bind.
+  root.__stx_inert_content = true
+  root.setAttribute('aria-label', drawn.empty ? drawn.label + ': no data' : drawn.description)
+  if (drawn.empty) {
+    root.setAttribute('data-empty', 'true')
+    root.style.height = drawn.height + 'px'
+  }
+  else {
+    root.removeAttribute('data-empty')
+    root.style.height = ''
+  }
+}
+
+effect(() => {
+  const props = { ...spec }
+  for (const [name, read] of reads) props[name] = read()
+  latest = props
+  if (root) draw(props)
+})
+
+onMount(() => {
+  root = document.getElementById(sparkId)
+  if (root) draw(latest)
+})
+</script>
+
+<span id="{{ sparkId }}" class="{{ sparkClasses }}" role="img" aria-label="{{ ariaLabel }}" data-stx-sparkline @if(empty)data-empty="true" style="height: {{ height }}px"@endif>{!! svg !!}</span>

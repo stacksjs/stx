@@ -105,6 +105,8 @@ const FILES = {
   'components/Sparkline.stx': read('chart/Sparkline.stx'),
   'components/core.ts': read('chart/core.ts'),
   'components/interaction.ts': read('chart/interaction.ts'),
+  'components/live.ts': read('chart/live.ts'),
+  'components/LiveSparkline.stx': read('chart/LiveSparkline.stx'),
   'stat/format.ts': read('stat/format.ts'),
   'components/Skeleton.stx': read('skeleton/Skeleton.stx'),
   'components/EmptyState.stx': read('empty-state/EmptyState.stx'),
@@ -210,6 +212,230 @@ function onHover(detail) { window.hovers.push(detail) }
     }
     finally {
       await app.dispose()
+    }
+  }, SLOW)
+})
+
+/*
+ * Bound to client state: `<LineChart :data="rows()" ...>` on a page that
+ * loads its rows in the browser. The server has no data, so it draws the
+ * empty state with every other container hidden; the client draws the chart
+ * each time the rows change.
+ */
+const LIVE_SCRIPT = `<script client>
+const rows = state(null)
+const busy = state(false)
+const name = state('Requests per day')
+const lines = state([{ key: 'requests', label: 'Requests' }])
+window.hovers = []
+window.setRows = next => rows.set(next)
+window.setBusy = next => busy.set(next)
+window.setName = next => name.set(next)
+window.setLines = next => lines.set(next)
+function onHover(detail) { window.hovers.push(detail) }
+</script>`
+
+async function mountLive(body: string) {
+  const app = await renderApp({ ...FILES, 'pages/index.stx': page('app', `${FIXTURE}${LIVE_SCRIPT}<div id="host">${body}</div>`) }, { '/': 'pages/index.stx' })
+  const html = app.documents.get('/')!
+  const browser = await boot(app, '/')
+  await settle()
+  const win = browser.window as any
+  const doc = win.document
+  const figure = () => doc.querySelector('[data-stx-chart]')
+  const part = (name: string) => figure().querySelector(`[data-stx-chart-${name}]`)
+  return {
+    app,
+    html,
+    browser,
+    win,
+    doc,
+    figure,
+    part,
+    shown: (name: string) => !part(name).hasAttribute('hidden'),
+    rows: () => Array.from<any>(part('table').querySelectorAll('tbody tr')).map(tr => Array.from<any>(tr.querySelectorAll('td')).map(td => td.textContent)),
+    head: () => Array.from<any>(part('table').querySelectorAll('thead th')).map(th => th.textContent),
+    set: async (fn: string, value: unknown) => {
+      win[fn](value)
+      await settle()
+    },
+  }
+}
+
+describe('chart components bound to client state', () => {
+  it('render the containers the client fills, hidden, when the server has no data', async () => {
+    const m = await mountLive(`<LineChart :data="rows()" x="day" y="requests" label="Requests per day" />`)
+    try {
+      expect(m.html).toContain('data-stx-chart-body hidden')
+      expect(m.html).toContain('data-stx-chart-loading hidden')
+      expect(m.html).toMatch(/<div data-stx-chart-empty >/)
+      expect(m.html).toContain('No data to show yet')
+      expect(m.html).toContain('data-stx-chart-surface')
+      expect(m.html).toContain('data-stx-chart-table')
+      expect(m.html).toMatch(/id="chart-[^"]+-summary" class="sr-only" data-stx-chart-summary/)
+      // Not interactive while there is nothing to step through.
+      expect(m.html).not.toMatch(/<figure[^>]*tabindex/)
+      expect(m.browser.errors).toEqual([])
+    }
+    finally {
+      await m.app.dispose()
+    }
+  }, SLOW)
+
+  it('redraw the SVG, summary, table and states on every change', async () => {
+    const m = await mountLive(`<LineChart :data="rows()" x="day" y="requests" formatY="number" label="Requests per day" />`)
+    try {
+      expect(m.shown('empty')).toBe(true)
+      expect(m.shown('body')).toBe(false)
+
+      await m.set('setRows', USAGE)
+      expect(m.browser.errors).toEqual([])
+      expect(m.shown('empty')).toBe(false)
+      expect(m.shown('body')).toBe(true)
+      expect(m.part('surface').querySelector('svg')).not.toBeNull()
+      expect(m.part('surface').querySelectorAll('path').length).toBeGreaterThan(0)
+      expect(m.rows()).toHaveLength(7)
+      expect(m.rows()[3]).toEqual(['Nov 4, 2026', '210'])
+      expect(m.head()).toEqual(['Time', 'requests'])
+      expect(m.part('summary').textContent).toBe('requests: from 120 to 200, low 96, high 240. Use the arrow keys to step through the points.')
+      expect(m.figure().getAttribute('role')).toBe('group')
+      expect(m.figure().getAttribute('tabindex')).toBe('0')
+      expect(m.figure().getAttribute('aria-label')).toBe('Requests per day')
+      expect(m.figure().getAttribute('aria-describedby')).toBe(m.part('summary').id)
+
+      await m.set('setRows', USAGE.slice(0, 3))
+      expect(m.rows()).toHaveLength(3)
+      expect(m.part('summary').textContent).toContain('from 120 to 150')
+
+      await m.set('setRows', [])
+      expect(m.shown('empty')).toBe(true)
+      expect(m.shown('body')).toBe(false)
+      expect(m.figure().hasAttribute('tabindex')).toBe(false)
+      expect(m.figure().hasAttribute('role')).toBe(false)
+    }
+    finally {
+      await m.app.dispose()
+    }
+  }, SLOW)
+
+  it('keep the crosshair, tooltip, keyboard and hover across redraws, without stacking listeners', async () => {
+    const m = await mountLive(`<BarChart :data="rows()" x="day" y="requests" label="Requests" @hover="onHover" />`)
+    try {
+      for (const rows of [USAGE.slice(0, 2), USAGE.slice(0, 5), USAGE]) await m.set('setRows', rows)
+      const figure = m.figure()
+      figure.dispatchEvent(new m.win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      await settle()
+      // One listener, so one event: the earlier drawings' were disposed.
+      expect(m.win.hovers).toHaveLength(1)
+      expect(m.win.hovers[0]).toMatchObject({ index: 0, datum: { requests: 120 } })
+      expect(m.part('live').textContent).toBe('Nov 1: requests 120')
+      expect(m.part('tooltip').hidden).toBe(false)
+      expect(m.part('surface').querySelector('[data-chart-focus]').getAttribute('visibility')).toBe('visible')
+
+      figure.dispatchEvent(new m.win.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+      await settle()
+      expect(m.win.hovers.at(-1).index).toBe(6)
+
+      // A redraw clears the active point and the tooltip.
+      await m.set('setRows', USAGE.slice(0, 4))
+      expect(m.part('tooltip').hidden).toBe(true)
+      figure.dispatchEvent(new m.win.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+      await settle()
+      expect(m.win.hovers.at(-1).index).toBe(3)
+    }
+    finally {
+      await m.app.dispose()
+    }
+  }, SLOW)
+
+  it('follow bound loading, label and series', async () => {
+    const m = await mountLive(`<AreaChart :data="rows()" :loading="busy()" :label="name()" :series="lines()" x="day" formatY="duration" />`)
+    try {
+      await m.set('setBusy', true)
+      expect(m.shown('loading')).toBe(true)
+      expect(m.shown('empty')).toBe(false)
+      expect(m.part('loading-label').textContent).toBe('Loading Requests per day')
+
+      await m.set('setRows', USAGE)
+      expect(m.shown('body')).toBe(false)
+      await m.set('setBusy', false)
+      expect(m.shown('loading')).toBe(false)
+      expect(m.shown('body')).toBe(true)
+      // A format name works in the browser as it does on the server.
+      expect(m.rows()[0]).toEqual(['Nov 1, 2026', '120 ms'])
+      expect(m.shown('legend')).toBe(false)
+
+      await m.set('setLines', [{ key: 'requests', label: 'Requests' }, { key: 'errors', label: 'Errors', color: 'var(--stx-danger)' }])
+      expect(m.shown('legend')).toBe(true)
+      expect(Array.from<any>(m.part('legend').querySelectorAll('li')).map(li => li.textContent)).toEqual(['Requests', 'Errors'])
+      expect(m.head()).toEqual(['Time', 'Requests', 'Errors'])
+      expect(m.part('surface').querySelectorAll('[data-chart-series]')).toHaveLength(2)
+
+      await m.set('setName', 'Traffic')
+      expect(m.figure().getAttribute('aria-label')).toBe('Traffic')
+      expect(m.part('table').querySelector('caption').textContent).toBe('Traffic')
+    }
+    finally {
+      await m.app.dispose()
+    }
+  }, SLOW)
+
+  it('draw a bound loading state over server data, keeping the server drawing', async () => {
+    const m = await mountLive(`<LineChart :data="usage" :loading="busy()" x="day" y="requests" label="Usage" />`)
+    try {
+      // The server had the data: the body is drawn, the loading state hidden.
+      expect(m.html).toContain('<td>Nov 4, 2026</td><td>210</td>')
+      expect(m.shown('body')).toBe(true)
+      await m.set('setBusy', true)
+      expect(m.shown('body')).toBe(false)
+      expect(m.shown('loading')).toBe(true)
+      await m.set('setBusy', false)
+      expect(m.shown('body')).toBe(true)
+      expect(m.rows()).toHaveLength(7)
+    }
+    finally {
+      await m.app.dispose()
+    }
+  }, SLOW)
+
+  it('warn once that a function accessor stays on the server when the data is bound', async () => {
+    const warnings: string[] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+    try {
+      for (let i = 0; i < 2; i++) {
+        const app = await renderPage(`<script server>
+const perRequest = v => v + ' req'
+</script><script client>
+const rows = state([])
+</script><LineChart :data="rows()" x="day" :formatY="perRequest" label="Requests" />`)
+        await app.dispose()
+      }
+      const mine = warnings.filter(w => w.includes('[stx:LineChart]'))
+      expect(mine).toHaveLength(1)
+      expect(mine[0]).toContain('`formatY` is a function')
+    }
+    finally {
+      console.warn = original
+    }
+  }, SLOW)
+
+  it('draw a sparkline from bound data, and keep a static one scriptless', async () => {
+    const m = await mountLive(`<Sparkline :data="rows()" x="day" y="requests" label="Requests" area /><Sparkline :data="[1, 2, 3]" label="Static" />`)
+    try {
+      const live = () => m.doc.querySelector('[data-stx-sparkline][id]')
+      expect(live().getAttribute('aria-label')).toBe('Requests: no data')
+      expect(live().getAttribute('data-empty')).toBe('true')
+      await m.set('setRows', USAGE)
+      expect(m.browser.errors).toEqual([])
+      expect(live().getAttribute('aria-label')).toBe('Requests: from 120 to 200, low 96, high 240')
+      expect(live().hasAttribute('data-empty')).toBe(false)
+      expect(live().querySelector('svg path[fill-opacity="0.16"]')).not.toBeNull()
+      // The static one is exactly what it was: no scope, no script.
+      expect(m.html).toMatch(/<span class="block" role="img" aria-label="Static: from 1 to 3, low 1, high 3" data-stx-sparkline><svg/)
+    }
+    finally {
+      await m.app.dispose()
     }
   }, SLOW)
 })

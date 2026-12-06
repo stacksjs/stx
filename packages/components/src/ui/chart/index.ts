@@ -16,12 +16,17 @@ export {
 export type { HoverDetail } from './interaction'
 export type { Accessor, ChartCurve, ChartSeriesInput, ChartXType, Formatter }
 
+/**
+ * `data`, `series`, `yDomain`, `loading` and `label` can be bound to client
+ * state (`:data="rows()"`); the chart is then drawn in the browser, where
+ * accessors work as keys and formatters as format names, not as functions.
+ */
 export interface ChartProps {
   /** The records, or a plain array of numbers. */
   data: unknown[]
-  /** Key or function for x. Default `x`; the index for a number array. */
+  /** Key or function for x. Default `x`; the index for a number array. A function is server-only. */
   x?: Accessor
-  /** Key or function for y; an array of keys draws a series per key. Default `y`. */
+  /** Key or function for y; an array of keys draws a series per key. Default `y`. A function is server-only. */
   y?: Accessor | Accessor[]
   /** Series as keys or `{ key, label, color }`. Overrides `y`. */
   series?: Array<Accessor | ChartSeriesInput>
@@ -35,7 +40,7 @@ export interface ChartProps {
   curve?: ChartCurve
   /** Series colours; defaults to the accent, info, success, warning, danger and secondary roles. */
   colors?: string[]
-  /** Tick and tooltip labels: a function, or for y a stat format (`number`, `percent`, `duration`, `bytes`, `currency`). */
+  /** Tick and tooltip labels: a function (server-only), or a stat format (`number`, `percent`, `duration`, `bytes`, `currency`). */
   formatX?: Formatter
   formatY?: Formatter
   /** The accessible name. */

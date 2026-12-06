@@ -15,6 +15,28 @@ Headline numbers for a dashboard: `<StatCard>` shows one value with its label, a
 <StatCard label="Spend" :value="spend" format="currency" unit="EUR" :loading="spend === null" />
 ```
 
+### Numbers loaded in the browser
+
+A dashboard that fetches its numbers in the browser binds them. The card shows `—` until the value arrives, then the value, the change, the sparkline and the spoken phrase follow the state, formatted exactly as a server-rendered card formats them.
+
+```stx
+<script client>
+const used = state(null)
+const lastWeek = state(null)
+const daily = state(null)
+onMount(async () => {
+  const usage = await (await fetch('/api/usage')).json()
+  used.set(usage.requests)
+  lastWeek.set(usage.previousRequests)
+  daily.set(usage.daily)
+})
+</script>
+
+<StatCard label="Requests" :value="used()" :previous="lastWeek()" :series="daily()" :loading="used() === null" changeLabel="vs last week" />
+```
+
+`value`, `previous`, `change`, `trend`, `series`, `loading` and `label` can be bound. A card with none of them bound stays a cached, scriptless server render; a bound one is drawn by an internal `<LiveStatCard>` with a small client script.
+
 ## Props
 
 ### StatCard
@@ -26,6 +48,7 @@ Headline numbers for a dashboard: `<StatCard>` shows one value with its label, a
 | `unit` | `string` | - | Appended to a `number` (`req/s`); the ISO currency for `currency` (default `USD`) |
 | `locale` | `string` | `'en-US'` | Locale for `Intl.NumberFormat` |
 | `change` | `number` | - | Relative change as a fraction: `0.125` is +12.5% |
+| `previous` | `number` | - | The value to compare against, when `change` is not given: `1125` against `1000` is +12.5% |
 | `changeLabel` | `string` | - | What the change compares against, e.g. `vs last week` |
 | `trend` | `'up-good' \| 'down-good' \| 'neutral'` | `'up-good'` | Which direction is good news (colour only) |
 | `loading` | `boolean` | `false` | Render a skeleton with the loaded card's dimensions |

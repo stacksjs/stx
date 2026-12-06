@@ -1,0 +1,144 @@
+<script server>
+import { prepareSparkline, scriptJson } from '../chart/core'
+import { statCardView } from './card'
+
+/*
+ * <LiveStatCard>: the browser half of a <StatCard> whose value, change,
+ * series, trend, label or loading is bound to client state
+ * (`<StatCard label="Requests" :value="used()" />`). <StatCard> renders it in
+ * that case, passing its props as `spec`; it is not meant to be used on its
+ * own.
+ *
+ * Both states are in the markup, the one not showing hidden, and every piece
+ * the value moves is drawn again from statCardView (card.ts), the function
+ * the server card is drawn from, so a bound card formats exactly as a static
+ * one. The caller's bindings land on this component's root, which is the root
+ * <StatCard> rendered, and are read with useReactiveProp.
+ */
+export const serverOnlyProps = ['spec']
+const spec = $props.spec && typeof $props.spec === 'object' ? $props.spec : { bound: [] }
+const view = statCardView(spec)
+export const specJson = scriptJson(spec)
+export const cardId = `stat-card-${$uid}`
+export const label = view.label
+export const loading = spec.loading === true
+export const href = typeof spec.href === 'string' ? spec.href : ''
+export const loadingText = label ? `Loading ${label}` : 'Loading'
+export const shortValue = view.shortValue
+export const exactValue = view.exactValue
+export const change = view.change
+export const changeClasses = view.changeClasses
+export const arrow = view.arrow
+export const phrase = view.phrase
+export const changeLabel = view.changeLabel
+const spark = view.series ? prepareSparkline({ data: view.series, height: 36, colors: [view.sparkColor], area: true }) : null
+export const sparkSvg = spark ? spark.svg : ''
+export const sparkLabel = spark ? (spark.empty ? `${spark.label}: no data` : spark.description) : ''
+
+const base = 'block rounded-panel border border-line bg-panel p-5'
+const linkClasses = href ? 'transition-colors hover:border-line-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent' : ''
+export const cardClasses = `${base} ${linkClasses} ${spec.className || ''}`.trim()
+export const labelClasses = 'block text-sm font-medium leading-5 text-fg-soft truncate'
+export const valueClasses = 'block min-w-0 truncate text-3xl font-semibold leading-9 tracking-tight text-fg tabular-nums'
+export const valueRowClasses = 'mt-1 flex h-9 items-center justify-between gap-3'
+export const footerClasses = 'mt-1 flex h-5 items-center gap-2'
+</script>
+
+<script client>
+import { prepareSparkline } from '../chart/core'
+import { parseStatProp, statCardView } from './card'
+
+const cardId = {{ cardId }}
+const spec = {!! specJson !!}
+const bound = Array.isArray(spec.bound) ? spec.bound : []
+const reads = bound.map(name => [name, useReactiveProp(name, undefined, { parse: raw => parseStatProp(name, raw) })])
+let root = null
+let latest = spec
+
+function toggle(el, shown) {
+  if (!el) return
+  if (shown) el.removeAttribute('hidden')
+  else el.setAttribute('hidden', '')
+}
+
+function draw(props) {
+  const q = selector => root.querySelector(selector)
+  const view = statCardView(props)
+  const loading = props.loading === true
+  toggle(q('[data-stx-stat-loading]'), loading)
+  toggle(q('[data-stx-stat-loaded]'), !loading)
+  q('[data-stx-stat-loading-label]').textContent = view.label ? 'Loading ' + view.label : 'Loading'
+
+  const card = q('[data-stx-stat-loaded] [data-stx-stat-card]')
+  if (card.getAttribute('role') === 'group') card.setAttribute('aria-label', view.label)
+  q('[data-stx-stat-phrase]').textContent = view.phrase
+  q('[data-stx-stat-label]').textContent = view.label
+  const value = q('[data-stx-stat-value]')
+  value.textContent = view.shortValue
+  value.setAttribute('title', view.exactValue)
+
+  const sparkBox = q('[data-stx-stat-spark]')
+  const spark = view.series ? prepareSparkline({ data: view.series, height: 36, colors: [view.sparkColor], area: true }) : null
+  toggle(sparkBox, !!spark)
+  const sparkline = sparkBox.firstElementChild
+  sparkline.innerHTML = spark ? spark.svg : ''
+  // Escaped by renderChartSvg; inert so the runtime never reads it as markup to bind.
+  sparkline.__stx_inert_content = true
+  sparkline.setAttribute('aria-label', spark ? (spark.empty ? spark.label + ': no data' : spark.description) : '')
+
+  const changeBox = q('[data-stx-stat-change-box]')
+  toggle(changeBox, !!view.change)
+  const change = changeBox.firstElementChild
+  change.className = view.changeClasses
+  change.setAttribute('data-stx-stat-change', view.change ? view.change.direction : '')
+  change.setAttribute('data-tone', view.change ? view.change.tone : '')
+  q('[data-stx-stat-arrow]').textContent = view.arrow
+  q('[data-stx-stat-change-text]').textContent = view.change ? view.change.text : ''
+}
+
+effect(() => {
+  const props = { ...spec }
+  for (const [name, read] of reads) props[name] = read()
+  latest = props
+  if (root) draw(props)
+})
+
+onMount(() => {
+  root = document.getElementById(cardId)
+  if (root) draw(latest)
+})
+</script>
+
+<div id="{{ cardId }}" data-stx-stat-live>
+  <div data-stx-stat-loading @if(!loading)hidden@endif>
+    <div class="{{ cardClasses }}" data-stx-stat-card data-loading="true" aria-busy="true">
+      <span class="sr-only" data-stx-stat-loading-label>{{ loadingText }}</span>
+      {{-- The same three lines as the loaded card, at the same heights. --}}
+      <div class="flex h-5 items-center" aria-hidden="true"><Skeleton width="45%" className="h-3.5" /></div>
+      <div class="mt-1 flex h-9 items-center" aria-hidden="true"><Skeleton variant="rect" width="60%" className="h-7" /></div>
+      <div class="mt-1 flex h-5 items-center" aria-hidden="true"><Skeleton width="35%" className="h-3.5" /></div>
+    </div>
+  </div>
+  <div data-stx-stat-loaded @if(loading)hidden@endif>
+    @if(href)
+    <a href="{{ href }}" class="{{ cardClasses }}" data-stx-stat-card>
+    @else
+    <div class="{{ cardClasses }}" data-stx-stat-card role="group" aria-label="{{ label }}">
+    @endif
+      <span class="sr-only" data-stx-stat-phrase>{{ phrase }}</span>
+      <span class="{{ labelClasses }}" aria-hidden="true" data-stx-stat-label>{{ label }}</span>
+      <span class="{{ valueRowClasses }}" aria-hidden="true">
+        <span class="{{ valueClasses }}" title="{{ exactValue }}" data-stx-stat-value>{{ shortValue }}</span>
+        <span data-stx-stat-spark @if(!sparkSvg)hidden@endif><span class="block w-24 shrink-0" role="img" aria-label="{{ sparkLabel }}" data-stx-sparkline>{!! sparkSvg !!}</span></span>
+      </span>
+      <span class="{{ footerClasses }}" aria-hidden="true">
+        <span data-stx-stat-change-box @if(!change)hidden@endif><span class="{{ changeClasses }}" data-stx-stat-change="{{ change ? change.direction : '' }}" data-tone="{{ change ? change.tone : '' }}"><span class="text-xs" data-stx-stat-arrow>{{ arrow }}</span><span data-stx-stat-change-text>{{ change ? change.text : '' }}</span></span></span>
+        @if(changeLabel)<span class="text-sm text-fg-soft">{{ changeLabel }}</span>@endif
+      </span>
+    @if(href)
+    </a>
+    @else
+    </div>
+    @endif
+  </div>
+</div>

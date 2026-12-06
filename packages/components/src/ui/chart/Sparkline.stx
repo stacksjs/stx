@@ -1,5 +1,5 @@
 <script server cache>
-import { prepareChart } from './core'
+import { prepareChart, sparklineClientSpec } from './core'
 
 /*
  * <Sparkline> (stacksjs/stx#2318): a word-sized trend line with no axes and
@@ -20,9 +20,18 @@ export const className = $props.className || ''
 export const svg = chart.empty ? '' : chart.svg
 export const color = chart.model.series[0] ? chart.model.series[0].color : ''
 export const sparkClasses = `block ${className}`.trim()
+/*
+ * `data` or `label` bound to client state (`:data="trend()"`): the server has
+ * no value for it, so the line is drawn in the browser, by <LiveSparkline>,
+ * from these props and the bound ones. This component stays scriptless.
+ */
+export const live = $bound.includes('data') || $bound.includes('label')
+export const liveSpec = live ? sparklineClientSpec({ ...$props, height: $num($props.height, 32), width: $num($props.width, 120), area: $bool($props.area) }, $bound) : null
 </script>
 
-@if(empty)
+@if(live)
+<LiveSparkline :spec="liveSpec" />
+@elseif(empty)
 <span class="{{ sparkClasses }}" style="height: {{ height }}px" role="img" aria-label="{{ label }}: no data" data-stx-sparkline data-empty="true"></span>
 @else
 <span class="{{ sparkClasses }}" role="img" aria-label="{{ description }}" data-stx-sparkline>{!! svg !!}</span>

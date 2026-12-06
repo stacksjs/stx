@@ -163,4 +163,92 @@ describe('SecretField (#2320)', () => {
       await m.dispose()
     }
   }, SLOW)
+
+  /*
+   * A key created by a request the browser makes: the page binds it,
+   * `<SecretField :value="newKey()" once />`. It has no server value, so it is
+   * shown when it arrives and dropped again on hide, on clear and on close.
+   */
+  const CREATE = `<script client>
+window.events = []
+const newKey = state(null)
+const open = state(true)
+window.created = key => newKey.set(key)
+window.close = () => open.set(false)
+function onCopy() { window.events.push('copy') }
+function onHide() { window.events.push('hide') }
+</script>`
+
+  it('shows a client-bound once key when it arrives, and copies it', async () => {
+    const m = await mount(`<SecretField :value="newKey()" once label="API key" @copy="onCopy" @hide="onHide" />`, CREATE)
+    try {
+      expect(m.html).not.toContain(KEY)
+      expect(m.value()).toBe('')
+      expect(m.copyButton().hasAttribute('hidden')).toBe(true)
+
+      m.win.created(KEY)
+      await settle()
+      expect(m.value()).toBe(KEY)
+      expect(m.copyButton().hasAttribute('hidden')).toBe(false)
+      expect(m.doc.querySelector('[data-stx-secret-warning]').style.display).not.toBe('none')
+      expect(m.reveal()).toBeNull()
+      await m.click(m.copyButton())
+      expect(m.copied).toEqual([KEY])
+      expect(m.win.events).toEqual(['copy'])
+    }
+    finally {
+      await m.dispose()
+    }
+  }, SLOW)
+
+  it('drops a client-bound once key on hide, and does not show it again', async () => {
+    const m = await mount(`<SecretField :value="newKey()" once label="API key" @hide="onHide" />`, CREATE)
+    try {
+      m.win.created(KEY)
+      await settle()
+      const root = m.doc.querySelector('[data-stx-secret-field]').closest('[data-stx-scope]')
+      const scope = m.win.stx._scopes[root.getAttribute('data-stx-scope')]
+      scope.hide()
+      await settle()
+      expect(m.value()).toBe('')
+      expect(m.copyButton().hasAttribute('hidden')).toBe(true)
+      expect(m.win.events).toEqual(['hide'])
+
+      // The same key again stays hidden; a new one is shown.
+      m.win.created(null)
+      await settle()
+      m.win.created(KEY)
+      await settle()
+      expect(m.value()).toBe('')
+      m.win.created(`${KEY}2`)
+      await settle()
+      expect(m.value()).toBe(`${KEY}2`)
+
+      // Cleared by the caller.
+      m.win.created(null)
+      await settle()
+      expect(m.value()).toBe('')
+      expect(m.copyButton().hasAttribute('hidden')).toBe(true)
+    }
+    finally {
+      await m.dispose()
+    }
+  }, SLOW)
+
+  it('drops a client-bound once key when it closes', async () => {
+    const m = await mount(`<div :if="open()"><SecretField :value="newKey()" once /></div>`, CREATE)
+    try {
+      m.win.created(KEY)
+      await settle()
+      const code = m.doc.querySelector('[data-stx-secret-value]')
+      expect(code.textContent.trim()).toBe(KEY)
+      m.win.close()
+      await settle()
+      expect(code.textContent).toBe('')
+      expect(m.doc.body.innerHTML).not.toContain(KEY)
+    }
+    finally {
+      await m.dispose()
+    }
+  }, SLOW)
 })

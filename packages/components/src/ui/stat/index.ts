@@ -16,6 +16,8 @@ export interface StatCardProps {
   locale?: string
   /** Relative change as a fraction: 0.125 is +12.5%. */
   change?: number
+  /** The value to compare against when `change` is not given: 1125 against 1000 is +12.5%. */
+  previous?: number
   /** What the change is measured against, e.g. `vs last week`. */
   changeLabel?: string
   /** Which direction is good news; decides colour only. Default `up-good`. */
