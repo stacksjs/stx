@@ -14,7 +14,9 @@ import { STAT_LIVE_PROPS, statCardView } from './card'
  * state, `:value="used()"`, is drawn by <LiveStatCard> instead, from the same
  * view (card.ts); this one stays scriptless and cached for static use.
  */
-const view = statCardView({ ...$props, change: $num($props.change, Number.NaN) })
+// Numbers written as attributes arrive as strings; a bare or non-numeric one is NaN, "none".
+const previous = $num($props.previous, Number.NaN)
+const view = statCardView({ ...$props, change: $num($props.change, Number.NaN), previous })
 export const label = view.label
 export const format = view.format
 export const unit = view.unit
@@ -57,7 +59,7 @@ export const liveSpec = live
       bound,
       label: $props.label,
       value: $props.value,
-      previous: $props.previous,
+      previous,
       change: $props.change,
       format: $props.format,
       unit: $props.unit,
