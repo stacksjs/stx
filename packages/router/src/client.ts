@@ -126,11 +126,11 @@ function routerSource(): string {
   return `
 ;(function(){
   'use strict';
-  var ROUTER_REV=8;
+  var ROUTER_REV=9;
   if(window.__stxRouter&&window.__stxRouter.__rev===ROUTER_REV)return;
 
   // ── Configuration ──
-  var defaults={container:'main',loadingClass:'stx-navigating',viewTransitions:true,cache:true,scrollToTop:true,prefetch:true,progress:true,progressColor:'#78dce8',progressHeight:'2px',interceptAllLinks:false,prefetchCacheMax:50,routeFocus:true,announceRoute:true,interceptForms:false,cssLoadTimeout:1500,scrollRestoration:true,screens:'auto',screenLimit:8,navDuration:350,swipeBack:true,swipeEdge:20,prefetchVisible:true,prefetchVisibleMax:12,revalidate:true,revalidateAfter:3000,keepOpening:true,navigationTimeout:10000};
+  var defaults={container:'main',loadingClass:'stx-navigating',viewTransitions:true,cache:true,scrollToTop:true,prefetch:true,progress:true,progressColor:'#78dce8',progressHeight:'2px',interceptAllLinks:false,prefetchCacheMax:50,routeFocus:true,announceRoute:true,interceptForms:false,cssLoadTimeout:1500,scrollRestoration:true,screens:'auto',screenLimit:8,navDuration:350,swipeBack:true,swipeEdge:20,prefetchVisible:true,prefetchVisibleMax:12,prefetchData:true,prefetchDataFreshMs:60000,prefetchDataTimeoutMs:20000,prefetchDataIdle:false,revalidate:true,revalidateAfter:3000,keepOpening:true,navigationTimeout:10000};
   var o=Object.assign({},defaults,window.__stxRouterConfig||{},window.STX_ROUTER_OPTIONS||{});
   var containerSel=o.container;
   var debug=!!o.debug;
@@ -614,6 +614,7 @@ function routerSource(): string {
     if(progTimer||progDelay)return;
     progDelay=setTimeout(function(){
       progDelay=null;
+      document.body.classList.add('stx-navigating-slow');
       setProgress(8);
       progTimer=setInterval(function(){
         if(progVal>=90)return;
@@ -624,6 +625,7 @@ function routerSource(): string {
     },150);
   }
   function finishProgress(){
+    document.body.classList.remove('stx-navigating-slow');
     if(!o.progress||!progEl)return;
     if(progDelay){clearTimeout(progDelay);progDelay=null;return}
     if(progTimer){clearInterval(progTimer);progTimer=null}
@@ -1449,6 +1451,27 @@ function routerSource(): string {
   // 'tab' is a tab's first screen: it takes the place of the entry the app
   // opened with (selectTab has rewound to it), under a token of its own so
   // the tab it replaced keeps its positions.
+  var HIST_MAX_KEY='stx:histMax';
+  var histMax=histDepth;
+  try{var savedMax=Number(sessionStorage.getItem(HIST_MAX_KEY));if(isFinite(savedMax)&&savedMax>histMax)histMax=savedMax}catch(e){}
+  function syncHistMax(){
+    if(histDepth>histMax)histMax=histDepth;
+    try{sessionStorage.setItem(HIST_MAX_KEY,String(histMax))}catch(e){}
+    window.dispatchEvent(new CustomEvent('stx:history',{detail:{index:histDepth,max:histMax,canGoBack:histDepth>0,canGoForward:histDepth<histMax}}));
+  }
+  var leaveCbs=[];
+  var swapCbs=[];
+  function runLeaveCbs(url){
+    if(!leaveCbs.length)return;
+    var list=leaveCbs.splice(0);
+    for(var i=0;i<list.length;i++){try{list[i]({url:url})}catch(e){}}
+  }
+  function notifySwapped(url,direction,retained){
+    var detail={url:url,direction:direction,retained:!!retained};
+    window.dispatchEvent(new CustomEvent('stx:after-swap',{detail:detail}));
+    var list=swapCbs.slice();
+    for(var i=0;i<list.length;i++){try{list[i](detail)}catch(e){}}
+  }
   var scrollSaved=false;
   function writeHistory(mode,href){
     // The position belongs to the entry being left, and scrollToken still
@@ -1462,14 +1485,17 @@ function routerSource(): string {
       var replaced=tokenState();
       if(history.state&&history.state[PUSHED_MARK])replaced[PUSHED_MARK]=true;
       history.replaceState(replaced,'',href);
+      syncHistMax();
       return;
     }
     scrollToken=newScrollToken();
-    if(mode==='tab'){histDepth=0;history.replaceState(tokenState(),'',href);return}
+    if(mode==='tab'){histDepth=0;histMax=0;history.replaceState(tokenState(),'',href);syncHistMax();return}
     histDepth++;
+    histMax=histDepth;
     var pushed=tokenState();
     pushed[PUSHED_MARK]=true;
     history.pushState(pushed,'',href);
+    syncHistMax();
   }
   function tokenState(){var state={};state[SCROLL_TOKEN]=scrollToken;state[DEPTH]=histDepth;if(curTab)state[TAB]=curTab;return state}
 
@@ -1495,6 +1521,7 @@ function routerSource(): string {
     awaitingKey='';
     isNavigating=false;
     document.body.classList.remove(o.loadingClass);
+    document.body.classList.remove('stx-navigating-slow');
   }
   // The page belongs to another origin: the server says so with
   // X-STX-Location (it cannot redirect a router fetch there, because a
@@ -2059,7 +2086,14 @@ else {
   // duplicate, and the browser keeps the parsed sheet rather than refetching.
   // Only generated sheets are reordered; app and font stylesheets keep the
   // order they were declared in.
+  function hasStylesheetAfter(node){
+    for(var n=node.nextSibling;n;n=n.nextSibling){
+      if(n.nodeType===1&&n.tagName==='LINK'&&readAttr(n,'rel')==='stylesheet')return true;
+    }
+    return false;
+  }
   function promoteGeneratedCss(hrefs,base){
+    var head=dhead();
     hrefs.forEach(function(href){
       var abs;
       try{abs=new URL(href,base).href}catch(e){return}
@@ -2071,7 +2105,9 @@ else {
       }
       activateCss(link,null);
       link.setAttribute('data-css','generated');
-      dhead().appendChild(link);
+      // Only move when another stylesheet sits after this one (or not yet attached):
+      // WebKit detaches and refetches a <link rel="stylesheet"> on redundant appendChild.
+      if(link.parentNode!==head||hasStylesheetAfter(link))head.appendChild(link);
     });
   }
 
@@ -2349,6 +2385,7 @@ else {
         // of flashing (or sticking) unstyled.
         if(scr)scr.cattrs=pendingContainerAttrs;
         applyContainerAttrs(host,pendingContainerAttrs);
+        runLeaveCbs(url);
         currentContent.innerHTML=cleanFrag;
         var branchSlots=armBranchScripts(currentContent,{});
         // Remove old page scripts
@@ -2359,6 +2396,7 @@ else {
         refreshCurrentLinks();
         applyScroll(hash);
         window.dispatchEvent(new CustomEvent('stx:navigate',{detail:{url:url,direction:ctx.direction}}));
+        notifySwapped(url,ctx.direction,false);
         // Before page scripts run, so a page that focuses its own control on
         // mount still wins — its script executes after this.
         focusAfterNavigation(hash);
@@ -2821,6 +2859,7 @@ else {
       if(registryFirst.length||composablesNext.length)scripts=registryFirst.concat(composablesNext,scripts.filter(function(e){return !e.registry&&!e.composables}));
 
       // Push history state (before active link updates so location.pathname is current)
+      runLeaveCbs(url);
       if(pushState!==false)writeHistory(pushState,url+(hash||''));
       renderedPage=cacheKey(url);
 
@@ -2871,6 +2910,7 @@ else {
       }
 
       window.dispatchEvent(new CustomEvent('stx:navigate',{detail:{url:url,direction:ctx.direction}}));
+      notifySwapped(url,ctx.direction,false);
       // A layout change is a navigation too, and said nothing at all.
       announceRoute(true);
 
@@ -3238,6 +3278,7 @@ else {
     if(opts.settled&&from&&from!==to&&from.el)hideScreen(from);
     refreshCurrentLinks();
     window.dispatchEvent(new CustomEvent('stx:navigate',{detail:{url:to.url,direction:dir,retained:true,params:to.params||{}}}));
+    notifySwapped(to.url,dir,true);
     focusAfterNavigation('');
     // A retained screen is bound already.
     announceRoute(false);
@@ -3995,6 +4036,7 @@ else {
     var depth=st&&typeof st[DEPTH]==='number'?st[DEPTH]:histDepth;
     var dir=depth<histDepth?'pop':depth>histDepth?'push':'replace';
     histDepth=depth;
+    syncHistMax();
     var popped=st&&st[SCROLL_TOKEN];
     scrollToken=popped||newScrollToken();
     if(restoreScroll){
@@ -4054,6 +4096,118 @@ else {
   // links bundles of its own, hq.training's ~4.7MB of script apiece, and a
   // screen with a dozen links in view used to download and evaluate every
   // one of them on arrival, competing with the page being read.
+  // ── Automatic route data prefetch ──
+  // Pages carry discovered read-only API endpoints in <meta name="stx-prefetch-data">
+  // (plus declarative <link rel="prefetch" as="fetch">). Warming them sequentially on
+  // intent (hover/focus/touch) or idle populates server/agent caches before the route
+  // opens, eliminating hand-written prefetch scripts.
+  var dataWarmedAt={};
+  var dataWarming={};
+  var idleDataRunning=false;
+  function unescAttr(v){return String(v||'').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')}
+  function isSameOriginDataUrl(u){return typeof u==='string'&&u.charAt(0)==='/'&&u.charAt(1)!=='/'&&!/\\s/.test(u)}
+  function extractPrefetchData(html){
+    if(!html)return [];
+    var out=[],seen={};
+    function push(ep){
+      if(!ep||!isSameOriginDataUrl(ep.url))return;
+      var m=ep.method==='POST'?'POST':'GET';
+      var b=ep.body&&typeof ep.body==='object'?ep.body:undefined;
+      var k=m+':'+ep.url+':'+(b?JSON.stringify(b):'');
+      if(seen[k])return;
+      seen[k]=1;
+      out.push(m==='POST'?{url:ep.url,method:'POST',body:b}:{url:ep.url,method:'GET'});
+    }
+    var mRe=/<meta\\b[^>]*name=["']stx-prefetch-data["'][^>]*>/gi,mm;
+    while((mm=mRe.exec(html))!==null){
+      var cm=/\\bcontent=(?:"([^"]*)"|'([^']*)')/i.exec(mm[0]);
+      if(!cm)continue;
+      try{
+        var parsed=JSON.parse(unescAttr(cm[1]||cm[2]||''));
+        if(Array.isArray(parsed))parsed.forEach(function(item){push(typeof item==='string'?{url:item}:item)});
+      }catch(e){}
+    }
+    var lRe=/<link\\b[^>]*rel=["']prefetch["'][^>]*>/gi,lm;
+    while((lm=lRe.exec(html))!==null){
+      if(!/\\bas=["']fetch["']/i.test(lm[0]))continue;
+      var hm=/\\bhref=(?:"([^"]*)"|'([^']*)')/i.exec(lm[0]);
+      if(!hm)continue;
+      var dm=/\\bdata-method=(?:"([^"]*)"|'([^']*)')/i.exec(lm[0]);
+      var db=/\\bdata-body=(?:"([^"]*)"|'([^']*)')/i.exec(lm[0]);
+      var body;
+      if(db){try{body=JSON.parse(unescAttr(db[1]||db[2]||''))}catch(e){}}
+      push({url:unescAttr(hm[1]||hm[2]||''),method:dm?(dm[1]||dm[2]||'GET').toUpperCase():'GET',body:body});
+    }
+    return out;
+  }
+  function warmOneEndpoint(ep){
+    var ctrl=typeof AbortController==='function'?new AbortController():null;
+    var ms=+o.prefetchDataTimeoutMs||20000;
+    var timer=ctrl&&ms>0?setTimeout(function(){try{ctrl.abort()}catch(e){}},ms):null;
+    var init={method:ep.method||'GET',headers:{'X-STX-Prefetch':'1'},signal:ctrl?ctrl.signal:undefined};
+    if(init.method==='POST'){
+      init.headers['Content-Type']='application/json';
+      init.body=JSON.stringify(ep.body||{});
+    }
+    return fetch(ep.url,init).then(function(r){return r&&r.arrayBuffer?r.arrayBuffer():null}).then(function(){},function(){}).finally(function(){if(timer)clearTimeout(timer)});
+  }
+  function isDocHidden(){return typeof document==='undefined'||!document||!!document.hidden}
+  function warmRouteData(key,html,fromIdle){
+    if(!o.prefetchData||!html||isDocHidden())return Promise.resolve();
+    if(dataWarming[key])return dataWarming[key];
+    var last=dataWarmedAt[key]||0;
+    var fresh=+o.prefetchDataFreshMs||60000;
+    if(fromIdle?last>0:(Date.now()-last<fresh))return Promise.resolve();
+    var steps=extractPrefetchData(html);
+    if(!steps.length)return Promise.resolve();
+    var p=(function next(i){
+      if(isDocHidden())return Promise.resolve();
+      if(i>=steps.length){dataWarmedAt[key]=Date.now();return Promise.resolve()}
+      return warmOneEndpoint(steps[i]).then(function(){return next(i+1)});
+    })(0).finally(function(){delete dataWarming[key]});
+    dataWarming[key]=p;
+    return p;
+  }
+  function warmIdleData(){
+    try{
+      if(!o.prefetch||!o.prefetchData||idleDataRunning||isDocHidden())return;
+      var sel=o.prefetchDataIdle?'a[href][data-stx-link],a[href][data-stx-prefetch="idle"]':'a[href][data-stx-prefetch="idle"]';
+      var links=Array.prototype.slice.call(qsa(sel)).filter(function(a){
+        if(isRouterExcluded(a))return false;
+        var p=readAttr(a,'data-stx-prefetch');
+        if(p==='false'||p==='none'||p==='hover')return false;
+        var k=cacheKey(withCurrentLocale(readAttr(a,'href')));
+        return k&&k!==cacheKey(pagePath())&&!dataWarmedAt[k];
+      });
+      if(!links.length)return;
+      idleDataRunning=true;
+      (function step(i){
+        try{
+          if(isDocHidden()||i>=links.length){idleDataRunning=false;return}
+          var link=links[i];
+          var href=withCurrentLocale(readAttr(link,'href'));
+          var key=cacheKey(href);
+          var ensure=cache[key]?Promise.resolve():(prefetchLink(link,false,true),prefetching[key]||Promise.resolve());
+          Promise.resolve(ensure).then(function(){
+            return !isDocHidden()&&cache[key]?warmRouteData(key,cache[key],true):null;
+          }).then(function(){step(i+1)},function(){step(i+1)});
+        }catch(e){idleDataRunning=false}
+      })(0);
+    }catch(e){idleDataRunning=false}
+  }
+  function scheduleIdleData(){
+    if(!o.prefetch||!o.prefetchData)return;
+    if(isDocHidden()||(!o.prefetchDataIdle&&!qs('a[href][data-stx-prefetch="idle"]')))return;
+    var go=function(){
+      try{
+        if(isDocHidden())return;
+        if(typeof window!=='undefined'&&typeof window.requestIdleCallback==='function')window.requestIdleCallback(function(){warmIdleData()},{timeout:4000});
+        else setTimeout(warmIdleData,1500);
+      }catch(e){}
+    };
+    afterFirstPaint(function(){setTimeout(go,2500)});
+  }
+
   function prefetchLink(link,fresh,glance){
     // Same opt-out set as the click path. Without it, hovering a link the
     // router is not allowed to claim still fired a real GET at it — a
@@ -4061,9 +4215,9 @@ else {
     if(isRouterExcluded(link))return;
     var href=withCurrentLocale(readAttr(link,'href'));
     var key=cacheKey(href);
-    if(cache[key]&&!fresh){if(!glance)loadModuleRegistries(cache[key],href);return}
+    if(cache[key]&&!fresh){if(!glance){loadModuleRegistries(cache[key],href);warmRouteData(key,cache[key],false)}return}
     if(prefetching[key]){
-      if(!glance){promotePrefetch(key,false);prefetching[key].then(function(){if(cache[key])loadModuleRegistries(cache[key],href)})}
+      if(!glance){promotePrefetch(key,false);prefetching[key].then(function(){if(cache[key]){loadModuleRegistries(cache[key],href);warmRouteData(key,cache[key],false)}})}
       return;
     }
     var eager=readAttr(link,'data-stx-prefetch')==='eager';
@@ -4112,7 +4266,7 @@ else {
         // Only what the viewport asked for is charged to the sight budget; a
         // hover or a touch is a person saying they want that page.
         if(glance&&result.html)sightBytes+=result.html.length;
-        if(!glance)loadModuleRegistries(result.html,href);
+        if(!glance){loadModuleRegistries(result.html,href);warmRouteData(key,result.html,false)}
         // Its stylesheet too, so the tap never waits on cssLoadTimeout for a
         // sheet it could have had all along. Added unapplied (media=print),
         // as a navigation adds it; the swap makes it live.
@@ -4273,16 +4427,19 @@ else {
   }
 
   if(o.prefetch){
-    // A mouse hovers before it clicks. A finger does not hover, but it
-    // touches down a tap's length before the click: start the fetch there.
+    // A mouse hovers before it clicks, keyboard focus lands before Enter, and
+    // a finger touches down before the tap: start HTML + data prefetch there.
     var onIntent=function(e){
       if(!e.target||!e.target.closest)return;
-      prefetchLink(e.target.closest('[data-stx-link]'));
+      var link=e.target.closest('[data-stx-link]')||(o.interceptAllLinks?e.target.closest('a[href]'):null);
+      if(link)prefetchLink(link);
     };
     document.addEventListener('mouseover',onIntent,true);
+    document.addEventListener('focusin',onIntent,true);
     document.addEventListener('touchstart',onIntent,{capture:true,passive:true});
     window.addEventListener('stx:load',prefetchEager);
     window.addEventListener('stx:load',function(){setTimeout(observeLinks,0)});
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)warmIdleData()});
   }
 
   // ── Active link management ──
@@ -4448,7 +4605,10 @@ else {
       // Links stay live while a page loads: a tap on another one is the newest
       // navigation and wins (navigate), where pointer-events:none used to
       // swallow it.
-      var css='[data-stx-route-focus]:focus{outline:none}.stx-navigating{cursor:progress}#stx-router-progress{position:fixed;top:0;left:0;right:0;height:'+ph+';background:'+pc+';box-shadow:0 0 8px '+pc+',0 0 4px '+pc+';transform:scaleX(0);transform-origin:left;transition:transform .18s ease-out,opacity .26s ease;opacity:0;pointer-events:none;z-index:999999}html.stx-instant::view-transition-group(*),html.stx-instant::view-transition-old(*),html.stx-instant::view-transition-new(*){animation:none!important}';
+      var css='[data-stx-route-focus]:focus{outline:none}html.stx-instant::view-transition-group(*),html.stx-instant::view-transition-old(*),html.stx-instant::view-transition-new(*){animation:none!important}';
+      if(o.progress){
+        css+='.stx-navigating-slow{cursor:progress}#stx-router-progress{position:fixed;top:0;left:0;right:0;height:'+ph+';background:'+pc+';box-shadow:0 0 8px '+pc+',0 0 4px '+pc+';transform:scaleX(0);transform-origin:left;transition:transform .18s ease-out,opacity .26s ease;opacity:0;pointer-events:none;z-index:999999}';
+      }
       // One View Transitions block. There used to be two, and the second
       // (injected after this one) silently overrode the first: the page stays
       // put and only the routed content fades, which is what this now says
@@ -4508,9 +4668,49 @@ else {
       var key=cacheKey(url);
       if(!cache[key]){
         var wantsFragment=shouldUseFragmentResponse();
-        fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){if(result)setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs)}).catch(function(){});
+        return fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){if(result){setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);warmRouteData(key,result.html,false)}}).catch(function(){});
       }
+      return warmRouteData(key,cache[key],false);
     },
+    prefetchData:function(url){
+      var key=cacheKey(url);
+      if(cache[key])return warmRouteData(key,cache[key],false);
+      var wantsFragment=shouldUseFragmentResponse();
+      return fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){
+        if(!result)return;
+        if(o.cache)setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
+        return warmRouteData(key,result.html,false);
+      }).catch(function(){});
+    },
+    warmRoute:function(url){
+      if(isDocHidden())return Promise.resolve();
+      var key=cacheKey(url);
+      return fetch(url,{priority:'low',headers:prefetchHeaders(false)}).then(function(r){return r.ok?r.text():''}).then(function(html){
+        if(!html)return;
+        preloadGeneratedCss(fragmentCssHrefs(html),url);
+        pageCss(fragmentPageCss(html),url);
+        var mods=loadModuleRegistries(html,url);
+        return Promise.all([mods||Promise.resolve(),warmRouteData(key,html,false)]);
+      }).catch(function(){});
+    },
+    invalidateData:function(url){
+      if(url)delete dataWarmedAt[cacheKey(url)];
+      else for(var k in dataWarmedAt)delete dataWarmedAt[k];
+    },
+    onLeave:function(fn){
+      if(typeof fn!=='function')return function(){};
+      leaveCbs.push(fn);
+      return function(){var i=leaveCbs.indexOf(fn);if(i!==-1)leaveCbs.splice(i,1)};
+    },
+    onSwap:function(fn){
+      if(typeof fn!=='function')return function(){};
+      swapCbs.push(fn);
+      return function(){var i=swapCbs.indexOf(fn);if(i!==-1)swapCbs.splice(i,1)};
+    },
+    canGoBack:function(){return histDepth>0},
+    canGoForward:function(){return histDepth<histMax},
+    historyState:function(){return {index:histDepth,max:histMax,canGoBack:histDepth>0,canGoForward:histDepth<histMax}},
+    forward:function(){return history.forward()},
     // Re-run the CURRENT route against the server and swap the result.
     //
     // There was no way to do this. invalidate() on a query only re-runs client
@@ -4559,6 +4759,7 @@ else {
     restoreKeptPages();
     prefetchEager();
     observeLinks();
+    scheduleIdleData();
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();

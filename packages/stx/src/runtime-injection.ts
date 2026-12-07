@@ -12,6 +12,7 @@ import { headInsertionPoint } from './head-injection'
 import type { StxOptions } from './types'
 import { BROWSER_CORE_IMPORTS } from './browser-core-imports'
 import { getOwnedRouteMatchers } from './owned-routes'
+import { injectPrefetchEndpoints } from './prefetch-discovery'
 import { toScriptJson } from './script-json'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
@@ -462,6 +463,10 @@ export async function injectRouterScript(template: string, options?: StxOptions)
       if (routerConfig.prefetchVisible !== undefined) configObj.prefetchVisible = routerConfig.prefetchVisible
       if (routerConfig.prefetchVisibleMax !== undefined) configObj.prefetchVisibleMax = routerConfig.prefetchVisibleMax
       if (routerConfig.prefetchBudgetBytes !== undefined) configObj.prefetchBudgetBytes = routerConfig.prefetchBudgetBytes
+      if (routerConfig.prefetchData !== undefined) configObj.prefetchData = routerConfig.prefetchData
+      if (routerConfig.prefetchDataFreshMs !== undefined) configObj.prefetchDataFreshMs = routerConfig.prefetchDataFreshMs
+      if (routerConfig.prefetchDataTimeoutMs !== undefined) configObj.prefetchDataTimeoutMs = routerConfig.prefetchDataTimeoutMs
+      if (routerConfig.prefetchDataIdle !== undefined) configObj.prefetchDataIdle = routerConfig.prefetchDataIdle
       if (routerConfig.keepOpening !== undefined) configObj.keepOpening = routerConfig.keepOpening
     }
 
@@ -520,6 +525,10 @@ export async function injectRouterScript(template: string, options?: StxOptions)
     : options?.buildMode === 'serve'
       ? `<script data-stx-router src="${(await getServeClientAsset('router')).url}"></script>`
       : `<script data-stx-router>${await getCachedRouterScript()}</script>`
+
+  if (routerConfig?.prefetch !== false && routerConfig?.prefetchData !== false) {
+    template = injectPrefetchEndpoints(template)
+  }
 
   // Use string concatenation to avoid $-interpretation in .replace()
   const bodyCloseIdx = bodyCloseIndex(template)

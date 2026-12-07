@@ -1244,6 +1244,21 @@ export interface StxConfig {
      */
     prefetchBudgetBytes?: number
     /**
+     * Automatically warm read-only API endpoints discovered in prefetched pages
+     * on link intent (hover/focus/touch) and idle, so slow screens open with
+     * warm data and need no hand-written prefetch script. Default: true.
+     */
+    prefetchData?: boolean
+    /** Milliseconds a warmed route's data stays fresh before intent warms it again. Default: 60000. */
+    prefetchDataFreshMs?: number
+    /** Per-request timeout in milliseconds for speculative data warming. Default: 20000. */
+    prefetchDataTimeoutMs?: number
+    /**
+     * Warm visible navigation links' data sequentially while the window is idle
+     * (in addition to links marked `data-stx-prefetch="idle"`). Default: false.
+     */
+    prefetchDataIdle?: boolean
+    /**
      * Fetch the fragment of the page the app was opened on once it is idle,
      * so Back to it is a swap rather than a round trip. Default: true.
      */

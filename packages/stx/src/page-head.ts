@@ -36,7 +36,7 @@ export function pageHeadFragment(html: string): string {
     if (/^<meta\b/i.test(token)) {
       const kind = attrs.property ? 'property' : 'name'
       const name = decodeTitleEntities(attrs[kind] ?? '').toLowerCase()
-      if (name === 'description' || /^(?:og|twitter):[\w:]+$/.test(name))
+      if (name === 'description' || name === 'stx-prefetch-data' || /^(?:og|twitter):[\w:]+$/.test(name))
         metadata.push(`<meta ${kind}="${escapeAttr(name)}" content="${quoteValue(attrs.content ?? '')}">`)
     }
     else {
