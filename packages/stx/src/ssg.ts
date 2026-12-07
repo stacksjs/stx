@@ -922,6 +922,36 @@ async function renderPage(
  * Script and stylesheet text use their own grammars. Preserve CSS strings
  * and let the stylesheet bundler minify them when it writes an asset.
  */
+function minifyHtmlSegment(segment: string): string {
+  // Preserve reactive JS attribute values (x-data / data-stx-xdata / x-init /
+  // data-stx-xinit / x-destroy / data-stx-xdestroy) and pre/textarea blocks so
+  // collapsing whitespace never turns a newline-delimited JS comment or string
+  // into a single-line syntax error.
+  const preserved: string[] = []
+  const masked = segment
+    .replace(/<(pre|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+      preserved.push(m)
+      return `__STX_MIN_PRESERVE_${preserved.length - 1}__`
+    })
+    .replace(/\b(?:x-data|data-stx-xdata|x-init|data-stx-xinit|x-destroy|data-stx-xdestroy)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (m) => {
+      preserved.push(m)
+      return `__STX_MIN_PRESERVE_${preserved.length - 1}__`
+    })
+
+  let out = masked
+    .replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/>\s+</g, '><')
+
+  for (let i = 0; i < preserved.length; i++) {
+    const marker = `__STX_MIN_PRESERVE_${i}__`
+    const idx = out.indexOf(marker)
+    if (idx !== -1)
+      out = out.slice(0, idx) + preserved[i]! + out.slice(idx + marker.length)
+  }
+  return out
+}
+
 function minifyHtml(html: string): string {
   const parts: string[] = []
   let cursor = 0
@@ -930,12 +960,7 @@ function minifyHtml(html: string): string {
   let match: RegExpExecArray | null
   while ((match = rawText.exec(html)) !== null) {
     const htmlBefore = html.slice(cursor, match.index)
-    parts.push(
-      htmlBefore
-        .replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
-        .replace(/\s+/g, ' ')
-        .replace(/>\s+</g, '><'),
-    )
+    parts.push(minifyHtmlSegment(htmlBefore))
 
     // JavaScript strings, templates and regex literals can contain `//`. The
     // compiler parser knows those boundaries; a line-comment regex does not.
@@ -948,12 +973,7 @@ function minifyHtml(html: string): string {
 
   // Minify any trailing HTML after the last raw-text element.
   const remaining = html.slice(cursor)
-  parts.push(
-    remaining
-      .replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
-      .replace(/\s+/g, ' ')
-      .replace(/>\s+</g, '><'),
-  )
+  parts.push(minifyHtmlSegment(remaining))
 
   return parts.join('').trim()
 }

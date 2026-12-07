@@ -576,8 +576,15 @@ export function minifyHtml(template: string): string {
   const preserved: Array<{ marker: string, content: string }> = []
   let markerIndex = 0
 
-  // Preserve pre/code blocks
-  result = result.replace(/<(pre|code|script|style)([^>]*)>([\s\S]*?)<\/\1>/gi, (match) => {
+  // Preserve pre/code/textarea/script/style blocks
+  result = result.replace(/<(pre|code|textarea|script|style)([^>]*)>([\s\S]*?)<\/\1>/gi, (match) => {
+    const marker = `__PRESERVE_${markerIndex++}__`
+    preserved.push({ marker, content: match })
+    return marker
+  })
+
+  // Preserve reactive JS attribute values so collapsing whitespace never breaks // comments
+  result = result.replace(/\b(?:x-data|data-stx-xdata|x-init|data-stx-xinit|x-destroy|data-stx-xdestroy)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (match) => {
     const marker = `__PRESERVE_${markerIndex++}__`
     preserved.push({ marker, content: match })
     return marker

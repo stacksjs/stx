@@ -837,7 +837,16 @@ export class ProductionBuild {
    * Minify HTML
    */
   private minifyHtml(html: string): string {
+    const preserved: string[] = []
     let minified = html
+      .replace(/<(pre|code|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+        preserved.push(m)
+        return `__STX_PROD_PRESERVE_${preserved.length - 1}__`
+      })
+      .replace(/\b(?:x-data|data-stx-xdata|x-init|data-stx-xinit|x-destroy|data-stx-xdestroy)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (m) => {
+        preserved.push(m)
+        return `__STX_PROD_PRESERVE_${preserved.length - 1}__`
+      })
 
     // Remove HTML comments (but keep conditional comments)
     minified = minified.replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
@@ -851,6 +860,13 @@ export class ProductionBuild {
 
     // Collapse multiple whitespace
     minified = minified.replace(/\s{2,}/g, ' ')
+
+    for (let i = 0; i < preserved.length; i++) {
+      const marker = `__STX_PROD_PRESERVE_${i}__`
+      const idx = minified.indexOf(marker)
+      if (idx !== -1)
+        minified = minified.slice(0, idx) + preserved[i]! + minified.slice(idx + marker.length)
+    }
 
     return minified.trim()
   }

@@ -559,10 +559,14 @@ window.__stx_reactive = (function() {
       return scopeEl.dispatchEvent(new CustomEvent(eventName, init));
     };
 
-    // Extract init method from state if present (Alpine.js convention)
+    // Extract init and destroy methods from state if present (Alpine.js convention)
     var initMethod = state.init;
     if (typeof initMethod === 'function') {
       delete state.init;
+    }
+    var destroyMethod = state.destroy;
+    if (typeof destroyMethod === 'function') {
+      delete state.destroy;
     }
 
     // Make state reactive — mutations trigger re-render via signals
@@ -616,6 +620,66 @@ window.__stx_reactive = (function() {
         cb.call(ctxProxy, next, prev);
       }, { flush: 'sync' });
     };
+    // Track in-place mutations on arrays and plain objects stored in x-data signals
+    // (e.g. this.selected.push(id), this.cleaning[p] = true, delete this.cleaning[p])
+    // by lazily returning a cached proxy that notifies signal.trigger() once per mutation.
+    var MUTATING_ARRAY_METHODS = { push: 1, pop: 1, shift: 1, unshift: 1, splice: 1, sort: 1, reverse: 1, fill: 1, copyWithin: 1 };
+    var proxyCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function isPlainObject(v) {
+      if (!v || typeof v !== 'object') return false;
+      var proto = Object.getPrototypeOf(v);
+      return proto === Object.prototype || proto === null;
+    }
+    function unwrapRaw(v) {
+      return (v && typeof v === 'object' && v.__stx_raw) ? v.__stx_raw : v;
+    }
+    function wrapMutable(val, sig) {
+      if (!val || typeof val !== 'object' || !sig || typeof sig.trigger !== 'function') return val;
+      if (val.__stx_raw) return val;
+      if (!Array.isArray(val) && !isPlainObject(val)) return val;
+      var bySig = proxyCache ? proxyCache.get(sig) : null;
+      if (bySig && bySig.has(val)) return bySig.get(val);
+      var proxy = new Proxy(val, {
+        get: function(target, prop, receiver) {
+          if (prop === '__stx_raw') return target;
+          if (Array.isArray(target) && typeof prop === 'string' && MUTATING_ARRAY_METHODS[prop]) {
+            return function() {
+              var args = [];
+              for (var i = 0; i < arguments.length; i++) args.push(unwrapRaw(arguments[i]));
+              var res = Array.prototype[prop].apply(target, args);
+              sig.trigger();
+              return res;
+            };
+          }
+          var child = Reflect.get(target, prop, target);
+          if (typeof child === 'function') return child.bind(receiver);
+          return wrapMutable(child, sig);
+        },
+        set: function(target, prop, value) {
+          var next = unwrapRaw(value);
+          var had = Object.prototype.hasOwnProperty.call(target, prop);
+          var prev = target[prop];
+          var prevLen = Array.isArray(target) ? target.length : 0;
+          target[prop] = next;
+          if (!had || !Object.is(prev, next) || (Array.isArray(target) && target.length !== prevLen)) {
+            sig.trigger();
+          }
+          return true;
+        },
+        deleteProperty: function(target, prop) {
+          var had = Object.prototype.hasOwnProperty.call(target, prop);
+          var ok = delete target[prop];
+          if (ok && had) sig.trigger();
+          return ok;
+        }
+      });
+      if (proxyCache) {
+        if (!bySig) { bySig = new WeakMap(); proxyCache.set(sig, bySig); }
+        bySig.set(val, proxy);
+      }
+      return proxy;
+    }
+
     var ctxProxy = new Proxy(ctx, {
       get: function(target, prop) {
         if (prop === '$refs') return $refs;
@@ -635,7 +699,8 @@ window.__stx_reactive = (function() {
         var s = signalState[prop];
         if (!s) return undefined;
         if (rawState[prop] && s && typeof s === 'function' && typeof s.value !== 'undefined') {
-          return s.value; // unwrap signal
+          var unwrapped = s.value; // unwrap signal
+          return derivedState[prop] ? unwrapped : wrapMutable(unwrapped, s);
         }
         if (typeof s === 'function' && !rawState[prop]) {
           return s.bind(ctxProxy); // bind methods to proxy
@@ -659,13 +724,13 @@ window.__stx_reactive = (function() {
         if (!(prop in signalState)) {
           var owner = stx._scopeForBinding(scopeEl, prop);
           if (owner && owner[prop] && typeof owner[prop] === 'function' && owner[prop]._isSignal) {
-            owner[prop].set(value);
+            owner[prop].set(unwrapRaw(value));
             return true;
           }
         }
         var s = signalState[prop];
         if (rawState[prop] && s && typeof s === 'function') {
-          s.value = value; // write through signal — triggers effects
+          s.value = unwrapRaw(value); // write through signal — triggers effects
         } else {
           signalState[prop] = value;
         }
@@ -767,16 +832,35 @@ window.__stx_reactive = (function() {
       runInit();
     }
     var destroyExpr = scopeEl.getAttribute('data-stx-xdestroy') || scopeEl.getAttribute('x-destroy');
-    if (destroyExpr) {
+    if (destroyMethod || destroyExpr) {
       registered.__destroyCallbacks = registered.__destroyCallbacks || [];
-      var teardown = function() { scopeEl.__stx_execute(destroyExpr); };
-      registered.__destroyCallbacks.push(teardown);
       registered.__destroyHooks = registered.__destroyHooks || [];
+      var teardown = function() {
+        if (destroyMethod) {
+          try { destroyMethod.call(ctxProxy); } catch (e) { console.warn('[stx-reactive] destroy() error:', e); }
+        }
+        if (destroyExpr) scopeEl.__stx_execute(destroyExpr);
+      };
+      registered.__destroyCallbacks.push(teardown);
       registered.__destroyHooks.push(teardown);
     }
 
-    // Expose for debugging
+    // Expose live reactive proxy for debugging and imperative interop (el.$data / stx.getScope)
     scopeEl.__stx_state = ctxProxy;
+    scopeEl.$data = ctxProxy;
+    if (stx && typeof stx.getScope !== 'function') {
+      stx.getScope = function(target) {
+        var el = typeof target === 'string' ? document.querySelector(target) : target;
+        if (!el) return null;
+        if (el.$data) return el.$data;
+        if (el.__stx_state) return el.__stx_state;
+        if (el.closest) {
+          var host = el.closest('[data-stx-scope], [data-stx-xdata], [x-data]');
+          if (host) return host.$data || host.__stx_state || null;
+        }
+        return null;
+      };
+    }
     scopeEl.__stx_execute = function(stmt, $event, $el) {
       try {
         // Run the statement with the reactive proxy as the lexical scope.
@@ -956,13 +1040,105 @@ function substituteExpressionsInExpr(expr: string, context: Record<string, any>)
 /**
  * Generate initialization code for all scopes
  */
+/**
+ * Strip JS single-line (`// ...`) comments while respecting string literals,
+ * template literals, block comments, and regex literals.
+ *
+ * Why: HTML minifiers and proxy layers collapse attribute whitespace onto one
+ * line. A `//` comment inside `x-data="{ ... }"` then swallows the rest of the
+ * object literal and breaks the scope silently. Removing line comments before
+ * emitting `data-stx-xdata` / `initScope(...)` makes comments safe everywhere.
+ */
+export function stripJsLineComments(source: string): string {
+  if (!source.includes('//')) return source
+  let out = ''
+  let i = 0
+  let quote: string | null = null
+  let inRegex = false
+  let inCharClass = false
+  let prevToken = ''
+
+  while (i < source.length) {
+    const ch = source[i]!
+    const next = source[i + 1]
+
+    if (quote) {
+      if (ch === '\\') {
+        out += ch + (next ?? '')
+        i += 2
+        continue
+      }
+      if (ch === quote) quote = null
+      out += ch
+      i++
+      continue
+    }
+
+    if (inRegex) {
+      if (ch === '\\') {
+        out += ch + (next ?? '')
+        i += 2
+        continue
+      }
+      if (ch === '[') inCharClass = true
+      else if (ch === ']') inCharClass = false
+      else if (ch === '/' && !inCharClass) inRegex = false
+      out += ch
+      i++
+      continue
+    }
+
+    if (ch === '/' && next === '/') {
+      const nl = source.indexOf('\n', i + 2)
+      if (nl === -1) break
+      out += '\n'
+      i = nl + 1
+      continue
+    }
+
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2)
+      if (end === -1) {
+        out += source.slice(i)
+        break
+      }
+      out += source.slice(i, end + 2)
+      i = end + 2
+      continue
+    }
+
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch
+      prevToken = ch
+      out += ch
+      i++
+      continue
+    }
+
+    if (ch === '/' && (!prevToken || '([{:;,=!?&|+-*%^~<>'.includes(prevToken))) {
+      inRegex = true
+      inCharClass = false
+      prevToken = '/'
+      out += ch
+      i++
+      continue
+    }
+
+    if (!/\s/.test(ch)) prevToken = ch
+    out += ch
+    i++
+  }
+
+  return out
+}
+
 function generateScopeInitializers(scopes: ReactiveScope[], context: Record<string, any>, deferInit: boolean): string {
   if (scopes.length === 0) return ''
 
   const initializers = scopes.map((scope) => {
     const refsJson = JSON.stringify(Object.fromEntries(scope.refs))
-    const resolvedStateExpr = substituteExpressionsInExpr(scope.stateExpr, context)
-    const resolvedInitExpr = scope.initExpr ? substituteExpressionsInExpr(scope.initExpr, context) : null
+    const resolvedStateExpr = stripJsLineComments(substituteExpressionsInExpr(scope.stateExpr, context))
+    const resolvedInitExpr = scope.initExpr ? stripJsLineComments(substituteExpressionsInExpr(scope.initExpr, context)) : null
     const stateExprJson = JSON.stringify(resolvedStateExpr)
     const initExprJson = resolvedInitExpr ? JSON.stringify(resolvedInitExpr) : 'null'
 
@@ -1252,14 +1428,14 @@ function finalizeTemplate(template: string, scopes: ReactiveScope[]): string {
    * finished. A live region shows its empty state forever, which is exactly
    * what it would show if nothing had happened yet.
    */
-  output = output.replace(/\s*x-data\s*=\s*"([^"]*)"/g, ' data-stx-xdata="$1"')
-  output = output.replace(/\s*x-data\s*=\s*'([^']*)'/g, " data-stx-xdata='$1'")
+  output = output.replace(/\s*x-data\s*=\s*"([^"]*)"/g, (_m, expr) => ` data-stx-xdata="${stripJsLineComments(expr)}"`)
+  output = output.replace(/\s*x-data\s*=\s*'([^']*)'/g, (_m, expr) => ` data-stx-xdata='${stripJsLineComments(expr)}'`)
   output = output.replace(/(\s)x-data(?=[\s>\/])/g, '$1data-stx-xdata="{}"')
-  output = output.replace(/\s*x-init\s*=\s*"([^"]*)"/g, ' data-stx-xinit="$1"')
-  output = output.replace(/\s*x-init\s*=\s*'([^']*)'/g, " data-stx-xinit='$1'")
+  output = output.replace(/\s*x-init\s*=\s*"([^"]*)"/g, (_m, expr) => ` data-stx-xinit="${stripJsLineComments(expr)}"`)
+  output = output.replace(/\s*x-init\s*=\s*'([^']*)'/g, (_m, expr) => ` data-stx-xinit='${stripJsLineComments(expr)}'`)
 
-  output = output.replace(/\s*x-destroy\s*=\s*"([^"]*)"/g, ' data-stx-xdestroy="$1"')
-  output = output.replace(/\s*x-destroy\s*=\s*'([^']*)'/g, " data-stx-xdestroy='$1'")
+  output = output.replace(/\s*x-destroy\s*=\s*"([^"]*)"/g, (_m, expr) => ` data-stx-xdestroy="${stripJsLineComments(expr)}"`)
+  output = output.replace(/\s*x-destroy\s*=\s*'([^']*)'/g, (_m, expr) => ` data-stx-xdestroy='${stripJsLineComments(expr)}'`)
 
   return output
 }
