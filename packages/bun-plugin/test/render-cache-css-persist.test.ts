@@ -83,8 +83,18 @@ serve({ patterns: ['views'], port: ${port}, quiet: true, stxModule: stx, renderC
     expect(await stylesheet(url)).toBe(css)
     const head = await fetch(base + url, { method: 'HEAD' })
     expect(head.status).toBe(200)
+    expect(head.headers.get('content-type')).toContain('text/css')
+    expect(head.headers.get('cache-control')).toContain('immutable')
     expect(await head.text()).toBe('')
-    expect((await fetch(base + '/_stx/css.0000000000000000.css')).status).toBe(404)
+    // #2330: a missing hash may become available later; a CDN must not keep
+    // its 404 while successful content-addressed stylesheets stay immutable.
+    for (const method of ['GET', 'HEAD']) {
+      const missing = await fetch(base + '/_stx/css.0000000000000000.css', { method })
+      expect(missing.status).toBe(404)
+      expect(missing.headers.get('cache-control')).toBe('no-store')
+      const body = await missing.text()
+      if (method === 'HEAD') expect(body).toBe('')
+    }
     await stop()
 
     // Models a pre-fix HTML cache (or separately cleared generated assets).

@@ -4936,7 +4936,7 @@ function __stxOverlay(errs){
                 const stx = await stxModule
                 const content = stx.getCssServeAsset(cssAsset[1]!)
                 if (content === undefined)
-                  return new Response('Css asset not found', { status: 404 })
+                  return new Response('Css asset not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
                 // These bytes were fixed at build time. The compressed-body
                 // cache can reuse the denser representation across requests.
                 if (builtCssHashes?.has(cssAsset[1]!)) compression = { quality: 11 }
