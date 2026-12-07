@@ -51,11 +51,11 @@ export const STX_RUNTIME_GLOBALS: readonly string[] = [
   'nextTick', 'onBeforeMount', 'onBeforeUnmount', 'onDestroy', 'onMount', 'onMounted', 'onUnmounted',
   'peek', 'provide', 'reactive',
   'ref', 'refDebounced', 'refresh', 'registerStoresClient', 'setKeptScope', 'setRouteParams', 'sharedRequest', 'state', 'toRaw', 'untrack', 'useAsync', 'useAsyncData', 'useBroadcastStream', 'useClickOutside', 'useColorMode',
-  'useCookie', 'useCounter', 'useDark', 'useDebounce', 'useDebounceFn', 'useDebouncedValue', 'useDocumentVisibility', 'useEventListener',
+  'useCookie', 'useCounter', 'useDark', 'useDebounce', 'useDebounceFn', 'useDebouncedValue', 'useDocumentVisibility', 'useEventListener', 'useEventSource',
   'useFetch', 'useFocus', 'useHead', 'useId', 'useInterval', 'useLocalStorage', 'useMediaQuery',
-  'useModel', 'useMutation', 'useNativeDesktop', 'useOptimistic', 'usePreferredContrast', 'usePreferredDark',
+  'useModel', 'useMutation', 'useNativeDesktop', 'useOptimistic', 'usePreferences', 'usePreferredContrast', 'usePreferredDark',
   'usePreferredLight', 'usePreferredReducedMotion', 'useQuery', 'useReactiveProp',
-  'useRef', 'useRoute', 'useRouteParam', 'useRouteParams', 'useScrollLock', 'useSearchParams', 'useSeoMeta', 'useSessionStorage', 'useSlots', 'useStore',
+  'useRef', 'useRoute', 'useRouteParam', 'useRouteParams', 'useScrollLock', 'useSearchParams', 'useSeoMeta', 'useSessionStorage', 'useSlots', 'useStore', 'useStream',
   'useThrottle', 'useThrottleFn', 'useTimeout', 'useTimeoutFn', 'useToast', 'useToggle', 'useWebSocket', 'watch', 'watchEffect', 'watchMultiple', 'withDefaults',
 ]
 

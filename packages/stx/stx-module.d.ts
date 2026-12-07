@@ -87,6 +87,7 @@ declare module 'stx' {
   export const useDebouncedValue: typeof globalThis.useDebouncedValue
   export const useDocumentVisibility: typeof globalThis.useDocumentVisibility
   export const useEventListener: typeof globalThis.useEventListener
+  export const useEventSource: typeof globalThis.useEventSource
   export const useAsyncData: typeof globalThis.useAsyncData
   export const useFetch: typeof globalThis.useFetch
   export const useFocus: typeof globalThis.useFocus
@@ -99,6 +100,7 @@ declare module 'stx' {
   export const useNativeDesktop: typeof globalThis.useNativeDesktop
   export const useMutation: typeof globalThis.useMutation
   export const useOptimistic: typeof globalThis.useOptimistic
+  export const usePreferences: typeof globalThis.usePreferences
   export const usePreferredContrast: typeof globalThis.usePreferredContrast
   export const usePreferredDark: typeof globalThis.usePreferredDark
   export const usePreferredLight: typeof globalThis.usePreferredLight
@@ -125,6 +127,7 @@ declare module 'stx' {
   export const cachedQuery: typeof globalThis.cachedQuery
   export const useSlots: typeof globalThis.useSlots
   export const useStore: typeof globalThis.useStore
+  export const useStream: typeof globalThis.useStream
   export const useThrottle: typeof globalThis.useThrottle
   export const useThrottleFn: typeof globalThis.useThrottleFn
   export const useTimeout: typeof globalThis.useTimeout

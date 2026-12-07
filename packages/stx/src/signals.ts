@@ -85,6 +85,7 @@ import { SIGNALS_TIMER_RUNTIME } from './client/signals-timer-runtime'
 import { SIGNALS_TOOLTIP_RUNTIME } from './client/signals-tooltip-runtime'
 import { SIGNALS_TOAST_RUNTIME } from './client/signals-toast-runtime'
 import { SIGNALS_TRANSITION_GROUP_RUNTIME } from './client/signals-transition-group-runtime'
+import { SIGNALS_STREAM_RUNTIME } from './client/signals-stream-runtime'
 import { SIGNALS_WEBSOCKET_RUNTIME } from './client/signals-websocket-runtime'
 
 export * from './signals-api'
@@ -207,6 +208,7 @@ ${SIGNALS_STATE_RUNTIME}
 ${development ? SIGNALS_EFFECT_RUNTIME : signalsEffectRuntime(false)}
 ${SIGNALS_LIFECYCLE_RUNTIME}
 ${SIGNALS_WEBSOCKET_RUNTIME}
+${SIGNALS_STREAM_RUNTIME}
 ${signalsFetchRuntime(readHydratedData.toString(), clearServerData.toString())}
   var __stxAsyncDataCache = { keyed: new Map(), loaders: new WeakMap() };
   var createAsyncData = ${createAsyncData.toString()};

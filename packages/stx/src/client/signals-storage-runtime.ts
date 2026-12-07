@@ -105,4 +105,49 @@ export const SIGNALS_STORAGE_RUNTIME = `  // Storage access is guarded end to en
       onDestroy(function() { window.removeEventListener('storage', handler); });
     }
     return s;
+  }
+
+  // Typed cross-window preferences object backed by localStorage with safe
+  // default merging, single-key helpers (get/set/toggle/patch), and reset().
+  function usePreferences(key, defaults, options) {
+    var base = Object.assign({}, defaults || {});
+    var opts = Object.assign({ mergeDefaults: true }, options || {});
+    var s = useLocalStorage(key, base, opts);
+
+    function current() {
+      var v = s();
+      return v && typeof v === 'object' && !Array.isArray(v) ? Object.assign({}, base, v) : Object.assign({}, base);
+    }
+
+    return {
+      state: s,
+      values: current,
+      get: function(prop) {
+        var obj = current();
+        return prop in obj ? obj[prop] : base[prop];
+      },
+      set: function(prop, value) {
+        var next = current();
+        next[prop] = value;
+        s.set(next);
+        return next;
+      },
+      toggle: function(prop) {
+        var next = current();
+        next[prop] = !next[prop];
+        s.set(next);
+        return next[prop];
+      },
+      patch: function(partial) {
+        if (!partial || typeof partial !== 'object') return current();
+        var next = Object.assign(current(), partial);
+        s.set(next);
+        return next;
+      },
+      reset: function() {
+        var fresh = Object.assign({}, base);
+        s.set(fresh);
+        return fresh;
+      }
+    };
   }`

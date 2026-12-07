@@ -39,6 +39,7 @@ export const SIGNALS_GLOBALS_RUNTIME = `  // Also expose globally for convenienc
   // bundled module that wasn't rewritten) found useLocalStorage defined and
   // useSessionStorage undefined.
   window.useSessionStorage = useSessionStorage;
+  window.usePreferences = usePreferences;
   window.keptState = keptState;
   window.forgetKeptState = forgetKeptState;
   window.setKeptScope = setKeptScope;
@@ -47,6 +48,8 @@ export const SIGNALS_GLOBALS_RUNTIME = `  // Also expose globally for convenienc
   window.sharedRequest = sharedRequest;
   window.useEventListener = useEventListener;
   window.useWebSocket = useWebSocket;
+  window.useStream = useStream;
+  window.useEventSource = useEventSource;
   window.useColorMode = useColorMode;
   window.useDark = useDark;
   window.useHead = useHead;

@@ -535,6 +535,21 @@ interface StxStorageOptions<T> {
 }
 declare function useLocalStorage<T>(_key: string, _defaultValue: T, _options?: StxStorageOptions<T>): StxSignal<T>
 declare function useSessionStorage<T>(_key: string, _defaultValue: T, _options?: StxStorageOptions<T>): StxSignal<T>
+
+/** Reactive cross-window preferences object backed by localStorage with safe default merging. */
+declare function usePreferences<T extends Record<string, any>>(
+  _key: string,
+  _defaults: T,
+  _options?: StxStorageOptions<T>,
+): {
+  state: StxSignal<T>
+  values: () => T
+  get: <K extends keyof T>(prop: K) => T[K]
+  set: <K extends keyof T>(prop: K, value: T[K]) => T
+  toggle: <K extends keyof T>(prop: K) => boolean
+  patch: (partial: Partial<T>) => T
+  reset: () => T
+}
 /** A value kept between visits (a phone app between launches) in a scope such as the signed-in account; a scope of false keeps nothing. */
 declare function keptState<T>(_name: string, _initialValue: T, _options?: { scope?: string | number | false | null }): StxSignal<T>
 /** Remove a scope's kept values, or every kept value. */
@@ -653,6 +668,53 @@ declare function useWebSocket(_url: string, _options?: {
   open: () => void
   close: () => void
   ws: WebSocket | null
+}
+
+/** Consume an NDJSON or text fetch stream with reactive state and automatic unmount abort. */
+declare function useStream<T = unknown>(_url: string | (() => string), _options?: {
+  method?: string
+  body?: unknown
+  headers?: Record<string, string> | (() => Record<string, string>)
+  format?: 'ndjson' | 'text'
+  immediate?: boolean
+  clearOnStart?: boolean
+  maxItems?: number
+  cache?: RequestCache
+  credentials?: RequestCredentials
+  onChunk?: (item: T, all: T[]) => void
+  onComplete?: (all: T[]) => void
+  onError?: (error: Error) => void
+}): {
+  data: StxSignal<T | null>
+  items: StxSignal<T[]>
+  streaming: StxSignal<boolean>
+  done: StxSignal<boolean>
+  error: StxSignal<Error | null>
+  start: (overrideBody?: unknown) => Promise<T[]>
+  stop: () => void
+  reset: () => void
+}
+
+/** Auto-reconnecting Server-Sent Events (SSE) composable with visibility pause and JSON parsing. */
+declare function useEventSource<T = unknown>(_url: string | (() => string), _options?: {
+  events?: string[]
+  immediate?: boolean
+  reconnect?: boolean
+  maxRetries?: number
+  retryDelay?: number
+  pauseWhenHidden?: boolean
+  parse?: boolean
+  withCredentials?: boolean
+  onOpen?: (event: Event) => void
+  onMessage?: (data: T, event: MessageEvent) => void
+  onError?: (event: Event) => void
+}): {
+  data: StxSignal<T | null>
+  status: StxSignal<'CONNECTING' | 'OPEN' | 'ERROR' | 'CLOSED'>
+  error: StxSignal<Event | null>
+  lastEventId: StxSignal<string | null>
+  open: () => void
+  close: () => void
 }
 
 // ============================================================================
@@ -1115,6 +1177,7 @@ interface StxRuntimeRegistry {
   useModel: typeof useModel
   useLocalStorage: typeof useLocalStorage
   useSessionStorage: typeof useSessionStorage
+  usePreferences: typeof usePreferences
   keptState: typeof keptState
   forgetKeptState: typeof forgetKeptState
   setKeptScope: typeof setKeptScope
@@ -1124,6 +1187,8 @@ interface StxRuntimeRegistry {
   useEventListener: typeof useEventListener
   useScrollLock: typeof useScrollLock
   useWebSocket: typeof useWebSocket
+  useStream: typeof useStream
+  useEventSource: typeof useEventSource
   useColorMode: typeof useColorMode
   useDark: typeof useDark
   useHead: typeof useHead
