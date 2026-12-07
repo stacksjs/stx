@@ -126,7 +126,7 @@ function routerSource(): string {
   return `
 ;(function(){
   'use strict';
-  var ROUTER_REV=9;
+  var ROUTER_REV=10;
   if(window.__stxRouter&&window.__stxRouter.__rev===ROUTER_REV)return;
 
   // ── Configuration ──
@@ -4140,16 +4140,58 @@ else {
     }
     return out;
   }
+  var pdStore={},pdOrder=[],pdInFlight={};
+  function pdKey(url,method,body){
+    var m=(method||'GET').toUpperCase();
+    var p=cacheKey(url);
+    if(m!=='POST')return m+' '+p;
+    var b=typeof body==='string'?body:(body&&typeof body==='object'?JSON.stringify(body):'{}');
+    return 'POST '+p+' '+b;
+  }
+  function pdSave(k,r,text){
+    if(!r||!r.ok||typeof text!=='string'||text.length>524288)return;
+    var hdrs=[];
+    if(r.headers&&typeof r.headers.forEach==='function')r.headers.forEach(function(v,n){hdrs.push([n,v])});
+    if(!pdStore[k])pdOrder.push(k);
+    pdStore[k]={body:text,status:r.status||200,statusText:r.statusText||'',headers:hdrs,at:Date.now()};
+    while(pdOrder.length>24){var old=pdOrder.shift();if(old)delete pdStore[old]}
+  }
+  function pdClear(url){
+    if(!url){for(var k in pdStore)delete pdStore[k];pdOrder.length=0;return}
+    var target=cacheKey(url);
+    for(var key in pdStore){
+      var sp=key.indexOf(' ');
+      var rest=sp===-1?key:key.slice(sp+1);
+      var path=rest.split(' ')[0];
+      if(path===target)delete pdStore[key];
+    }
+    pdOrder=pdOrder.filter(function(k){return !!pdStore[k]});
+  }
   function warmOneEndpoint(ep){
+    var method=(ep.method||'GET').toUpperCase();
+    var bodyStr=method==='POST'?JSON.stringify(ep.body||{}):undefined;
+    var k=pdKey(ep.url,method,bodyStr);
+    var fresh=+o.prefetchDataFreshMs||60000;
+    if(pdStore[k]&&Date.now()-pdStore[k].at<fresh)return Promise.resolve();
+    if(pdInFlight[k])return pdInFlight[k];
     var ctrl=typeof AbortController==='function'?new AbortController():null;
     var ms=+o.prefetchDataTimeoutMs||20000;
     var timer=ctrl&&ms>0?setTimeout(function(){try{ctrl.abort()}catch(e){}},ms):null;
-    var init={method:ep.method||'GET',headers:{'X-STX-Prefetch':'1'},signal:ctrl?ctrl.signal:undefined};
-    if(init.method==='POST'){
+    var init={method:method,headers:{'X-STX-Prefetch':'1'},signal:ctrl?ctrl.signal:undefined};
+    if(method==='POST'){
       init.headers['Content-Type']='application/json';
-      init.body=JSON.stringify(ep.body||{});
+      init.body=bodyStr;
     }
-    return fetch(ep.url,init).then(function(r){return r&&r.arrayBuffer?r.arrayBuffer():null}).then(function(){},function(){}).finally(function(){if(timer)clearTimeout(timer)});
+    var p=fetch(ep.url,init).then(function(r){
+      if(!r)return null;
+      var ct=r.headers&&typeof r.headers.get==='function'?(r.headers.get('content-type')||''):'';
+      if(r.ok&&typeof r.text==='function'&&(!ct||/json|text|xml|javascript/i.test(ct))){
+        return r.text().then(function(t){pdSave(k,r,t)});
+      }
+      return r.arrayBuffer?r.arrayBuffer():null;
+    }).then(function(){},function(){}).finally(function(){if(timer)clearTimeout(timer);delete pdInFlight[k]});
+    pdInFlight[k]=p;
+    return p;
   }
   function isDocHidden(){return typeof document==='undefined'||!document||!!document.hidden}
   function warmRouteData(key,html,fromIdle){
@@ -4673,6 +4715,7 @@ else {
       return warmRouteData(key,cache[key],false);
     },
     prefetchData:function(url){
+      if(url&&typeof url==='object'&&url.url)return warmOneEndpoint(url);
       var key=cacheKey(url);
       if(cache[key])return warmRouteData(key,cache[key],false);
       var wantsFragment=shouldUseFragmentResponse();
@@ -4694,8 +4737,12 @@ else {
       }).catch(function(){});
     },
     invalidateData:function(url){
-      if(url)delete dataWarmedAt[cacheKey(url)];
-      else for(var k in dataWarmedAt)delete dataWarmedAt[k];
+      pdClear(url);
+      if(url){
+        var rk=cacheKey(url);
+        delete dataWarmedAt[rk];
+        if(cache[rk])extractPrefetchData(cache[rk]).forEach(function(ep){pdClear(ep.url)});
+      }else for(var k in dataWarmedAt)delete dataWarmedAt[k];
     },
     onLeave:function(fn){
       if(typeof fn!=='function')return function(){};
@@ -4744,6 +4791,30 @@ else {
     updateNav:updateNav
   };
 
+  window.__stxPrefetchData={
+    take:function(url,init){
+      var m=((init&&init.method)||'GET').toUpperCase();
+      if(m!=='GET'&&m!=='POST')return null;
+      if(init&&(init.cache==='no-store'||init.cache==='reload'))return null;
+      if(m==='POST'&&init&&init.body!=null&&typeof init.body!=='string')return null;
+      if(!isSameOriginDataUrl(String(url)))return null;
+      var k=pdKey(String(url),m,init?init.body:undefined);
+      var fresh=+o.prefetchDataFreshMs||60000;
+      function pop(){
+        var e=pdStore[k];
+        if(!e)return null;
+        delete pdStore[k];
+        var idx=pdOrder.indexOf(k);if(idx!==-1)pdOrder.splice(idx,1);
+        return Date.now()-e.at<fresh&&typeof Response==='function'?new Response(e.body,{status:e.status,statusText:e.statusText,headers:e.headers}):null;
+      }
+      var hit=pop();
+      if(hit)return Promise.resolve(hit);
+      var inflight=pdInFlight[k];
+      if(!inflight)return null;
+      return inflight.then(function(){return pop()},function(){return null});
+    },
+    clear:pdClear
+  };
   router.__rev=ROUTER_REV;
   window.__stxRouter=router;
   window.stxRouter=router;

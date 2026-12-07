@@ -190,4 +190,67 @@ describe('stx-router smart data prefetch, WebKit fixes, history & lifecycle', ()
     expect(fetched).toContain('/app/settings')
     expect(fetched).toContain('/api/user-profile')
   })
+
+  it('caches prefetched JSON responses for one-shot consumption and coalesces in-flight calls', async () => {
+    let apiCalls = 0
+    let resolveSlow: ((res: Response) => void) | null = null
+    const window = install(SHELL, async (input) => {
+      const url = String(input)
+      if (url === '/api/apps') {
+        apiCalls++
+        return new Response(JSON.stringify({ apps: ['Safari', 'Xcode'], count: apiCalls }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url === '/api/slow') {
+        apiCalls++
+        return await new Promise<Response>((resolve) => {
+          resolveSlow = resolve
+        })
+      }
+      if (url === '/app/apps') {
+        const meta = JSON.stringify([{ url: '/api/apps', method: 'GET' }]).replace(/"/g, '&quot;')
+        return new Response(`<html><head><meta name="stx-prefetch-data" content="${meta}"></head><body>Apps</body></html>`, {
+          headers: { 'Content-Type': 'text/html' },
+        })
+      }
+      return new Response('<html><body>ok</body></html>', { headers: { 'Content-Type': 'text/html' } })
+    })
+
+    // 1. Prefetch warms /api/apps and caches the response for one-shot consumption.
+    await window.stxRouter.warmRoute('/app/apps')
+    expect(apiCalls).toBe(1)
+
+    const hitPromise = window.__stxPrefetchData.take('/api/apps', { method: 'GET' })
+    expect(hitPromise).not.toBeNull()
+    const hitRes = await hitPromise
+    expect(hitRes.ok).toBe(true)
+    expect(await hitRes.json()).toEqual({ apps: ['Safari', 'Xcode'], count: 1 })
+
+    // One-shot: second take returns null so manual refreshes hit the network.
+    expect(window.__stxPrefetchData.take('/api/apps', { method: 'GET' })).toBeNull()
+
+    // cache: 'no-store' bypasses cached responses even when warmed.
+    window.stxRouter.invalidateData()
+    await window.stxRouter.warmRoute('/app/apps')
+    expect(window.__stxPrefetchData.take('/api/apps', { method: 'GET', cache: 'no-store' })).toBeNull()
+
+    // invalidateData() clears the response store.
+    window.stxRouter.invalidateData('/api/apps')
+    expect(window.__stxPrefetchData.take('/api/apps', { method: 'GET' })).toBeNull()
+
+    // 2. In-flight coalescing: take() joins an already-running prefetch without a 2nd fetch.
+    const slowPrefetch = window.stxRouter.prefetchData({ url: '/api/slow', method: 'GET' })
+    const joined = window.__stxPrefetchData.take('/api/slow', { method: 'GET' })
+    expect(joined).not.toBeNull()
+    expect(apiCalls).toBe(3) // 2x /api/apps + 1x /api/slow (NOT 2x /api/slow)
+    resolveSlow!(new Response(JSON.stringify({ slow: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    await slowPrefetch
+    const joinedRes = await joined
+    expect(await joinedRes.json()).toEqual({ slow: true })
+  })
 })

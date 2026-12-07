@@ -65,12 +65,13 @@ const budgets = {
   // tied with a utility wins after a client-side navigation as it does on a
   // direct load. That took it to 78985, which failed v0.2.998's preflight, so
   // that version never reached npm. ~890 bytes of slack.
-  // Raised from 78KiB to 85KiB, measured first: automatic route data prefetching
-  // (intent + idle sequential warming, freshness dedupe, warmRoute), history
-  // stack position tracking (canGoBack/canGoForward/stx:history), route
+  // Raised from 78KiB to 87KiB, measured first: automatic route data prefetching
+  // (intent + idle sequential warming, freshness dedupe, warmRoute, bounded
+  // response caching and in-flight coalescing via window.__stxPrefetchData),
+  // history stack position tracking (canGoBack/canGoForward/stx:history), route
   // lifecycle hooks (onLeave/onSwap/stx:after-swap), and WebKit stylesheet/
-  // cursor fixes took it from 78985 to 85088 bytes (~1.9KB of slack).
-  routerScriptBytes: 85 * 1024,
+  // cursor fixes took it from 78985 to 87041 bytes (~2KB of slack).
+  routerScriptBytes: 87 * 1024,
 }
 
 async function measure<T>(fn: () => T | Promise<T>, iterations: number): Promise<number> {

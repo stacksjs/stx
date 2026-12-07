@@ -208,13 +208,32 @@ export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a v
       __stxCheckAbort(opts.signal);
     }
     checkAbort();
-    var method = (opts && opts.method) || 'GET';
+    var method = String((opts && opts.method) || 'GET').toUpperCase();
     // A hook may hand back a Response to use in place of the original. Anything
     // else (a truthy non-Response, undefined) leaves the outcome unchanged.
     function __stxIsResponse(v) { return !!v && typeof v.ok === 'boolean'; }
     try {
-      var r = await fetch(url, opts);
-      checkAbort();
+      var pd = typeof window !== 'undefined' ? window.__stxPrefetchData : null;
+      var r = null;
+      var fromPrefetch = false;
+      if (pd && typeof pd.take === 'function') {
+        var taken = pd.take(url, opts);
+        if (taken) {
+          r = await taken;
+          checkAbort();
+          if (r) fromPrefetch = true;
+        }
+      }
+      if (!r) {
+        r = await fetch(url, opts);
+        checkAbort();
+      }
+      if (!fromPrefetch && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        if (pd && typeof pd.clear === 'function') pd.clear();
+        if (typeof window !== 'undefined' && window.__stxRouter && typeof window.__stxRouter.invalidateData === 'function') {
+          window.__stxRouter.invalidateData();
+        }
+      }
       __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: r.status, ok: r.ok, ms: __stxDevtoolsNow() - t0 });
       if (__stxFetchHooks.onResponse) {
         await __stxFetchHooks.onResponse({ source: source, url: String(url), options: opts, response: r });
