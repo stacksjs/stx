@@ -16,6 +16,7 @@ import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-sco
 import { colors } from './terminal-colors'
 import { contentKey, renderMemo } from '../render-memo'
 import { clearCssServeAssets, registerCssServeAsset } from './serve-css-assets'
+import { normalizeGeneratedKeyframes } from '../generated-css-keyframes'
 
 export { getCssServeAsset } from './serve-css-assets'
 
@@ -97,7 +98,7 @@ let isBuilding = false
 // dev sessions where every navigation adds a new class signature.
 const MAX_CACHE = 256
 /** How generation is ordered. Part of every cache key, so a change to the order reads no older entry. */
-const CSS_ORDER = 'sorted'
+const CSS_ORDER = 'sorted-keyframes-v1'
 const cssByClassSet = new Map<string, string>()
 let diskCacheRoot: string | null = null
 let configFingerprint: string | null = null
@@ -949,7 +950,7 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
         shortcutCSS += '\n'
     }
 
-    let css = shortcutCSS + generator.toCSS(includePreflight, minify)
+    let css = normalizeGeneratedKeyframes(shortcutCSS + generator.toCSS(includePreflight, minify))
 
     // Role-token values first, so the utilities below resolve against them and
     // an app's own stylesheet — which comes after — can still override (#1930).
