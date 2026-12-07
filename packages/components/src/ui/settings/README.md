@@ -110,6 +110,7 @@ way, as attributes on the host's views.
 |---|---|---|
 | `title` | `'Settings'` | The window's accessible name. |
 | `pane` | stored, then first | The open pane. Two-way with `v-model:pane`. |
+| `initialPane` | | Opens this pane before the remembered pane when its ID is valid. Applies only at mount, on web and native. |
 | `searchable` | `true` | |
 | `searchPlaceholder` | `'Search'` | |
 | `storageKey` | | Remembers the last pane under `stx:settings:<key>`. |
@@ -121,6 +122,12 @@ way, as attributes on the host's views.
 
 Slots: `sidebar` (the groups), `account` (anything above them, such as whose
 account this is), and the default slot (the panes).
+
+A standalone web window (`presentation="window"`) also accepts `?pane=channels`
+as its initial request when `initialPane` is omitted. Embedded sheets ignore
+the page's query string. An unknown request falls back to the remembered pane,
+then `pane`, the active pane, or the first pane. The selection is resolved
+before loading deferred content, so only the chosen pane starts a request.
 
 | Event | Payload |
 |---|---|

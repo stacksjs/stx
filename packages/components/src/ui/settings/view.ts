@@ -15,6 +15,8 @@ import { emptySettingsHistory, findSettingsPane, resolveSettingsPane, searchSett
 export interface SettingsWindowOptions {
   /** The pane to open on. A stored pane wins over it; the first pane is the fallback. */
   pane?: string
+  /** An explicit first pane, ahead of storage when valid. Later navigation is unaffected. */
+  initialPane?: string
   /** Remembers the open pane under `stx:settings:<key>`. */
   storageKey?: string
   /**
@@ -146,7 +148,7 @@ export class SettingsWindowView {
     this.describe()
     const panes = this.panes()
     const shown = this.paneElements().find(pane => !pane.hidden)?.getAttribute('data-settings-pane')
-    this.open(resolveSettingsPane(panes, this.stored(), options.pane, shown))
+    this.open(resolveSettingsPane(panes, options.initialPane, this.stored(), options.pane, shown))
     root.setAttribute('data-settings-ready', '')
   }
 

@@ -43,6 +43,8 @@ export interface SettingsTreeStorage {
 export interface SettingsTreeOptions {
   /** The pane to open on. A stored pane wins over it; the first pane is the fallback. */
   pane?: string
+  /** An explicit first pane, ahead of storage when valid. Later navigation is unaffected. */
+  initialPane?: string
   /** Remembers the open pane under `stx:settings:<key>`. */
   storageKey?: string
   storage?: SettingsTreeStorage
@@ -106,7 +108,7 @@ export class SettingsWindowTree<N = unknown> {
 
     const panes = this.panes()
     const shown = this.paneNodes().find(pane => this.tree.getAttribute(pane, 'data-active') != null)
-    this.history = settingsHistoryVisit(this.history, resolveSettingsPane(panes, this.stored(), options.pane, shown ? this.attribute(shown, PANE) : ''))
+    this.history = settingsHistoryVisit(this.history, resolveSettingsPane(panes, options.initialPane, this.stored(), options.pane, shown ? this.attribute(shown, PANE) : ''))
     this.show(true)
     // The gaps between the sidebar's groups, which only the window can place.
     this.applySearch(false)

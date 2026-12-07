@@ -3,6 +3,7 @@ import { SETTINGS_NATIVE, SETTINGS_NATIVE_SYMBOLS } from './native-theme'
 
 export const title = $props.title || 'Settings'
 export const pane = $props.pane || ''
+export const initialPane = $props.initialPane || ''
 export const searchable = $bool($props.searchable, true)
 export const searchPlaceholder = $props.searchPlaceholder || 'Search'
 export const storageKey = $props.storageKey || ''
@@ -142,6 +143,7 @@ onMount(() => {
     const craftHost = typeof craft === 'undefined' ? null : craft
     settings = new SettingsWindowTree(window.stx._host, root, {
       pane: asText(openPane()),
+      initialPane: {{ initialPane }},
       storageKey,
       storage: paneStorage,
       wash: () => (craftHost && craftHost.appearance && craftHost.appearance.colorScheme() === 'dark' ? wash.dark : wash.light),
@@ -169,17 +171,18 @@ onMount(() => {
     unregister = registerComponentApi(settingsId, api)
   }
   else {
-    let initialPane = asText(openPane())
-    if (!initialPane && typeof location !== 'undefined') {
+    let requestedPane = {{ initialPane }}
+    if (!requestedPane && {{ globalKeys }} && typeof location !== 'undefined') {
       try {
         const fromQuery = new URLSearchParams(location.search).get('pane')
-        if (fromQuery) initialPane = fromQuery
+        if (fromQuery) requestedPane = fromQuery
       }
       catch {}
     }
 
     settings = new SettingsWindowView(root, {
-      pane: initialPane,
+      pane: asText(openPane()),
+      initialPane: requestedPane,
       storageKey,
       storage: paneStorage,
       globalKeys: {{ globalKeys }},
