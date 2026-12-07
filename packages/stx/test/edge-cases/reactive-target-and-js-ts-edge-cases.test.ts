@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test'
 import { processJsDirectives, processTsDirectives } from '../../src/js-ts'
 import { createDependencyTracker } from '../../src/reactive-dependencies'
-import { canWrapReactive, createReactiveProxy, isLockedReactiveProperty } from '../../src/reactive-target'
+import { canWrapReactive, createReactiveProxy, isLockedReactiveProperty, toRaw } from '../../src/reactive-target'
 
 describe('reactive-dependencies edge cases', () => {
   it('tracks subscribers without duplication and clears them from every source set', () => {
@@ -86,6 +86,7 @@ describe('reactive-target edge cases', () => {
         try { fn() }
         finally { batchDepth-- }
       },
+      toRaw,
       false,
     )
 
@@ -146,6 +147,7 @@ describe('reactive-target edge cases', () => {
       () => tracking,
       () => ({ track: () => {}, notify: () => {} }),
       fn => fn(),
+      toRaw,
       true,
     )
     const s = shallow({ inner: { x: 1 } })

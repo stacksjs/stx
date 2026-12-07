@@ -181,7 +181,7 @@ export interface ReactiveScope {
 // Current Instance Tracking
 // =============================================================================
 
-import { canWrapReactive, createReactiveProxy, isLockedReactiveProperty } from './reactive-target'
+import { canWrapReactive, createReactiveProxy, isLockedReactiveProperty, toRaw } from './reactive-target'
 import {
   bumpSourceVersion,
   clearDependencies,
@@ -569,10 +569,7 @@ export function isProxy(value: unknown): boolean {
 }
 
 /** Return the raw, original object of a reactive or readonly proxy. */
-export function toRaw<T>(observed: T): T {
-  const raw = observed && typeof observed === 'object' ? (observed as Record<string, unknown>).__v_raw : undefined
-  return raw ? toRaw(raw as T) : observed
-}
+export { toRaw } from './reactive-target'
 
 /** Mark an object so that it will never be converted to a reactive or readonly proxy. */
 export function markRaw<T extends object>(value: T): T {
@@ -1013,6 +1010,7 @@ const reactiveImpl: <T extends object>(target: T) => T = createReactiveProxy(
     }
   },
   runBatched,
+  toRaw,
   false,
   ITERATE_KEY,
 )
@@ -1038,6 +1036,7 @@ export const shallowReactive: <T extends object>(target: T) => T = createReactiv
     }
   },
   runBatched,
+  toRaw,
   true,
   ITERATE_KEY,
 )

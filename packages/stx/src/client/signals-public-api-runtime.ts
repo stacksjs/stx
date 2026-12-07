@@ -19,6 +19,7 @@ export function signalsPublicApiRuntime(componentApiRuntime: string): string {
     isDerived,
     untrack,
     peek,
+    toRaw,
     inject,
     watchMultiple,
     onMount,

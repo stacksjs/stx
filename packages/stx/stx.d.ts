@@ -771,6 +771,8 @@ declare function definePageMeta(_meta: Record<string, unknown>): void
 
 declare function ref<T>(_value: T): StxRef<T>
 declare function reactive<T extends object>(_target: T): T
+/** Return the original object behind reactive or readonly proxies. */
+declare function toRaw<T>(_observed: T): T
 declare function computed<T>(_getter: () => T): StxRef<T>
 type StxWatchSource<T> = (() => T) | StxRef<T> | StxSignal<T> | StxDerivedSignal<T>
 interface StxWatchOptions {
@@ -1087,6 +1089,7 @@ interface StxRuntimeRegistry {
   // Vue compat
   ref: typeof ref
   reactive: typeof reactive
+  toRaw: typeof toRaw
   computed: typeof computed
   watch: typeof watch
   watchEffect: typeof watchEffect

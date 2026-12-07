@@ -1,8 +1,9 @@
 /** Vue-compatible reactive helpers used by the generated client runtime. */
-import { canWrapReactive, createReactiveProxy, isLockedReactiveProperty } from '../reactive-target'
+import { canWrapReactive, createReactiveProxy, isLockedReactiveProperty, toRaw } from '../reactive-target'
 
 export const SIGNALS_REACTIVE_RUNTIME = `  // Vue-compat aliases
   var ref = state;
+  var toRaw = ${toRaw.toString()};
   var reactive = (${createReactiveProxy.toString()})(
     ${canWrapReactive.toString()},
     ${isLockedReactiveProperty.toString()},
@@ -14,7 +15,8 @@ export const SIGNALS_REACTIVE_RUNTIME = `  // Vue-compat aliases
         notify: function() { notifySubscribers(subscribers); }
       };
     },
-    batch
+    batch,
+    toRaw
   );
   var computed = derived;
   var watchEffect = function(fn) { return effect(fn); };`

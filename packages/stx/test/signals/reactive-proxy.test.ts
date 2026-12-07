@@ -54,6 +54,24 @@ afterAll(() => {
 })
 
 describe('reactive() behaves like an object (#1885)', () => {
+  it('unwraps proxies to their original objects for cloning (#2313)', () => {
+    const raw = { count: 1, nested: { label: 'original' } }
+    const proxy = stx.reactive(raw)
+    expect(stx.toRaw(proxy)).toBe(raw)
+    expect(stx.toRaw(proxy.nested)).toBe(raw.nested)
+    expect(stx.toRaw(new Proxy(proxy, {}))).toBe(raw)
+    expect(structuredClone(stx.toRaw(proxy))).toEqual(raw)
+    const map = new Map([['count', 1]])
+    expect(stx.toRaw(stx.reactive(map))).toBe(map)
+  })
+
+  it('leaves raw values and objects inheriting a proxy alone (#2313)', () => {
+    for (const value of [null, undefined, false, 0, 'raw', {}, []])
+      expect(stx.toRaw(value)).toBe(value)
+    const child = Object.create(stx.reactive({ count: 1 }))
+    expect(stx.toRaw(child)).toBe(child)
+  })
+
   it('is an object, not a signal function', () => {
     const s = stx.reactive({ n: 0 })
     expect(typeof s).toBe('object')

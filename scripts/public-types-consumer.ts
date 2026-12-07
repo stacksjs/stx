@@ -97,7 +97,15 @@ const refAlias: typeof useDebouncedValue = globalThis.refDebounced;
 const throttleAlias: typeof useThrottle = globalThis.useThrottleFn;
 const timeoutAlias: typeof useTimeout = globalThis.useTimeoutFn;
 const broadcastAlias: typeof stx.useBroadcastStream = globalThis.useBroadcastStream;
-const safeAlias: false = null as unknown as IsAny<typeof globalThis.useBroadcastStream>;` },
+const safeAlias: false = null as unknown as IsAny<typeof globalThis.useBroadcastStream>;
+import { toRaw as importedToRaw } from 'stx';
+const ambientRaw = toRaw({ count: 1 });
+const importedRaw = importedToRaw({ count: 2 });
+const windowRaw = window.stx.toRaw({ count: 3 });
+const rawCounts: number[] = [ambientRaw.count, importedRaw.count, windowRaw.count];
+const safeAmbientRaw: false = null as unknown as IsAny<typeof ambientRaw.count>;
+const safeImportedRaw: false = null as unknown as IsAny<typeof importedRaw.count>;
+const safeWindowRaw: false = null as unknown as IsAny<typeof windowRaw.count>;` },
       { code: 2339, source: 'const phantom = props.notAResolvedProp' },
       { code: 2345, source: "globalThis.useDebounceFn(() => {}, 'wrong')" },
       { code: 2322, source: 'globalThis.useBroadcastStream({ endpoint: 42, request: fetch, onMessage() {} })' },

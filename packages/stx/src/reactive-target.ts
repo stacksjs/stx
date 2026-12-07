@@ -1,10 +1,13 @@
+/** Return the original object behind reactive or readonly proxies. Closure-free for the browser runtime. */
+export function toRaw<T>(observed: T): T {
+  const raw = observed && typeof observed === 'object' ? (observed as Record<string, unknown>).__v_raw : undefined
+  return raw ? toRaw(raw as T) : observed
+}
+
 /** Plain containers and built-in collections can be proxied reactively. */
 export function canWrapReactive(value: unknown): value is object {
-  if (!value || typeof value !== 'object') return false
-  if ((value as Record<string, unknown>).__v_skip) return false
-  if (!Object.isExtensible(value)) return false
-  if (Array.isArray(value)) return true
-  if (value instanceof Map || value instanceof Set || value instanceof WeakMap || value instanceof WeakSet) return true
+  if (!value || typeof value !== 'object' || (value as Record<string, unknown>).__v_skip || !Object.isExtensible(value)) return false
+  if (Array.isArray(value) || value instanceof Map || value instanceof Set || value instanceof WeakMap || value instanceof WeakSet) return true
   const prototype = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
 }
@@ -22,6 +25,7 @@ export function createReactiveProxy(
   isTracking: () => boolean,
   createDependency: () => { track: (debugInfo?: any) => void, notify: (debugInfo?: any) => void },
   batch: (fn: () => void) => void,
+  unwrapRaw: typeof toRaw,
   isShallow = false,
   iterateKeySymbol?: symbol,
 ): <T>(target: T) => T {
@@ -46,14 +50,6 @@ export function createReactiveProxy(
       .map(k => (Symbol as unknown as Record<string, unknown>)[k])
       .filter((v): v is symbol => typeof v === 'symbol'),
   )
-
-  function unwrapRaw<U>(value: U): U {
-    let current: any = value
-    while (current && typeof current === 'object' && current.__v_raw) {
-      current = current.__v_raw
-    }
-    return current
-  }
 
   function wrapChild<U>(value: U): U {
     if (isShallow || !value || typeof value !== 'object') return value
