@@ -253,4 +253,41 @@ describe('stx-router smart data prefetch, WebKit fixes, history & lifecycle', ()
     const joinedRes = await joined
     expect(await joinedRes.json()).toEqual({ slow: true })
   })
+
+  it('automatically navigates on same-origin craft:window:reopen unless cancelled via stx:window-reopen', async () => {
+    const window = install(SHELL, async (input) => {
+      const url = String(input)
+      return new Response(`<section data-page="${url}">Page ${url}</section>`, {
+        headers: { 'Content-Type': 'text/html', 'X-STX-Fragment': 'true', 'X-STX-Layout': 'layouts/app', 'X-STX-Layout-Group': 'app' },
+      })
+    }, { navDuration: 0 })
+
+    // Cross-origin URLs are safely ignored.
+    window.dispatchEvent(new window.CustomEvent('craft:window:reopen', {
+      detail: { name: 'dashboard', url: 'https://other.example/app/apps' },
+    }))
+    await new Promise(r => setTimeout(r, 40))
+    expect(window.location.pathname).toBe('/app')
+
+    // Reopening with a new same-origin route navigates automatically.
+    const swapped = new Promise<void>(resolve => window.addEventListener('stx:after-swap', () => resolve(), { once: true }))
+    window.dispatchEvent(new window.CustomEvent('craft:window:reopen', {
+      detail: { name: 'dashboard', url: 'http://localhost/app/apps?filter=unused' },
+    }))
+    await Promise.race([swapped, new Promise(r => setTimeout(r, 400))])
+    expect(window.location.pathname + window.location.search).toBe('/app/apps?filter=unused')
+
+    // A page can cancel automatic navigation by calling preventDefault() on stx:window-reopen.
+    let intercepted = ''
+    window.addEventListener('stx:window-reopen', (e: any) => {
+      intercepted = e.detail?.url || ''
+      e.preventDefault()
+    })
+    window.dispatchEvent(new window.CustomEvent('craft:window:reopen', {
+      detail: { name: 'dashboard', url: 'http://localhost/app/developer' },
+    }))
+    await new Promise(r => setTimeout(r, 80))
+    expect(intercepted).toBe('/app/developer')
+    expect(window.location.pathname).toBe('/app/apps')
+  })
 })

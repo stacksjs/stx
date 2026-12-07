@@ -126,7 +126,7 @@ function routerSource(): string {
   return `
 ;(function(){
   'use strict';
-  var ROUTER_REV=10;
+  var ROUTER_REV=11;
   if(window.__stxRouter&&window.__stxRouter.__rev===ROUTER_REV)return;
 
   // ── Configuration ──
@@ -4831,6 +4831,18 @@ else {
     prefetchEager();
     observeLinks();
     scheduleIdleData();
+    window.addEventListener('craft:window:reopen',function(e){
+      var d=e&&e.detail;
+      if(!d||typeof d.url!=='string'||!d.url)return;
+      try{
+        var u=new URL(d.url,location.href);
+        if(u.origin!==location.origin)return;
+        var dest=u.pathname+u.search+u.hash;
+        if(dest===pagePath()+location.hash)return;
+        if(!window.dispatchEvent(new CustomEvent('stx:window-reopen',{cancelable:true,detail:{name:d.name,url:dest}})))return;
+        navigate(dest);
+      }catch(err){}
+    });
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
