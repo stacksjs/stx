@@ -61,6 +61,12 @@ export interface NotificationOptions {
   /** Custom data passed back to your `onClick` handler. */
   data?: unknown
   /**
+   * App route to open when the user clicks the notification banner (e.g.
+   * `'/app/junk'`). Forwarded natively in Craft's `userInfo` and remembered
+   * client-side so `notifications.onClick` delivers `event.route`.
+   */
+  route?: string
+  /**
    * Image / audio / video attachments shown alongside the notification
    * (UNNotificationAttachment on macOS, image-payload on Linux/Windows
    * where supported). Each entry needs a file URL or absolute path that
@@ -103,6 +109,10 @@ export interface NotificationActionEvent {
   actionId: string
   /** When `actionId` is the system-supplied "default" tap action. */
   isDefault?: boolean
+  /** Deep-link route originally passed on `show()` / `schedule()`, if any. */
+  route?: string
+  /** Custom data originally passed on `show()` / `schedule()`, if any. */
+  data?: unknown
 }
 
 export interface NotificationReplyEvent {
@@ -121,6 +131,10 @@ export interface NotificationCategory {
 export interface NotificationClickEvent {
   notificationId: string
   id: string
+  /** Deep-link route originally passed on `show()` / `schedule()`, if any. */
+  route?: string
+  /** Custom data originally passed on `show()` / `schedule()`, if any. */
+  data?: unknown
 }
 
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'provisional' | 'default' | 'unknown'
@@ -162,45 +176,103 @@ export interface SystemNotifications {
    */
   onClick: (cb: (event: NotificationClickEvent) => void) => () => void
   /**
+   * Subscribe to Craft desktop notification button/dismiss events (`craft:notification:action`).
+   */
+  onAction: (cb: (event: NotificationActionEvent) => void) => () => void
+  /**
    * Subscribe to inline-reply submissions. Only fires for notifications
    * that opted into `reply`.
    */
   onReply: (cb: (event: NotificationReplyEvent) => void) => () => void
 }
 
+const ROUTE_STORAGE_KEY = 'stx:notification-routes'
+const MAX_STORED_ROUTES = 64
+const memoryRoutes = new Map<string, string>()
+let pendingPermission: Promise<boolean> | null = null
+
+function rememberNotificationRoute(id: string, route?: string): void {
+  if (!id || !route) return
+  memoryRoutes.set(id, route)
+  while (memoryRoutes.size > MAX_STORED_ROUTES) {
+    const firstKey = memoryRoutes.keys().next().value
+    if (firstKey === undefined) break
+    memoryRoutes.delete(firstKey)
+  }
+  try {
+    if (typeof localStorage === 'undefined') return
+    const raw = localStorage.getItem(ROUTE_STORAGE_KEY)
+    const entries: Array<[string, string]> = raw ? JSON.parse(raw) : []
+    const filtered = Array.isArray(entries) ? entries.filter(([k]) => k !== id) : []
+    filtered.push([id, route])
+    const trimmed = filtered.slice(-MAX_STORED_ROUTES)
+    localStorage.setItem(ROUTE_STORAGE_KEY, JSON.stringify(trimmed))
+  }
+  catch { /* storage unavailable */ }
+}
+
+function lookupNotificationRoute(id: string): string | undefined {
+  if (memoryRoutes.has(id)) return memoryRoutes.get(id)
+  try {
+    if (typeof localStorage === 'undefined') return undefined
+    const raw = localStorage.getItem(ROUTE_STORAGE_KEY)
+    if (!raw) return undefined
+    const entries: unknown = JSON.parse(raw)
+    if (!Array.isArray(entries)) return undefined
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const pair = entries[i]
+      if (Array.isArray(pair) && pair[0] === id && typeof pair[1] === 'string') {
+        memoryRoutes.set(id, pair[1])
+        return pair[1]
+      }
+    }
+  }
+  catch { /* storage unavailable */ }
+  return undefined
+}
+
+function normalizeNotificationOptions(options: NotificationOptions): NotificationOptions {
+  if (!options.route) return options
+  const id = options.id || `stx-n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  rememberNotificationRoute(id, options.route)
+  return id === options.id ? options : { ...options, id }
+}
+
 export const notifications: SystemNotifications = {
   async show(options: NotificationOptions): Promise<void> {
     if (!options.title) throw new Error('notification title is required')
+    const normalized = normalizeNotificationOptions(options)
     if (hasBridge('notifications')) {
-      await window.craft!.notifications.show(options)
+      await window.craft!.notifications.show(normalized)
       return
     }
     // Web fallback: standard Notification API.
     if (typeof window !== 'undefined' && 'Notification' in window) {
       const N = (window as any).Notification
       if (N.permission === 'granted') {
-        new N(options.title, { body: options.body, icon: options.icon })
+        new N(normalized.title, { body: normalized.body, icon: normalized.icon })
       }
       else if (N.permission === 'default') {
         const granted = (await N.requestPermission()) === 'granted'
-        if (granted) new N(options.title, { body: options.body, icon: options.icon })
+        if (granted) new N(normalized.title, { body: normalized.body, icon: normalized.icon })
       }
     }
   },
 
   async schedule(options: NotificationOptions): Promise<void> {
+    const normalized = normalizeNotificationOptions(options)
     if (hasBridge('notifications')) {
       // The native side accepts a flat object. Normalize trigger to ISO so
       // the parser on the Zig side doesn't have to deal with Date objects.
-      const o = { ...options }
+      const o = { ...normalized }
       if (o.triggerAt instanceof Date) o.triggerAt = o.triggerAt.toISOString()
       await window.craft!.notifications.schedule(o)
       return
     }
     // Web has no scheduling primitive — fall back to setTimeout.
-    const fireAt = toEpochMs(options.triggerAt)
+    const fireAt = toEpochMs(normalized.triggerAt)
     const delay = Math.max(0, fireAt - Date.now())
-    setTimeout(() => { this.show(options).catch(() => {}) }, delay)
+    setTimeout(() => { this.show(normalized).catch(() => {}) }, delay)
   },
 
   async cancel(id: string): Promise<void> {
@@ -242,18 +314,29 @@ export const notifications: SystemNotifications = {
     }
   },
 
-  async requestPermission(): Promise<boolean> {
-    if (hasBridge('notifications')) {
-      return await window.craft!.notifications.requestPermission()
-    }
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      const N = (window as any).Notification
-      if (N.permission === 'granted') return true
-      if (N.permission === 'denied') return false
-      const result = await N.requestPermission()
-      return result === 'granted'
-    }
-    return false
+  requestPermission(): Promise<boolean> {
+    if (pendingPermission) return pendingPermission
+    let run: Promise<boolean> | null = null
+    run = (async (): Promise<boolean> => {
+      try {
+        if (hasBridge('notifications')) {
+          return await window.craft!.notifications.requestPermission()
+        }
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          const N = (window as any).Notification
+          if (N.permission === 'granted') return true
+          if (N.permission === 'denied') return false
+          const result = await N.requestPermission()
+          return result === 'granted'
+        }
+        return false
+      }
+      finally {
+        if (pendingPermission === run) pendingPermission = null
+      }
+    })()
+    pendingPermission = run
+    return run
   },
 
   async getPermissionStatus(): Promise<NotificationPermissionStatus> {
@@ -288,9 +371,31 @@ export const notifications: SystemNotifications = {
 
   onActionClicked(cb) { return onCraftEvent<NotificationActionEvent>('craft:notification:actionClicked', cb) },
   onClick(cb) {
-    return onCraftEvent<{ notificationId?: string, id?: string }>('craft:notification:click', (detail) => {
+    return onCraftEvent<{ notificationId?: string, id?: string, route?: string, data?: unknown }>('craft:notification:click', (detail) => {
       const id = detail?.notificationId || detail?.id
-      if (typeof id === 'string' && id) cb({ notificationId: id, id })
+      if (typeof id !== 'string' || !id) return
+      const route = typeof detail?.route === 'string' && detail.route ? detail.route : lookupNotificationRoute(id)
+      const event: NotificationClickEvent = { notificationId: id, id }
+      if (route) event.route = route
+      if (detail && 'data' in detail && detail.data !== undefined) event.data = detail.data
+      cb(event)
+    })
+  },
+  onAction(cb) {
+    return onCraftEvent<{ notificationId?: string, id?: string, actionId?: string, route?: string, data?: unknown }>('craft:notification:action', (detail) => {
+      const id = detail?.notificationId || detail?.id
+      const actionId = detail?.actionId
+      if (typeof actionId !== 'string' || !actionId) return
+      const route = typeof detail?.route === 'string' && detail.route
+        ? detail.route
+        : (typeof id === 'string' && id ? lookupNotificationRoute(id) : undefined)
+      const event: NotificationActionEvent = {
+        notificationId: id,
+        actionId,
+        ...(route ? { route } : {}),
+        ...(detail && 'data' in detail && detail.data !== undefined ? { data: detail.data } : {}),
+      }
+      cb(event)
     })
   },
   onReply(cb) { return onCraftEvent<NotificationReplyEvent>('craft:notification:reply', cb) },

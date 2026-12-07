@@ -3,6 +3,7 @@ import {
   app,
   chooseFolder,
   createSwipeNavigator,
+  enableNativeInteractions,
   fileDrop,
   gestures,
   haptics,
@@ -229,5 +230,139 @@ describe('@stacksjs/desktop/browser native wrappers expansion', () => {
     expect(gestures.available).toBe(false)
     mockWindow({ gestures: { onSwipe: () => () => {} } })
     expect(gestures.available).toBe(true)
+  })
+
+  it('deduplicates concurrent notifications.requestPermission calls and resolves deep-link routes on click/action', async () => {
+    let permissionCalls = 0
+    let resolvePerm: ((v: boolean) => void) | null = null
+    let shownPayload: any = null
+    const win = mockWindow({
+      notifications: {
+        show: async (opts: any) => { shownPayload = opts },
+        requestPermission: () => {
+          permissionCalls++
+          return new Promise<boolean>((resolve) => { resolvePerm = resolve })
+        },
+      },
+    })
+
+    // Coalesces concurrent permission prompts into a single native call.
+    const p1 = notifications.requestPermission()
+    const p2 = notifications.requestPermission()
+    expect(permissionCalls).toBe(1)
+    resolvePerm!(true)
+    expect(await Promise.all([p1, p2])).toEqual([true, true])
+
+    // Stores route against notification id and attaches it on click/action.
+    await notifications.show({ title: 'Cleanup done', route: '/app/junk' })
+    expect(typeof shownPayload.id).toBe('string')
+    expect(shownPayload.route).toBe('/app/junk')
+
+    const clicks: any[] = []
+    const actions: any[] = []
+    const offClick = notifications.onClick(e => clicks.push(e))
+    const offAction = notifications.onAction(e => actions.push(e))
+
+    // Even if native omits route in detail (older Craft build), client lookup resolves it.
+    win.dispatchEvent({ type: 'craft:notification:click', detail: { notificationId: shownPayload.id } })
+    // Native route + data pass straight through when present.
+    win.dispatchEvent({ type: 'craft:notification:action', detail: { notificationId: shownPayload.id, actionId: 'open', route: '/app/junk', data: { freed: 42 } } })
+
+    offClick()
+    offAction()
+
+    expect(clicks).toEqual([{ notificationId: shownPayload.id, id: shownPayload.id, route: '/app/junk' }])
+    expect(actions).toEqual([{ notificationId: shownPayload.id, actionId: 'open', route: '/app/junk', data: { freed: 42 } }])
+  })
+
+  it('wires declarative Quick Look, drag-out, hotkeys, and window shortcuts via enableNativeInteractions()', () => {
+    const qlCalls: any[] = []
+    const dragged: string[] = []
+    let closed = 0
+    let backs = 0
+    let forwards = 0
+
+    // Keep real DOM window/document from bunfig preload, just attach craft bridge.
+    ;(origWindow as any).craft = {
+      nativeUI: {
+        showQuickLook: (opts: any) => { qlCalls.push(['show', opts.files.map((f: any) => f.path), opts.currentIndex]) },
+        toggleQuickLook: (opts: any) => { qlCalls.push(['toggle', opts.files.map((f: any) => f.path), opts.currentIndex]) },
+        closeQuickLook: () => { qlCalls.push(['close']) },
+      },
+      dragOut: {
+        start: async (paths: string[]) => { dragged.push(...paths) },
+      },
+      window: {
+        close: async () => { closed++ },
+      },
+    }
+
+    const root = document.createElement('div')
+    root.innerHTML = `
+      <div data-native-quicklook-group>
+        <div id="ql1" data-native-quicklook="/tmp/a.png">A</div>
+        <div id="ql2" data-native-quicklook="/tmp/b.png">B</div>
+      </div>
+      <div id="drag1" data-native-draggable data-native-path="/tmp/report.pdf">Drag</div>
+      <button id="scanBtn" data-hotkey="alt+s">Scan</button>
+      <input id="search" type="search" value="hello" />
+    `
+    document.body.appendChild(root)
+
+    let scanClicks = 0
+    document.getElementById('scanBtn')!.addEventListener('click', () => { scanClicks++ })
+
+    const dispose = enableNativeInteractions({
+      onBack: () => { backs++ },
+      onForward: () => { forwards++ },
+      dragRegions: false,
+      historySwipe: false,
+    })
+
+    try {
+      // Double-click inside group opens Quick Look gallery at clicked index.
+      document.getElementById('ql2')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      expect(qlCalls[0]).toEqual(['show', ['/tmp/a.png', '/tmp/b.png'], 1])
+
+      // Route navigation closes Quick Look.
+      window.dispatchEvent(new CustomEvent('stx:navigate'))
+      expect(qlCalls[1]).toEqual(['close'])
+
+      // Drag start triggers native Finder drag-out.
+      document.getElementById('drag1')!.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true }))
+      expect(dragged).toEqual(['/tmp/report.pdf'])
+
+      // Declarative [data-hotkey] clicks matching button.
+      const keyEvent = (init: Record<string, unknown>) =>
+        Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), {
+          key: '',
+          metaKey: false,
+          ctrlKey: false,
+          altKey: false,
+          shiftKey: false,
+          ...init,
+        })
+      document.dispatchEvent(keyEvent({ key: 's', altKey: true }))
+      expect(scanClicks).toBe(1)
+
+      // Escape inside search clears value first.
+      const search = document.getElementById('search') as HTMLInputElement
+      search.dispatchEvent(keyEvent({ key: 'Escape' }))
+      expect(search.value).toBe('')
+
+      // Navigation & close shortcuts.
+      const isMac = `${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase().includes('mac')
+      document.dispatchEvent(keyEvent(isMac ? { key: '[', metaKey: true } : { key: 'ArrowLeft', altKey: true }))
+      document.dispatchEvent(keyEvent(isMac ? { key: ']', metaKey: true } : { key: 'ArrowRight', altKey: true }))
+      document.dispatchEvent(keyEvent(isMac ? { key: 'w', metaKey: true } : { key: 'w', ctrlKey: true }))
+      expect(backs).toBe(1)
+      expect(forwards).toBe(1)
+      expect(closed).toBe(1)
+    }
+    finally {
+      dispose()
+      root.remove()
+      delete (origWindow as any).craft
+    }
   })
 })
