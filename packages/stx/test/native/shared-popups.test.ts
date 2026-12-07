@@ -78,6 +78,77 @@ window.probe = { disabled, present, taps }
   finally { phone.unmount() }
 }, 30_000)
 
+it('shared Tooltip preserves native accessibility hints, overlay lifecycle, and controlled :show visibility (#2297)', async () => {
+  const { code } = await compileNativeScreen(`${imports}
+<script client>
+const open = state(false)
+const off = state(false)
+const hint = state('First step')
+window.probe = { open, off, hint }
+</script><Tooltip :content="hint" :show="open" :disabled="off"><Button testID="guided">Step</Button></Tooltip>`)
+  let measurements = 0
+  const errors: unknown[] = []
+  const phone = mountNativeScreen(code, 'Screen', {
+    capabilities: ['viewMeasure', 'viewNonModalPresentation'],
+    globals: { console: { ...console, error: (...args: unknown[]) => errors.push(args), warn() {} } },
+    native(module, method, args) {
+      expect([module, method]).toEqual(['View', 'measure'])
+      measurements++
+      const popup = phone.ofType('Modal').some(node => node.id === (args[0] as any).nodeId)
+      return { x: popup ? 0 : 100, y: popup ? 0 : 200, width: popup ? 100 : 30, height: popup ? 40 : 30, viewportWidth: 390, viewportHeight: 844, unit: 'points', coordinateSpace: 'screenViewport' }
+    },
+  })
+  try {
+    await phone.settle()
+    const trigger = phone.ofType('Pressable')[0]!
+    const panel = phone.ofType('Modal')[0]!
+    expect(trigger.props.accessibilityHint).toBe('First step')
+    expect(panel.props.visible).toBe(false)
+    expect(measurements).toBe(0)
+    expect(phone.context.stx.overlays.list()).toEqual([])
+
+    phone.context.probe.hint.set('Second step')
+    await phone.settle()
+    expect(trigger.props.accessibilityHint).toBe('Second step')
+    expect(panel.props.visible).toBe(false)
+    expect(measurements).toBe(0)
+
+    phone.context.probe.open.set(true)
+    await phone.settle()
+    expect(panel.props).toMatchObject({ visible: true, nonModal: true, dismissOnOutsideTap: true })
+    expect(panel.style).toMatchObject({ left: 65, top: 152, transform: [] })
+    expect(phone.context.stx.overlays.list()).toHaveLength(1)
+
+    phone.context.probe.off.set(true)
+    await phone.settle()
+    expect(trigger.props.accessibilityHint).toBeNull()
+    expect(panel.props.visible).toBe(false)
+    expect(phone.context.stx.overlays.list()).toEqual([])
+
+    phone.context.probe.off.set(false)
+    await phone.settle()
+    expect(trigger.props.accessibilityHint).toBe('Second step')
+    expect(panel.props.visible).toBe(true)
+    expect(phone.context.stx.overlays.list()).toHaveLength(1)
+
+    phone.context.probe.open.set(false)
+    await phone.settle()
+    expect(panel.props.visible).toBe(false)
+    expect(phone.context.stx.overlays.list()).toEqual([])
+
+    phone.context.probe.open.set(true)
+    await phone.settle()
+    expect(panel.props.visible).toBe(true)
+    phone.press(panel, 'onRequestClose', { reason: 'backdrop' })
+    await phone.settle()
+    expect(panel.props.visible).toBe(false)
+    expect(phone.context.stx.overlays.list()).toEqual([])
+    expect(phone.mutationErrors).toEqual([])
+    expect(errors).toEqual([])
+  }
+  finally { phone.unmount() }
+}, 30_000)
+
 it('native layout observers coexist with authored handlers and unsubscribe across reopen/removal', async () => {
   const { code } = await compileNativeScreen(`<script client>
 const target = useRef('target')

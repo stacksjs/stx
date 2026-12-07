@@ -82,10 +82,51 @@ const pressToToggle = useReactiveProp('pressToToggle', {{ pressToToggle }})
 const isVisible = useReactiveProp('show', {{ show }})
 let positionGeneration = 0
 let destroyed = false
+let describedTarget = null
+let stopSlotObserver = null
 const showAfterDelay = useDebounce(() => {
   if (!destroyed && !isDisabled() && !pressToToggle()) isVisible.set(true)
 }, delay)
 const hideAfterExit = useDebounce(hideTooltip, 160)
+
+function ensureVisualPanel(panel) {
+  if (!panel || nativePopup || panel.__stx_visual) return
+  panel.__stx_visual = true
+  if (panel.classList) panel.classList.remove('stx-tooltip-initial')
+  if (panel.style) panel.style.position = 'fixed'
+  const existingBody = panel.querySelector && panel.querySelector('[data-stx-tooltip-body]')
+  const existingArrow = panel.querySelector && panel.querySelector('[data-stx-tooltip-arrow]')
+  if (existingBody) {
+    panel.__stx_body = existingBody
+    panel.__stx_arrow = existingArrow
+    return
+  }
+  const doc = panel.ownerDocument
+  const body = doc.createElement('span')
+  body.className = 'stx-tooltip-body'
+  body.setAttribute('data-stx-tooltip-body', '')
+  body.textContent = String(tooltipContent() ?? '')
+  const arrow = doc.createElement('span')
+  arrow.className = 'stx-tooltip-arrow'
+  arrow.setAttribute('data-stx-tooltip-arrow', '')
+  arrow.setAttribute('aria-hidden', 'true')
+  const customClass = (panel.getAttribute && panel.getAttribute('data-tooltip-class')) || ''
+  panel.className = ('stx-tooltip-panel ' + customClass).trim()
+  panel.textContent = ''
+  panel.appendChild(body)
+  panel.appendChild(arrow)
+  panel.addEventListener('mouseenter', showTooltip)
+  panel.addEventListener('mouseleave', leaveTooltip)
+  panel.__stx_body = body
+  panel.__stx_arrow = arrow
+}
+
+function syncPanelVisibility(panel, open) {
+  if (!panel || nativePopup) return
+  if (open) ensureVisualPanel(panel)
+  panel.hidden = !open
+  if (panel.style) panel.style.display = open ? '' : 'none'
+}
 
 // Use the actual offset parent, so a tooltip inside a modal or a transformed
 // container still gets viewport bounds rather than assuming document origin.
@@ -96,6 +137,7 @@ async function positionTooltip() {
   const trigger = triggerRef.value
   const panel = panelRef.value
   if (!trigger || !panel) return
+  ensureVisualPanel(panel)
   let point
   try { point = await measureTooltipPosition(trigger, panel, preferredSide) }
   catch (error) {
@@ -105,7 +147,7 @@ async function positionTooltip() {
   }
   if (!point || destroyed || generation !== positionGeneration || !isVisible() || isDisabled()) return
   panelStyle.set(panelLimits + 'left:' + point.left + 'px;top:' + point.top + 'px;right:auto;bottom:auto;transform:none;translate:none;')
-  const color = 'var(--color-inverse, #0f172a)'
+  const color = 'var(--stx-inverse, var(--color-inverse, #171717))'
   const arrows = {
     top: 'top:auto;bottom:-8px;left:' + (point.arrowX - 4) + 'px;right:auto;border-top-color:' + color,
     bottom: 'bottom:auto;top:-8px;left:' + (point.arrowX - 4) + 'px;right:auto;border-bottom-color:' + color,
@@ -113,6 +155,37 @@ async function positionTooltip() {
     right: 'right:auto;left:-8px;top:' + (point.arrowY - 4) + 'px;bottom:auto;border-right-color:' + color,
   }
   arrowStyle.set('transform:none;translate:none;border-color:transparent;' + arrows[point.side] + ';')
+  if (panel.classList) panel.classList.remove('stx-tooltip-initial')
+  if (panel.style) {
+    const nowrapAttr = panel.hasAttribute && panel.hasAttribute('data-nowrap')
+    Object.assign(panel.style, {
+      position: 'fixed',
+      maxWidth: nowrapAttr ? 'calc(100vw - 16px)' : 'min(20rem, calc(100vw - 16px))',
+      margin: '0',
+      left: point.left + 'px',
+      top: point.top + 'px',
+      right: 'auto',
+      bottom: 'auto',
+      transform: 'none',
+      translate: 'none',
+    })
+  }
+  const arrow = panel.__stx_arrow
+  if (arrow && arrow.style) {
+    Object.assign(arrow.style, {
+      transform: 'none',
+      translate: 'none',
+      borderColor: 'transparent',
+      top: point.side === 'bottom' ? '-8px' : (point.side === 'left' || point.side === 'right') ? (point.arrowY - 4) + 'px' : 'auto',
+      bottom: point.side === 'top' ? '-8px' : 'auto',
+      left: point.side === 'right' ? '-8px' : (point.side === 'top' || point.side === 'bottom') ? (point.arrowX - 4) + 'px' : 'auto',
+      right: point.side === 'left' ? '-8px' : 'auto',
+    })
+    if (point.side === 'top') arrow.style.borderTopColor = color
+    else if (point.side === 'bottom') arrow.style.borderBottomColor = color
+    else if (point.side === 'left') arrow.style.borderLeftColor = color
+    else arrow.style.borderRightColor = color
+  }
 }
 
 function showTooltip() {
@@ -154,6 +227,16 @@ function hideTooltip() {
   isVisible.set(false)
 }
 
+effect(() => {
+  const text = String(tooltipContent() ?? '')
+  if (!mounted() || nativePopup) return
+  const panel = panelRef.value
+  if (!panel) return
+  const body = panel.__stx_body || (panel.querySelector && panel.querySelector('[data-stx-tooltip-body]'))
+  if (body) body.textContent = text
+  else panel.textContent = text
+})
+
 /*
  * While it shows, the tooltip is a popup layer on the page's overlay stack, so
  * Escape dismisses it first: a tooltip over a dialog's field goes, and the
@@ -162,18 +245,23 @@ function hideTooltip() {
  */
 let stopPositioning = null
 effect(() => {
+  const open = isVisible() && !isDisabled()
   if (!mounted()) return
+  const panel = panelRef.value
+  syncPanelVisibility(panel, open)
   ++positionGeneration
   if (stopPositioning) { stopPositioning(); stopPositioning = null }
-  if (isVisible() && !isDisabled()) {
+  if (open) {
     try {
       if (nativePopup && !window.craft?.capabilities?.viewMeasure)
         throw new Error('Native Tooltip requires viewMeasure support')
-      window.stx.overlays.open(activeTooltipId, { modal: false, root: nativePopup ? panelRef.value : null, panel: null, onEscape: hideTooltip, onBackdrop: hideTooltip })
+      window.stx.overlays.open(activeTooltipId, { modal: false, root: nativePopup ? panel : null, panel: null, onEscape: hideTooltip, onBackdrop: hideTooltip })
       const trigger = triggerRef.value
-      const panel = panelRef.value
       if (nativePopup) stopPositioning = trackNativePopup(trigger, panel, preferredSide, style => panelStyle.set(style))
-      else if (trigger && panel) stopPositioning = trackBrowserPopup(trigger, panel, positionTooltip)
+      else if (trigger && panel) {
+        void positionTooltip()
+        stopPositioning = trackBrowserPopup(trigger, panel, positionTooltip)
+      }
     }
     catch (error) {
       console.warn('[stx:tooltip] ' + ((error && error.message) || String(error)))
@@ -183,9 +271,21 @@ effect(() => {
   else window.stx.overlays.close(activeTooltipId)
 })
 
+effect(() => {
+  if (!mounted()) return
+  isDisabled()
+  describeTrigger()
+  if (!nativePopup && !stopSlotObserver && triggerRef.value && typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(() => { if (!destroyed) describeTrigger() })
+    observer.observe(triggerRef.value, { childList: true, subtree: true })
+    stopSlotObserver = () => observer.disconnect()
+  }
+})
+
 onDestroy(() => {
   destroyed = true
   ++positionGeneration
+  if (stopSlotObserver) { stopSlotObserver(); stopSlotObserver = null }
   if (stopPositioning) stopPositioning()
   window.stx.overlays.close(activeTooltipId)
 })
@@ -209,12 +309,31 @@ onDestroy(() => {
  * caller who already described their control keeps that description, and ARIA
  * reads the list in order.
  */
+function removeDescriptionFrom(target) {
+  if (!target || !target.getAttribute) return
+  const previous = target.getAttribute('data-stx-tooltip-description')
+  const remaining = (target.getAttribute('aria-describedby') || '')
+    .split(/\s+/)
+    .filter(id => id && id !== previous && id !== activeTooltipId)
+  target.removeAttribute('data-stx-tooltip-description')
+  if (remaining.length) target.setAttribute('aria-describedby', remaining.join(' '))
+  else target.removeAttribute('aria-describedby')
+}
+
 function describeTrigger() {
   const wrapper = triggerRef.value
   if (!wrapper) return
   // A slotted component can wrap its actual control in a scope element.
-  const control = !nativePopup && wrapper.querySelector('button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [tabindex]')
-  const target = control || wrapper.firstElementChild || wrapper
+  const control = !nativePopup && wrapper.querySelector
+    ? wrapper.querySelector('button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [tabindex]')
+    : null
+  const target = isDisabled() ? null : (control || wrapper.firstElementChild || wrapper)
+  if (describedTarget && describedTarget !== target) {
+    removeDescriptionFrom(describedTarget)
+    describedTarget = null
+  }
+  if (!target || !target.getAttribute) return
+  describedTarget = target
   // A repeated trigger can inherit the template instance's description. Replace
   // only our own previous id, preserving descriptions supplied by the caller.
   const previous = target.getAttribute('data-stx-tooltip-description')
@@ -252,24 +371,18 @@ onMount(() => {
 onDestroy(() => { if (restorePanel) restorePanel() })
 </script>
 
+@if($native)
 <span class="relative inline-block {{ disabled ? 'cursor-not-allowed' : '' }}">
-  {{-- The trigger wrapper carries the EVENTS, which bubble up to it from the
-       slotted control, and deliberately not the description, which does not
-       bubble anywhere. `describeTrigger` below moves that onto the control
-       itself (stacksjs/stx#2048). --}}
   <span
     data-native="Pressable"
-    @if($native):accessibilityHint="nativeHint()"@endif
+    :accessibilityHint="nativeHint()"
     x-ref="triggerRef"
     @click="toggleTouch($event)"
     @mouseenter="showTooltip()"
     @mouseleave="leaveTooltip()"
     @focusin="showTooltip()"
     @focusout="hideTooltip()"
-  >
-    <slot />
-  </span>
-
+  ><slot /></span>
   <span
     data-native="Modal"
     visible="false"
@@ -280,10 +393,88 @@ onDestroy(() => { if (restorePanel) restorePanel() })
     :show="isVisible() && !isDisabled()"
     class="{{ tooltipClasses }}"
     role="tooltip"
+  >
+    <span class="block" :text="tooltipContent">{{ content }}</span>
+  </span>
+</span>
+@elseif(show && !disabled)
+<span class="relative inline-block {{ disabled ? 'cursor-not-allowed' : '' }}">
+  <span
+    x-ref="triggerRef"
+    @click="toggleTouch($event)"
+    @mouseenter="showTooltip()"
+    @mouseleave="leaveTooltip()"
+    @focusin="showTooltip()"
+    @focusout="hideTooltip()"
+  ><slot /></span>
+  <span
+    x-ref="panelRef"
+    @if(nowrap)data-nowrap="true"@endif
+    id="{{ tooltipId }}"
+    :id="activeTooltipId"
+    class="stx-tooltip-panel stx-tooltip-initial {{ tooltipClasses }}"
+    role="tooltip"
     @mouseenter="showTooltip()"
     @mouseleave="leaveTooltip()"
   >
-    <span class="block" style="max-height:calc(100vh - 32px);overflow-y:auto;" :text="tooltipContent">{{ content }}</span>
-    <span :show="!nativePopup" class="{{ arrowClass }}" :style="arrowStyle"></span>
+    <span class="stx-tooltip-body block" data-stx-tooltip-body>{{ content }}</span>
+    <span class="stx-tooltip-arrow {{ arrowClass }}" data-stx-tooltip-arrow aria-hidden="true"></span>
   </span>
 </span>
+@else
+<span class="relative inline-block{{ disabled ? ' cursor-not-allowed' : '' }}">
+  <span
+    x-ref="triggerRef"
+    @click="toggleTouch($event)"
+    @mouseenter="showTooltip()"
+    @mouseleave="leaveTooltip()"
+    @focusin="showTooltip()"
+    @focusout="hideTooltip()"
+  ><slot /></span>
+  <span x-ref="panelRef" hidden @if(nowrap)data-nowrap="true"@endif @if(className)data-tooltip-class="{{ className }}"@endif id="{{ tooltipId }}" :id="activeTooltipId" role="tooltip">{{ content }}</span>
+</span>
+@endif
+
+<style data-native-exclude data-stx-public-style data-stx-shared-style>
+.stx-tooltip-panel {
+  box-sizing: border-box;
+  z-index: 50;
+  margin: 0;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--stx-radius-panel, 0.5rem);
+  background-color: var(--stx-inverse, #171717);
+  color: var(--stx-inverse-ink, #ffffff);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+}
+.stx-tooltip-panel:not(.stx-tooltip-initial) {
+  position: fixed;
+  left: 0;
+  top: 0;
+}
+.stx-tooltip-panel[data-nowrap='true'] {
+  max-width: calc(100vw - 16px);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.stx-tooltip-panel[hidden] {
+  display: none !important;
+}
+.stx-tooltip-body {
+  display: block;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.stx-tooltip-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border: 4px solid transparent;
+}
+</style>

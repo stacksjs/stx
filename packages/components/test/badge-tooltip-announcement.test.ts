@@ -137,11 +137,16 @@ describe('Tooltip is reachable from what it describes', () => {
   })
 
   it('wraps a sentence instead of running off the viewport', async () => {
-    // whitespace-nowrap grew a long tooltip past the screen edge rather than
-    // wrapping it, so the end of it was unreachable on a phone.
-    const html = markup(await render('<Tooltip content="Deletes the project and everything in it">x</Tooltip>'))
-    expect(html).toContain('max-w-xs')
-    expect(html).not.toContain('whitespace-nowrap')
+    // Initially closed web tooltips ship a compact hidden description without
+    // visual panel classes; an initially visible tooltip includes max-w-xs.
+    const closed = markup(await render('<Tooltip content="Deletes the project and everything in it">x</Tooltip>'))
+    expect(closed).toContain('hidden')
+    expect(closed).not.toContain('max-w-xs')
+    expect(closed).not.toContain('whitespace-nowrap')
+
+    const open = markup(await render('<Tooltip content="Deletes the project and everything in it" show>x</Tooltip>'))
+    expect(open).toContain('max-w-xs')
+    expect(open).not.toContain('whitespace-nowrap')
   })
 
   it('keeps inline help inside the paragraph that labels it', async () => {
@@ -152,9 +157,13 @@ describe('Tooltip is reachable from what it describes', () => {
   })
 
   it('keeps one line when the caller knows the text is short', async () => {
-    const html = markup(await render('<Tooltip content="Save" nowrap>x</Tooltip>'))
-    expect(html).toContain('whitespace-nowrap')
-    expect(html).not.toContain('max-w-xs')
+    const closed = markup(await render('<Tooltip content="Save" nowrap>x</Tooltip>'))
+    expect(closed).toContain('data-nowrap="true"')
+    expect(closed).not.toContain('max-w-xs')
+
+    const open = markup(await render('<Tooltip content="Save" nowrap show>x</Tooltip>'))
+    expect(open).toContain('whitespace-nowrap')
+    expect(open).not.toContain('max-w-xs')
   })
 
   it('still shows on focus, not only on hover', async () => {
