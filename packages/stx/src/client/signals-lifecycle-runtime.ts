@@ -68,6 +68,15 @@ export const SIGNALS_LIFECYCLE_RUNTIME = `  // =================================
   // The sink argument is where a returned cleanup is parked: a scoped flush
   // passes that scope's __destroyCallbacks, a global flush passes the module
   // queue. (No backticks in this comment — it lives inside a template literal.)
+  //
+  // The effects a mount callback makes are parked there too, as one disposer.
+  // They belong to that mount the way a returned cleanup does: an :if that
+  // hides the component runs the sink, and showing it again runs the onMount
+  // again, which makes them anew. Uncollected, they outlived every hide. A
+  // component that keeps a handle from onMount and drops it in onDestroy (the
+  // data grid's view, a chart) then had its effects fire against the dropped
+  // handle on the next change and throw, and each re-show stacked another set
+  // that did the same work twice.
   function runMountCallbacks(list, sink) {
     if (!list || !list.length) return;
     var target = sink || destroyCallbacks;
@@ -89,11 +98,15 @@ export const SIGNALS_LIFECYCLE_RUNTIME = `  // =================================
     activeDestroySink = target;
     try {
       for (var i = 0; i < batch.length; i++) {
+        var endEffects = beginEffects();
         try {
           var cleanup = batch[i]();
           if (typeof cleanup === 'function') target.push(cleanup);
         }
         catch (e) { console.error('[stx] onMount error:', e); }
+        // While the collection is open it is activeDisposers: park a disposer only for a mount that made effects.
+        var made = activeDisposers.length, off = endEffects();
+        if (made) target.push(off);
       }
     }
     finally {

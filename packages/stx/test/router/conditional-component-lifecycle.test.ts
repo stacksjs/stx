@@ -375,3 +375,68 @@ describe('a component hidden by its page between its bind and its :if pass', () 
     await app.dispose()
   })
 })
+
+/**
+ * The effects an `onMount` makes belong to that mount, like a cleanup it hands
+ * back: the hide that ends the mount disposes them, and the next mount makes
+ * its own. Uncollected, they kept running while the component was hidden --
+ * against whatever its `onDestroy` had released, which is how a data grid
+ * whose view is dropped in `onDestroy` threw on the next change -- and every
+ * re-show added another set, so each change did its work once per show.
+ */
+const EFFECT_FILES = {
+  'layouts/default.stx': layout('<header>chrome</header>'),
+  'components/Watcher.stx': `<script client>
+let handle = null
+onMount(() => {
+  handle = { id: (window.HANDLES = (window.HANDLES || 0) + 1) }
+  effect(() => {
+    const t = window.TICK_SIGNAL()
+    ;(window.RUNS = window.RUNS || []).push((handle ? handle.id : 'released') + ':' + t)
+  })
+})
+onDestroy(() => { handle = null })
+</script>
+<div class="watcher">watcher</div>
+`,
+  'views/gate.stx': page('default', `<script client>
+const hostOpen = state(false)
+const tick = state(0)
+window.TICK_SIGNAL = tick
+window.SET_HOST = value => hostOpen.set(value)
+window.TICK = value => tick.set(value)
+</script>
+<div>
+  <div :if="hostOpen">
+    <Watcher />
+  </div>
+</div>
+`),
+}
+
+describe('an effect made in onMount', () => {
+  it('stops when the component hides and is made once more when it shows again', async () => {
+    const app = await renderApp(EFFECT_FILES, { '/gate': 'views/gate.stx' })
+    const browser = await boot(app, '/gate')
+
+    browser.window.SET_HOST(true)
+    await settle()
+    browser.window.TICK(1)
+    await settle()
+    browser.window.SET_HOST(false)
+    await settle()
+    // Hidden: nothing of the component runs, so nothing sees its released handle.
+    browser.window.TICK(2)
+    await settle()
+    browser.window.SET_HOST(true)
+    await settle()
+    // One run per change: the second mount's effect, not the first one's as well.
+    browser.window.TICK(3)
+    await settle()
+
+    expect(browser.window.RUNS).toEqual(['1:0', '1:1', '2:2', '2:3'])
+    expect(browser.errors).toEqual([])
+
+    await app.dispose()
+  })
+})
