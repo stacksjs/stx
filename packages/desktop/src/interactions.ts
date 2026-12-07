@@ -39,6 +39,10 @@ export interface NativeInteractionsOptions {
   historySwipe?: boolean
   /** Wire `[data-craft-drag]` / `[data-app-region="drag"]` drag regions. Default: `true`. */
   dragRegions?: boolean
+  /** Wire declarative accessible `[data-menu-trigger]` / `[data-menu-content]` dropdowns. Default: `true`. */
+  declarativeMenus?: boolean
+  /** Toggle `data-shortcuts-visible` on `[data-shortcut-hints]` while holding `⌘` / `Ctrl`. Default: `true`. */
+  shortcutHints?: boolean
   /** Custom CSS selector for `⌘F` search focus target. Default: `'[data-native-search], input[type="search"]'`. */
   searchSelector?: string
   /** Optional custom Back handler (defaults to `window.stxRouter?.back()` or `history.back()`). */
@@ -205,6 +209,8 @@ export function enableNativeInteractions(options: NativeInteractionsOptions = {}
   const enableCloseModW = options.closeOnModW !== false
   const enableSwipe = options.historySwipe !== false
   const enableDragRegions = options.dragRegions !== false
+  const enableMenus = options.declarativeMenus !== false
+  const enableHints = options.shortcutHints !== false
   const searchSel = options.searchSelector || '[data-native-search], input[type="search"]'
   const goBack = options.onBack || defaultBack
   const goForward = options.onForward || defaultForward
@@ -348,6 +354,116 @@ export function enableNativeInteractions(options: NativeInteractionsOptions = {}
 
   if (enableDragRegions) {
     cleanups.push(nativeWindow.enableDragRegions())
+  }
+
+  if (enableMenus) {
+    const findMenuForTrigger = (trigger: HTMLElement): HTMLElement | null => {
+      const id = trigger.getAttribute('data-menu-trigger')
+      if (id) {
+        const byAttr = document.querySelector<HTMLElement>(`[data-menu-content="${id}"]`)
+        if (byAttr) return byAttr
+      }
+      const root = closestAttr(trigger, ['data-menu-root'])
+      return root ? root.querySelector<HTMLElement>('[data-menu-content]') : null
+    }
+
+    const closeAllMenus = (restoreFocusFor?: HTMLElement | null) => {
+      const openTriggers = document.querySelectorAll<HTMLElement>('[data-menu-trigger][aria-expanded="true"]')
+      for (const trigger of openTriggers) {
+        const menu = findMenuForTrigger(trigger)
+        if (menu) menu.hidden = true
+        trigger.setAttribute('aria-expanded', 'false')
+        if (restoreFocusFor && restoreFocusFor === trigger) trigger.focus()
+      }
+    }
+
+    const onMenuClick = (e: MouseEvent) => {
+      const trigger = closestAttr(e.target, ['data-menu-trigger'])
+      if (trigger) {
+        const menu = findMenuForTrigger(trigger)
+        if (!menu) return
+        const opening = menu.hidden
+        closeAllMenus()
+        if (opening) {
+          menu.hidden = false
+          trigger.setAttribute('aria-expanded', 'true')
+        }
+        return
+      }
+      const insideMenu = closestAttr(e.target, ['data-menu-content'])
+      if (insideMenu) {
+        const item = closestAttr(e.target, ['role'])
+        if (item && item.getAttribute('role') === 'menuitem') closeAllMenus()
+        return
+      }
+      closeAllMenus()
+    }
+
+    const onMenuKey = (e: KeyboardEvent) => {
+      const openTrigger = document.querySelector<HTMLElement>('[data-menu-trigger][aria-expanded="true"]')
+      if (!openTrigger) return
+      const menu = findMenuForTrigger(openTrigger)
+      if (!menu || menu.hidden) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeAllMenus(openTrigger)
+        return
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(isVisibleAndEnabled)
+        if (!items.length) return
+        e.preventDefault()
+        const cur = items.indexOf(document.activeElement as HTMLElement)
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        const next = cur === -1 ? (step > 0 ? 0 : items.length - 1) : (cur + step + items.length) % items.length
+        items[next]?.focus()
+      }
+    }
+
+    const onMenuNav = () => closeAllMenus()
+    document.addEventListener('click', onMenuClick)
+    document.addEventListener('keydown', onMenuKey)
+    window.addEventListener('stx:navigate', onMenuNav)
+    cleanups.push(() => {
+      document.removeEventListener('click', onMenuClick)
+      document.removeEventListener('keydown', onMenuKey)
+      window.removeEventListener('stx:navigate', onMenuNav)
+    })
+  }
+
+  if (enableHints) {
+    const setHints = (visible: boolean) => {
+      const targets = document.querySelectorAll<HTMLElement>('[data-shortcut-hints]')
+      for (const el of targets) {
+        if (visible) el.setAttribute('data-shortcuts-visible', '')
+        else el.removeAttribute('data-shortcuts-visible')
+      }
+    }
+    const modOnly = (e: KeyboardEvent) => (mac ? !!e.metaKey && !e.ctrlKey : !!e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey
+    const onHintDown = (e: KeyboardEvent) => {
+      if (modOnly(e)) setHints(true)
+      else setHints(false)
+    }
+    const onHintUp = (e: KeyboardEvent) => {
+      const key = (e.key || '').toLowerCase()
+      if ((mac && key === 'meta') || (!mac && key === 'control') || !modOnly(e)) setHints(false)
+    }
+    const clearHints = () => setHints(false)
+    const onVis = () => { if (document.hidden) setHints(false) }
+
+    document.addEventListener('keydown', onHintDown, true)
+    document.addEventListener('keyup', onHintUp, true)
+    window.addEventListener('blur', clearHints)
+    window.addEventListener('craft:window:blur', clearHints)
+    document.addEventListener('visibilitychange', onVis)
+    cleanups.push(() => {
+      document.removeEventListener('keydown', onHintDown, true)
+      document.removeEventListener('keyup', onHintUp, true)
+      window.removeEventListener('blur', clearHints)
+      window.removeEventListener('craft:window:blur', clearHints)
+      document.removeEventListener('visibilitychange', onVis)
+      setHints(false)
+    })
   }
 
   const dispose = () => {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import {
   app,
   chooseFolder,
+  confirmAction,
   createSwipeNavigator,
   enableNativeInteractions,
   fileDrop,
@@ -363,6 +364,141 @@ describe('@stacksjs/desktop/browser native wrappers expansion', () => {
       dispose()
       root.remove()
       delete (origWindow as any).craft
+    }
+  })
+
+  it('confirmAction plays destructive haptics and enforces optional biometric confirmation', async () => {
+    const events: string[] = []
+    mockWindow({
+      haptics: {
+        impact: (style: string) => { events.push(`impact:${style}`) },
+        notification: (type: string) => { events.push(`notify:${type}`) },
+      },
+      dialog: {
+        showMessageBox: async (opts: any) => {
+          events.push(`box:${opts.type}:${opts.buttons.join('/')}:default=${opts.defaultButton}`)
+          return { response: 0 }
+        },
+      },
+      biometric: {
+        isAvailable: async () => true,
+        evaluate: async (reason: string) => {
+          events.push(`bio:${reason}`)
+          return { success: true }
+        },
+      },
+    })
+
+    const ok = await confirmAction({
+      title: 'Empty Trash?',
+      message: 'This permanently deletes 12 items.',
+      confirmLabel: 'Empty Trash',
+      destructive: true,
+      requireBiometric: true,
+    })
+    expect(ok).toBe(true)
+    expect(events).toEqual([
+      'impact:medium',
+      'box:warning:Empty Trash/Cancel:default=1',
+      'bio:Empty Trash?',
+      'notify:success',
+    ])
+  })
+
+  it('notifications.notifyIfAway respects elapsed threshold and macOS Focus mode', async () => {
+    const shown: any[] = []
+    let isFocused = false
+    mockWindow({
+      notifications: {
+        show: async (opts: any) => { shown.push(opts) },
+      },
+      focus: {
+        getStatus: async () => ({ isFocused }),
+      },
+    })
+
+    // Too quick (< 4000ms) -> suppressed.
+    expect(await notifications.notifyIfAway({ title: 'Fast', elapsedMs: 500, force: true })).toBe(false)
+    expect(shown).toHaveLength(0)
+
+    // macOS Focus / DND active -> suppressed.
+    isFocused = true
+    expect(await notifications.notifyIfAway({ title: 'During DND', elapsedMs: 10000, force: true })).toBe(false)
+    expect(shown).toHaveLength(0)
+
+    // Focus off & elapsed >= 4000ms -> delivered with route.
+    isFocused = false
+    expect(await notifications.notifyIfAway({ title: 'Scan Done', elapsedMs: 12000, route: '/app/disk', force: true })).toBe(true)
+    expect(shown).toHaveLength(1)
+    expect(shown[0].route).toBe('/app/disk')
+  })
+
+  it('nativeWindow.open resolves relative paths against window.location.origin', async () => {
+    let openedOpts: any = null
+    const win = mockWindow({
+      window: {
+        open: async (opts: any) => { openedOpts = opts; return { name: opts.name } },
+      },
+    })
+    win.location = { origin: 'http://127.0.0.1:43123' }
+
+    await nativeWindow.open({ name: 'settings', url: '/app/settings?pane=updates' })
+    expect(openedOpts.url).toBe('http://127.0.0.1:43123/app/settings?pane=updates')
+  })
+
+  it('wires declarative accessible menus and modifier shortcut-hint reveal in enableNativeInteractions()', () => {
+    const root = document.createElement('div')
+    root.innerHTML = `
+      <div data-menu-root>
+        <button id="menuBtn" data-menu-trigger="profile" aria-expanded="false">Account</button>
+        <div id="menuList" data-menu-content="profile" hidden>
+          <button id="mi1" role="menuitem">Settings</button>
+          <button id="mi2" role="menuitem">Quit</button>
+        </div>
+      </div>
+      <nav id="sidebar" data-shortcut-hints></nav>
+    `
+    document.body.appendChild(root)
+
+    const dispose = enableNativeInteractions({
+      dragRegions: false,
+      historySwipe: false,
+    })
+
+    const keyEvent = (type: string, init: Record<string, unknown>) =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        key: '',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        ...init,
+      })
+
+    try {
+      const btn = document.getElementById('menuBtn')!
+      const menu = document.getElementById('menuList')!
+      const sidebar = document.getElementById('sidebar')!
+
+      // Click opens menu, Escape closes it.
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      expect(menu.hidden).toBe(false)
+      expect(btn.getAttribute('aria-expanded')).toBe('true')
+
+      document.dispatchEvent(keyEvent('keydown', { key: 'Escape' }))
+      expect(menu.hidden).toBe(true)
+      expect(btn.getAttribute('aria-expanded')).toBe('false')
+
+      // Holding modifier toggles data-shortcuts-visible on [data-shortcut-hints].
+      const isMac = `${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase().includes('mac')
+      document.dispatchEvent(keyEvent('keydown', isMac ? { key: 'Meta', metaKey: true } : { key: 'Control', ctrlKey: true }))
+      expect(sidebar.hasAttribute('data-shortcuts-visible')).toBe(true)
+      document.dispatchEvent(keyEvent('keyup', isMac ? { key: 'Meta', metaKey: false } : { key: 'Control', ctrlKey: false }))
+      expect(sidebar.hasAttribute('data-shortcuts-visible')).toBe(false)
+    }
+    finally {
+      dispose()
+      root.remove()
     }
   })
 })

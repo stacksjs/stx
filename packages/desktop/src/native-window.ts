@@ -192,21 +192,29 @@ export const nativeWindow: NativeWindow = {
   },
 
   open(options: NativeWindowOptions): Promise<{ name: string }> {
+    let resolvedOptions = options
+    if (typeof options.url === 'string' && options.url.startsWith('/') && typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+      try {
+        resolvedOptions = { ...options, url: new URL(options.url, window.location.origin).toString() }
+      }
+      catch { /* keep original */ }
+    }
+
     // A Craft older than `window.open`, or one whose bridge rejects. A tab is
     // still better than the gesture doing nothing at all. Named rather than
     // inlined into `.catch()` because both paths below want it.
     const openInTabInstead = (): { name: string } => {
-      if (typeof window !== 'undefined' && options.url)
-        window.open(options.url, options.name)
-      return { name: options.name }
+      if (typeof window !== 'undefined' && resolvedOptions.url)
+        window.open(resolvedOptions.url, resolvedOptions.name)
+      return { name: resolvedOptions.name }
     }
 
     const ns = api()
     if (!ns?.open)
       return Promise.resolve(openInTabInstead())
 
-    return ns.open(options)
-      .then(result => ({ name: result?.name || options.name }))
+    return ns.open(resolvedOptions)
+      .then(result => ({ name: result?.name || resolvedOptions.name }))
       .catch(openInTabInstead)
   },
 

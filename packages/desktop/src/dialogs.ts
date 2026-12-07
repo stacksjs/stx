@@ -8,6 +8,8 @@
  * OS dialogs (NSOpenPanel on macOS, etc.). When running in a browser,
  * they fall back to web alternatives where possible.
  */
+import { biometric } from './biometric'
+import { haptics } from './haptics'
 
 // =============================================================================
 // Types
@@ -736,6 +738,71 @@ export async function revokeFolderAccess(path: string): Promise<FolderAccessRepl
     : undefined
   if (typeof fn !== 'function') return { canceled: true }
   return await fn(path)
+}
+
+export interface ConfirmActionOptions {
+  /** Bold primary question shown at the top of the sheet. */
+  title: string
+  /** Optional consequence / explanation below the title. */
+  message?: string
+  /** Label for the primary action button. Default: `'OK'`. */
+  confirmLabel?: string
+  /** Label for the cancel button. Default: `'Cancel'`. */
+  cancelLabel?: string
+  /** Marks the action destructive (warning style, medium haptic feedback, Cancel as default). */
+  destructive?: boolean
+  /** Require Touch ID / Face ID / device passcode confirmation after accepting. */
+  requireBiometric?: boolean
+  /** Custom Touch ID / Face ID prompt reason (defaults to `title`). */
+  biometricReason?: string
+}
+
+/**
+ * Native confirmation sheet with optional destructive haptic and Touch ID / Face ID gate.
+ *
+ * Returns `true` only when the user confirms (and passes biometric verification
+ * if `requireBiometric` is enabled and available). Falls back cleanly to
+ * `window.confirm` in a browser.
+ */
+export async function confirmAction(options: ConfirmActionOptions): Promise<boolean> {
+  if (options.destructive) {
+    haptics.impact('medium')
+  }
+
+  const confirmLabel = options.confirmLabel || 'OK'
+  const cancelLabel = options.cancelLabel || 'Cancel'
+
+  const result = await showMessageBox({
+    type: options.destructive ? 'warning' : 'question',
+    title: options.title,
+    message: options.title,
+    detail: options.message,
+    buttons: [confirmLabel, cancelLabel],
+    defaultButton: options.destructive ? 1 : 0,
+    cancelButton: 1,
+  })
+
+  if (result.response !== 0) return false
+
+  if (options.requireBiometric) {
+    try {
+      if (await biometric.isAvailable()) {
+        const auth = await biometric.evaluate(options.biometricReason || options.title, {
+          allowPasscodeFallback: true,
+        })
+        if (!auth?.success) {
+          haptics.notification('error')
+          return false
+        }
+        haptics.notification('success')
+      }
+    }
+    catch {
+      return false
+    }
+  }
+
+  return true
 }
 
 // =============================================================================

@@ -11,6 +11,7 @@
  * which persists in Notification Center / Action Center / etc.
  */
 import { hasBridge, onCraftEvent } from './_bridge'
+import { focus } from './focus'
 
 export interface NotificationAttachment {
   /** Stable id within the notification. Optional — UNNotificationAttachment auto-generates one when omitted. */
@@ -139,9 +140,26 @@ export interface NotificationClickEvent {
 
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'provisional' | 'default' | 'unknown'
 
+export interface NotifyIfAwayOptions extends NotificationOptions {
+  /** Duration of the finished task in milliseconds (used with `minElapsedMs`). */
+  elapsedMs?: number
+  /** Skip notification for quick tasks shorter than this threshold. Default: `4000`. */
+  minElapsedMs?: number
+  /** Skip when macOS Focus / Do Not Disturb is active. Default: `true`. */
+  respectFocusMode?: boolean
+  /** Send even if the window currently has focus. Default: `false`. */
+  force?: boolean
+}
+
 export interface SystemNotifications {
   /** Show a notification immediately. */
   show: (options: NotificationOptions) => Promise<void>
+  /**
+   * Show a notification only when the user isn't actively looking at the window
+   * (hidden or unfocused), respecting `minElapsedMs` and macOS Focus / DND.
+   * Returns `true` if a notification was sent, `false` if suppressed.
+   */
+  notifyIfAway: (options: NotifyIfAwayOptions) => Promise<boolean>
   /** Schedule a future notification. Use `triggerAt` to set the time. */
   schedule: (options: NotificationOptions) => Promise<void>
   /** Cancel a scheduled or visible notification by id. */
@@ -257,6 +275,27 @@ export const notifications: SystemNotifications = {
         if (granted) new N(normalized.title, { body: normalized.body, icon: normalized.icon })
       }
     }
+  },
+
+  async notifyIfAway(options: NotifyIfAwayOptions): Promise<boolean> {
+    if (!options.force && typeof document !== 'undefined') {
+      const visible = !document.hidden
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : false
+      if (visible && focused) return false
+    }
+    const minElapsed = typeof options.minElapsedMs === 'number' ? options.minElapsedMs : 4000
+    if (typeof options.elapsedMs === 'number' && options.elapsedMs < minElapsed) {
+      return false
+    }
+    if (options.respectFocusMode !== false) {
+      try {
+        const status = await focus.getStatus()
+        if (status?.isFocused === true) return false
+      }
+      catch { /* focus bridge optional */ }
+    }
+    await this.show(options)
+    return true
   },
 
   async schedule(options: NotificationOptions): Promise<void> {
