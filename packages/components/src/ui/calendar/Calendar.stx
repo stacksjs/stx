@@ -19,6 +19,17 @@ export const disabledDates = $props.disabledDates || []
 export const locale = $props.locale || 'en-US'
 export const previousMonthLabel = $props.previousMonthLabel || 'Previous month'
 export const nextMonthLabel = $props.nextMonthLabel || 'Next month'
+function defaultTodayLabel(loc) {
+  try {
+    const word = new Intl.RelativeTimeFormat(loc || 'en-US', { numeric: 'auto' }).format(0, 'day')
+    return word ? word.charAt(0).toLocaleUpperCase(loc || 'en-US') + word.slice(1) : 'Today'
+  }
+  catch {
+    return 'Today'
+  }
+}
+export const todayLabel = $props.todayLabel || ''
+export const initialTodayLabel = todayLabel || defaultTodayLabel(locale)
 export const firstDayOfWeek = $num($props.firstDayOfWeek) || 0
 export const showToday = $bool($props.showToday, true)
 export const className = $props.className || ''
@@ -49,6 +60,17 @@ const emit = defineEmits()
 const locale = useReactiveProp('locale', {{ locale }})
 const previousLabel = useReactiveProp('previousMonthLabel', {{ previousMonthLabel }})
 const nextLabel = useReactiveProp('nextMonthLabel', {{ nextMonthLabel }})
+function defaultTodayLabel(loc) {
+  try {
+    const word = new Intl.RelativeTimeFormat(loc || 'en-US', { numeric: 'auto' }).format(0, 'day')
+    return word ? word.charAt(0).toLocaleUpperCase(loc || 'en-US') + word.slice(1) : 'Today'
+  }
+  catch {
+    return 'Today'
+  }
+}
+const customTodayLabel = useReactiveProp('todayLabel', {{ todayLabel }})
+const resolvedTodayLabel = derived(() => customTodayLabel() || defaultTodayLabel(locale()))
 const firstDayOfWeek = {{ firstDayOfWeek }}
 const highlightToday = {{ highlightToday }}
 /*
@@ -335,10 +357,10 @@ defineExpose({ selectedDate, currentMonth, selectDate, rangeStart, rangeEnd })
       <button
         type="button"
         class="px-4 py-2 text-sm font-medium text-accent hover:bg-surface-hover rounded-control transition-colors"
+        data-calendar-today
         @click="goToToday()"
-      >
-        Today
-      </button>
+        x-text="resolvedTodayLabel()"
+      >{{ initialTodayLabel }}</button>
     </div>
   @endif
 </div>

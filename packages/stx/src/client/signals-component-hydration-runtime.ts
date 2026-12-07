@@ -47,25 +47,25 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
     return text.indexOf(scopeId) !== -1 || (templateScopeId && text.indexOf(templateScopeId) !== -1);
   }
 
-  function hasPendingStructuralAncestor(root) {
-    var cursor = root && root.parentElement;
-    while (cursor && cursor.nodeType === Node.ELEMENT_NODE) {
-      if (cursor.hasAttribute('@for')
-        || cursor.hasAttribute(':for')
-        || cursor.hasAttribute('x-for')
-        || cursor.hasAttribute('@if')
-        || cursor.hasAttribute(':if')
-        || cursor.hasAttribute('x-if')
-        || cursor.hasAttribute('@else-if')
-        || cursor.hasAttribute(':else-if')
-        || cursor.hasAttribute('x-else-if')
-        || cursor.hasAttribute('@else')
-        || cursor.hasAttribute(':else')
-        || cursor.hasAttribute('x-else'))
-        return true;
-      cursor = cursor.parentElement;
-    }
+  var STRUCTURAL_ATTRS = ['@for', ':for', 'x-for', '@if', ':if', 'x-if', '@else-if', ':else-if', 'x-else-if', '@else', ':else', 'x-else'];
+  function hasStructuralAttr(el, limit) {
+    for (var i = 0; i < (limit || 12); i++) if (el.hasAttribute(STRUCTURAL_ATTRS[i])) return true;
     return false;
+  }
+
+  function revealCloak(el) {
+    if (el && el.removeAttribute) el.removeAttribute('x-cloak');
+    if (el && el.querySelectorAll) el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+  }
+
+  function hasPendingStructuralAncestor(root) {
+    for (var cursor = root && root.parentElement; cursor && cursor.nodeType === Node.ELEMENT_NODE; cursor = cursor.parentElement)
+      if (hasStructuralAttr(cursor)) return true;
+    return false;
+  }
+
+  function isDetachedOrPendingScope(root) {
+    return !root || root.isConnected === false || hasPendingStructuralAncestor(root);
   }
 
   function hydrateComponentScopes(nodes, callerScope) {
@@ -93,8 +93,8 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
         var scopeId = root.getAttribute('data-stx-scope');
         var templateScopeId = root.getAttribute('data-stx-template-scope');
         return scopeId
+          && !isDetachedOrPendingScope(root)
           && componentSetupMatchesScope(old, scopeId, templateScopeId)
-          && !hasPendingStructuralAncestor(root)
           && (!(window.stx._scopes && window.stx._scopes[scopeId]) || setupRoots.has(root));
       });
       if (!pendingRoots.length) return;
@@ -122,12 +122,7 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
       // sibling when bindFor/bindIf turns that source into a clone template.
       // Final row instances have no structural attribute and can discard it.
       var isStructuralSource = pendingRoots.some(function(root) {
-        return root.hasAttribute('@for')
-          || root.hasAttribute(':for')
-          || root.hasAttribute('x-for')
-          || root.hasAttribute('@if')
-          || root.hasAttribute(':if')
-          || root.hasAttribute('x-if');
+        return hasStructuralAttr(root, 6);
       });
       if (!isStructuralSource && old.parentNode) old.parentNode.removeChild(old);
     });
@@ -147,7 +142,7 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
         // clone keeps the template's id, whose scope the source reclaimed.
         var scopeId = root.getAttribute('data-stx-scope');
         var originalScopeId = root.getAttribute('data-stx-template-scope') || scopeId;
-        if (!scopeId || hasPendingStructuralAncestor(root) || (window.stx._scopes && window.stx._scopes[scopeId])) return;
+        if (!scopeId || isDetachedOrPendingScope(root) || (window.stx._scopes && window.stx._scopes[scopeId])) return;
         var setup = registeredSetups[originalScopeId];
         if (typeof setup === 'function') runClonedComponentSetup(setup, root);
       });
@@ -161,7 +156,10 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
       // (stacksjs/stx#2071): the walk reached the pane's root while the pane's
       // own :if was still an attribute, so its condition was never asked. The
       // setup half above already leaves these roots alone.
-      if (hasPendingStructuralAncestor(root)) return;
+      // Detached by an ancestor conditional bound earlier in this same walk,
+      // or still inside an unbound conditional or loop: wait until the owning
+      // branch connects and hydrates with its caller scope (#2071, #2302).
+      if (isDetachedOrPendingScope(root)) return;
       var scopeId = root.getAttribute('data-stx-scope');
       var scopeVars = scopeId && window.stx._scopes && window.stx._scopes[scopeId];
       var resolvedCallerScope = resolveComponentCallerScope(root, callerScope);

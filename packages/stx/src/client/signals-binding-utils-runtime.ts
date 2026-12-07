@@ -89,18 +89,7 @@ export const SIGNALS_BINDING_UTILS_RUNTIME = `  // Minimal attribute-only pass f
   }
 
   function hasPendingAncestorLoopBoundary(el) {
-    var loopBoundary = el && (el.parentElement || el.parentNode);
-    while (loopBoundary && loopBoundary !== document) {
-      var loopExpression = loopBoundary.getAttribute && (
-        loopBoundary.getAttribute('@for')
-        || loopBoundary.getAttribute(':for')
-        || loopBoundary.getAttribute('x-for')
-      );
-      if (loopExpression && isForDirectiveExpression(loopExpression))
-        return true;
-      loopBoundary = loopBoundary.parentElement || loopBoundary.parentNode;
-    }
-    return false;
+    return hasPendingLoopBoundary(el && (el.parentElement || el.parentNode));
   }
 
   function bindFormControlReset(el, key, read, write) {

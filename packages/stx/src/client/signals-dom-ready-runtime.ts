@@ -135,8 +135,7 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
       el.__stx_disposers = disposeEffects;
 
       // Remove x-cloak after bindings are applied (prevents FOUC)
-      el.removeAttribute('x-cloak');
-      el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+      revealCloak(el);
 
       // Refs inside a component scope (content projected into a layout shell,
       // for one) are attached when that scope hydrates, further down. A page
@@ -164,8 +163,7 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
           if (sib.__stx_disposers) return; // already processed
           var disposeSib = trackEffects(function() { processElement(sib); });
           sib.__stx_disposers = disposeSib;
-          sib.removeAttribute('x-cloak');
-          sib.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+          revealCloak(sib);
         });
       }
     }
@@ -193,8 +191,7 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
         && !!document.querySelector('script[data-stx-island="' + scopeId + '"]');
       if (isDeferredIsland) {
         processElement(el);
-        el.removeAttribute('x-cloak');
-        el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+        revealCloak(el);
         return;
       }
 
@@ -213,7 +210,7 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
       // stacksjs/stx#2298). Leave binding and mounting to that directive so a
       // hidden component neither mounts prematurely nor gets suspended before
       // its own branch has ever hydrated.
-      if (hasPendingStructuralAncestor(el)) return;
+      if (hasPendingStructuralAncestor(el) || (el.isConnected === false && !el.__stx_parent_scope)) return;
 
       // Forwarded props and events belong to the caller. Capture its scope
       // before this component's locals are merged, so identical child names
@@ -235,8 +232,7 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
       console.log('[stx] scope processed OK:', scopeId);
 
       // Remove x-cloak after bindings are applied
-      el.removeAttribute('x-cloak');
-      el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+      revealCloak(el);
 
       // Run scope-specific mount callbacks (mark mounted so _handleStxLoad
       // doesn't re-fire onMount on persistent layout scopes — see #1697).
@@ -276,64 +272,37 @@ export const SIGNALS_DOM_READY_RUNTIME = `  // =================================
       processElementSkipScopes(el, processedScopes);
 
       // Remove x-cloak after bindings are applied
-      el.removeAttribute('x-cloak');
-      el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+      revealCloak(el);
     });
 
     // Process head> elements (title, meta) that may contain {{ }} expressions
     // Use componentScope which now contains variables from processed components
-    const headElements = document.querySelectorAll('head title, head meta[content]');
-    headElements.forEach(el => {
-      if (el.tagName === 'TITLE') {
-        const text = el.textContent;
-        if (text && text.includes('{{')) {
-          effect(() => {
-            try {
-              let result = text;
-              const matches = text.match(/\\{\\{\\s*(.+?)\\s*\\}\\}/g);
-              if (matches) {
-                matches.forEach(match => {
-                  const expr = match.replace(/^\\{\\{\\s*|\\s*\\}\\}$/g, '');
-                  const fn = __stxCompileScoped(componentScope, [], 'return ' + expr);
-                  const value = fn(...__stxArgs(fn, componentScope));
-                  result = result.replace(match, value != null ? value : '');
-                });
-              }
-              el.textContent = result;
-            }
-catch (e) {
-              if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] Title expression error:', e);
-            }
-          });
+    document.querySelectorAll('head title, head meta[content]').forEach(el => {
+      const isTitle = el.tagName === 'TITLE';
+      const source = isTitle ? el.textContent : el.getAttribute('content');
+      if (!source || !source.includes('{{')) return;
+      if (!isTitle && !source.replace(/\\{\\{\\s*__[A-Z_]+__\\s*\\}\\}/g, '').includes('{{')) return;
+      effect(() => {
+        try {
+          let result = source;
+          const matches = source.match(/\\{\\{\\s*(.+?)\\s*\\}\\}/g);
+          if (matches) {
+            matches.forEach(match => {
+              const expr = match.replace(/^\\{\\{\\s*|\\s*\\}\\}$/g, '');
+              if (!isTitle && /^__[A-Z_]+__$/.test(expr.trim())) return;
+              const fn = __stxCompileScoped(componentScope, [], 'return ' + expr);
+              const value = fn(...__stxArgs(fn, componentScope));
+              result = result.replace(match, value != null ? value : '');
+            });
+          }
+          if (isTitle) el.textContent = result;
+          else el.setAttribute('content', result);
         }
-      }
-else if (el.tagName === 'META') {
-        const content = el.getAttribute('content');
-        if (content && content.includes('{{')) {
-          // Skip build-time placeholders like {{__TITLE__}}
-          const hasOnlyPlaceholders = !content.replace(/\\{\\{\\s*__[A-Z_]+__\\s*\\}\\}/g, '').includes('{{');
-          if (hasOnlyPlaceholders) return;
-          effect(() => {
-            try {
-              let result = content;
-              const matches = content.match(/\\{\\{\\s*(.+?)\\s*\\}\\}/g);
-              if (matches) {
-                matches.forEach(match => {
-                  const expr = match.replace(/^\\{\\{\\s*|\\s*\\}\\}$/g, '');
-                  if (/^__[A-Z_]+__$/.test(expr.trim())) return;
-                  const fn = __stxCompileScoped(componentScope, [], 'return ' + expr);
-                  const value = fn(...__stxArgs(fn, componentScope));
-                  result = result.replace(match, value != null ? value : '');
-                });
-              }
-              el.setAttribute('content', result);
-            }
-catch (e) {
-              if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] Meta expression error:', e);
-            }
-          });
+        catch (e) {
+          if (!(e instanceof ReferenceError) && !(e instanceof TypeError))
+            console.warn(isTitle ? '[STX] Title expression error:' : '[STX] Meta expression error:', e);
         }
-      }
+      });
     });
 
     // Everything that should have hydrated has now had its chance (#1773).

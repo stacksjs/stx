@@ -46,7 +46,7 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
     if (container.matches && container.matches('[data-stx-scope]')) scopeEls.push(container);
     container.querySelectorAll('[data-stx-scope]').forEach(function(el) { scopeEls.push(el); });
     scopeEls.forEach(function(el) {
-      if (el.__stx_disposers || insideDeferredIsland(el)) return;
+      if (el.__stx_disposers || isDetachedOrPendingScope(el) || insideDeferredIsland(el)) return;
       // The ordinary child walk skips scoped roots. An island has no
       // registered scope until it wakes, but still needs its trigger armed.
       if (el.hasAttribute('stx-hydrate') && !el.__stx_hydrated) {
@@ -68,8 +68,7 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
     });
     // 3. Bind directives across the subtree.
     processElement(container);
-    if (container.removeAttribute) container.removeAttribute('x-cloak');
-    container.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+    revealCloak(container);
     // 4. Flush any global mount callbacks the scripts queued.
     if (mountCallbacks.length) {
       var cbs = mountCallbacks.slice();

@@ -9,6 +9,7 @@ export interface CalendarProps {
   locale?: string
   previousMonthLabel?: string
   nextMonthLabel?: string
+  todayLabel?: string
   firstDayOfWeek?: number // 0 = Sunday, 1 = Monday, etc.
   showToday?: boolean
   highlightToday?: boolean

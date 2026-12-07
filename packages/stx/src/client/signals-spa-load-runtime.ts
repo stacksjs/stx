@@ -112,13 +112,13 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
         && !el.__stx_hydration_scheduled
         && document.querySelector('script[data-stx-island="' + scopeId + '"]')) {
         processElement(el, componentScope);
-        el.removeAttribute('x-cloak');
-        el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+        revealCloak(el);
         return;
       }
       if (!scopeVars) return;
-      // Nested in an island that has not hydrated: the island binds it.
-      if (insideDeferredIsland(el)) return;
+      // Nested in an island that has not hydrated, or detached/gated by a
+      // structural directive bound earlier in this walk: the owner binds it.
+      if (isDetachedOrPendingScope(el) || insideDeferredIsland(el)) return;
       el.__stx_parent_scope = el.__stx_parent_scope
         || resolveComponentCallerScope(el, spaPageScopeSnapshot);
       bindParentComponentProps(el, el.__stx_parent_scope);
@@ -133,8 +133,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
       el.__stx_disposers = disposeEffects;
       // A replacement layout's scope can live outside the router container.
       // Reveal it after binding, matching the initial hydration and mount paths.
-      el.removeAttribute('x-cloak');
-      el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+      revealCloak(el);
     });
 
     // The page's own names win over its components' locals. The walk above
@@ -166,8 +165,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
     }
 
     // Remove x-cloak
-    container.removeAttribute('x-cloak');
-    container.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+    revealCloak(container);
 
     // Fire mount callbacks from scoped components. Walk document.body so
     // layout-level scopes added by a full-body swap mount; __mounted guard
@@ -176,7 +174,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
     document.body.querySelectorAll('[data-stx-scope]').forEach(function(el) {
       var scopeId = el.getAttribute('data-stx-scope');
       var scopeVars = window.stx._scopes && window.stx._scopes[scopeId];
-      if (scopeVars && scopeVars.__mountCallbacks && !scopeVars.__mounted) {
+      if (scopeVars && scopeVars.__mountCallbacks && !scopeVars.__mounted && !isDetachedOrPendingScope(el)) {
         scopeVars.__mounted = true;
         runMountCallbacks(scopeVars.__mountCallbacks, scopeDestroySink(scopeVars));
       }
