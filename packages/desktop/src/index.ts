@@ -169,6 +169,10 @@ export {
 // =============================================================================
 export {
   getDialogBridgeScript,
+  chooseFolder,
+  saveTextFile,
+  requestFolderAccess,
+  revokeFolderAccess,
   showAlertDialog,
   showColorPicker,
   showConfirmDialog,
@@ -189,6 +193,9 @@ export type {
   OpenDialogResult,
   SaveDialogOptions,
   SaveDialogResult,
+  SaveTextFileOptions,
+  FolderAccessOptions,
+  FolderAccessReply,
 } from './dialogs'
 
 // =============================================================================
@@ -787,3 +794,14 @@ export { createNativeUpdateApi, createPantrySelfUpdater, parsePantryUpdateManife
 export type { NativeUpdateState } from './native-update'
 export { applicationDataDirectory } from './application-data'
 export type { ApplicationDataOptions } from './application-data'
+
+export { haptics } from './haptics'
+export type { HapticImpactStyle, HapticNotificationType, HapticsAPI } from './haptics'
+export { quickLook } from './quick-look'
+export type { QuickLookAPI, QuickLookFile } from './quick-look'
+export { createSwipeNavigator, gestures } from './gestures'
+export type { GesturesAPI, HistorySwipeOptions, SwipeNavigatorOptions, TrackpadSwipeEvent } from './gestures'
+export { fileDrop } from './file-drop'
+export type { FileDropAPI } from './file-drop'
+export { powerState } from './power-state'
+export type { PowerStateAPI, PowerStateSnapshot, PowerThermalState } from './power-state'

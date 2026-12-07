@@ -30,6 +30,12 @@ export interface WindowPosition {
   y: number
 }
 
+export interface WindowReopenEvent {
+  name: string
+  url?: string
+  windowId?: string
+}
+
 export interface WindowEvents {
   /** Window became key (received focus). */
   onFocus: (cb: () => void) => () => void
@@ -45,6 +51,8 @@ export interface WindowEvents {
   onMinimize: (cb: () => void) => () => void
   /** Window was restored from minimize. */
   onRestore: (cb: () => void) => () => void
+  /** Retained named window was raised again via `nativeWindow.open({ name, url })`. */
+  onReopen: (cb: (event: WindowReopenEvent) => void) => () => void
 }
 
 export const windowEvents: WindowEvents = {
@@ -87,6 +95,9 @@ export const windowEvents: WindowEvents = {
     const h = () => { if (document.visibilityState === 'visible') cb() }
     document.addEventListener('visibilitychange', h)
     return () => document.removeEventListener('visibilitychange', h)
+  },
+  onReopen(cb) {
+    return onCraftEvent<WindowReopenEvent>('craft:window:reopen', cb)
   },
 }
 

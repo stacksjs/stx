@@ -3,8 +3,10 @@ import { hasBridge, onCraftEvent } from './_bridge'
 export interface NativeTrayMenuItem {
   id?: string
   label?: string
+  title?: string
   action?: string
   type?: 'normal' | 'separator' | 'checkbox' | 'radio'
+  separator?: boolean
   checked?: boolean
   enabled?: boolean
   shortcut?: string
@@ -25,6 +27,14 @@ interface CraftTrayNamespace {
   setMenu: (items: NativeTrayMenuItem[]) => Promise<unknown>
 }
 
+function normalizeTrayItem(item: NativeTrayMenuItem): NativeTrayMenuItem {
+  if (item.separator && !item.type)
+    return { type: 'separator' }
+  if (item.title && !item.label)
+    return { ...item, label: item.title }
+  return item
+}
+
 async function call(action: (tray: CraftTrayNamespace) => Promise<unknown>): Promise<void> {
   if (!hasBridge('tray')) return
   const tray = (window.craft as unknown as { tray: CraftTrayNamespace }).tray
@@ -32,12 +42,27 @@ async function call(action: (tray: CraftTrayNamespace) => Promise<unknown>): Pro
 }
 
 export const nativeTray = {
+  /** True when the Craft tray bridge is available in this window. */
+  get available(): boolean {
+    return hasBridge('tray')
+  },
   /** An SF Symbol name, file URL, or PNG data URL. Craft draws it as a template. */
   setIcon: (icon: string): Promise<void> => call(tray => tray.setIcon(icon)),
+  /** Fetch a PNG/image URL and apply it as a base64 data-URL template icon. */
+  async setIconFromUrl(url: string): Promise<void> {
+    if (!hasBridge('tray') || typeof fetch !== 'function') return
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`Could not load tray icon from ${url} (${response.status})`)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!)
+    const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png'
+    await call(tray => tray.setIcon(`data:${mime};base64,${btoa(binary)}`))
+  },
   setTitle: (title: string): Promise<void> => call(tray => tray.setTitle(title)),
   setTooltip: (tooltip: string): Promise<void> => call(tray => tray.setTooltip(tooltip)),
   /** Replace the native right-click menu. Built-in actions include show, hide and quit. */
-  setMenu: (items: NativeTrayMenuItem[]): Promise<void> => call(tray => tray.setMenu(items)),
+  setMenu: (items: NativeTrayMenuItem[]): Promise<void> => call(tray => tray.setMenu(items.map(normalizeTrayItem))),
   /** Left clicks arrive directly from AppKit, including while the window is hidden. */
   onClick: (callback: (event: NativeTrayClick) => void): (() => void) => onCraftEvent<NativeTrayClick>('craft:tray:click', callback),
   /** Custom menu actions; built-in show/hide/quit are handled by Craft. */

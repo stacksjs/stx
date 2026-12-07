@@ -118,6 +118,13 @@ export interface NotificationCategory {
   actions: NotificationAction[]
 }
 
+export interface NotificationClickEvent {
+  notificationId: string
+  id: string
+}
+
+export type NotificationPermissionStatus = 'granted' | 'denied' | 'provisional' | 'default' | 'unknown'
+
 export interface SystemNotifications {
   /** Show a notification immediately. */
   show: (options: NotificationOptions) => Promise<void>
@@ -136,6 +143,8 @@ export interface SystemNotifications {
    * Returns `true` if granted (or already granted).
    */
   requestPermission: () => Promise<boolean>
+  /** Read the current OS notification permission status without prompting. */
+  getPermissionStatus: () => Promise<NotificationPermissionStatus>
   /**
    * Pre-register a category — same shape as `actions` on a single
    * notification, but reusable across many. Apps generally do this once
@@ -148,6 +157,10 @@ export interface SystemNotifications {
    * notification body — `event.isDefault === true` for that case).
    */
   onActionClicked: (cb: (event: NotificationActionEvent) => void) => () => void
+  /**
+   * Subscribe to clicks on a notification banner (`craft:notification:click`).
+   */
+  onClick: (cb: (event: NotificationClickEvent) => void) => () => void
   /**
    * Subscribe to inline-reply submissions. Only fires for notifications
    * that opted into `reply`.
@@ -243,6 +256,27 @@ export const notifications: SystemNotifications = {
     return false
   },
 
+  async getPermissionStatus(): Promise<NotificationPermissionStatus> {
+    if (hasBridge('notifications')) {
+      const fn = (window.craft!.notifications as unknown as { getPermissionStatus?: () => Promise<string> }).getPermissionStatus
+      if (typeof fn === 'function') {
+        try {
+          const raw = String(await fn()).trim().toLowerCase()
+          if (raw === 'granted' || raw === 'authorized') return 'granted'
+          if (raw === 'denied') return 'denied'
+          if (raw === 'provisional') return 'provisional'
+          if (raw === 'notdetermined' || raw === 'prompt' || raw === 'default') return 'default'
+        }
+        catch {}
+      }
+    }
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      const p = String((window as any).Notification?.permission || '').toLowerCase()
+      if (p === 'granted' || p === 'denied' || p === 'default') return p
+    }
+    return 'unknown'
+  },
+
   async registerCategories(categories) {
     if (!Array.isArray(categories) || categories.length === 0) return
     if (hasBridge('notifications')) {
@@ -253,6 +287,12 @@ export const notifications: SystemNotifications = {
   },
 
   onActionClicked(cb) { return onCraftEvent<NotificationActionEvent>('craft:notification:actionClicked', cb) },
+  onClick(cb) {
+    return onCraftEvent<{ notificationId?: string, id?: string }>('craft:notification:click', (detail) => {
+      const id = detail?.notificationId || detail?.id
+      if (typeof id === 'string' && id) cb({ notificationId: id, id })
+    })
+  },
   onReply(cb) { return onCraftEvent<NotificationReplyEvent>('craft:notification:reply', cb) },
 }
 

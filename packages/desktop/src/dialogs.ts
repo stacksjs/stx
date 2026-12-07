@@ -643,6 +643,101 @@ export async function showWarningDialog(message: string, title?: string): Promis
   })
 }
 
+/**
+ * Ask the user to pick a single directory using the OS folder picker.
+ * Resolves to the chosen path or `null` if cancelled.
+ */
+export async function chooseFolder(options: OpenDialogOptions = {}): Promise<string | null> {
+  const result = await showOpenDialog({
+    ...options,
+    canChooseDirectories: true,
+    canChooseFiles: false,
+  })
+  return result.canceled ? null : (result.filePaths?.[0] ?? null)
+}
+
+export interface SaveTextFileOptions extends SaveDialogOptions {
+  /** UTF-8 text content to save. */
+  content: string
+  /** MIME type used for the browser `<a download>` fallback. Default: `'text/plain;charset=utf-8'`. */
+  mimeType?: string
+}
+
+/**
+ * Save UTF-8 text via native NSSavePanel + `craft.fs.writeFile`, falling back
+ * to a browser Blob download when running outside Craft.
+ */
+export async function saveTextFile(options: SaveTextFileOptions): Promise<{ saved: boolean, path?: string }> {
+  const craft = typeof window !== 'undefined'
+    ? (window as unknown as { craft?: { dialog?: unknown, fs?: { writeFile?: (p: string, content: string) => Promise<unknown> } } }).craft
+    : undefined
+
+  if (craft?.dialog && typeof craft.fs?.writeFile === 'function') {
+    const result = await showSaveDialog({
+      title: options.title,
+      defaultPath: options.defaultPath,
+      buttonLabel: options.buttonLabel,
+      filters: options.filters,
+      canCreateDirectories: options.canCreateDirectories ?? true,
+    })
+    if (result.canceled || !result.filePath) return { saved: false }
+    await craft.fs.writeFile(result.filePath, options.content)
+    return { saved: true, path: result.filePath }
+  }
+
+  if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+    const blob = new Blob([options.content], { type: options.mimeType || 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = options.defaultPath || 'download.txt'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return { saved: true }
+  }
+
+  return { saved: false }
+}
+
+export interface FolderAccessReply {
+  canceled?: boolean
+  path?: string
+  paths?: string[]
+  backendUrl?: string
+  backendError?: string
+}
+
+export interface FolderAccessOptions {
+  title?: string
+  message?: string
+  buttonLabel?: string
+  defaultPath?: string
+  [key: string]: unknown
+}
+
+/**
+ * Request persistent security-scoped folder access (macOS App Sandbox).
+ * Resolves to `{ canceled: true }` outside a Craft host that supports it.
+ */
+export async function requestFolderAccess(options: FolderAccessOptions = {}): Promise<FolderAccessReply> {
+  const fn = typeof window !== 'undefined'
+    ? (window as unknown as { craft?: { dialog?: { requestFolderAccess?: (o: FolderAccessOptions) => Promise<FolderAccessReply> } } }).craft?.dialog?.requestFolderAccess
+    : undefined
+  if (typeof fn !== 'function') return { canceled: true }
+  return await fn(options)
+}
+
+/** Revoke a previously granted security-scoped folder bookmark. */
+export async function revokeFolderAccess(path: string): Promise<FolderAccessReply> {
+  const fn = typeof window !== 'undefined'
+    ? (window as unknown as { craft?: { dialog?: { revokeFolderAccess?: (p: string) => Promise<FolderAccessReply> } } }).craft?.dialog?.revokeFolderAccess
+    : undefined
+  if (typeof fn !== 'function') return { canceled: true }
+  return await fn(path)
+}
+
 // =============================================================================
 // Bridge Script Generator
 // =============================================================================

@@ -91,6 +91,9 @@ interface CraftWindowNamespace {
   setTitle?: (title: string) => Promise<void>
   setSize?: (width: number, height: number) => Promise<void>
   setAppearance?: (appearance: WindowAppearance) => Promise<void>
+  setAlwaysOnTop?: (enabled: boolean) => Promise<void>
+  isAlwaysOnTop?: () => Promise<boolean>
+  setWebSidebarCollapsed?: (collapsed: boolean) => Promise<void>
 }
 
 function api(): CraftWindowNamespace | null {
@@ -165,6 +168,22 @@ export interface NativeWindow {
    * separately.
    */
   setAppearance: (appearance: WindowAppearance) => Promise<void>
+  /** Float this window above normal windows (or restore normal window level). */
+  setAlwaysOnTop: (enabled: boolean) => Promise<void>
+  /** True when this window is floating above normal windows. */
+  isAlwaysOnTop: () => Promise<boolean>
+  /** Tell Craft's native sidebar material whether the web sidebar is collapsed. */
+  setWebSidebarCollapsed: (collapsed: boolean) => Promise<void>
+  /**
+   * Wire declarative drag/zoom regions (`[data-craft-drag-region]` /
+   * `[data-craft-drag]`) for older Craft runtimes without built-in support.
+   * Returns a cleanup function.
+   */
+  enableDragRegions: (options?: {
+    selector?: string
+    zoomSelector?: string
+    ignoreSelector?: string
+  }) => () => void
 }
 
 export const nativeWindow: NativeWindow = {
@@ -202,6 +221,41 @@ export const nativeWindow: NativeWindow = {
   setTitle: (title: string) => call(ns => ns.setTitle?.(title)),
   setSize: (width: number, height: number) => call(ns => ns.setSize?.(width, height)),
   setAppearance: (appearance: WindowAppearance) => call(ns => ns.setAppearance?.(appearance)),
+  setAlwaysOnTop: (enabled: boolean) => call(ns => ns.setAlwaysOnTop?.(enabled)),
+  async isAlwaysOnTop(): Promise<boolean> {
+    const fn = api()?.isAlwaysOnTop
+    if (typeof fn !== 'function') return false
+    try { return Boolean(await fn()) }
+    catch { return false }
+  },
+  setWebSidebarCollapsed: (collapsed: boolean) => call(ns => ns.setWebSidebarCollapsed?.(collapsed)),
+  enableDragRegions(options = {}): () => void {
+    if (typeof document === 'undefined') return () => {}
+    const dragSel = options.selector ?? '[data-craft-drag-region], [data-craft-drag], [data-app-region="drag"]'
+    const zoomSel = options.zoomSelector ?? dragSel
+    const ignoreSel = options.ignoreSelector ?? 'a, button, summary, input, select, textarea, label, option, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"], [contenteditable], [data-craft-no-drag], [data-app-region="no-drag"]'
+    const isSurface = (target: EventTarget | null, sel: string): boolean => {
+      if (!(target instanceof Element)) return false
+      if (!target.closest(sel)) return false
+      if (target.closest(ignoreSel)) return false
+      return true
+    }
+    const onMouseDown = (event: MouseEvent): void => {
+      if (event.button !== 0 || event.defaultPrevented || !isSurface(event.target, dragSel)) return
+      void nativeWindow.startDrag()
+    }
+    const onDblClick = (event: MouseEvent): void => {
+      if (event.defaultPrevented || !isSurface(event.target, zoomSel)) return
+      if (event.target instanceof Element && event.target.closest('[data-craft-no-zoom]')) return
+      void nativeWindow.maximize()
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('dblclick', onDblClick)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('dblclick', onDblClick)
+    }
+  },
 }
 
 export interface SettingsWindowOptions {

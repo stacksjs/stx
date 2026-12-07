@@ -184,6 +184,12 @@ export interface MenuAPI {
 export interface StandardMenuOptions {
   /** Opens the app's settings; adds "Settings…" (Cmd+,) to the app menu. */
   settings?: () => void
+  /** Adds "Check for Updates…" under the app menu right after Settings. */
+  checkForUpdates?: () => void
+  /** Adds "Relaunch <AppName>" under the app menu. */
+  relaunch?: () => void
+  /** Additional items inserted into the app menu right after Settings/Updates. */
+  extraItems?: MenuItem[]
 }
 
 /**
@@ -203,12 +209,22 @@ export const standardMenus = {
    * every Mac app keeps it.
    */
   app(appName: string, options: StandardMenuOptions = {}): Menu {
+    const customAppItems: MenuItem[] = []
+    if (options.settings)
+      customAppItems.push({ id: 'stx.menu.settings', label: 'Settings…', shortcut: 'cmd+,', onClick: options.settings })
+    if (options.checkForUpdates)
+      customAppItems.push({ id: 'stx.menu.checkForUpdates', label: 'Check for Updates…', onClick: options.checkForUpdates })
+    if (options.relaunch)
+      customAppItems.push({ id: 'stx.menu.relaunch', label: `Relaunch ${appName}`, onClick: options.relaunch })
+    if (options.extraItems?.length)
+      customAppItems.push(...options.extraItems)
+
     return {
       label: appName,
       items: [
         { label: `About ${appName}`, role: 'about' },
         { separator: true },
-        ...(options.settings ? [{ id: 'stx.menu.settings', label: 'Settings…', shortcut: 'cmd+,', onClick: options.settings }, { separator: true }] : []),
+        ...(customAppItems.length > 0 ? [...customAppItems, { separator: true }] : []),
         { label: `Hide ${appName}`, role: 'hide', shortcut: 'cmd+h' },
         { label: 'Hide Others', role: 'hideOthers', shortcut: 'cmd+alt+h' },
         { label: 'Show All', role: 'showAll' },
