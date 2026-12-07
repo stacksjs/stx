@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1019...v0.2.1020)
+
+## ✅ Tests
+
+- **runtime**: load the lifecycle fragment on the effect runtime it runs after ([5aaa105](https://github.com/stacksjs/stx/commit/5aaa105)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1020 ([31d6fbc](https://github.com/stacksjs/stx/commit/31d6fbc)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1018...v0.2.1019)
 
 ## 🐛 Bug Fixes
