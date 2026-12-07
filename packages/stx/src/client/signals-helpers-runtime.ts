@@ -161,6 +161,65 @@ catch (e) {
     percent(value, decimals = 0) {
       if (value == null) return '0%';
       return (Number(value) * 100).toFixed(decimals) + '%';
+    },
+
+    // Human-readable byte sizes (0 B, 1.5 KB, 42.3 MB, 3.2 GB, 1.1 TB)
+    bytes(value, decimals = 1) {
+      if (value == null || !isFinite(Number(value))) return '0 B';
+      const n = Number(value);
+      const sign = n < 0 ? '-' : '';
+      const abs = Math.abs(n);
+      if (abs < 1024) return sign + Math.round(abs) + ' B';
+      const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+      let v = abs / 1024;
+      let idx = 0;
+      while (v >= 1024 && idx < units.length - 1) {
+        v /= 1024;
+        idx++;
+      }
+      const d = Math.max(0, Number(decimals) || 0);
+      return sign + v.toFixed(d).replace(/(\\.\\d*?[1-9])0+$|\\.0+$/, '$1') + ' ' + units[idx];
+    },
+
+    // Alias for bytes()
+    formatBytes(value, decimals = 1) {
+      return globalHelpers.bytes(value, decimals);
+    },
+
+    // Shorten filesystem paths by collapsing home directory prefixes to ~
+    shortPath(path, home) {
+      if (!path) return '';
+      const s = String(path);
+      if (home && typeof home === 'string') {
+        const prefix = home.replace(/\\/+$/, '');
+        if (s === prefix) return '~';
+        if (s.startsWith(prefix + '/')) return '~' + s.slice(prefix.length);
+      }
+      return s.replace(/^\\/(?:Users|home)\\/[^\\/]+(?=\\/|$)/, '~');
+    },
+
+    // Format a millisecond duration into human-readable units
+    duration(ms) {
+      if (ms == null || !isFinite(Number(ms))) return '0ms';
+      const abs = Math.max(0, Number(ms));
+      if (abs < 1000) return Math.round(abs) + 'ms';
+      if (abs < 60000) return (abs / 1000).toFixed(1).replace(/\\.0$/, '') + 's';
+      const totalSec = Math.round(abs / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (h > 0) return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
+      return s > 0 ? (m + 'm ' + s + 's') : (m + 'm');
+    },
+
+    // Locale-grouped numbers (1,234,567)
+    number(value, decimals) {
+      if (value == null || !isFinite(Number(value))) return '0';
+      const n = Number(value);
+      if (typeof decimals === 'number' && decimals >= 0) {
+        return n.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+      }
+      return n.toLocaleString();
     }
   };
 

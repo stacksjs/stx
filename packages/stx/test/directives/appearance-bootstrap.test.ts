@@ -234,4 +234,78 @@ describe('@appearanceBootstrap', () => {
     expect(output.match(/<\/script>/g)).toHaveLength(1)
     expect(output).toContain('\\u003c/script\\u003e')
   })
+
+  it('auto-syncs Craft native window appearance, macOS system traits, and cross-window storage events', async () => {
+    const html = processAppearanceBootstrapDirective(directive, {})
+    const source = html.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '')
+
+    const attrs: Record<string, string> = {}
+    const props: Record<string, string> = {}
+    const dataset: Record<string, string> = {}
+    const classes = new Set<string>()
+    const stored: Record<string, string> = {}
+    const listeners: Record<string, Array<(e?: any) => void>> = {}
+    const nativeAppearances: string[] = []
+
+    const documentElement = {
+      setAttribute: (name: string, value: string) => { attrs[name] = value },
+      getAttribute: (name: string) => attrs[name] ?? null,
+      classList: {
+        toggle: (name: string, on: boolean) => {
+          if (on)
+            classes.add(name)
+          else classes.delete(name)
+        },
+      },
+      style: {
+        setProperty: (k: string, v: string) => { props[k] = v },
+      },
+      dataset,
+    }
+
+    const win: Record<string, any> = {
+      dispatchEvent: () => true,
+      addEventListener: (name: string, fn: (e?: any) => void) => {
+        ;(listeners[name] ||= []).push(fn)
+      },
+      craft: {
+        window: {
+          setAppearance: async (mode: string) => { nativeAppearances.push(mode) },
+        },
+        system: {
+          reduceTransparency: async () => true,
+          increaseContrast: async () => false,
+          accentColor: async () => '#007aff',
+        },
+      },
+    }
+
+    // eslint-disable-next-line no-new-func
+    new Function('document', 'localStorage', 'matchMedia', 'window', 'CustomEvent', source)(
+      { documentElement, addEventListener: () => {} },
+      {
+        getItem: (k: string) => (k in stored ? stored[k] : null),
+        setItem: (k: string, v: string) => { stored[k] = v },
+      },
+      () => ({ matches: true, addEventListener: () => {} }),
+      win,
+      class { constructor(public type: string, public init: any) {} },
+    )
+
+    await new Promise(r => setTimeout(r, 10))
+    expect(nativeAppearances).toEqual(['system'])
+    expect(attrs['data-reduce-transparency']).toBe('true')
+    expect(attrs['data-increase-contrast']).toBe('false')
+    expect(attrs['data-native-accent']).toMatch(/^#[0-9a-f]{6}$/i)
+    expect(props['--native-accent']).toBe(attrs['data-native-accent'])
+    expect(props['--native-accent-fill']).toBe(attrs['data-native-accent'])
+
+    // Cross-window storage change (e.g. from Settings window) re-applies theme and native appearance.
+    stored['stacks-dashboard-appearance'] = JSON.stringify({ colorMode: 'light' })
+    for (const fn of listeners.storage || []) fn({ key: 'stacks-dashboard-appearance' })
+    await new Promise(r => setTimeout(r, 10))
+
+    expect(dataset.theme).toBe('light')
+    expect(nativeAppearances).toEqual(['system', 'light'])
+  })
 })
