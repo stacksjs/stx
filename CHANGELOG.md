@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1018...v0.2.1019)
+
+## 🐛 Bug Fixes
+
+- **runtime**: dispose the effects an onMount makes when its mount ends ([ce3f145](https://github.com/stacksjs/stx/commit/ce3f145)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **build**: generate every package's declarations with @dtsx/bun ([0e8ad2f](https://github.com/stacksjs/stx/commit/0e8ad2f)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1019 ([dba8fe3](https://github.com/stacksjs/stx/commit/dba8fe3)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1017...v0.2.1018)
 
 ## 🐛 Bug Fixes
