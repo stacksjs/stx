@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test'
+import { SIGNALS_EFFECT_RUNTIME } from '../../src/client/signals-effect-runtime'
 import { SIGNALS_LIFECYCLE_RUNTIME } from '../../src/client/signals-lifecycle-runtime'
 import { generateSignalsRuntimeDev } from '../../src/signals'
 
 function loadLifecycle(windowValue: Record<string, unknown>): Record<string, any> {
-  const runtime = `${SIGNALS_LIFECYCLE_RUNTIME}\nreturn { mountCallbacks, destroyCallbacks, onMount, onDestroy, runMountCallbacks }`
+  // The fragment runs after the effect runtime, whose collection (beginEffects) a mount hook's effects are owned through.
+  const runtime = `let activeDisposers = null;\n${SIGNALS_EFFECT_RUNTIME}\n${SIGNALS_LIFECYCLE_RUNTIME}\nreturn { mountCallbacks, destroyCallbacks, onMount, onDestroy, runMountCallbacks }`
   return new Function('window', runtime)(windowValue) as Record<string, any>
 }
 
