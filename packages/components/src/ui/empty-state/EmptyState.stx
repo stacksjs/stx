@@ -19,6 +19,9 @@ export const description = $props.description || ''
 export const icon = $props.icon || ''
 export const symbol = $props.symbol || ''
 export const as = $props.as || 'div'
+/** The title's heading level, 2 to 6, so it fits the page's outline. Default 3. */
+const level = Number($props.headingLevel)
+export const headingTag = Number.isInteger(level) && level >= 2 && level <= 6 ? `h${level}` : 'h3'
 /** `panel` draws the bordered card; `bare` is for something already in one. */
 export const variant = $props.variant === 'bare' ? 'bare' : 'panel'
 export const align = $props.align === 'left' ? 'left' : 'center'
@@ -61,7 +64,7 @@ const explanation = useReactiveProp('description', {{ description }})
 
   {{-- Always present and shown by value, so a title that arrives later has a
        node to land in; the server text is the first paint. --}}
-  <h3 :show="heading()" :text="heading()" class="{{ titleClasses }}">{{ title }}</h3>
+  <{{ headingTag }} :show="heading()" :text="heading()" class="{{ titleClasses }}">{{ title }}</{{ headingTag }}>
   <p :show="explanation()" :text="explanation()" class="{{ descriptionClasses }}">{{ description }}</p>
 
   <div class="{{ actionClasses }}">

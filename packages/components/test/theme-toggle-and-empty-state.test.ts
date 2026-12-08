@@ -198,6 +198,13 @@ describe('#1981 — EmptyState', () => {
     expect(html).toMatch(/<h3[^>]*>\s*No monitors yet/)
   })
 
+  it('takes the heading level the page outline needs', async () => {
+    expect(await render('<EmptyState title="No projects yet" headingLevel="2" />')).toMatch(/<h2[^>]*>\s*No projects yet\s*<\/h2>/)
+    expect(await render('<EmptyState title="No keys" :headingLevel="4" />')).toMatch(/<h4[^>]*>\s*No keys\s*<\/h4>/)
+    // Not a heading level: the default stays.
+    expect(await render('<EmptyState title="Nothing" headingLevel="1" />')).toMatch(/<h3[^>]*>\s*Nothing\s*<\/h3>/)
+  })
+
   /*
    * No icon, no circle. An empty state without one would otherwise carry a
    * floating grey disc, which is the kind of drift that makes 29 copies look

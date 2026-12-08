@@ -167,6 +167,19 @@ describe('PricingTable', () => {
     }
   }, SLOW)
 
+  it('gives the plan names the heading level the page outline needs', async () => {
+    const a = await app('headingLevel="2"')
+    try {
+      const html = a.documents.get('/')!
+      for (const name of ['Free', 'Pro', 'Enterprise'])
+        expect(html).toMatch(new RegExp(`<h2[^>]*>${name}`))
+      expect(html).not.toMatch(/<h3[^>]*>(?:Free|Pro|Enterprise)/)
+    }
+    finally {
+      await a.dispose()
+    }
+  }, SLOW)
+
   it('gives the matrix column, row and group headers', async () => {
     const a = await app()
     try {

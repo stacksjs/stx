@@ -16,6 +16,9 @@ const prepared = preparePlans([$props.plan], $props.features, { currentPlan: $pr
 export const plan = prepared.plans[0] || null
 export const interval = $props.interval === 'year' ? 'year' : $props.interval === 'month' ? 'month' : ''
 export const className = $props.className || ''
+/** The plan name's heading level, 2 to 6, so it fits the page's outline. Default 3. */
+const level = Number($props.headingLevel)
+export const headingTag = Number.isInteger(level) && level >= 2 && level <= 6 ? `h${level}` : 'h3'
 export const headingId = plan ? `pricing-plan-${plan.id}-${$uid}` : ''
 const ring = plan && plan.highlighted ? 'ring-2 ring-accent' : 'ring-1 ring-line'
 export const cardClasses = `relative flex flex-col rounded-panel bg-panel p-6 ${ring} ${className}`.trim()
@@ -30,7 +33,7 @@ export const ctaClasses = plan && plan.highlighted && !plan.current
   @if(plan.badge)
   <p class="absolute -top-3 left-6 rounded-full bg-accent-solid px-3 py-0.5 text-xs font-semibold text-accent-ink">{{ plan.badge }}</p>
   @endif
-  <h3 id="{{ headingId }}" class="text-lg font-semibold text-fg">{{ plan.name }}@if(plan.current) <span class="ml-2 rounded-full bg-success-soft px-2 py-0.5 align-middle text-xs font-medium text-success-soft-ink">{{ labels.currentPlan }}</span>@endif</h3>
+  <{{ headingTag }} id="{{ headingId }}" class="text-lg font-semibold text-fg">{{ plan.name }}@if(plan.current) <span class="ml-2 rounded-full bg-success-soft px-2 py-0.5 align-middle text-xs font-medium text-success-soft-ink">{{ labels.currentPlan }}</span>@endif</{{ headingTag }}>
   @if(plan.description)
   <p class="mt-1 text-sm text-fg-soft">{{ plan.description }}</p>
   @endif

@@ -21,6 +21,8 @@ export const label = $props.label || 'Plans'
 export const showToggle = $bool($props.toggle, true)
 export const showMatrix = $bool($props.matrix, true)
 export const className = $props.className || ''
+/** Passed to each card: the plan names' heading level, 2 to 6. Default 3. */
+export const headingLevel = $props.headingLevel || ''
 export const rawPlans = Array.isArray($props.plans) ? $props.plans : []
 export const features = $props.features || null
 export const labels = pricingLabels($props.labels)
@@ -93,7 +95,7 @@ defineExpose({ interval: current, chooseInterval })
   @else
   <div class="{{ gridClasses }}" data-stx-pricing-cards>
     @foreach(rawPlans as raw)
-    <PricingPlan :plan="raw" :features="features" :currentPlan="currentPlan" :locale="locale" :labels="labels" />
+    <PricingPlan :plan="raw" :features="features" :currentPlan="currentPlan" :locale="locale" :labels="labels" :headingLevel="headingLevel" />
     @endforeach
   </div>
   @endif
