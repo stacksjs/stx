@@ -161,6 +161,8 @@ export const NATIVE_EVENTS = new Set([
   'onMarkerPress',
   'onSwipe',
   'onSwipeSettle',
+  'onPan',
+  'onPinch',
   'onMomentumScrollBegin',
   'onMomentumScrollEnd',
   'onPause',

@@ -92,6 +92,10 @@ export interface ViewProps extends BaseProps {
   onLongPress?: () => void
   /** Completed horizontal swipe on iOS and Android. */
   onSwipe?: (event: { direction: 'left' | 'right' }) => void
+  /** Continuous 1- or 2-finger pan/drag gesture on iOS and Android. */
+  onPan?: (event: { phase: 'start' | 'move' | 'end' | 'cancel', x: number, y: number, dx: number, dy: number, translationX: number, translationY: number, normalizedX?: number, normalizedY?: number, touches?: number }) => void
+  /** Continuous 2-finger pinch gesture on iOS and Android. */
+  onPinch?: (event: { phase: 'start' | 'move' | 'end' | 'cancel', scale: number, velocity?: number, normalizedX?: number, normalizedY?: number, touches?: number }) => void
   /** Whether this view can receive its swipe handler. Defaults to true. */
   swipeEnabled?: boolean
   /** Which direction to recognize. Defaults to both. */

@@ -16,6 +16,8 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   // An interactive row swipe coming to rest ({ open }), under `swipeReveal`.
   'swipe-settle': 'onSwipeSettle',
   swipesettle: 'onSwipeSettle',
+  pan: 'onPan',
+  pinch: 'onPinch',
   contextmenu: 'onLongPress',
   input: 'onChangeText',
   onchange: 'onChange',

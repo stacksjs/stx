@@ -198,6 +198,8 @@ describe('events', () => {
       ['press-in', 'onPressIn'],
       ['press-out', 'onPressOut'],
       ['swipe', 'onSwipe'],
+      ['pan', 'onPan'],
+      ['pinch', 'onPinch'],
       ['layout', 'onLayout'],
       ['end-reached', 'onEndReached'],
       ['show', 'onShow'],
