@@ -169,10 +169,27 @@ function applyComponentRenderCacheBudget(options: StxOptions): void {
 }
 const componentRenderCache = new LRUCache<string, ComponentRenderCacheEntry>(2000, {
   maxBytes: COMPONENT_RENDER_CACHE_BYTES,
-  // The output dominates; the replay bookkeeping beside it is a few hundred
-  // bytes and is not worth walking on every set.
-  sizeOf: entry => entry.output.length,
+  sizeOf: (entry) => {
+    let bytes = entry.output.length
+    for (const factory of entry.clientFactories)
+      bytes += factory.body.length
+    for (const expr of entry.preservedClientExpressions)
+      bytes += expr.length
+    return bytes
+  },
 })
+
+/** Diagnostic snapshot of the component render cache footprint (for tests and memory budgets). */
+export function getComponentRenderCacheStats(): { entries: number, bytes: number, keyBytes: number } {
+  let keyBytes = 0
+  for (const key of componentRenderCache.keys())
+    keyBytes += key.length
+  return {
+    entries: componentRenderCache.size,
+    bytes: componentRenderCache.byteSize,
+    keyBytes,
+  }
+}
 let scopeIdCounter = 0
 
 function serializeComponentRenderInput(value: unknown): string | null {
@@ -236,6 +253,27 @@ function componentSlotCacheContext(context: Record<string, unknown>): Record<str
       result[key] = value
   }
   return result
+}
+
+/**
+ * Whether projected slot markup can still observe the caller's scope inside
+ * the component's nested directive pipeline (#2055, #1945).
+ *
+ * Plain text or static HTML slots (such as `<Button>Open</Button>` or
+ * `<Badge>running</Badge>`) already have their rendered string in `slot` and
+ * cannot read `filteredParentContext`. Skipping context serialization for
+ * those avoids cloning the entire page context on every leaf component and
+ * lets unchanged buttons/badges hit the cache across renders.
+ */
+export function slotCanObserveCallerContext(slot: string): boolean {
+  if (!slot.trim())
+    return false
+  return slot.includes('{{')
+    || slot.includes('{!!')
+    || /@[a-z]/i.test(slot)
+    || /<(?:[A-Z]|x-|stx-)/.test(slot)
+    || /\s(?:x-|v-|:)[a-zA-Z]/.test(slot)
+    || /<(?:script|slot)\b/i.test(slot)
 }
 
 /** Escape a string for safe use in an HTML attribute value */
@@ -2208,7 +2246,7 @@ export async function renderComponentWithSlot(
         // already resolved; its context catches directives still waiting for
         // the component's nested pipeline (#2055).
         slot: callerSlotContent,
-        slotContext: slotContent.trim()
+        slotContext: slotCanObserveCallerContext(componentSlotContent)
           ? componentSlotCacheContext(filteredParentContext)
           : undefined,
         buildMode: options.buildMode ?? '',
@@ -2232,7 +2270,12 @@ export async function renderComponentWithSlot(
         uid: componentUid,
       })
       if (serializedInput !== null) {
-        componentRenderCacheKey = `${componentFilePath}\0${contentKey(componentContent)}\0${serializedInput}`
+        // Hash the serialized input instead of pinning the raw JSON context
+        // and slot HTML directly in the LRU's Map keys (#1945). Unhashed keys
+        // were not counted by `maxBytes` and could retain hundreds of MB of
+        // caller state across small cached components.
+        const inputHash = new Bun.CryptoHasher('sha256').update(serializedInput).digest('hex')
+        componentRenderCacheKey = `${componentFilePath}\0${contentKey(componentContent)}\0${inputHash}:${serializedInput.length}`
         const cachedRender = componentRenderCache.get(componentRenderCacheKey)
         if (cachedRender) {
           for (const dependency of cachedRender.dependencies)

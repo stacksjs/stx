@@ -16,6 +16,7 @@ import { renderView } from '../src/build-views'
 import { clearDevCaches } from '../src/caching'
 import { LRUCache } from '../src/performance-utils'
 import { createTempDir } from '../src/temp-dir'
+import { getComponentRenderCacheStats } from '../src/utils'
 
 const made: string[] = []
 
@@ -82,6 +83,38 @@ describe('componentRenderCacheBytes', () => {
     const cached = await renderView(page, {}, { componentsDir } as any)
 
     expect(cached).toBe(uncached)
+  })
+
+  it('hashes cache keys so large caller contexts do not leak uncounted memory (#1945)', async () => {
+    const dir = createTempDir('stx-budget-keys-')
+    made.push(dir)
+    const componentsDir = path.join(dir, 'components')
+    fs.mkdirSync(componentsDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(componentsDir, 'Panel.stx'),
+      `<script server cache>\nconst tone = $props.tone || 'plain'\n</script>\n<section class="{{ tone }}"><slot /></section>\n`,
+    )
+    const page = path.join(dir, 'page.stx')
+    fs.writeFileSync(
+      page,
+      `<html><body><Panel>@if(show)<span>{{ label }}</span>@endif</Panel></body></html>`,
+    )
+
+    const largePayload = 'x'.repeat(120_000)
+    for (let i = 0; i < 6; i++) {
+      await renderView(
+        page,
+        { show: true, label: `rev-${i}`, largePayload: `${largePayload}-${i}` },
+        { root: dir, componentsDir } as any,
+      )
+    }
+
+    const stats = getComponentRenderCacheStats()
+    expect(stats.entries).toBe(6)
+    // Without hashing, 6 keys would retain >720 KB of serialized caller context
+    // completely outside the cache's byte budget. With SHA-256 keys, each key is
+    // bounded to ~150-250 bytes regardless of context size.
+    expect(stats.keyBytes).toBeLessThan(4 * 1024)
   })
 })
 

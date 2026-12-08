@@ -14,6 +14,7 @@ import path from 'node:path'
 import { renderView } from '../../src/build-views'
 import { clearDevCaches } from '../../src/caching'
 import { createTempDir } from '../../src/temp-dir'
+import { slotCanObserveCallerContext } from '../../src/utils'
 
 const made: string[] = []
 
@@ -157,5 +158,40 @@ const expanded = state(false)
     expect(second).toContain('data-stx="__stx_setup_')
     expect(second).toContain(':show="expanded"')
     expect(second).toContain('x-text="accountLabel"')
+  })
+
+  it('reuses cached components with static slots when unrelated caller context changes (#1945)', async () => {
+    const fixture = project(`<CounterBadge kind="info">Open</CounterBadge>`)
+    writeFileSync(
+      path.join(fixture.componentsDir, 'CounterBadge.stx'),
+      `<script server cache>
+globalThis.__staticSlotRenders = (globalThis.__staticSlotRenders || 0) + 1
+const kind = $props.kind || 'default'
+</script>
+<strong data-kind="{{ kind }}"><slot /></strong>`,
+    )
+    ;(globalThis as any).__staticSlotRenders = 0
+
+    const first = await render(fixture, { name: 'First Runner', sessions: Array.from({ length: 20 }, (_, i) => i) })
+    const second = await render(fixture, { name: 'Second Runner', sessions: Array.from({ length: 20 }, (_, i) => i + 100) })
+
+    expect(second).toBe(first)
+    expect((globalThis as any).__staticSlotRenders).toBe(1)
+    delete (globalThis as any).__staticSlotRenders
+  })
+
+  it('detects when slot markup can still observe caller context', () => {
+    expect(slotCanObserveCallerContext('')).toBe(false)
+    expect(slotCanObserveCallerContext('   ')).toBe(false)
+    expect(slotCanObserveCallerContext('Open')).toBe(false)
+    expect(slotCanObserveCallerContext('<span class="label">running</span>')).toBe(false)
+
+    expect(slotCanObserveCallerContext('{{ user.name }}')).toBe(true)
+    expect(slotCanObserveCallerContext('{!! rawHtml !!}')).toBe(true)
+    expect(slotCanObserveCallerContext('@if(active)Yes@endif')).toBe(true)
+    expect(slotCanObserveCallerContext('<ChildBadge />')).toBe(true)
+    expect(slotCanObserveCallerContext('<x-icon name="check" />')).toBe(true)
+    expect(slotCanObserveCallerContext('<div :show="open"></div>')).toBe(true)
+    expect(slotCanObserveCallerContext('<span x-text="label"></span>')).toBe(true)
   })
 })
