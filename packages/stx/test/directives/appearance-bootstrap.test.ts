@@ -308,4 +308,94 @@ describe('@appearanceBootstrap', () => {
     expect(dataset.theme).toBe('light')
     expect(nativeAppearances).toEqual(['system', 'light'])
   })
+
+  it('applies, persists, and cross-window syncs custom pre-paint flags (#2217)', () => {
+    const html = processAppearanceBootstrapDirective(
+      `@appearanceBootstrap({
+        flags: [
+          {
+            storageKey: 'postline.sidebar.collapsed',
+            className: 'postline-sidebar-collapsed',
+            attribute: 'sidebar-collapsed',
+          },
+          {
+            name: 'density',
+            storageKey: 'postline.density',
+            when: 'compact',
+            className: 'postline-compact',
+          },
+        ],
+      })`,
+      {},
+    )
+    const source = html.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '')
+
+    const attrs: Record<string, string> = {}
+    const dataset: Record<string, string> = {}
+    const classes = new Set<string>()
+    const stored: Record<string, string> = {
+      'postline.sidebar.collapsed': 'true',
+      'postline.density': 'compact',
+    }
+    const listeners: Record<string, Array<(e?: any) => void>> = {}
+    const events: unknown[] = []
+
+    const documentElement = {
+      setAttribute: (name: string, value: string) => { attrs[name] = value },
+      getAttribute: (name: string) => attrs[name] ?? null,
+      classList: {
+        contains: (name: string) => classes.has(name),
+        toggle: (name: string, on: boolean) => {
+          if (on) classes.add(name)
+          else classes.delete(name)
+        },
+      },
+      dataset,
+    }
+
+    const win: Record<string, any> = {
+      dispatchEvent: (event: { detail: unknown }) => { events.push(event.detail); return true },
+      addEventListener: (name: string, fn: (e?: any) => void) => {
+        ;(listeners[name] ||= []).push(fn)
+      },
+    }
+
+    // eslint-disable-next-line no-new-func
+    new Function('document', 'localStorage', 'matchMedia', 'window', 'CustomEvent', source)(
+      { documentElement, addEventListener: () => {} },
+      {
+        getItem: (k: string) => (k in stored ? stored[k] : null),
+        setItem: (k: string, v: string) => { stored[k] = v },
+        removeItem: (k: string) => { delete stored[k] },
+      },
+      () => ({ matches: false, addEventListener: () => {} }),
+      win,
+      class { detail: unknown; constructor(_type: string, init: { detail: unknown }) { this.detail = init.detail } },
+    )
+
+    // Flags-only bootstrap stamps the flags before paint without touching colour-mode attributes.
+    expect(classes.has('postline-sidebar-collapsed')).toBe(true)
+    expect(classes.has('postline-compact')).toBe(true)
+    expect(attrs['data-sidebar-collapsed']).toBe('true')
+    expect(attrs['data-color-mode']).toBeUndefined()
+    expect(dataset.theme).toBeUndefined()
+    expect(events[0]).toEqual({ flags: { 'sidebar-collapsed': true, 'density': true } })
+
+    // Runtime setFlag persists using the flag's storage format and updates DOM + event state.
+    const api = win.__stxAppearance
+    expect(api.setFlag('sidebar-collapsed', false)).toEqual({ flags: { 'sidebar-collapsed': false, 'density': true } })
+    expect(classes.has('postline-sidebar-collapsed')).toBe(false)
+    expect(attrs['data-sidebar-collapsed']).toBe('false')
+    expect(stored['postline.sidebar.collapsed']).toBe('false')
+
+    expect(api.setFlag('density', false)).toEqual({ flags: { 'sidebar-collapsed': false, 'density': false } })
+    expect(classes.has('postline-compact')).toBe(false)
+    expect(stored['postline.density']).toBeUndefined()
+
+    // Cross-window storage update for a flag's own storageKey re-applies immediately.
+    stored['postline.sidebar.collapsed'] = 'true'
+    for (const fn of listeners.storage || []) fn({ key: 'postline.sidebar.collapsed' })
+    expect(classes.has('postline-sidebar-collapsed')).toBe(true)
+    expect(attrs['data-sidebar-collapsed']).toBe('true')
+  })
 })

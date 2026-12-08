@@ -47,6 +47,29 @@ export interface ColorModeBootstrapValue {
   default: 'light' | 'dark' | 'system'
 }
 
+export interface AppearanceBootstrapFlag {
+  /**
+   * Name identifying this flag in `state.flags` and `setFlag(name, enabled)`.
+   * Defaults to `key`, then `attribute`, then `className`.
+   */
+  name?: string
+  /**
+   * Standalone localStorage key holding this flag (for example `'postline.sidebar.collapsed'`).
+   * Omit to read `key` from the top-level `storageKey` JSON object instead.
+   */
+  storageKey?: string
+  /** Property read from a persisted JSON object. */
+  key?: string
+  /** CSS class toggled on `document.documentElement` when the flag is active. */
+  className?: string
+  /** Root `data-*` attribute name (without the `data-` prefix) set to `"true"` or `"false"`. */
+  attribute?: string
+  /** Exact stored string value treated as active (for example `'compact'`). */
+  when?: string
+  /** Fallback boolean value when storage is absent or malformed. @default false */
+  default?: boolean
+}
+
 export interface AppearanceBootstrapOptions {
   /**
    * localStorage key holding the persisted preference.
@@ -54,8 +77,9 @@ export interface AppearanceBootstrapOptions {
    * Read as a JSON object, and also as a bare `'light'` / `'dark'` /
    * `'system'` string, which is what `useColorMode` writes under its own
    * `storageKey` and the overwhelmingly common shape in existing apps.
+   * Optional when `colorMode` is omitted and every flag supplies its own `storageKey`.
    */
-  storageKey: string
+  storageKey?: string
   /**
    * A second axis beside colour mode, such as a sidebar style.
    *
@@ -65,7 +89,10 @@ export interface AppearanceBootstrapOptions {
    * meaningless `data-*` attribute on every page (stacksjs/stx#2050).
    */
   appearance?: AppearanceBootstrapValue
-  colorMode: ColorModeBootstrapValue
+  /** Colour-mode bootstrap axis. Optional when `flags` is provided alone. */
+  colorMode?: ColorModeBootstrapValue
+  /** Custom pre-paint boolean flags toggled as root classes and/or `data-*` attributes. */
+  flags?: AppearanceBootstrapFlag[]
   /**
    * Leave an attribute alone when it already carries a concrete value, and
    * resolve to that instead of to what is stored. @default false
@@ -82,15 +109,27 @@ export interface AppearanceBootstrapOptions {
   respectExisting?: boolean
 }
 
-/** The normalized form, where an absent `appearance` is explicitly null. */
+interface NormalizedFlag {
+  name: string
+  storageKey: string | null
+  key: string | null
+  className: string | null
+  attribute: string | null
+  when: string | null
+  default: boolean
+}
+
+/** The normalized form, where absent optional axes are explicitly null. */
 interface NormalizedOptions {
-  storageKey: string
+  storageKey: string | null
   appearance: AppearanceBootstrapValue | null
-  colorMode: ColorModeBootstrapValue
+  colorMode: ColorModeBootstrapValue | null
+  flags: NormalizedFlag[]
   respectExisting: boolean
 }
 
 const DATA_ATTRIBUTE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+const CLASS_NAME_PATTERN = /^[A-Za-z_-][A-Za-z0-9_-]*$/
 const PROPERTY_PATTERN = /^[A-Za-z_$][\w$]*$/
 const COLOR_MODES = new Set(['light', 'dark', 'system'])
 
@@ -106,25 +145,103 @@ function normalizeOptions(value: unknown): NormalizedOptions {
   const input = value as Record<string, unknown>
   const appearance = input.appearance as Record<string, unknown> | undefined
   const colorMode = input.colorMode as Record<string, unknown> | undefined
+  const rawFlags = input.flags
 
-  assertString(input.storageKey, 'storageKey')
+  let normalizedFlags: NormalizedFlag[] = []
+  const seenFlagNames = new Set<string>()
+  if (rawFlags !== undefined) {
+    if (!Array.isArray(rawFlags) || rawFlags.length === 0)
+      throw new Error('@appearanceBootstrap flags must be a non-empty array when given')
+
+    normalizedFlags = rawFlags.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item))
+        throw new Error('@appearanceBootstrap each flag must be an object')
+      const flag = item as Record<string, unknown>
+
+      if (flag.storageKey !== undefined)
+        assertString(flag.storageKey, 'flag.storageKey')
+      if (flag.key !== undefined) {
+        assertString(flag.key, 'flag.key')
+        if (!PROPERTY_PATTERN.test(flag.key))
+          throw new Error('@appearanceBootstrap preference keys must be JavaScript property names')
+      }
+      if (flag.className !== undefined) {
+        assertString(flag.className, 'flag.className')
+        if (!CLASS_NAME_PATTERN.test(flag.className))
+          throw new Error('@appearanceBootstrap flag.className must be a valid CSS class name')
+      }
+      if (flag.attribute !== undefined) {
+        assertString(flag.attribute, 'flag.attribute')
+        if (!DATA_ATTRIBUTE_PATTERN.test(flag.attribute))
+          throw new Error('@appearanceBootstrap attributes must be lowercase data attribute names')
+      }
+      if (flag.className === undefined && flag.attribute === undefined)
+        throw new Error('@appearanceBootstrap each flag must specify className or attribute')
+      if (flag.storageKey === undefined && flag.key === undefined)
+        throw new Error('@appearanceBootstrap each flag must specify storageKey or key')
+      if (flag.when !== undefined)
+        assertString(flag.when, 'flag.when')
+      if (flag.default !== undefined && typeof flag.default !== 'boolean')
+        throw new Error('@appearanceBootstrap flag.default must be a boolean')
+
+      const resolvedName = flag.name !== undefined
+        ? (assertString(flag.name, 'flag.name'), flag.name)
+        : ((flag.key as string | undefined) ?? (flag.attribute as string | undefined) ?? (flag.className as string))
+      if (seenFlagNames.has(resolvedName))
+        throw new Error('@appearanceBootstrap flag names must be unique')
+      seenFlagNames.add(resolvedName)
+
+      return {
+        name: resolvedName,
+        storageKey: (flag.storageKey as string | undefined) ?? null,
+        key: (flag.key as string | undefined) ?? null,
+        className: (flag.className as string | undefined) ?? null,
+        attribute: (flag.attribute as string | undefined) ?? null,
+        when: (flag.when as string | undefined) ?? null,
+        default: flag.default === true,
+      }
+    })
+  }
+
+  const needsSharedStorage = colorMode !== undefined
+    || appearance !== undefined
+    || normalizedFlags.length === 0
+    || normalizedFlags.some(flag => flag.storageKey === null)
+
+  let storageKey: string | null = null
+  if (input.storageKey !== undefined || needsSharedStorage) {
+    assertString(input.storageKey, 'storageKey')
+    storageKey = input.storageKey
+  }
+
   // `appearance` absent is the colour-mode-only case and is allowed. Present
   // but not an object is still a mistake worth naming.
   if (appearance !== undefined && (!appearance || typeof appearance !== 'object' || Array.isArray(appearance)))
     throw new Error('@appearanceBootstrap appearance must be an object when given')
-  if (!colorMode || typeof colorMode !== 'object' || Array.isArray(colorMode))
-    throw new Error('@appearanceBootstrap colorMode must be an object')
 
-  assertString(colorMode.key, 'colorMode.key')
-  assertString(colorMode.attribute, 'colorMode.attribute')
-  assertString(colorMode.default, 'colorMode.default')
+  const needsColorMode = normalizedFlags.length === 0 || appearance !== undefined || colorMode !== undefined
+  let normalizedColorMode: ColorModeBootstrapValue | null = null
+  if (needsColorMode) {
+    if (!colorMode || typeof colorMode !== 'object' || Array.isArray(colorMode))
+      throw new Error('@appearanceBootstrap colorMode must be an object')
 
-  if (!PROPERTY_PATTERN.test(colorMode.key))
-    throw new Error('@appearanceBootstrap preference keys must be JavaScript property names')
-  if (!DATA_ATTRIBUTE_PATTERN.test(colorMode.attribute))
-    throw new Error('@appearanceBootstrap attributes must be lowercase data attribute names')
-  if (!COLOR_MODES.has(colorMode.default))
-    throw new Error('@appearanceBootstrap colorMode.default must be light, dark, or system')
+    assertString(colorMode.key, 'colorMode.key')
+    assertString(colorMode.attribute, 'colorMode.attribute')
+    assertString(colorMode.default, 'colorMode.default')
+
+    if (!PROPERTY_PATTERN.test(colorMode.key))
+      throw new Error('@appearanceBootstrap preference keys must be JavaScript property names')
+    if (!DATA_ATTRIBUTE_PATTERN.test(colorMode.attribute))
+      throw new Error('@appearanceBootstrap attributes must be lowercase data attribute names')
+    if (!COLOR_MODES.has(colorMode.default))
+      throw new Error('@appearanceBootstrap colorMode.default must be light, dark, or system')
+
+    normalizedColorMode = {
+      key: colorMode.key,
+      attribute: colorMode.attribute,
+      default: colorMode.default as ColorModeBootstrapValue['default'],
+    }
+  }
 
   let normalizedAppearance: AppearanceBootstrapValue | null = null
   if (appearance) {
@@ -150,13 +267,10 @@ function normalizeOptions(value: unknown): NormalizedOptions {
   }
 
   return {
-    storageKey: input.storageKey,
+    storageKey,
     appearance: normalizedAppearance,
-    colorMode: {
-      key: colorMode.key,
-      attribute: colorMode.attribute,
-      default: colorMode.default as ColorModeBootstrapValue['default'],
-    },
+    colorMode: normalizedColorMode,
+    flags: normalizedFlags,
     respectExisting: input.respectExisting === true,
   }
 }
@@ -227,7 +341,7 @@ function generateBootstrap(options: NormalizedOptions): string {
   // apply() stamps both attributes, so a later call -- from watchSystem or
   // from a settings control -- would otherwise read this script's own stamp
   // back as a server-forced value and pin the theme permanently.
-  return `<script data-stx-scoped data-stx-appearance-bootstrap>(function(){"use strict";const config=${config};const root=document.documentElement;const MODES=["light","dark","system"];let format="json";let watching=false;let lastNativeMode=null;let rawAccent="";const forced=(function(){const found={colorMode:null,appearance:null};if(!config.respectExisting)return found;try{const mode=root.getAttribute("data-"+config.colorMode.attribute);if(mode==="light"||mode==="dark")found.colorMode=mode;if(config.appearance){const name=root.getAttribute("data-"+config.appearance.attribute);if(config.appearance.allowed.includes(name))found.appearance=name}}catch{}return found}());function read(){let stored={};try{const raw=localStorage.getItem(config.storageKey);if(raw){let parsed=null;try{parsed=JSON.parse(raw)}catch{parsed=raw}if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){stored=parsed;format="json"}else if(typeof parsed==="string"&&MODES.includes(parsed)){stored={};stored[config.colorMode.key]=parsed;format="string"}}}catch{}return stored}function write(stored){try{if(format==="string"&&!config.appearance)localStorage.setItem(config.storageKey,stored[config.colorMode.key]);else localStorage.setItem(config.storageKey,JSON.stringify(stored))}catch{}}function resolve(){const stored=read();const state={colorMode:forced.colorMode||(MODES.includes(stored[config.colorMode.key])?stored[config.colorMode.key]:config.colorMode.default)};if(config.appearance)state.appearance=forced.appearance||(config.appearance.allowed.includes(stored[config.appearance.key])?stored[config.appearance.key]:config.appearance.default);return state}function prefersDark(){try{return matchMedia("(prefers-color-scheme: dark)").matches}catch{return false}}function adaptAccent(hex,dark){if(typeof hex!=="string")return"";const m=/^#([0-9a-f]{6})$/i.exec(hex.trim());if(!m)return"";const n=parseInt(m[1],16);let r=(n>>16)&255,g=(n>>8)&255,b=n&255;function ch(v){const c=v/255;return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4)}const lum=0.2126*ch(r)+0.7152*ch(g)+0.0722*ch(b);if(dark&&lum<0.18){const t=0.28;r=Math.round(r+(255-r)*t);g=Math.round(g+(255-g)*t);b=Math.round(b+(255-b)*t)}else if(!dark&&lum>0.42){const t=0.25;r=Math.round(r*(1-t));g=Math.round(g*(1-t));b=Math.round(b*(1-t))}return"#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}function applyAccent(hex,dark){if(!hex)return;const fill=adaptAccent(hex,dark)||hex;try{root.setAttribute("data-native-accent",fill);if(root.style&&typeof root.style.setProperty==="function"){root.style.setProperty("--native-accent",fill);root.style.setProperty("--native-accent-fill",fill)}}catch{}}function syncNativeTraits(dark){try{const sys=window.craft&&window.craft.system;if(!sys)return;if(typeof sys.reduceTransparency==="function"){Promise.resolve(sys.reduceTransparency()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-reduce-transparency",v?"true":"false")}).catch(function(){})}if(typeof sys.increaseContrast==="function"){Promise.resolve(sys.increaseContrast()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-increase-contrast",v?"true":"false")}).catch(function(){})}if(typeof sys.accentColor==="function"){Promise.resolve(sys.accentColor()).then(function(hex){if(typeof hex==="string"&&/^#[0-9a-f]{6}$/i.test(hex.trim())){rawAccent=hex.trim();applyAccent(rawAccent,dark)}}).catch(function(){})}}catch{}}function syncNativeWindow(mode){if(mode===lastNativeMode)return;try{const win=window.craft&&window.craft.window;if(win&&typeof win.setAppearance==="function"){lastNativeMode=mode;Promise.resolve(win.setAppearance(mode)).catch(function(){})}}catch{}}function apply(){const state=resolve();const dark=state.colorMode==="dark"||(state.colorMode==="system"&&prefersDark());if(config.appearance)root.setAttribute("data-"+config.appearance.attribute,state.appearance);root.setAttribute("data-"+config.colorMode.attribute,state.colorMode);root.classList.toggle("dark",dark);root.dataset.theme=dark?"dark":"light";state.dark=dark;syncNativeWindow(state.colorMode);if(rawAccent)applyAccent(rawAccent,dark);syncNativeTraits(dark);try{window.dispatchEvent(new CustomEvent("stx:appearance",{detail:state}))}catch{}return state}function store(key,allowed,value){if(allowed.includes(value)){const stored=read();stored[key]=value;write(stored)}return apply()}function watchSystem(){if(watching)return;watching=true;try{const mql=matchMedia("(prefers-color-scheme: dark)");if(mql&&typeof mql.addEventListener==="function")mql.addEventListener("change",function(){if(resolve().colorMode==="system")apply()})}catch{}try{if(typeof window.addEventListener==="function"){window.addEventListener("storage",function(e){if(!e||e.key===null||e.key===config.storageKey)apply()});const refresh=function(){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")};window.addEventListener("focus",refresh);window.addEventListener("pageshow",refresh);window.addEventListener("craft:window:focus",refresh);window.addEventListener("craft:theme",refresh)}if(typeof document.addEventListener==="function"){document.addEventListener("visibilitychange",function(){if(!document.hidden){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")}})}}catch{}}window.__stxAppearance={config:config,forced:forced,read:read,resolve:resolve,apply:apply,syncNativeTraits:syncNativeTraits,setColorMode:function(mode){return store(config.colorMode.key,MODES,mode)},setAppearance:function(name){return config.appearance?store(config.appearance.key,config.appearance.allowed,name):apply()},watchSystem:watchSystem};apply();watchSystem()}());</script>`
+  return `<script data-stx-scoped data-stx-appearance-bootstrap>(function(){"use strict";const config=${config};const root=document.documentElement;const MODES=["light","dark","system"];const hasSharedFlags=config.flags.some(function(f){return !f.storageKey});const watchedKeys=[];if(config.storageKey)watchedKeys.push(config.storageKey);config.flags.forEach(function(f){if(f.storageKey&&!watchedKeys.includes(f.storageKey))watchedKeys.push(f.storageKey)});let format="json";let watching=false;let lastNativeMode=null;let rawAccent="";const forced=(function(){const found={colorMode:null,appearance:null};if(config.flags.length)found.flags={};if(!config.respectExisting)return found;try{if(config.colorMode){const mode=root.getAttribute("data-"+config.colorMode.attribute);if(mode==="light"||mode==="dark")found.colorMode=mode}if(config.appearance){const name=root.getAttribute("data-"+config.appearance.attribute);if(config.appearance.allowed.includes(name))found.appearance=name}config.flags.forEach(function(f){if(f.attribute){const v=root.getAttribute("data-"+f.attribute);if(v==="true"||v==="false")found.flags[f.name]=v==="true"}})}catch{}return found}());function read(){let stored={};if(!config.storageKey)return stored;try{const raw=localStorage.getItem(config.storageKey);if(raw){let parsed=null;try{parsed=JSON.parse(raw)}catch{parsed=raw}if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){stored=parsed;format="json"}else if(config.colorMode&&typeof parsed==="string"&&MODES.includes(parsed)){stored={};stored[config.colorMode.key]=parsed;format="string"}}}catch{}return stored}function write(stored){if(!config.storageKey)return;try{if(format==="string"&&config.colorMode&&!config.appearance&&!hasSharedFlags)localStorage.setItem(config.storageKey,stored[config.colorMode.key]);else localStorage.setItem(config.storageKey,JSON.stringify(stored))}catch{}}function readFlag(f,stored){if(forced.flags&&Object.prototype.hasOwnProperty.call(forced.flags,f.name))return forced.flags[f.name];if(f.storageKey){try{const raw=localStorage.getItem(f.storageKey);if(raw===null)return f.default;if(f.key){const parsed=JSON.parse(raw);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){const v=parsed[f.key];if(f.when!==null)return typeof v==="string"?v===f.when:f.default;if(typeof v==="boolean")return v}return f.default}if(f.when!==null){if(raw===f.when)return true;try{const parsed=JSON.parse(raw);if(typeof parsed==="string")return parsed===f.when}catch{}return false}if(raw==="true")return true;if(raw==="false")return false;try{const parsed=JSON.parse(raw);if(typeof parsed==="boolean")return parsed}catch{}return f.default}catch{return f.default}}const v=stored[f.key];if(f.when!==null)return typeof v==="string"?v===f.when:f.default;return typeof v==="boolean"?v:f.default}function resolve(){const stored=read();const state={};if(config.colorMode)state.colorMode=forced.colorMode||(MODES.includes(stored[config.colorMode.key])?stored[config.colorMode.key]:config.colorMode.default);if(config.appearance)state.appearance=forced.appearance||(config.appearance.allowed.includes(stored[config.appearance.key])?stored[config.appearance.key]:config.appearance.default);if(config.flags.length){const flags={};config.flags.forEach(function(f){flags[f.name]=readFlag(f,stored)});state.flags=flags}return state}function prefersDark(){try{return matchMedia("(prefers-color-scheme: dark)").matches}catch{return false}}function adaptAccent(hex,dark){if(typeof hex!=="string")return"";const m=/^#([0-9a-f]{6})$/i.exec(hex.trim());if(!m)return"";const n=parseInt(m[1],16);let r=(n>>16)&255,g=(n>>8)&255,b=n&255;function ch(v){const c=v/255;return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4)}const lum=0.2126*ch(r)+0.7152*ch(g)+0.0722*ch(b);if(dark&&lum<0.18){const t=0.28;r=Math.round(r+(255-r)*t);g=Math.round(g+(255-g)*t);b=Math.round(b+(255-b)*t)}else if(!dark&&lum>0.42){const t=0.25;r=Math.round(r*(1-t));g=Math.round(g*(1-t));b=Math.round(b*(1-t))}return"#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}function applyAccent(hex,dark){if(!hex)return;const fill=adaptAccent(hex,dark)||hex;try{root.setAttribute("data-native-accent",fill);if(root.style&&typeof root.style.setProperty==="function"){root.style.setProperty("--native-accent",fill);root.style.setProperty("--native-accent-fill",fill)}}catch{}}function syncNativeTraits(dark){try{const sys=window.craft&&window.craft.system;if(!sys)return;if(typeof sys.reduceTransparency==="function"){Promise.resolve(sys.reduceTransparency()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-reduce-transparency",v?"true":"false")}).catch(function(){})}if(typeof sys.increaseContrast==="function"){Promise.resolve(sys.increaseContrast()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-increase-contrast",v?"true":"false")}).catch(function(){})}if(typeof sys.accentColor==="function"){Promise.resolve(sys.accentColor()).then(function(hex){if(typeof hex==="string"&&/^#[0-9a-f]{6}$/i.test(hex.trim())){rawAccent=hex.trim();applyAccent(rawAccent,dark)}}).catch(function(){})}}catch{}}function syncNativeWindow(mode){if(mode===lastNativeMode)return;try{const win=window.craft&&window.craft.window;if(win&&typeof win.setAppearance==="function"){lastNativeMode=mode;Promise.resolve(win.setAppearance(mode)).catch(function(){})}}catch{}}function apply(){const state=resolve();if(config.colorMode){const dark=state.colorMode==="dark"||(state.colorMode==="system"&&prefersDark());if(config.appearance)root.setAttribute("data-"+config.appearance.attribute,state.appearance);root.setAttribute("data-"+config.colorMode.attribute,state.colorMode);root.classList.toggle("dark",dark);root.dataset.theme=dark?"dark":"light";state.dark=dark;syncNativeWindow(state.colorMode);if(rawAccent)applyAccent(rawAccent,dark);syncNativeTraits(dark)}if(config.flags.length){config.flags.forEach(function(f){const on=Boolean(state.flags[f.name]);if(f.className)root.classList.toggle(f.className,on);if(f.attribute)root.setAttribute("data-"+f.attribute,on?"true":"false")})}try{window.dispatchEvent(new CustomEvent("stx:appearance",{detail:state}))}catch{}return state}function store(key,allowed,value){if(allowed.includes(value)){const stored=read();stored[key]=value;write(stored)}return apply()}function setFlag(name,enabled){const f=config.flags.find(function(item){return item.name===name});if(!f)return apply();const on=Boolean(enabled);if(f.storageKey){try{if(f.key){let obj={};try{const parsed=JSON.parse(localStorage.getItem(f.storageKey)||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))obj=parsed}catch{}obj[f.key]=f.when!==null?(on?f.when:""):on;localStorage.setItem(f.storageKey,JSON.stringify(obj))}else if(f.when!==null){if(on)localStorage.setItem(f.storageKey,f.when);else if(typeof localStorage.removeItem==="function")localStorage.removeItem(f.storageKey);else localStorage.setItem(f.storageKey,"")}else localStorage.setItem(f.storageKey,on?"true":"false")}catch{}}else{const stored=read();stored[f.key]=f.when!==null?(on?f.when:""):on;write(stored)}return apply()}function watchSystem(){if(watching)return;watching=true;if(config.colorMode){try{const mql=matchMedia("(prefers-color-scheme: dark)");if(mql&&typeof mql.addEventListener==="function")mql.addEventListener("change",function(){if(resolve().colorMode==="system")apply()})}catch{}}try{if(typeof window.addEventListener==="function"){window.addEventListener("storage",function(e){if(!e||e.key===null||watchedKeys.includes(e.key))apply()});if(config.colorMode){const refresh=function(){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")};window.addEventListener("focus",refresh);window.addEventListener("pageshow",refresh);window.addEventListener("craft:window:focus",refresh);window.addEventListener("craft:theme",refresh)}}if(config.colorMode&&typeof document.addEventListener==="function"){document.addEventListener("visibilitychange",function(){if(!document.hidden){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")}})}}catch{}}window.__stxAppearance={config:config,forced:forced,read:read,resolve:resolve,apply:apply,syncNativeTraits:syncNativeTraits,setColorMode:function(mode){return config.colorMode?store(config.colorMode.key,MODES,mode):apply()},setAppearance:function(name){return config.appearance?store(config.appearance.key,config.appearance.allowed,name):apply()},setFlag:setFlag,watchSystem:watchSystem};apply();watchSystem()}());</script>`
 }
 
 function findClosingParenthesis(source: string, openIndex: number): number {

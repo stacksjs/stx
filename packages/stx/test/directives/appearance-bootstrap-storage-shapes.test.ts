@@ -212,3 +212,72 @@ describe('respectExisting honours an already-stamped attribute', () => {
     expect(boot(RESPECT, 'dark', {}).api.forced.colorMode).toBe(null)
   })
 })
+
+describe('custom pre-paint flags (#2217)', () => {
+  const WITH_SHARED_FLAG = `{
+    storageKey: 'app-theme',
+    colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' },
+    flags: [
+      { key: 'sidebarCollapsed', className: 'sidebar-collapsed', attribute: 'sidebar-collapsed', default: false },
+    ],
+  }`
+
+  it('reads and persists a flag inside the shared JSON storage object alongside colorMode', () => {
+    const booted = boot(WITH_SHARED_FLAG, '{"colorMode":"dark","sidebarCollapsed":true}')
+    expect(booted.attributes['data-color-mode']).toBe('dark')
+    expect(booted.attributes['data-sidebar-collapsed']).toBe('true')
+    expect(booted.classes.has('sidebar-collapsed')).toBe(true)
+
+    booted.api.setFlag('sidebarCollapsed', false)
+    expect(booted.classes.has('sidebar-collapsed')).toBe(false)
+    expect(booted.attributes['data-sidebar-collapsed']).toBe('false')
+    expect(JSON.parse(booted.stored()!)).toEqual({ colorMode: 'dark', sidebarCollapsed: false })
+  })
+
+  it('falls back to the flag default when storage is absent or malformed', () => {
+    const withDefaultTrue = `{
+      storageKey: 'app-theme',
+      colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'light' },
+      flags: [
+        { key: 'railExpanded', className: 'rail-expanded', default: true },
+      ],
+    }`
+    for (const raw of [null, '', 'not-json', '{"railExpanded":"yes"}']) {
+      const booted = boot(withDefaultTrue, raw)
+      expect(booted.classes.has('rail-expanded'), JSON.stringify(raw)).toBe(true)
+    }
+  })
+
+  it('honours respectExisting for pre-stamped flag attributes', () => {
+    const respectFlag = `{
+      storageKey: 'app-theme',
+      respectExisting: true,
+      colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'light' },
+      flags: [
+        { key: 'sidebarCollapsed', className: 'sidebar-collapsed', attribute: 'sidebar-collapsed', default: false },
+      ],
+    }`
+    const forcedFalse = boot(respectFlag, '{"sidebarCollapsed":true}', { 'data-sidebar-collapsed': 'false' })
+    expect(forcedFalse.classes.has('sidebar-collapsed')).toBe(false)
+    expect(forcedFalse.attributes['data-sidebar-collapsed']).toBe('false')
+    expect(forcedFalse.api.forced.flags.sidebarCollapsed).toBe(false)
+
+    const forcedTrue = boot(respectFlag, '{"sidebarCollapsed":false}', { 'data-sidebar-collapsed': 'true' })
+    expect(forcedTrue.classes.has('sidebar-collapsed')).toBe(true)
+    expect(forcedTrue.attributes['data-sidebar-collapsed']).toBe('true')
+    expect(forcedTrue.api.forced.flags.sidebarCollapsed).toBe(true)
+  })
+
+  it('validates flag configuration and rejects unsafe class names or missing storage targets', () => {
+    expect(() => boot(`{ flags: [] }`, null)).toThrow('flags must be a non-empty array')
+    expect(() => boot(`{ flags: [{ storageKey: 'k' }] }`, null)).toThrow('className or attribute')
+    expect(() => boot(`{ flags: [{ storageKey: 'k', className: 'bad class' }] }`, null)).toThrow('className')
+    expect(() => boot(`{ flags: [{ key: 'collapsed', className: 'collapsed' }] }`, null)).toThrow('storageKey')
+    expect(() => boot(`{
+      flags: [
+        { name: 'dup', storageKey: 'a', className: 'a' },
+        { name: 'dup', storageKey: 'b', className: 'b' },
+      ],
+    }`, null)).toThrow('unique')
+  })
+})

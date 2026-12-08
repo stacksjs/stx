@@ -107,7 +107,7 @@ export const PROHIBITED_DOM_PATTERNS: Array<{
     // only a JSON preference object, so a bare 'dark' resolved to the default.
     // Both of those are fixed, and the advice should still point at the right
     // one of the two first.
-    suggestion: 'Use useLocalStorage() from composables — or, where this must run before first paint and the runtime does not exist yet, the colorMode config for a light/dark theme, or @appearanceBootstrap when there is a second appearance axis',
+    suggestion: 'Use useLocalStorage() from composables — or, where this must run before first paint and the runtime does not exist yet, the colorMode config for a light/dark theme, or @appearanceBootstrap for a second appearance axis or custom pre-paint flags',
   },
   {
     pattern: /window\.sessionStorage(?![A-Za-z])/g,
