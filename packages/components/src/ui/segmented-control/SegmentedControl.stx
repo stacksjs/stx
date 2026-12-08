@@ -89,6 +89,36 @@ export const segmentOn = $native ? 'bg-[#ffffff] dark:bg-[#636366] shadow-sm' : 
 export const segmentOff = $native ? 'opacity-50' : 'opacity-50 cursor-not-allowed'
 export const labelOn = $native ? 'font-semibold text-[#000000] dark:text-[#ffffff]' : 'font-semibold text-fg'
 export const labelOff = $native ? 'font-medium text-[#000000] dark:text-[#ffffff]' : 'font-medium text-fg-muted'
+
+/*
+ * The segments as the server draws them, so the choices are on the page
+ * before any script runs: a reader of the HTML, a page without JavaScript and
+ * the first paint all see them, and the track does not grow when the browser
+ * draws its own. The client's list replaces them when it mounts (the reactive
+ * `:for` below is the one that follows `options` and the selection after
+ * that). The same normalising as the client's `normalise`, and the same
+ * classes as its `segmentClasses` and `labelClasses`.
+ */
+const chosenValue = value == null ? '' : String(value)
+export const serverSegments = $native
+  ? []
+  : (Array.isArray(options) ? options : []).map((choice) => {
+      const described = choice !== null && typeof choice === 'object'
+      const segmentValue = described ? (choice.value == null ? '' : String(choice.value)) : (choice == null ? '' : String(choice))
+      const segmentLabel = described && choice.label != null ? String(choice.label) : segmentValue
+      const on = segmentValue === chosenValue
+      const off = disabled || (described && choice.disabled === true)
+      return {
+        value: segmentValue,
+        label: segmentLabel,
+        spoken: described && choice.accessibilityLabel != null ? String(choice.accessibilityLabel) : segmentLabel,
+        on,
+        off,
+        testID: testID ? `${testID}-${segmentValue}` : '',
+        classes: mac ? 'stx-mac-segment' : `${segmentBase} ${on ? segmentOn : 'bg-transparent'} ${off ? segmentOff : 'cursor-pointer'}`,
+        labelClasses: mac ? 'stx-mac-segment-label' : `${sizing.text} ${on ? labelOn : labelOff}`,
+      }
+    })
 </script>
 
 <script client>
@@ -110,6 +140,13 @@ const labelOff = {{ labelOff }}
 // The Mac look is drawn from `aria-pressed` and `disabled` in the stylesheet,
 // so a segment's class does not change with its state.
 const macLook = {{ mac }}
+const track = useRef('track')
+
+// The server's segments give way to the client's list once it is drawn.
+onMount(() => {
+  for (const drawn of track.value?.querySelectorAll('[data-stx-server-segment]') ?? [])
+    drawn.remove()
+})
 
 /** A choice as `{ value, label, disabled }`, whichever way it was written. */
 function normalise(choice) {
@@ -185,7 +222,20 @@ defineExpose({ selected })
   @if(testID)testID="{{ testID }}"@endif
   class="{{ trackClasses }}"
   data-stx-segmented-control
+  x-ref="track"
 >
+  @foreach(segment in serverSegments)
+    <button
+      type="button"
+      data-stx-server-segment
+      @if(segment.testID)testID="{{ segment.testID }}"@endif
+      aria-label="{{ segment.spoken }}"
+      aria-pressed="{{ segment.on ? 'true' : 'false' }}"
+      aria-disabled="{{ segment.off ? 'true' : 'false' }}"
+      @if(segment.off)disabled@endif
+      class="{{ segment.classes }}"
+    ><span class="truncate {{ segment.labelClasses }}">{{ segment.label }}</span></button>
+  @endforeach
   <button
     :for="segment in segments()"
     :key="segment.value"

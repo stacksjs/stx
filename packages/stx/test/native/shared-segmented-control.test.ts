@@ -165,4 +165,29 @@ describe('SegmentedControl in a browser', () => {
     expect(buttons().map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
     expect(find(browser, '[testid="shown"], [testID="shown"]')?.textContent).toBe('Showing month')
   }, 30_000)
+
+  // The choices are in the HTML before any script runs, and the client's list
+  // takes their place when it mounts: the same three buttons, never six.
+  it('draws the segments on the server, and the browser\'s list replaces them', async () => {
+    const { root, file } = await fixture()
+    const screen = `<script server>
+export const periods = [{ value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }, { value: 'all', label: 'All time', disabled: true }]
+</script><div><SegmentedControl testID="period" label="Period" value="month" :options="periods" /></div>`
+    const loaded = await loadStxConfig(root)
+    const html = await processDirectives(`<!DOCTYPE html><html><head><title>Segmented</title></head><body>${screen}</body></html>`, {}, file, { ...defaultConfig, ...loaded, root, cache: false, autoShell: true, buildMode: undefined, debug: true }, new Set())
+
+    const served = [...html.matchAll(/<button\b([^>]*\bdata-stx-server-segment\b[^>]*)>([\s\S]*?)<\/button>/g)]
+    expect(served.map(m => m[2]!.replace(/<[^>]+>/g, '').trim())).toEqual(['This week', 'This month', 'All time'])
+    expect(served.map(m => m[1]!.match(/aria-pressed="(\w+)"/)?.[1])).toEqual(['false', 'true', 'false'])
+    expect(served[2]![1]).toMatch(/\sdisabled(\s|$)/)
+    expect(served[1]![1]).toContain('testID="period-month"')
+
+    const browser = await boot({ documents: new Map([['/', html]]), dispose: async () => {} }, '/')
+    await settle()
+    expect(browser.errors).toEqual([])
+    const group = find(browser, '[data-stx-segmented-control]')
+    const buttons = [...group.querySelectorAll('button')] as HTMLButtonElement[]
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(['This week', 'This month', 'All time'])
+    expect(group.querySelector('[data-stx-server-segment]')).toBeNull()
+  }, 30_000)
 })
