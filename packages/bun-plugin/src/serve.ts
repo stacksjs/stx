@@ -5889,7 +5889,7 @@ function __stxOverlay(errs){
             })
           }
           if (req.method === 'HEAD') return _finalResp
-          _finalResp = await (publicAssets?.rewrite(_finalResp) ?? _finalResp)
+          _finalResp = await (publicAssets?.rewrite(_finalResp, requestHost(req)) ?? _finalResp)
           if (stxConfig.csp?.enabled && _finalResp.body && !_finalResp.bodyUsed
             && _finalResp.headers.get('content-type')?.includes('text/html') && !_finalResp.headers.has('content-encoding')) {
             const stx = await stxModule

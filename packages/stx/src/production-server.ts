@@ -108,6 +108,12 @@ function layoutAcrossFor(request: Request, page: LayoutMetadata | null | undefin
   return routerHas && layoutChanges(routerHas, page) ? page : null
 }
 
+/** The host a page was asked for: the one a proxy in front forwarded, or the request's own. */
+function requestHost(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
+  return forwarded || request.headers.get('host') || new URL(request.url).host
+}
+
 /** The layout headers a document carries when it answers a router across layouts. */
 function layoutHeaders(page: LayoutMetadata | null): Record<string, string> {
   return page ? { 'X-STX-Layout': page.layout, 'X-STX-Layout-Group': page.group } : {}
@@ -496,7 +502,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
         }
         })
       })
-      return compressResponse(request, request.method === 'HEAD' ? response : publicAssets?.rewrite(response) ?? response)
+      return compressResponse(request, request.method === 'HEAD' ? response : publicAssets?.rewrite(response, requestHost(request)) ?? response)
     },
   })
 

@@ -64,6 +64,8 @@ test('production SSR fingerprints public media and serves only matching bytes', 
     <main><img src="/hero.svg" srcset="/hero.svg 1x, /hero.svg 2x" alt=""><a href="/hero.svg">Original</a></main>
     <img srcset="data:image/png;base64,AA 1x, /hero.svg 2x" alt="">
     <img data-stx-no-fingerprint src="/hero.svg" alt=""><img src="/hero.svg?v=1" alt="">
+    <meta property="og:image" content="https://site.example/hero.svg">
+    <meta name="twitter:image" content="https://elsewhere.example/hero.svg">
   `)
   await Bun.write(path.join(dir, 'driver.ts'), `
 import { serve } from ${JSON.stringify(path.resolve(import.meta.dir, '../src/serve.ts'))}
@@ -91,6 +93,13 @@ serve({ patterns: ['views'], port: ${port}, quiet: true, imageWarmup: false })
     expect(html).toContain('href="/hero.svg">Original')
     expect(html).toContain('src="/hero.svg?v=1"')
     expect(html).toMatch(/<img[^>]+data-stx-no-fingerprint[^>]+src="\/hero\.svg"/)
+    // Asked for as localhost, the page cannot know site.example is itself.
+    expect(html).toContain('content="https://site.example/hero.svg"')
+    // Behind the gateway that forwards the public host, it can: a link preview
+    // is cached under this URL, so it has to change with the picture.
+    const proxied = await (await fetch(base, { headers: { 'X-Forwarded-Host': 'site.example' } })).text()
+    expect(proxied).toContain(`content="https://site.example${first}"`)
+    expect(proxied).toContain('content="https://elsewhere.example/hero.svg"')
     const firstImage = await fetch(base + first)
     expect(firstImage.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
     expect(await firstImage.text()).toBe(svg('red'))

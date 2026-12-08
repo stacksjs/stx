@@ -274,7 +274,11 @@ In your templates, reference them with absolute paths:
 In production, stx changes direct root-relative asset references to URLs such
 as `/images/hero.stx-<hash>.jpg`. Changing the file changes its URL, even when
 the page template comes from the build cache. This covers images, responsive
-image sources and preloads, stylesheets, and scripts in rendered HTML.
+image sources and preloads, stylesheets, scripts, favicons and touch icons in
+rendered HTML. It also covers the image a link preview shows (`og:image` and
+`twitter:image`): those tags carry a full address, so one is versioned when it
+names the host the page was requested on, and a redesigned image reaches
+crawlers and chat apps that keep their copy under its URL.
 The original public URLs remain available. External URLs, manually versioned
 URLs, and URLs inside stylesheet or script files retain their own cache policy.
 

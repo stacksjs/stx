@@ -8,10 +8,19 @@ const assetExtension = /\.(?:avif|css|gif|ico|jpe?g|js|mjs|png|svg|webp|woff2?|t
 const alreadyFingerprinted = /[.-][a-f0-9]{8,}\.[a-z0-9]+$/i
 const immutable = 'public, max-age=31536000, immutable'
 
+// The tags a link preview reads its picture from. Crawlers and chat apps keep
+// their copy under the URL they were given, and these tags have to carry a full
+// address, so a new picture under the old name is not seen until that copy expires.
+const socialImages = new Set(['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src'])
+
 type AssetRoot = { directory: string, prefix?: string }
 type Publish = (pathname: string, bytes: Buffer) => void
 interface PublicAssetFingerprinter {
-  rewrite: (response: Response) => Response
+  /**
+   * `host` is the host the page was requested on. Given it, a social image tag
+   * that names this site by its full address is fingerprinted like a local path.
+   */
+  rewrite: (response: Response, host?: string) => Response
   respond: (path: string, head: boolean) => Promise<Response> | undefined
 }
 
@@ -100,6 +109,21 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
     return alias(hash)
   }
 
+  /** A local path, or this site's own address in front of one. Any other host is left alone. */
+  function fingerprintOwn(url: string, host: string | undefined): string {
+    if (url.startsWith('/')) return fingerprint(url)
+    if (!host || !/^https?:\/\//i.test(url)) return url
+    const pathStart = url.indexOf('/', url.indexOf('://') + 3)
+    if (pathStart === -1) return url
+    try {
+      const parsed = new URL(url)
+      if (parsed.username || parsed.password || parsed.hostname !== new URL(`http://${host}`).hostname) return url
+    }
+    catch { return url }
+    const versioned = fingerprint(url.slice(pathStart))
+    return versioned === url.slice(pathStart) ? url : url.slice(0, pathStart) + versioned
+  }
+
   function respond(path: string, head: boolean): Promise<Response> | undefined {
     const pathname = localPath(path)
     const match = pathname && aliasPattern.exec(pathname)
@@ -125,7 +149,7 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
     })()
   }
 
-  function rewrite(response: Response): Response {
+  function rewrite(response: Response, host?: string): Response {
     if (!response.ok || response.status === 206 || !response.body || response.bodyUsed
       || !response.headers.get('Content-Type')?.includes('text/html') || response.headers.has('Content-Encoding')) return response
 
@@ -163,6 +187,15 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
             && !(rel.includes('preload') && (as === 'image' || as === 'script' || as === 'style'))) return
           attribute(element, 'href')
           sourceSet(element, 'imagesrcset')
+        },
+      })
+      .on(`meta${marker}`, {
+        element(element) {
+          const key = (element.getAttribute('property') ?? element.getAttribute('name'))?.toLowerCase()
+          const value = key && socialImages.has(key) ? element.getAttribute('content') : undefined
+          if (!value) return
+          const versioned = fingerprintOwn(value, host)
+          if (versioned !== value) element.setAttribute('content', versioned)
         },
       })
       .transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }))

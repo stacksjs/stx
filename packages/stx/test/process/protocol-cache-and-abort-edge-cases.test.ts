@@ -490,6 +490,52 @@ describe('public-asset-fingerprints edge cases', () => {
     expect(fp.rewrite(used)).toBe(used)
   })
 
+  it('fingerprints the social image a page names by its own full address', async () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, 'og-image.png'), Buffer.from([137, 80, 78, 71]))
+    const fp = createPublicAssetFingerprinter([{ directory: dir }])
+    const page = (html: string, host?: string) =>
+      fp.rewrite(new Response(html, { headers: { 'Content-Type': 'text/html' } }), host).text()
+
+    // A link preview is cached under the URL the tag gave, and the tag has to
+    // carry a full address, so the same name hid a redesigned image.
+    const html = [
+      '<meta property="og:image" content="https://example.com/og-image.png">',
+      '<meta name="twitter:image" content="https://EXAMPLE.com/og-image.png">',
+      '<meta property="og:image:secure_url" content="/og-image.png">',
+    ].join('')
+    const out = await page(html, 'example.com')
+    expect(out.match(/https:\/\/example\.com\/og-image\.stx-[a-f0-9]{16}\.png/gi)).toHaveLength(2)
+    expect(out).toMatch(/content="\/og-image\.stx-[a-f0-9]{16}\.png"/)
+
+    // A forwarded host may carry a port; the page's own address need not.
+    expect(await page('<meta property="og:image" content="https://example.com/og-image.png">', 'example.com:8443'))
+      .toMatch(/og-image\.stx-[a-f0-9]{16}\.png/)
+
+    // Another site's image is theirs, whatever file of ours shares its path,
+    // and without a host no full address can be known to be this site's.
+    const untouched = [
+      '<meta property="og:image" content="https://cdn.example.net/og-image.png">',
+      '<meta property="og:image" content="https://user@example.com/og-image.png">',
+      '<meta property="og:image" content="https://example.com/og-image.png?v=2">',
+      '<meta property="og:image" content="https://example.com/missing.png">',
+      '<meta property="og:image" content="https://example.com">',
+      '<meta property="og:image" content="//example.com/og-image.png">',
+      '<meta property="og:image" data-stx-no-fingerprint content="/og-image.png">',
+      '<meta property="og:url" content="https://example.com/og-image.png">',
+      '<meta name="description" content="/og-image.png">',
+    ].join('')
+    expect(await page(untouched, 'example.com')).toBe(untouched)
+    const absolute = '<meta property="og:image" content="https://example.com/og-image.png">'
+    expect(await page(absolute)).toBe(absolute)
+
+    // The name it was given is one the server answers.
+    const versioned = out.match(/\/og-image\.stx-[a-f0-9]{16}\.png/)![0]
+    const served = await fp.respond(versioned, false)
+    expect(served?.status).toBe(200)
+    expect(served?.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
+  })
+
   it('supports custom root prefixes and fingerprintBuiltPages writes fingerprinted copies on disk', async () => {
     const dir = makeTempDir()
     fs.mkdirSync(path.join(dir, 'assets'), { recursive: true })
