@@ -150,6 +150,55 @@ describe('useColorMode — dual-impl parity', () => {
         })
       })
 
+      describe('a document already in the mode', () => {
+        /** Counts reads of the root's offsetHeight: each is a forced style and layout pass of the page. */
+        function watchLayout(): { reads: () => number, restore: () => void } {
+          let reads = 0
+          Object.defineProperty(root(), 'offsetHeight', { configurable: true, get() { reads++; return 0 } })
+          return { reads: () => reads, restore: () => { delete (root() as any).offsetHeight } }
+        }
+
+        it('is left alone: no forced layout', () => {
+          // The boot script stamped the page before any component mounted.
+          store.seed('stx-color-mode', 'dark')
+          root().classList.add('dark')
+          root().setAttribute('data-theme', 'dark')
+          const watched = watchLayout()
+          try {
+            useColorMode({ attribute: 'data-theme' })
+            useColorMode({ attribute: 'data-theme' })
+            expect(watched.reads()).toBe(0)
+            expect(root().classList.contains('dark')).toBe(true)
+          }
+          finally {
+            watched.restore()
+          }
+        })
+
+        it('still holds transitions back while it switches', () => {
+          store.seed('stx-color-mode', 'dark')
+          const watched = watchLayout()
+          try {
+            useColorMode()
+            expect(root().classList.contains('dark')).toBe(true)
+            // The reflow that lets the switch land before transitions come back.
+            expect(watched.reads()).toBe(1)
+            expect(root().style.getPropertyValue('transition')).toBe('')
+          }
+          finally {
+            watched.restore()
+          }
+        })
+
+        it('switches when only the attribute is out of step', () => {
+          store.seed('stx-color-mode', 'dark')
+          root().classList.add('dark')
+          root().setAttribute('data-theme', 'light')
+          useColorMode({ attribute: 'data-theme' })
+          expect(root().getAttribute('data-theme')).toBe('dark')
+        })
+      })
+
       describe('system is an accepted spelling of auto', () => {
         it('resolves a stored "system" against the system preference', () => {
           store.seed('theme', 'system')

@@ -73,6 +73,13 @@ export const SIGNALS_APPEARANCE_RUNTIME = `  function useColorMode(options) {
     function effective(pref) { return forcedMode || resolve(pref); }
     function applyDOM(mode) {
       var el = document.documentElement;
+      // Already showing it, as the boot script leaves the page before any
+      // component mounts: nothing to switch, so no transitions to hold back.
+      // Holding them anyway read offsetHeight, a full style and layout pass
+      // of the page in the middle of parsing it, once for every instance:
+      // a page with a theme toggle in its header and its footer paid it twice.
+      if ((!attribute || el.getAttribute(attribute) === mode)
+        && (!darkClass || el.classList.contains(darkClass) === (mode === 'dark'))) return;
       if (disableTransitions) el.style.setProperty('transition', 'none', 'important');
       // Both, when both are configured. The class drives the utility
       // framework's dark: variants, the attribute drives everything else —

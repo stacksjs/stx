@@ -208,6 +208,14 @@ export function useColorMode(options: ColorModeOptions = {}): ColorModeRef {
     if (!isBrowser) return
     const el = document.documentElement
 
+    // Already showing it, as the boot script leaves the page before any
+    // component mounts: nothing to switch, so no transitions to hold back.
+    // Holding them anyway read offsetHeight below, a full style and layout
+    // pass of the page in the middle of parsing it, once per instance.
+    if ((!attribute || el.getAttribute(attribute) === mode)
+      && (!darkClass || el.classList.contains(darkClass) === (mode === 'dark')))
+      return
+
     // Optionally suppress CSS transitions during switch
     if (disableTransitions) {
       el.style.setProperty('transition', 'none', 'important')
