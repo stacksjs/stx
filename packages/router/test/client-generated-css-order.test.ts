@@ -241,4 +241,43 @@ describe('router generated stylesheet order', () => {
     expect(window.document.querySelector(`head link[href="${CSS_B}"]`)).toBeNull()
     expect(String(window.location.href)).toEndWith('/b')
   })
+
+  it('stages multiple generated sheets inert with media="not all" and commits without moving attached links (#2289)', async () => {
+    const window = installRouter(SHELL, async () => response(`
+      <link data-css="generated" rel="stylesheet" href="${CSS_A}">
+      <link data-css="generated" rel="stylesheet" href="${CSS_B}">
+      <section>Both</section>
+    `, {
+      'X-STX-Fragment': 'true',
+      'X-STX-Layout': 'layouts/app',
+      'X-STX-Layout-Group': 'app',
+    }), { cssLoadTimeout: 5000 })
+
+    const nav = window.stxRouter.navigate('/both')
+    await new Promise(resolve => setTimeout(resolve, 40))
+
+    const linkA = window.document.querySelector(`head link[href="${CSS_A}"]`) as any
+    const linkB = window.document.querySelector(`head link[href="${CSS_B}"]`) as any
+    expect(linkA?.getAttribute('media')).toBe('not all')
+    expect(linkB?.getAttribute('media')).toBe('not all')
+    expect(window.document.querySelector('main')?.textContent).toBe('Home')
+
+    let attachedMoves = 0
+    const origAppend = window.document.head.appendChild.bind(window.document.head)
+    window.document.head.appendChild = ((node: any) => {
+      if (node?.tagName === 'LINK' && node.parentNode === window.document.head)
+        attachedMoves++
+      return origAppend(node)
+    }) as any
+
+    linkA.onload()
+    expect(window.document.querySelector('main')?.textContent).toBe('Home')
+    linkB.onload()
+    await nav
+    await waitForRouterSwap()
+
+    expect(attachedMoves).toBe(0)
+    expect(window.document.querySelector('main')?.textContent).toContain('Both')
+    expect(generatedHrefs(window)).toEqual([CSS_A, CSS_B])
+  })
 })

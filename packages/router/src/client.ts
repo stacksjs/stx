@@ -1996,68 +1996,82 @@ else {
   // one and its .flex-col beat Records' own responsive sm:flex-row — the header
   // stacked into a column on desktop. The current page's complete sheet has to
   // be the last one, every navigation, not just the first time it is seen.
-  function findGeneratedCss(abs){
+  function absUrl(u,b){if(!u)return '';try{return new URL(u,b||location.href).href}catch(e){return ''}}
+  function genLinks(all){return qsa(all?'head link[data-css][href]':'head link[data-css]:not([data-css="group"])[href]')}
+  function findGeneratedCss(abs,all){
     var found=null;
-    qsa('head link[data-css][href]').forEach(function(link){
-      if(new URL(readAttr(link,'href'),location.href).href!==abs)return;
-      // Collapse duplicates, so moving one copy to the end can never leave an
-      // older copy of the same sheet behind to fight it.
-      if(found){link.parentNode.removeChild(link);return}
+    genLinks(all!==false).forEach(function(link){
+      if(absUrl(readAttr(link,'href'))!==abs)return;
+      if(found&&!hasAttr(link,'data-stx-staged')){link.remove();return}
       found=link;
     });
     return found;
   }
-
-  // Before the swap: fetch each sheet the page does not have yet, and hold
-  // the loaded sheet disabled until the destination takes over.
-  // Returns a promise for them to finish (load OR error, capped at
-  // cssLoadTimeout so a slow sheet never stalls navigation), or null when
-  // nothing new is needed and the swap can go ahead in the same turn. The
-  // promise resolves false when a sheet failed outright, and the caller then
-  // navigates in full rather than swap in markup that has no styles.
-  function preloadGeneratedCss(hrefs,base){
-    var pending=[];
-    hrefs.forEach(function(href){
-      var abs;
-      try{abs=new URL(href,base).href}catch(e){return}
-      var link=findGeneratedCss(abs);
-      if(link){
-        // Still downloading for a navigation that never swapped — wait on it
-        // rather than on nothing.
-        if(link.__stxCssReady)pending.push(link.__stxCssReady);
-        return;
-      }
-      link=ce('link');
-      link.setAttribute('data-css','generated');
-      link.setAttribute('rel','stylesheet');
-      link.setAttribute('href',new URL(href,location.href).href===abs?href:abs);
-      pending.push(holdCss(link));
+  function resolveGeneratedTargets(hrefs,base){
+    var list=[],seen={};
+    for(var i=hrefs.length-1;i>=0;i--){
+      var href=hrefs[i],abs=absUrl(href,base);
+      if(!abs||seen[abs])continue;
+      seen[abs]=1;
+      list.unshift({abs:abs,href:absUrl(href)===abs?href:abs});
+    }
+    return{list:list,seen:seen};
+  }
+  function dropStagedCss(keep){
+    qsa('head link[data-stx-staged][data-stx-css-pending]').forEach(function(l){
+      if(!keep[absUrl(readAttr(l,'href'))])l.remove();
     });
+  }
+  function createGeneratedCssLink(href,staged){
+    var link=ce('link');
+    link.setAttribute('data-css','generated');
+    if(staged)link.setAttribute('data-stx-staged','');
+    link.setAttribute('href',href);
+    holdCss(link);
+    return link;
+  }
+  function preloadGeneratedCss(hrefs,base,stage){
+    var resolved=resolveGeneratedTargets(hrefs,base),targets=resolved.list,pending=[];
+    if(!stage){
+      targets.forEach(function(t){
+        var link=findGeneratedCss(t.abs,true);
+        pending.push(link?link.__stxCssReady:createGeneratedCssLink(t.href,false).__stxCssReady);
+      });
+      return allCss(pending);
+    }
+    dropStagedCss(resolved.seen);
+    if(!targets.length)return null;
+    var sheets=qsa('head link[rel="stylesheet"]'),matched=0;
+    for(var p=Math.min(targets.length,sheets.length);p>0;p--){
+      var ok=true;
+      for(var j=0;j<p;j++){
+        var s=sheets[sheets.length-p+j];
+        if(!hasAttr(s,'data-css')||readAttr(s,'data-css')==='group'||absUrl(readAttr(s,'href'))!==targets[j].abs){ok=false;break}
+      }
+      if(ok){matched=p;break}
+    }
+    for(var k=0;k<matched;k++)pending.push(sheets[sheets.length-matched+k].__stxCssReady);
+    for(var m=matched;m<targets.length;m++){
+      var item=targets[m];
+      pending.push(createGeneratedCssLink(item.href,!!findGeneratedCss(item.abs,false)).__stxCssReady);
+    }
     return allCss(pending);
   }
 
-  // Put a sheet in <head> unapplied and answer with its __stxCssReady, the
-  // promise the swap waits on. Shared by generated and page stylesheets.
+  // Put a sheet in <head> unapplied (media="not all") and answer with its __stxCssReady.
   function holdCss(link){
+    link.setAttribute('rel','stylesheet');
+    link.setAttribute('media','not all');
     link.setAttribute('data-stx-css-pending','');
     link.__stxCssReady=new Promise(function(resolve){
       var timer=setTimeout(finish,o.cssLoadTimeout);
       function finish(failed){
         clearTimeout(timer);link.__stxCssReady=null;
         if(failed!==void 0)link.onload=link.onerror=null;
-        // A sheet that failed (a 5xx, a dropped connection) is gone for good:
-        // swapping anyway painted the page with only the styles the
-        // previous page happened to share, which reads as a broken layout.
-        // Drop the dead <link> so a retry fetches it again, and report it.
-        if(failed===true&&link.parentNode)link.parentNode.removeChild(link);
+        if(failed===true)link.remove();
         resolve(failed!==true);
       }
-      // Keep these handlers after a timeout too: an abandoned prefetch
-      // must still hold its sheet whenever the download finishes.
-      link.onload=function(){
-        if(link.sheet&&hasAttr(link,'data-stx-css-pending'))link.sheet.disabled=true;
-        finish(false);
-      };
+      link.onload=function(){finish(false)};
       link.onerror=function(){finish(true)};
     });
     dhead().appendChild(link);
@@ -2085,46 +2099,33 @@ else {
   // duplicate, and the browser keeps the parsed sheet rather than refetching.
   // Only generated sheets are reordered; app and font stylesheets keep the
   // order they were declared in.
-  function hasStylesheetAfter(node){
-    for(var n=node.nextSibling;n;n=n.nextSibling){
-      if(n.nodeType===1&&n.tagName==='LINK'&&readAttr(n,'rel')==='stylesheet')return true;
-    }
-    return false;
-  }
   function promoteGeneratedCss(hrefs,base){
-    var head=dhead();
-    hrefs.forEach(function(href){
-      var abs;
-      try{abs=new URL(href,base).href}catch(e){return}
-      var link=findGeneratedCss(abs);
-      if(!link){
-        preloadGeneratedCss([href],base);
-        link=findGeneratedCss(abs);
-        if(!link)return;
-      }
-      activateCss(link,null);
+    var head=dhead(),resolved=resolveGeneratedTargets(hrefs,base),targets=resolved.list,chosen=[];
+    dropStagedCss(resolved.seen);
+    targets.forEach(function(t){
+      var matches=[];
+      genLinks(false).forEach(function(l){if(absUrl(readAttr(l,'href'))===t.abs)matches.push(l)});
+      var link=matches.length?matches.pop():createGeneratedCssLink(t.href,false);
+      matches.forEach(function(m){m.remove()});
+      link.removeAttribute('data-stx-staged');
       link.setAttribute('data-css','generated');
-      // Only move when another stylesheet sits after this one (or not yet attached):
-      // WebKit detaches and refetches a <link rel="stylesheet"> on redundant appendChild.
-      if(link.parentNode!==head||hasStylesheetAfter(link))head.appendChild(link);
+      activateCss(link,null);
+      chosen.push(link);
     });
+    var sheets=qsa('head link[rel="stylesheet"]');
+    if(sheets.length<chosen.length||chosen.some(function(l,i){return sheets[sheets.length-chosen.length+i]!==l}))
+      chosen.forEach(function(l){head.appendChild(l)});
   }
 
-  // A built group owns its base, private rules and page sheet as one ordered
-  // cascade. Retain shared links already in the document and remove outgoing
-  // rules when the destination no longer declares them.
   var CSS_GROUP='link[data-css="group"],style[data-stx-css-group]';
   function applyCssGroup(entries,base){
-    var previous=qsa('head link[data-css="group"],head style[data-stx-css-group]');
-    var retained=new Set();
-    var nonce=qs('style[nonce],script[nonce]');
+    var head=dhead(),previous=qsa(CSS_GROUP),chosen=[],retained=new Set(),nonce=qs('style[nonce],script[nonce]');
     entries.forEach(function(entry){
       var node;
       if(entry.href){
-        var abs;
-        try{abs=new URL(entry.href,base).href}catch(e){return}
-        node=findGeneratedCss(abs);
+        node=findGeneratedCss(absUrl(entry.href,base),true);
         if(!node)return;
+        node.removeAttribute('data-stx-staged');
         activateCss(node,null);
         node.setAttribute('data-css','group');
       }else{
@@ -2134,17 +2135,25 @@ else {
         if(nonce)node.nonce=nonce.nonce;
       }
       retained.add(node);
-      dhead().appendChild(node);
+      chosen.push(node);
     });
     previous.forEach(function(node){if(!retained.has(node))node.remove()});
+    var after=null;
+    for(var i=chosen.length-1;i>=0;i--){
+      var item=chosen[i];
+      if(item.parentNode!==head||(after&&item.compareDocumentPosition&&(item.compareDocumentPosition(after)&2)))head.insertBefore(item,after);
+      after=item;
+    }
   }
 
-  // The generated-sheet hrefs a fragment carries. Scripts are skipped so a
-  // <link> written inside a string in page code is not mistaken for one.
-  function fragmentCssHrefs(html){
+  // The generated-sheet hrefs a fragment carries. mode: 0/omitted = all,
+  // 1 = group only, 2 = non-group generated only.
+  function fragmentCssHrefs(html,mode){
     var hrefs=[];
     html.replace(new RegExp('<scr'+'ipt\\\\b[^>]*>[\\\\s\\\\S]*?<\\\\/scr'+'ipt>','gi'),'').replace(new RegExp('<link\\\\b([^>]*)>','gi'),function(m,attrs){
       if(attrs.indexOf('data-css')===-1)return m;
+      var isGroup=/\\bdata-css=(["'])group\\1/i.test(attrs);
+      if((mode===1&&!isGroup)||(mode===2&&isGroup))return m;
       var hrefMatch=attrs.match(/\\bhref=(["'])(.*?)\\1/i);
       if(hrefMatch&&hrefMatch[2])hrefs.push(hrefMatch[2]);
       return m;
@@ -2178,7 +2187,7 @@ else {
   function findPageCss(abs){
     var found=null;
     qsa('head '+PAGE_CSS_LINK).forEach(function(link){
-      try{if(!found&&new URL(readAttr(link,'href'),location.href).href===abs)found=link}catch(e){}
+      if(!found&&absUrl(readAttr(link,'href'))===abs)found=link;
     });
     return found;
   }
@@ -2205,19 +2214,16 @@ else {
   // (#1777). It is stored absolute, so it still names the same file once the
   // address bar has moved on.
   function pageCss(links,base,live){
-    var pending=[];
+    var pending=[],b=absUrl(base)||location.href;
     links.forEach(function(decl){
-      var abs,link;
-      try{abs=new URL(readAttr(decl,'href'),new URL(base,location.href)).href}catch(e){return}
-      link=findPageCss(abs);
+      var abs=absUrl(readAttr(decl,'href'),b);
+      if(!abs)return;
+      var link=findPageCss(abs);
       if(!link){
         link=ce('link');
         ['crossorigin','integrity'].forEach(function(name){
           if(hasAttr(decl,name))link.setAttribute(name,readAttr(decl,name));
         });
-        link.setAttribute('rel','stylesheet');
-        // The browser can apply CSS before it dispatches the load event.
-        link.setAttribute('media','not all');
         link.setAttribute('href',abs);
         holdCss(link);
       }
@@ -2366,12 +2372,10 @@ else {
             dhead().appendChild(cw);
           }
         }
-        // The page's own sheets first, so its generated one still ends last.
         pageCss(incomingCss,url,true);
-        // Already present ones are MOVED last, not skipped — see
-        // promoteGeneratedCss for why their order is the whole bug.
-        promoteGeneratedCss(fragCssHrefs,location.href);
-        applyCssGroup(fragCssGroup,location.href);
+        var fragCssBase=absUrl(url)||location.href;
+        promoteGeneratedCss(fragCssHrefs,fragCssBase);
+        applyCssGroup(fragCssGroup,fragCssBase);
         // Add new page styles
         fragStyles.forEach(function(s){
           var el=ce('style');
@@ -2512,7 +2516,8 @@ else {
       // jumps. Cleanup waits with it so the outgoing page stays live meanwhile.
       // With nothing new to load this runs in the same turn, as it always did.
       // The page's own stylesheets wait the same way, for the same reason.
-      var fragCssReady=allCss([preloadGeneratedCss(fragmentCssHrefs(html),location.href),pageCss(incomingCss,url)]);
+      var fragStageBase=absUrl(url)||location.href;
+      var fragCssReady=allCss([pageCss(incomingCss,url),preloadGeneratedCss(fragmentCssHrefs(html,1),fragStageBase),preloadGeneratedCss(fragmentCssHrefs(html,2),fragStageBase,true)]);
       return afterCss(fragCssReady,url,startFragSwap);
     }
 
@@ -2550,10 +2555,9 @@ else {
     // The destination's generated utility sheets, resolved against the page
     // being navigated to. Loaded before the swap and moved last during it —
     // same reasons as the fragment path (promoteGeneratedCss).
-    var docCssBase;
-    try{docCssBase=new URL(url,location.href).href}catch(e){docCssBase=location.href}
-    var docCssHrefs=[];
-    doc.querySelectorAll('head link[data-css][href]').forEach(function(l){docCssHrefs.push(readAttr(l,'href'))});
+    var docCssBase=absUrl(url)||location.href;
+    var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return readAttr(link,'href')});
+    var docGroupHrefs=Array.from(doc.head.querySelectorAll('link[data-css="group"][href]'),function(link){return readAttr(link,'href')});
     var docCssGroup=Array.from(doc.head.querySelectorAll(CSS_GROUP),function(node){
       return node.tagName==='LINK'?{href:readAttr(node,'href')}:{css:node.textContent};
     });
@@ -2589,9 +2593,10 @@ else {
           var ns=ce('style');
           ns.textContent=s.textContent;
           ns.setAttribute('data-stx-incoming','');
-          dhead().appendChild(ns);
+          var isLate=!!(firstGenerated&&(firstGenerated.compareDocumentPosition(s)&4));
+          if(isLate){dhead().appendChild(ns);lateStyles.push(ns)}
+          else dhead().insertBefore(ns,qs('head link[data-css]'));
           incoming.push(ns);
-          if(firstGenerated&&(firstGenerated.compareDocumentPosition(s)&4))lateStyles.push(ns);
         }
       });
 
@@ -2641,11 +2646,10 @@ else {
         curLinks[abs]=1;
         var nl=ce('link');
         Array.from(l.attributes).forEach(function(a){nl.setAttribute(a.name,a.value)});
-        dhead().appendChild(nl);
+        dhead().insertBefore(nl,qs('head link[data-css]'));
       });
       // After every other stylesheet link, so the destination's complete
       // utility sheet is last in the cascade.
-      var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return readAttr(link,'href')});
       promoteGeneratedCss(docGeneratedCss,docBase);
       applyCssGroup(docCssGroup,docBase);
       lateStyles.forEach(function(s){dhead().appendChild(s)});
@@ -2968,7 +2972,7 @@ else {
         else fadeBeforeSwap(currentContent,completeSwap,function(){resolve(false)})
       });
     }
-    var docCssReady=preloadGeneratedCss(docCssHrefs,docCssBase);
+    var docCssReady=allCss([preloadGeneratedCss(docGroupHrefs,docCssBase),preloadGeneratedCss(docGeneratedCss,docCssBase,true)]);
     return afterCss(docCssReady,url,startSwap);
   }
 
@@ -4399,8 +4403,10 @@ else {
     // two round trips where one would do. The swap finds them here (pending
     // or loaded) rather than starting them; a failed sheet is the swap's to
     // handle, so it does not hold this up. Generated sheets are root paths.
-    preloadGeneratedCss(fragmentCssHrefs(html),location.href);
+    var cssBase=absUrl(base)||location.href;
     pageCss(fragmentPageCss(html),base);
+    preloadGeneratedCss(fragmentCssHrefs(html,1),cssBase);
+    preloadGeneratedCss(fragmentCssHrefs(html,2),cssBase,true);
     var waits=loadModuleRegistries(html,base);
     if(!waits)return null;
     return Promise.race([
