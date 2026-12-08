@@ -30,6 +30,10 @@ export interface ComboboxInputProps {
   className?: string
   placeholder?: string
   disabled?: boolean
+  /** The field's accessible name, as `aria-label`. */
+  label?: string
+  /** The id of visible text that names the field. Preferred over `label` when there is some. */
+  'aria-labelledby'?: string
 }
 
 export interface ComboboxButtonProps {

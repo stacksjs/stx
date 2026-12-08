@@ -3,6 +3,13 @@ export const displayValue = $props.displayValue
 export const className = $props.className || ''
 export const placeholder = $props.placeholder || ''
 export const disabled = $bool($props.disabled)
+/*
+ * A combobox needs a name of its own (ARIA): a placeholder is not one, and it
+ * goes once the field has text. `label` names it directly; `aria-labelledby`
+ * points at visible text elsewhere, which is better when there is some.
+ */
+export const label = $props.label || $props['aria-label'] || ''
+export const labelledBy = $props['aria-labelledby'] || ''
 
 const baseClasses = 'w-full rounded-panel border-none bg-panel py-2 pl-3 pr-10 text-sm leading-5 text-fg focus:ring-0 focus:outline-none focus-visible:border-accent-solid focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-panel focus-visible:ring-offset-2'
 const disabledClasses = disabled ? 'opacity-50 cursor-not-allowed' : ''
@@ -27,6 +34,8 @@ function onInput(event) {
   role="combobox"
   aria-expanded="false"
   aria-autocomplete="list"
+  @if(label)aria-label="{{ label }}"@endif
+  @if(labelledBy)aria-labelledby="{{ labelledBy }}"@endif
   placeholder="{{ placeholder }}"
   value="{{ displayValue }}"
   @if(disabled)disabled@endif
