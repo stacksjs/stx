@@ -79,4 +79,88 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
     }
     window.dispatchEvent(new CustomEvent('stx:hydrated', { detail: { el: container, trigger: 'stream' } }));
   }
+  function _mountWithSetup(root, fn, checkWrapper) {
+    var prevProps = window.__STX_CURRENT_PROPS__;
+    var prevEl = window.__STX_CURRENT_ELEMENT__;
+    var propsAttr = root.getAttribute && root.getAttribute('data-stx-props');
+    window.__STX_CURRENT_PROPS__ = root.__stx_props || (propsAttr ? JSON.parse(propsAttr) : {});
+    window.__STX_CURRENT_ELEMENT__ = root;
+
+    var mountStart = mountCallbacks.length;
+    var destroyStart = destroyCallbacks.length;
+    var outerSink = activeDestroySink;
+    activeDestroySink = null;
+    var scope;
+    var endSetupEffects = beginEffects();
+    var disposeSetupEffects;
+    try { scope = fn(); }
+    finally {
+      activeDestroySink = outerSink;
+      disposeSetupEffects = endSetupEffects();
+    }
+    window.__STX_CURRENT_PROPS__ = prevProps;
+    window.__STX_CURRENT_ELEMENT__ = prevEl;
+
+    var localMountHooks = mountCallbacks.splice(mountStart);
+    var localDestroyHooks = destroyCallbacks.splice(destroyStart);
+    if (typeof scope === 'object' && scope !== null) {
+      scope.$el = root;
+      scope.$refs = scope.$refs || {};
+      if (checkWrapper) {
+        if (root.hasAttribute('data-stx-component-wrapper')) root.__stx_parent_scope = scope;
+        else root.__stx_scope = scope;
+        assignTemplateScope(componentScope, scope);
+      } else {
+        root.__stx_scope = scope;
+      }
+    }
+    var disposeEffects = trackEffects(function() {
+      processElement(root, mergeTemplateScopes(componentScope, (scope || {})));
+    });
+    root.__stx_disposers = function() { disposeEffects(); disposeSetupEffects(); };
+    revealCloak(root);
+    runMountCallbacks(localMountHooks, localDestroyHooks);
+    root.__stx_destroy = localDestroyHooks;
+  }
+  function _hydrateScopedEl(el, getCallerScope, isSpa, skipMountFlush) {
+    var scopeId = el.getAttribute('data-stx-scope');
+    var scopeVars = window.stx._scopes && window.stx._scopes[scopeId];
+    if (scopeVars) scopeVars.__el = el;
+    if (!scopeVars && el.hasAttribute && el.hasAttribute('stx-hydrate')
+      && (!isSpa || !el.__stx_hydration_scheduled)
+      && document.querySelector('script[data-stx-island="' + scopeId + '"]')) {
+      processElement(el, componentScope);
+      revealCloak(el);
+      return;
+    }
+    if (!scopeVars) return;
+    if ((isSpa ? isDetachedOrPendingScope(el) : hasPendingStructuralAncestor(el)) || insideDeferredIsland(el)) return;
+    if (!isSpa && el.isConnected === false && !el.__stx_parent_scope) return;
+    el.__stx_parent_scope = el.__stx_parent_scope || getCallerScope();
+    bindParentComponentProps(el, el.__stx_parent_scope);
+    if (isSpa) {
+      if (el.__stx_disposers) return;
+      assignTemplateScope(componentScope, scopeVars);
+    }
+    else componentScope = mergeTemplateScopes(componentScope, scopeVars);
+    el.__stx_disposers = trackEffects(function() { processElement(el, componentScope); });
+    revealCloak(el);
+    if (!skipMountFlush && scopeVars.__mountCallbacks && !scopeVars.__mounted) {
+      var deferred = el.hasAttribute && el.hasAttribute('stx-hydrate') && !el.__stx_hydrated;
+      if (!deferred && el.isConnected !== false) {
+        scopeVars.__mounted = true;
+        runMountCallbacks(scopeVars.__mountCallbacks, scopeDestroySink(scopeVars));
+      }
+    }
+  }
+  function _applySetupFn(fn, warnLabel) {
+    try {
+      var result = runPageSetup(fn);
+      if (typeof result === 'object' && result !== null) assignTemplateScope(componentScope, result);
+      return result;
+    }
+    catch (e) {
+      console.error(warnLabel, e);
+    }
+  }
 `

@@ -8,8 +8,8 @@
  */
 
 import { createHash } from 'node:crypto'
-import { generateSignalsRuntime, generateSignalsRuntimeDev } from './signals'
-import { getRouterScript } from 'stx-router'
+import { generateSignalsRuntime, generateSignalsRuntimeDev, type SignalsRuntimeFeatures } from './signals'
+import { getRouterScript, type RouterScriptOptions } from 'stx-router'
 
 /**
  * A built asset with content and fingerprinted filename.
@@ -35,8 +35,8 @@ export function fingerprint(content: string): string {
  * Build the signals runtime as an external asset.
  * This is identical for every page — no need to inline 20-40KB per page.
  */
-export function buildRuntimeAsset(debug = false): BuiltAsset {
-  const content = debug ? generateSignalsRuntimeDev() : generateSignalsRuntime()
+export function buildRuntimeAsset(debug = false, features?: SignalsRuntimeFeatures): BuiltAsset {
+  const content = debug ? generateSignalsRuntimeDev() : generateSignalsRuntime(features ? { features } : undefined)
   const hash = fingerprint(content)
   return {
     content,
@@ -49,8 +49,8 @@ export function buildRuntimeAsset(debug = false): BuiltAsset {
  * Build the SPA router script as an external asset.
  * Identical for every page — ~5-8KB.
  */
-export function buildRouterAsset(): BuiltAsset {
-  const content = getRouterScript()
+export function buildRouterAsset(options?: RouterScriptOptions): BuiltAsset {
+  const content = getRouterScript(options)
   const hash = fingerprint(content)
   return {
     content,

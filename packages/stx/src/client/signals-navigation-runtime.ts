@@ -1,8 +1,20 @@
 /** Client-side navigation, route params, and search params runtime. */
-export const SIGNALS_NAVIGATION_RUNTIME = `  // ==========================================================================
+export function signalsNavigationRuntime(include?: ReadonlySet<string>): string {
+  const has = (name: string): boolean => !include || include.has(name)
+  const hasNavigate = has('navigate')
+  const hasRefresh = has('refresh')
+  const hasInvalidate = has('invalidateRoute')
+  const hasBack = has('goBack')
+  const hasForward = has('goForward')
+  const hasUseRoute = has('useRoute')
+  const hasRouteParams = has('useRouteParams')
+  const hasRouteParam = has('useRouteParam')
+  const hasSearchParams = has('useSearchParams')
+  const needsParamsCore = hasUseRoute || hasRouteParams || hasRouteParam || has('setRouteParams')
+  return `  // ==========================================================================
   // Navigation API
   // ==========================================================================
-
+${hasNavigate ? `
   // Second argument is an options object: { replace, reload, instant }.
   //
   // It used to be a bare forceReload boolean while the shipped declaration
@@ -31,8 +43,8 @@ export const SIGNALS_NAVIGATION_RUNTIME = `  // ================================
     if (typeof destination.url === 'string') url = destination.url;
     if (replace) window.location.replace(url);
     else window.location.href = url;
-  }
-
+  }` : ''}
+${hasRefresh ? `
   // Re-run the CURRENT route against the server and swap the result, keeping
   // every client signal on the page alive.
   //
@@ -50,19 +62,19 @@ export const SIGNALS_NAVIGATION_RUNTIME = `  // ================================
       return window.stxRouter.refresh();
     window.location.reload();
     return Promise.resolve(false);
-  }
-
+  }` : ''}
+${hasInvalidate ? `
   // Expire a cached route so the NEXT visit re-fetches it, without navigating
   // now. Pairs with refresh(): refresh the page you are on, invalidate the ones
   // your mutation also changed.
   function invalidateRoute(url) {
     if (window.stxRouter && typeof window.stxRouter.invalidate === 'function')
       window.stxRouter.invalidate(url);
-  }
+  }` : ''}
 
-  function goBack() { window.history.back(); }
-  function goForward() { window.history.forward(); }
-
+${hasBack ? `  function goBack() { window.history.back(); }` : ''}
+${hasForward ? `  function goForward() { window.history.forward(); }` : ''}
+${needsParamsCore ? `
   // Route params — set by server injection or parsed from URL on client navigation
   var _routeParams = state({});
 
@@ -89,8 +101,8 @@ export const SIGNALS_NAVIGATION_RUNTIME = `  // ================================
   // Apply any server-injected params (set before runtime loaded)
   if ((window.stx && window.stx._rp) || window.__stx_rp) {
     _routeParams.set(window.stx?._rp || window.__stx_rp);
-  }
-
+  }` : ''}
+${hasUseRoute ? `
   function useRoute() {
     return {
       get path() { return window.location.pathname; },
@@ -103,22 +115,17 @@ export const SIGNALS_NAVIGATION_RUNTIME = `  // ================================
       },
       get params() { return _routeParams(); }
     };
-  }
-
-  // Exported from src/runtime.ts, whose whole stated purpose is client-facing
-  // APIs that hide window internals — but never published on window.stx, so a
-  // client script importing them destructured undefined and threw on use. The
-  // capability was always here behind useRoute().params; only the documented
-  // names were unreachable (stacksjs/stx#1843).
+  }` : ''}
+${hasRouteParams ? `
   function useRouteParams() {
     return _routeParams();
-  }
-
+  }` : ''}
+${hasRouteParam ? `
   function useRouteParam(name, fallback) {
     var value = _routeParams()[name];
     return value === undefined ? fallback : value;
-  }
-
+  }` : ''}
+${hasSearchParams ? `
   function keptHistoryState(wasPushed) {
     var current = window.history.state;
     if (!current || typeof current !== 'object') return wasPushed ? { __stxPushed: true } : {};
@@ -201,5 +208,8 @@ export const SIGNALS_NAVIGATION_RUNTIME = `  // ================================
         commit(url, options);
       }
     };
-  }
-`
+  }` : ''}
+`;
+}
+
+export const SIGNALS_NAVIGATION_RUNTIME = signalsNavigationRuntime()

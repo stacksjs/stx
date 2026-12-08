@@ -1,5 +1,12 @@
 /** Post-hydration diagnostics used by the generated client runtime. */
-export const SIGNALS_HYDRATION_AUDIT_RUNTIME = `  // ==========================================================================
+export function signalsHydrationAuditRuntime(development = true): string {
+  if (!development) {
+    return `  function noteExprFailure() {}
+  function noteExprSuccess() {}
+  function auditHydration() {}
+`
+  }
+  return `  // ==========================================================================
   // Post-hydration invariant sweep (stacksjs/stx#1773)
   // ==========================================================================
   //
@@ -217,4 +224,7 @@ export const SIGNALS_HYDRATION_AUDIT_RUNTIME = `  // ===========================
       _exprFailureCount = 0;
     }
   }
-`
+`;
+}
+
+export const SIGNALS_HYDRATION_AUDIT_RUNTIME = signalsHydrationAuditRuntime(true)

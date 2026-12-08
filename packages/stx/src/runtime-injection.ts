@@ -9,6 +9,7 @@
 
 import { bodyCloseIndex, headCloseIndex, insertBeforeHeadClose, routerDisabledForDocument } from './document-tags'
 import { headInsertionPoint } from './head-injection'
+import { routerFeaturesFromConfig } from './build-features'
 import type { StxOptions } from './types'
 import { BROWSER_CORE_IMPORTS } from './browser-core-imports'
 import { getOwnedRouteMatchers } from './owned-routes'
@@ -520,11 +521,12 @@ export async function injectRouterScript(template: string, options?: StxOptions)
   // Build mode: emit a placeholder reference instead of inlining the full router script.
   // Serve mode links the content-addressed router (see getServeClientAsset).
   const { getCachedRouterScript, getServeClientAsset } = await import('./caching')
+  const routerFeatures = routerFeaturesFromConfig(routerConfig as Record<string, any> | undefined)
   const routerScript = options?.buildMode === 'compile'
     ? `<script data-stx-router src="/__stx/router.__STX_HASH__.js"></script>`
     : options?.buildMode === 'serve'
-      ? `<script data-stx-router src="${(await getServeClientAsset('router')).url}"></script>`
-      : `<script data-stx-router>${await getCachedRouterScript()}</script>`
+      ? `<script data-stx-router src="${(await getServeClientAsset('router', false, routerFeatures)).url}"></script>`
+      : `<script data-stx-router>${await getCachedRouterScript(routerFeatures)}</script>`
 
   if (routerConfig?.prefetch !== false && routerConfig?.prefetchData !== false) {
     template = injectPrefetchEndpoints(template)

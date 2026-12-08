@@ -1,5 +1,6 @@
 /** Reactive if/else-if/else chain binding for the generated client runtime. */
-export const SIGNALS_IF_CHAIN_RUNTIME = `  // Reactive if/else-if/else chain. A single effect drives mutual exclusion:
+export function signalsIfChainRuntime(development = true): string {
+  return `  // Reactive if/else-if/else chain. A single effect drives mutual exclusion:
   // on each run it picks the first branch whose condition is truthy (the
   // trailing x-else always matches), inserts that branch, and removes
   // whichever branch was previously shown. One effect for the whole chain
@@ -123,7 +124,7 @@ catch (e2) {
       }
 
       console.log('[stx] bindIfChain pick:', pickedIdx, 'of', chain.length, '(', pickedIdx >= 0 ? chain[pickedIdx].attr : 'none', ') prev:', currentIdx);
-      if (__stxDevtoolsTracking) {
+${development ? `      if (__stxDevtoolsTracking) {
         var __ifScope = null;
         try { __ifScope = stxHost.scopeOf(head); } catch (e) { __ifScope = null; }
         __stxDevtoolsRecordIf({
@@ -133,7 +134,7 @@ catch (e2) {
           pickedAttr: pickedIdx >= 0 ? chain[pickedIdx].attr : null,
           prev: currentIdx
         });
-      }
+      }` : ''}
       if (pickedIdx === currentIdx) return;
 
       // A retained element branch keeps its scopes for the next show (#1737).
@@ -282,4 +283,7 @@ catch (e) { /* a disposer of its own is not this branch's problem */ }
   // Shown branches whose deferred bind found them off the page: an enclosing
   // :if, bound later in the same pass, hid them between the queue and the run.
   // Their own condition has not changed, so their effect never runs again to
-  // retry; each resumes here when an enclosing branch puts it back.`
+  // retry; each resumes here when an enclosing branch puts it back.`;
+}
+
+export const SIGNALS_IF_CHAIN_RUNTIME = signalsIfChainRuntime(true)

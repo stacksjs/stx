@@ -1,8 +1,15 @@
 /** Computed helpers and component value sharing for the client runtime. */
-export const SIGNALS_CONTEXT_RUNTIME = `  // ==========================================================================
+export function signalsContextRuntime(include?: ReadonlySet<string>): string {
+  const has = (name: string): boolean => !include || include.has(name)
+  const hasWatch = has('watch')
+  const hasComputed = has('$computed')
+  const hasDollarWatch = has('$watch')
+  const hasProvide = has('provide')
+  const hasInject = has('inject')
+  return `  // ==========================================================================
   // Public API
   // ==========================================================================
-
+${hasComputed ? `
   // ==========================================================================
   // $: Computed Shorthand Support (Feature #7)
   // ==========================================================================
@@ -11,8 +18,8 @@ export const SIGNALS_CONTEXT_RUNTIME = `  // ===================================
   // Usage: $computed(() => count * 2) is shorthand for derived()
   function $computed(fn) {
     return derived(fn);
-  }
-
+  }` : ''}
+${hasDollarWatch ? `
   // Helper for watching a value with auto-unwrap
   function $watch(deps, fn) {
     effect(() => {
@@ -24,8 +31,8 @@ export const SIGNALS_CONTEXT_RUNTIME = `  // ===================================
 
       fn(...values);
     });
-  }
-
+  }` : ''}
+${hasWatch ? `
   // watch(source, callback, options): the module watch's contract (Vue's).
   // source is a signal, a derived, a getter, a reactive object, or an array of
   // those. callback(next, previous, onCleanup) runs when the value changes
@@ -161,15 +168,17 @@ export const SIGNALS_CONTEXT_RUNTIME = `  // ===================================
       return !Object.is(next, prev);
     }
     function onCleanup(fn) { cleanup = fn; }
+    function runCleanup() {
+      if (!cleanup) return;
+      var pending = cleanup;
+      cleanup = undefined;
+      try { pending(); }
+      catch (e) { console.error('[stx] watch cleanup error:', e); }
+    }
     function fire(next) {
       var prev = oldValue;
       oldValue = snapshot(next);
-      if (cleanup) {
-        var pending = cleanup;
-        cleanup = undefined;
-        try { pending(); }
-        catch (e) { console.error('[stx] watch cleanup error:', e); }
-      }
+      runCleanup();
       peek(function() {
         try { callback(next, prev, onCleanup); }
         catch (e) { console.error('[stx] watch callback error:', e); }
@@ -216,34 +225,24 @@ export const SIGNALS_CONTEXT_RUNTIME = `  // ===================================
       if (stopped) return;
       stopped = true;
       if (dispose) dispose();
-      if (cleanup) {
-        var pending = cleanup;
-        cleanup = undefined;
-        try { pending(); }
-        catch (e) { console.error('[stx] watch cleanup error:', e); }
-      }
+      runCleanup();
     }
     return stop;
-  }
-
-  // provide() — share values across components (like Vue's provide/inject)
-  // Usage: provide('Modal', Modal) — makes Modal accessible in all components
-  //
-  // inject() was auto-imported but implemented nowhere, so half of the pair
-  // worked: provide() succeeded and the failure surfaced only in the consumer
-  // (#1804). Values are recorded in a private registry as well as on window,
-  // because the global write collides with native properties — provide('name',
-  // x) lands on window.name, which the browser coerces to a string.
+  }` : ''}
+${hasProvide || hasInject ? `
   var __stxProvided = Object.create(null);
-
+${hasProvide ? `
   function provide(name, value) {
     __stxProvided[name] = value;
     window[name] = value;
-  }
-
+  }` : ''}
+${hasInject ? `
   function inject(name, defaultValue) {
     if (name in __stxProvided) return __stxProvided[name];
     if (name in window) return window[name];
     return defaultValue;
-  }
-`
+  }` : ''}` : ''}
+`;
+}
+
+export const SIGNALS_CONTEXT_RUNTIME = signalsContextRuntime()

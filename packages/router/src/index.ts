@@ -43,6 +43,7 @@ export { NON_PAGE_DIRS, isNonPageRoutePath, isNonPageRoutePattern } from './page
 
 // Client-side SPA navigation
 export { getRouterScript, getRouterScriptDev } from './client'
+export type { RouterScriptFeatures, RouterScriptOptions } from './client'
 
 // Types
 export type {

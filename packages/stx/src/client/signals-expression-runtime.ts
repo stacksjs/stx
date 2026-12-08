@@ -1,5 +1,6 @@
 /** Scope lookup and expression evaluation for the generated client runtime. */
-export const SIGNALS_EXPRESSION_RUNTIME = `  // Setup accessors refer to lexical variables assigned after mounting. Scope
+export function signalsExpressionRuntime(pipes = true): string {
+  return `  // Setup accessors refer to lexical variables assigned after mounting. Scope
   // copies preserve those accessors so rows and event closures do not freeze
   // their setup-time values. Data properties retain ordinary spread semantics.
   function assignTemplateScope(target, ...sources) {
@@ -179,7 +180,7 @@ export const SIGNALS_EXPRESSION_RUNTIME = `  // Setup accessors refer to lexical
       const elementScope = findElementScope(el || currentElement);
       var baseScope = mergeTemplateScopes(globalHelpers, componentScope, (elementScope || {}), extraScope);
 
-      // Check for pipe syntax (Feature #2)
+${pipes ? `      // Check for pipe syntax (Feature #2)
       const pipeResult = parsePipeExpression(expr, baseScope);
       if (pipeResult) {
         // Use auto-unwrap proxy for pipe expressions
@@ -192,7 +193,7 @@ export const SIGNALS_EXPRESSION_RUNTIME = `  // Setup accessors refer to lexical
           : baseScope;
         const piped = executePipeExpression(pipeResult.valueExpr, pipeResult.pipes, unwrapScope);
         return (piped && typeof piped === 'function' && (piped._isSignal || piped._isDerived)) ? piped() : piped;
-      }
+      }` : ''}
 
       // Use auto-unwrap proxy if enabled (Feature #1)
       const scope = enableAutoUnwrap
@@ -213,4 +214,7 @@ catch (e) {
       return '';
     }
   }
-`
+`;
+}
+
+export const SIGNALS_EXPRESSION_RUNTIME = signalsExpressionRuntime(true)

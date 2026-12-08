@@ -1,3 +1,4 @@
+import type { RouterScriptFeatures } from 'stx-router'
 import type { StxOptions } from './types'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -154,16 +155,40 @@ export async function getCachedSignalsRuntime(debug = false): Promise<string> {
  * Cached router script string.
  */
 let _cachedRouterScript: string | null = null
+const _cachedRouterVariants = new Map<string, string>()
+
+function serializeRouterFeatures(features?: RouterScriptFeatures): string {
+  if (!features) return ''
+  return [
+    features.screens === false ? '0' : '1',
+    features.prefetchData === false ? '0' : '1',
+    features.keepPages === false ? '0' : '1',
+    features.interceptForms === false ? '0' : '1',
+    features.prefetchVisible === false ? '0' : '1',
+    features.progress === false ? '0' : '1',
+    features.viewTransitions === false ? '0' : '1',
+  ].join('')
+}
 
 /**
  * Get the router script with module-level caching.
  */
-export async function getCachedRouterScript(): Promise<string> {
-  if (_cachedRouterScript === null) {
-    const { getRouterScript } = await import('stx-router')
-    _cachedRouterScript = getRouterScript()
+export async function getCachedRouterScript(features?: RouterScriptFeatures): Promise<string> {
+  if (!features) {
+    if (_cachedRouterScript === null) {
+      const { getRouterScript } = await import('stx-router')
+      _cachedRouterScript = getRouterScript()
+    }
+    return _cachedRouterScript!
   }
-  return _cachedRouterScript!
+  const key = serializeRouterFeatures(features)
+  let cached = _cachedRouterVariants.get(key)
+  if (!cached) {
+    const { getRouterScript } = await import('stx-router')
+    cached = getRouterScript({ features })
+    _cachedRouterVariants.set(key, cached)
+  }
+  return cached
 }
 
 /** A shared client script as serve mode references and serves it. */
@@ -180,26 +205,13 @@ export type ServeClientAssetKind = 'runtime' | 'router'
 /** Last content hashed per kind, so a render does not rehash ~100KB it hashed already. */
 const _clientAssetHashes: Record<string, { content: string, hash: string }> = {}
 
-/**
- * The signals runtime or the router, with the content-addressed URL serve mode
- * links it under.
- *
- * Both used to be served at fixed URLs (`/_stx/runtime.js`, `/_stx/router.js`)
- * with an hour's cache and a day of stale-while-revalidate. A fix to either one
- * then took hours to reach anybody: a CDN in front (Cloudflare raises a short
- * max-age to its own four-hour default) and every browser kept serving the old
- * file under the unchanged URL, so freshly rendered HTML ran against the
- * previous release's router. Naming the file after its content makes every
- * change a new URL, and lets an unchanged one be cached forever.
- *
- * The page and the endpoint both go through here, so the hash a page links to
- * is always the hash of what the endpoint returns for it.
- */
-export async function getServeClientAsset(kind: ServeClientAssetKind, debug = false): Promise<ServeClientAsset> {
+export async function getServeClientAsset(kind: ServeClientAssetKind, debug = false, routerFeatures?: RouterScriptFeatures): Promise<ServeClientAsset> {
   const content = kind === 'runtime'
     ? await getCachedSignalsRuntime(debug)
-    : await getCachedRouterScript()
-  const memoKey = kind === 'runtime' && debug ? 'runtime-debug' : kind
+    : await getCachedRouterScript(routerFeatures)
+  const memoKey = kind === 'runtime'
+    ? (debug ? 'runtime-debug' : 'runtime')
+    : (routerFeatures ? `router:${serializeRouterFeatures(routerFeatures)}` : 'router')
   let memo = _clientAssetHashes[memoKey]
   if (!memo || memo.content !== content) {
     memo = { content, hash: Bun.hash(content).toString(16).padStart(16, '0').slice(0, 16) }
@@ -213,9 +225,9 @@ export async function getServeClientAsset(kind: ServeClientAssetKind, debug = fa
  * answers it, or undefined when that is not the one it links now.
  */
 export function servedClientAssetContent(kind: ServeClientAssetKind, hash: string): string | undefined {
-  for (const key of kind === 'runtime' ? ['runtime', 'runtime-debug'] : [kind]) {
-    const memo = _clientAssetHashes[key]
-    if (memo?.hash === hash) return memo.content
+  for (const [key, memo] of Object.entries(_clientAssetHashes)) {
+    const matchesKind = key === kind || key.startsWith(`${kind}:`) || (kind === 'runtime' && key === 'runtime-debug')
+    if (matchesKind && memo?.hash === hash) return memo.content
   }
   return undefined
 }

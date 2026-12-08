@@ -18,6 +18,7 @@ import path from 'node:path'
 import { CONVENTIONAL_ASSET_OUTPUT, CONVENTIONAL_ASSET_ROOT, resolveConventionalAssetRoot } from './asset-roots'
 import { createRouter, type Route } from './router'
 import { buildRuntimeAsset, buildRouterAsset, type BuiltAsset } from './build-assets'
+import { analyzeBuiltSiteFeatures } from './build-features'
 import { compileTemplate, type CompiledTemplate } from './template-compiler'
 import { generateManifest, writeManifest, type ManifestRoute, type ManifestAssets } from './manifest'
 import { injectColorModeBootScript } from './color-mode-boot'
@@ -386,10 +387,53 @@ export async function buildForProduction(options: ProductionBuildOptions = {}): 
       console.log(`[stx build] Copied ${copied} asset${copied === 1 ? '' : 's'} (${(bytes / 1024).toFixed(1)}KB) from ${CONVENTIONAL_ASSET_ROOT}/`)
   }
 
-  // ── 6. Generate manifest ──
+  // ── 6. Tree-shake shared runtime & router against compiled site ──
+  let finalRuntimeAsset = runtimeAsset
+  let finalRouterAsset = routerAsset
+  if (!options.debug && compiledPages.length > 0) {
+    const analyzed = analyzeBuiltSiteFeatures({
+      htmlContents: compiledPages.flatMap(p => [p.html, p.fragment].filter((v): v is string => typeof v === 'string' && v.length > 0)),
+      projectRoot: root,
+      publicDir: path.join(outputDir, 'public'),
+      routerConfig: projectConfig.router,
+    })
+    const prunedRuntime = buildRuntimeAsset(false, analyzed.signals)
+    const prunedRouter = buildRouterAsset({ features: analyzed.router })
+    const stxPublicDir = path.join(outputDir, 'public', '__stx')
+
+    if (prunedRuntime.content.length < runtimeAsset.content.length && prunedRuntime.filename !== runtimeAsset.filename) {
+      await Bun.write(path.join(stxPublicDir, prunedRuntime.filename), prunedRuntime.content)
+      try { fs.unlinkSync(path.join(stxPublicDir, runtimeAsset.filename)) } catch {}
+      finalRuntimeAsset = prunedRuntime
+    }
+    if (prunedRouter.content.length < routerAsset.content.length && prunedRouter.filename !== routerAsset.filename) {
+      await Bun.write(path.join(stxPublicDir, prunedRouter.filename), prunedRouter.content)
+      try { fs.unlinkSync(path.join(stxPublicDir, routerAsset.filename)) } catch {}
+      finalRouterAsset = prunedRouter
+    }
+
+    if (finalRuntimeAsset.filename !== runtimeAsset.filename || finalRouterAsset.filename !== routerAsset.filename) {
+      for (const route of manifestRoutes) {
+        const compiledFile = path.join(outputDir, route.compiledPath)
+        const fragmentFile = path.join(outputDir, route.fragmentPath)
+        for (const targetFile of [compiledFile, fragmentFile]) {
+          if (!fs.existsSync(targetFile)) continue
+          let raw = fs.readFileSync(targetFile, 'utf8')
+          const next = raw
+            .replaceAll(runtimeAsset.filename, finalRuntimeAsset.filename)
+            .replaceAll(routerAsset.filename, finalRouterAsset.filename)
+          if (next !== raw)
+            await Bun.write(targetFile, next)
+        }
+      }
+      console.log(`[stx build] Pruned runtime: ${finalRuntimeAsset.filename} (${(finalRuntimeAsset.content.length / 1024).toFixed(1)}KB), router: ${finalRouterAsset.filename} (${(finalRouterAsset.content.length / 1024).toFixed(1)}KB)`)
+    }
+  }
+
+  // ── 7. Generate manifest ──
   const assets: ManifestAssets = {
-    runtime: runtimeAsset.filename,
-    router: routerAsset.filename,
+    runtime: finalRuntimeAsset.filename,
+    router: finalRouterAsset.filename,
   }
 
   const manifest = generateManifest(manifestRoutes, assets, outputDir)

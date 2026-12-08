@@ -17,9 +17,7 @@ export const SIGNALS_COMPONENT_API_RUNTIME = `    // Component composition API (
       var result = Object.assign({}, props);
       for (var key in defaults) {
         if (!defaults.hasOwnProperty(key)) continue;
-        if (result[key] === undefined) {
-          result[key] = typeof defaults[key] === 'function' ? defaults[key]() : defaults[key];
-        }
+        if (result[key] === undefined) result[key] = typeof defaults[key] === 'function' ? defaults[key]() : defaults[key];
       }
       return result;
     },
@@ -28,19 +26,14 @@ export const SIGNALS_COMPONENT_API_RUNTIME = `    // Component composition API (
       var declaredEvents = Array.isArray(events)
         ? events
         : (events && typeof events === 'object' ? Object.keys(events) : []);
-      if (el && declaredEvents.length) {
-        el.__stx_component_emits = el.__stx_component_emits || Object.create(null);
-        declaredEvents.forEach(function(event) {
-          el.__stx_component_emits[event] = true;
-        });
+      function markEmit(ev) {
+        if (!el) return;
+        (el.__stx_component_emits = el.__stx_component_emits || Object.create(null))[ev] = true;
       }
+      declaredEvents.forEach(markEmit);
       var WINDOW_FAILURE_EVENTS = { error: 1, unhandledrejection: 1, rejectionhandled: 1 };
       return function(event, payload) {
-        var target = el || document.body;
-        if (el) {
-          el.__stx_component_emits = el.__stx_component_emits || Object.create(null);
-          el.__stx_component_emits[event] = true;
-        }
+        markEmit(event);
         // An emit bubbles, so a parent element hears it too, except for the
         // names window treats as a failure of the page. An error that bubbled
         // reached window, where error trackers listen, and a mistyped email
@@ -49,7 +42,7 @@ export const SIGNALS_COMPONENT_API_RUNTIME = `    // Component composition API (
         // it.
         var emitted = new CustomEvent(event, { detail: payload, bubbles: !WINDOW_FAILURE_EVENTS[event], cancelable: true });
         emitted.__stx_emit_args = Array.prototype.slice.call(arguments, 1);
-        stxHost.emitComponentEvent(target, emitted);
+        stxHost.emitComponentEvent(el || document.body, emitted);
       };
     },
     defineExpose: function(exposed) {
@@ -62,6 +55,6 @@ export const SIGNALS_COMPONENT_API_RUNTIME = `    // Component composition API (
     // Vue spells the same lookup useSlots(); it was auto-imported with no
     // implementation behind it (#1804).
     useSlots: function() {
-      return window.__STX_CURRENT_SLOTS__ || {};
+      return this.defineSlots();
     },`
 

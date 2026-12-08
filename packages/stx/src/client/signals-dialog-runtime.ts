@@ -1,5 +1,9 @@
 /** Alert and confirm dialog helpers used by the generated client runtime. */
-export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─────────────────────────────────────
+export function signalsDialogRuntime(opts: { alert?: boolean, confirm?: boolean } = {}): string {
+  const alert = opts.alert ?? true
+  const confirm = opts.confirm ?? true
+  if (!alert && !confirm) return ''
+  return `  // ── Alert & Confirm dialogs ─────────────────────────────────────
   // Styled replacements for window.alert() and window.confirm().
   // Both return Promises and render into a temporary modal overlay.
 
@@ -18,15 +22,24 @@ export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─�
       return false;
     }
   }
-  var _dialogIcons = {
-    info: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
-    warning: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-    error: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
-    success: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>',
-    question: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
-  };
+  function _dialogIcon(type) {
+    var k = _uiColors[type] ? type : 'info';
+    return _uiSvg(24, _uiColors[k], _uiPaths[k]);
+  }
 
+  function _dlgHover(btn, prop, a, z) {
+    btn.onmouseover = function() { btn.style[prop] = a; };
+    btn.onmouseout = function() { btn.style[prop] = z; };
+  }
+  function _dlgEl(tag, css, id, text) {
+    var d = document.createElement(tag);
+    if (css) d.style.cssText = css;
+    if (id) d.id = id;
+    if (text != null) d.textContent = text;
+    return d;
+  }
   function _createDialog(message, options, isConfirm) {
+    isConfirm = ${alert && confirm ? 'isConfirm' : confirm ? 'true' : 'false'};
     var opts = options || {};
     var type = opts.type || (isConfirm ? 'question' : 'info');
     var title = opts.title || '';
@@ -42,7 +55,7 @@ export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─�
     var bg = isDark ? '#1f2937' : '#ffffff';
     var textColor = isDark ? '#f3f4f6' : '#1f2937';
     var subColor = isDark ? '#9ca3af' : '#6b7280';
-    var icon = _dialogIcons[type] || _dialogIcons.info;
+    var icon = _dialogIcon(type);
 
     return new Promise(function(resolve) {
       // Inline transitions cannot be reached by a stylesheet media query, so the
@@ -54,41 +67,31 @@ export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─�
       var fade = still ? '' : 'transition:opacity 0.2s ease;';
       var scale = still ? '' : 'transition:transform 0.2s ease;';
 
-      var backdrop = document.createElement('div');
-      backdrop.id = id;
-      backdrop.style.cssText = 'position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);backdrop-filter:blur(2px);opacity:' + (still ? '1' : '0') + ';' + fade + 'font-family:system-ui,-apple-system,sans-serif';
+      var backdrop = _dlgEl('div', 'position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);backdrop-filter:blur(2px);opacity:' + (still ? '1' : '0') + ';' + fade + 'font-family:system-ui,-apple-system,sans-serif', id);
       backdrop.setAttribute('role', 'alertdialog');
       backdrop.setAttribute('aria-modal', 'true');
 
-      var panel = document.createElement('div');
-      panel.style.cssText = 'max-width:24rem;width:calc(100% - 2rem);border-radius:0.75rem;padding:1.5rem;background:' + bg + ';color:' + textColor + ';box-shadow:0 20px 60px rgba(0,0,0,0.3);transform:scale(' + (still ? '1' : '0.95') + ');' + scale + 'text-align:center';
+      var panel = _dlgEl('div', 'max-width:24rem;width:calc(100% - 2rem);border-radius:0.75rem;padding:1.5rem;background:' + bg + ';color:' + textColor + ';box-shadow:0 20px 60px rgba(0,0,0,0.3);transform:scale(' + (still ? '1' : '0.95') + ');' + scale + 'text-align:center');
 
-      var iconDiv = document.createElement('div');
-      iconDiv.style.cssText = 'display:flex;justify-content:center;margin-bottom:1rem';
+      var iconDiv = _dlgEl('div', 'display:flex;justify-content:center;margin-bottom:1rem');
       iconDiv.innerHTML = icon;
       panel.appendChild(iconDiv);
 
       if (title) {
-        var titleEl = document.createElement('h3');
-        titleEl.id = id + '-title';
-        titleEl.style.cssText = 'margin:0 0 0.5rem;font-size:1.125rem;font-weight:600';
-        titleEl.textContent = title;
+        var titleEl = _dlgEl('h3', 'margin:0 0 0.5rem;font-size:1.125rem;font-weight:600', id + '-title', title);
         panel.appendChild(titleEl);
         // role=alertdialog was announced with no accessible name at all.
         backdrop.setAttribute('aria-labelledby', titleEl.id);
       }
 
-      var msgEl = document.createElement('p');
-      msgEl.id = id + '-message';
-      msgEl.style.cssText = 'margin:0 0 1.25rem;font-size:0.875rem;line-height:1.5;color:' + subColor;
-      msgEl.textContent = message;
+      var msgEl = _dlgEl('p', 'margin:0 0 1.25rem;font-size:0.875rem;line-height:1.5;color:' + subColor, id + '-message', message);
       panel.appendChild(msgEl);
       backdrop.setAttribute('aria-describedby', msgEl.id);
       if (!title)
         backdrop.setAttribute('aria-label', message);
 
-      var btnRow = document.createElement('div');
-      btnRow.style.cssText = 'display:flex;gap:0.75rem;justify-content:center';
+      var btnRow = _dlgEl('div', 'display:flex;gap:0.75rem;justify-content:center');
+      var btnBase = 'padding:0.5rem 1.25rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;';
 
       // Captured before the dialog steals focus, so it can be handed back on
       // close. Without this a keyboard or screen-reader user is dropped at the
@@ -123,22 +126,16 @@ export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─�
       // Declared out here rather than inside the branch: the focus decision
       // below needs to know whether a Cancel button exists at all.
       var cancelBtn = null;
-      if (isConfirm) {
-        cancelBtn = document.createElement('button');
-        cancelBtn.textContent = cancelText;
-        cancelBtn.style.cssText = 'padding:0.5rem 1.25rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;border:1px solid ' + (isDark ? '#374151' : '#d1d5db') + ';background:transparent;color:' + textColor + ';transition:background 0.15s';
-        cancelBtn.onmouseover = function() { this.style.background = isDark ? '#374151' : '#f3f4f6'; };
-        cancelBtn.onmouseout = function() { this.style.background = 'transparent'; };
+      ${confirm ? `if (isConfirm) {
+        cancelBtn = _dlgEl('button', btnBase + 'border:1px solid ' + (isDark ? '#374151' : '#d1d5db') + ';background:transparent;color:' + textColor + ';transition:background 0.15s', '', cancelText);
+        _dlgHover(cancelBtn, 'background', isDark ? '#374151' : '#f3f4f6', 'transparent');
         cancelBtn.onclick = function() { cleanup(false); };
         btnRow.appendChild(cancelBtn);
-      }
+      }` : ''}
 
-      var okBtn = document.createElement('button');
-      okBtn.textContent = confirmText;
       var btnColor = type === 'error' ? '#dc2626' : type === 'warning' ? '#d97706' : '#5672cd';
-      okBtn.style.cssText = 'padding:0.5rem 1.25rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;border:none;background:' + btnColor + ';color:#fff;transition:opacity 0.15s';
-      okBtn.onmouseover = function() { this.style.opacity = '0.9'; };
-      okBtn.onmouseout = function() { this.style.opacity = '1'; };
+      var okBtn = _dlgEl('button', btnBase + 'border:none;background:' + btnColor + ';color:#fff;transition:opacity 0.15s', '', confirmText);
+      _dlgHover(okBtn, 'opacity', '0.9', '1');
       okBtn.onclick = function() { cleanup(isConfirm ? true : undefined); };
       btnRow.appendChild(okBtn);
 
@@ -169,7 +166,6 @@ export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─�
       if (isConfirm && cancelBtn) {
         var want = opts.defaultFocus;
         if (want === 'cancel' || (!want && type === 'error')) focusTarget = cancelBtn;
-        else if (want === 'confirm') focusTarget = okBtn;
       }
 
       // Onto the overlay stack, which locks the page, makes it inert behind
@@ -186,11 +182,13 @@ export const SIGNALS_DIALOG_RUNTIME = `  // ── Alert & Confirm dialogs ─�
     });
   }
 
-  function stxAlert(message, options) {
+${alert ? `  function stxAlert(message, options) {
     return _createDialog(message, options, false);
-  }
-
-  function stxConfirm(message, options) {
+  }` : ''}
+${confirm ? `  function stxConfirm(message, options) {
     return _createDialog(message, options, true);
-  }
-`
+  }` : ''}
+`;
+}
+
+export const SIGNALS_DIALOG_RUNTIME = signalsDialogRuntime()

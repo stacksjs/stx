@@ -1,5 +1,7 @@
 /** SPA content rehydration used by the generated client runtime. */
-export const SIGNALS_SPA_LOAD_RUNTIME = `  function _handleStxLoad() {
+export function signalsSpaLoadRuntime(opts: { xdata?: boolean } = {}): string {
+  const xdata = opts.xdata ?? true
+  return `  function _handleStxLoad() {
     _stxLoadTimer = null;
     console.log('[stx:load] START. mountQueue:', mountQueue.length, '_latestSetup:', !!window.stx._latestSetup);
 
@@ -33,8 +35,6 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
       if (window.stx._latestSetup && typeof window.stx._latestSetup === 'function') {
         try {
           var setupResult = runPageSetup(window.stx._latestSetup);
-          // Keep _latestSetup for re-fires (HMR, auto-refresh re-navigation)
-          // It will be overwritten when a NEW page's script sets it
           usedLatestSetup = true;
           if (typeof setupResult === 'object' && setupResult !== null) {
             console.log('[stx:load] _latestSetup keys:', Object.keys(setupResult).slice(0, 10));
@@ -42,7 +42,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
           }
         } catch (e) {
           console.error('[stx:load] _latestSetup error:', e);
-          usedLatestSetup = true; // Don't fall back to stale data-stx
+          usedLatestSetup = true;
         }
       }
       console.log('[stx:load] usedLatestSetup:', usedLatestSetup, 'scope keys:', Object.keys(componentScope).slice(0, 10));
@@ -77,7 +77,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
     // On full page load, the reactive bridge <script> calls initScope(). But after SPA
     // navigation, only the HTML fragment is swapped — the bridge script isn't re-executed.
     // The server renames x-data → data-stx-xdata so we can read the state expression here.
-    if (window.__stx_reactive && window.__stx_reactive.initScope) {
+${xdata ? `    if (window.__stx_reactive && window.__stx_reactive.initScope) {
       container.querySelectorAll('[data-stx-xdata]').forEach(function(el) {
         var scopeId = el.getAttribute('data-stx-scope');
         // Skip if scope already registered (e.g. nav scope that persists across navigations)
@@ -98,7 +98,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
         console.log('[stx:load] initializing x-data scope:', scopeId, xdata.substring(0, 40));
         window.__stx_reactive.initScope(el, xdata, [], {}, xinit || null);
       });
-    }
+    }` : ''}
 
     // Apply scope from [data-stx-scope] elements and process them.
     // Walk document.body (not just container) so layout-level scopes dropped
@@ -107,43 +107,7 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
     // idempotent — persistent layout scopes across same-layout navs are
     // skipped instead of double-disposed. See stacksjs/stx#1697.
     document.body.querySelectorAll('[data-stx-scope]').forEach(function(el) {
-      var scopeId = el.getAttribute('data-stx-scope');
-      var scopeVars = window.stx._scopes && window.stx._scopes[scopeId];
-      // Record the bound element for the orphan sweep (#1775) — see the
-      // DOMContentLoaded walk above for the rationale.
-      if (scopeVars) scopeVars.__el = el;
-      // Deferred island reached via SPA navigation (#1746): its setup script is
-      // inert (type="stx/island"), so the scope isn't registered yet. Arm the
-      // hydration trigger (deferHydration) instead of skipping it — mirrors the
-      // initial-load DOMContentLoaded path, which has the same guard. Without
-      // this, a client="visible|idle|…" island on a page reached by SPA nav
-      // (inline OR chunked) never hydrates.
-      if (!scopeVars && el.hasAttribute && el.hasAttribute('stx-hydrate')
-        && !el.__stx_hydration_scheduled
-        && document.querySelector('script[data-stx-island="' + scopeId + '"]')) {
-        processElement(el, componentScope);
-        revealCloak(el);
-        return;
-      }
-      if (!scopeVars) return;
-      // Nested in an island that has not hydrated, or detached/gated by a
-      // structural directive bound earlier in this walk: the owner binds it.
-      if (isDetachedOrPendingScope(el) || insideDeferredIsland(el)) return;
-      el.__stx_parent_scope = el.__stx_parent_scope
-        || resolveComponentCallerScope(el, spaPageScopeSnapshot);
-      bindParentComponentProps(el, el.__stx_parent_scope);
-      // Already bound: a layout component that stayed on the page. Its
-      // bindings are live and read its own scope, so there is nothing to
-      // merge — and merging it AFTER the destination page's setup let a name
-      // the two share take the component's value for the page. The offline
-      // banner's connected flag read as a Settings card's "Connected".
-      if (el.__stx_disposers) return;
-      assignTemplateScope(componentScope, scopeVars);
-      var disposeEffects = trackEffects(function() { processElement(el, componentScope); });
-      el.__stx_disposers = disposeEffects;
-      // A replacement layout's scope can live outside the router container.
-      // Reveal it after binding, matching the initial hydration and mount paths.
-      revealCloak(el);
+      _hydrateScopedEl(el, function() { return resolveComponentCallerScope(el, spaPageScopeSnapshot); }, true, true);
     });
 
     // The page's own names win over its components' locals. The walk above
@@ -199,3 +163,6 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
     auditHydration(container, 'stx:load');
   }
 `
+}
+
+export const SIGNALS_SPA_LOAD_RUNTIME = signalsSpaLoadRuntime()

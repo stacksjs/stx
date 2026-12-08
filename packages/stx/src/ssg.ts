@@ -1745,7 +1745,12 @@ else {
       }
     }
 
-    const externalized = externalizeSharedAssets(cfg.outputDir, { deferScripts: cfg.deferScripts })
+    const externalized = externalizeSharedAssets(cfg.outputDir, {
+      deferScripts: cfg.deferScripts,
+      publicDir: cfg.publicDir,
+      projectRoot: process.cwd(),
+      routerConfig: stxConfig.router,
+    })
     if (externalized.assets > 0) {
       console.log(
         `Externalized ${externalized.assets} asset(s) from ${externalized.pages} page(s) `

@@ -1,8 +1,24 @@
+export interface SignalsProcessElementFeatures {
+  lazyHydration?: boolean
+  suspense?: boolean
+  xdata?: boolean
+  pipes?: boolean
+  styleBinding?: boolean
+  native?: boolean
+}
+
 export function signalsProcessElementRuntime(
   directiveNamesLiteral: string,
   eventRegexLiteral: string,
   handledXAttrsLiteral: string,
+  features: SignalsProcessElementFeatures = {},
 ): string {
+  const lazyHydration = features.lazyHydration ?? true
+  const suspense = features.suspense ?? true
+  const xdata = features.xdata ?? true
+  const pipes = features.pipes ?? true
+  const styleBinding = features.styleBinding ?? true
+  const native = features.native ?? true
   return `  // Known directive names to exclude from generic :attr binding
   var DIRECTIVE_NAMES = ${directiveNamesLiteral};
 
@@ -50,28 +66,85 @@ export function signalsProcessElementRuntime(
     }
     return false;
   }
+  function _evalProcessExpr(expr, activeScope, errEl, warnLabel, trackAudit, noUnwrap, fallback) {
+    var errFallback = arguments.length >= 7 ? fallback : '';
+    try {
+      var unwrapScope = createExpressionAutoUnwrapProxy(activeScope, expr);
+      var fn = __stxCompileScoped(unwrapScope, [], 'return (' + expr + ')');
+      var v = fn(...__stxArgs(fn, unwrapScope));
+      if (!noUnwrap) v = maybeUnwrapSignal(v);
+      if (trackAudit) noteExprSuccess(expr);
+      return v;
+    }
+    catch (e) {
+      // Retry without auto-unwrap so explicit signal calls (e.g. err().msg) stay callable.
+      try {
+        var fn2 = __stxCompileScoped(activeScope, [], 'return (' + expr + ')');
+        var v2 = fn2(...__stxArgs(fn2, activeScope));
+        if (!noUnwrap) v2 = maybeUnwrapSignal(v2);
+        if (trackAudit) noteExprSuccess(expr);
+        return v2;
+      }
+      catch (e2) {
+        reportUnknownBinding(e2, expr, activeScope, errEl);
+        if (!(e2 instanceof ReferenceError) && !(e2 instanceof TypeError)) console.warn(warnLabel, expr, e2);
+        else if (trackAudit) noteExprFailure(expr, e2);
+        return errFallback;
+      }
+    }
+  }
+  function isSigFn(v) { return v && typeof v === 'function' && (v._isSignal || v._isDerived); }
+  function maybeUnwrapSignal(v) { return isSigFn(v) ? v() : v; }
+  function _keepSigFn(v, value, k) {
+    return v && typeof v === 'function' && ((v._isSignal && !v._isStxLoopItem) || v._isDerived)
+      && (expressionCallsSignal(value, String(k)) || expressionUsesSignalApi(value, String(k)));
+  }
+  function _pickAttr(el, attrs) {
+    for (var i = 0; i < attrs.length; i++) if (el.hasAttribute(attrs[i])) return attrs[i];
+    return null;
+  }
+  function _walkChildren(el, scope) {
+    var children = Array.from(el.childNodes);
+    children.forEach(function(child) {
+      if (child.nodeType !== Node.ELEMENT_NODE) { processElement(child, scope); return; }
+      if (child.tagName === 'SCRIPT' || child.__stx_scope) return;
+      if (child.hasAttribute && child.hasAttribute('data-stx-scope')) return;
+      processElement(child, scope);
+    });
+  }
+  function _observeOptions(el, prop, cb) {
+    if (!el[prop] && typeof window.MutationObserver !== 'undefined') {
+      el[prop] = new window.MutationObserver(cb);
+      el[prop].observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['value'] });
+      (el.__stx_destroy = el.__stx_destroy || []).push(function() {
+        if (el[prop]) el[prop].disconnect();
+        el[prop] = null;
+      });
+    }
+  }
+
   // skipChildren: this element's bindings only, because something else already
   // knows where the rest are. The manifest path passes it for every entry, so
   // the tree is never walked; see processFromManifest.
   function processElement(el, scope = componentScope, skipChildren) {
-    var previousElement = suspenseBindingElement;
+${suspense ? `    var previousElement = suspenseBindingElement;
     suspenseBindingElement = el && (el.nodeType === Node.ELEMENT_NODE ? el : el.parentElement);
     try {
       bindElement(el, scope, skipChildren);
     } finally {
       suspenseBindingElement = previousElement;
-    }
+    }` : `    bindElement(el, scope, skipChildren);`}
   }
 
   function bindElement(el, scope, skipChildren) {
     scope = projectedSlotCallerScope(el, scope) || scope;
-    // Lazy hydration: if this element has stx-hydrate and hasn't been hydrated
+${lazyHydration ? `    // Lazy hydration: if this element has stx-hydrate and hasn't been hydrated
     // yet, defer its subtree processing until the trigger fires.
     if (el.nodeType === Node.ELEMENT_NODE && el.hasAttribute && el.hasAttribute('stx-hydrate') && !el.__stx_hydrated) {
       var trigger = el.getAttribute('stx-hydrate') || 'idle';
       deferHydration(el, trigger, scope);
       return;
-    }
+    }` : ''}
     if (el.nodeType === Node.ELEMENT_NODE
       && el.hasAttribute
       && el.hasAttribute('data-stx-scope')
@@ -92,7 +165,7 @@ export function signalsProcessElementRuntime(
       bindParentComponentProps(el, el.__stx_parent_scope);
     }
     if (el.nodeType === Node.ELEMENT_NODE && el.hasAttribute) {
-      // x-data elements: the reactive bridge has registered their scope into window.stx._scopes.
+${xdata ? `      // x-data elements: the reactive bridge has registered their scope into window.stx._scopes.
       // Merge that scope into the processing scope and continue — we handle all directives.
       // Server renames x-data → data-stx-xdata, so check both.
       if (el.hasAttribute('x-data') || el.hasAttribute('data-stx-xdata') || el.__stx_scope) {
@@ -100,7 +173,7 @@ export function signalsProcessElementRuntime(
         if (xdScope && Object.keys(xdScope).length > 0) {
           scope = layerTemplateScopes(scope, xdScope);
         }
-      }
+      }` : ''}
       // v-memo / @memo — skip re-processing if dependency values haven't changed
       if (el.hasAttribute('data-stx-memo')) {
         var memoExpr = el.getAttribute('data-stx-memo');
@@ -115,13 +188,6 @@ export function signalsProcessElementRuntime(
         } catch(e) {}
       }
     }
-    // Normalize a signal returned by an interpolation expression before the
-    // DOM coerces it to text. The proxy handles ordinary signal references,
-    // but a helper or pipe can return the signal function itself.
-    const maybeUnwrapSignal = (v) => {
-      if (v && typeof v === 'function' && (v._isSignal || v._isDerived)) return v();
-      return v;
-    };
     if (el.nodeType === Node.TEXT_NODE) {
       // DOM textContent is specified as a string, but lightweight DOM
       // implementations and user-created nodes can retain a numeric value
@@ -161,36 +227,20 @@ export function signalsProcessElementRuntime(
               fragment.appendChild(bindingNode);
               // Use captured scope, not dynamic lookup
               effect(() => {
-                try {
-                  // Check for pipe syntax (Feature #2)
-                  const pipeResult = parsePipeExpression(expr, capturedScope);
+${pipes ? `                try {
+                  var pipeResult = parsePipeExpression(expr, capturedScope);
                   if (pipeResult) {
-                    const unwrapScope = createExpressionAutoUnwrapProxy(capturedScope, expr);
+                    var unwrapScope = createExpressionAutoUnwrapProxy(capturedScope, expr);
                     bindingNode.textContent = maybeUnwrapSignal(
                       executePipeExpression(pipeResult.valueExpr, pipeResult.pipes, unwrapScope),
                     );
+                    return;
                   }
-else {
-                    // Use auto-unwrap proxy (Feature #1)
-                    const unwrapScope = createExpressionAutoUnwrapProxy(capturedScope, expr);
-                    const fn = __stxCompileScoped(capturedScope, [], 'return ' + expr);
-                    bindingNode.textContent = maybeUnwrapSignal(fn(...__stxArgs(fn, unwrapScope)));
-                  }
-                }
-catch (e) {
-                  // Auto-unwrap can break explicit signal calls like errorData().message
-                  // because it converts the signal to its value before the expression runs.
-                  // Retry without auto-unwrap so signal functions remain callable.
-                  try {
-                    const fn = __stxCompileScoped(capturedScope, [], 'return ' + expr);
-                    bindingNode.textContent = maybeUnwrapSignal(fn(...__stxArgs(fn, capturedScope)));
-                  }
-catch (e2) {
-                    reportUnknownBinding(e2, expr, capturedScope, parentEl);
-                    if (!(e2 instanceof ReferenceError) && !(e2 instanceof TypeError)) console.warn('[STX] Expression error:', expr, e2);
-                    bindingNode.textContent = '';
-                  }
-                }
+                } catch (ep) {
+                  bindingNode.textContent = _evalProcessExpr(expr, capturedScope, parentEl, '[STX] Expression error:', false);
+                  return;
+                }` : ''}
+                bindingNode.textContent = _evalProcessExpr(expr, capturedScope, parentEl, '[STX] Expression error:', false);
               });
             }
 else if (part) {
@@ -209,26 +259,19 @@ else if (part) {
     // Alpine x-ignore / x-ignore.self directives
     if (el.hasAttribute && el.hasAttribute('x-ignore')) return;
     if (el.hasAttribute && el.hasAttribute('x-ignore.self')) {
-      if (!skipChildren && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') {
-        Array.from(el.childNodes).forEach(function(child) {
-          if (child.nodeType !== Node.ELEMENT_NODE) { processElement(child, scope); return; }
-          if (child.tagName === 'SCRIPT' || child.__stx_scope) return;
-          if (child.hasAttribute && child.hasAttribute('data-stx-scope')) return;
-          processElement(child, scope);
-        });
-      }
+      if (!skipChildren && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') _walkChildren(el, scope);
       return;
     }
 
     // <stx-link> handling removed — StxLink builtin now produces <a> directly
     // with data-stx-link attribute. The router handles SPA click interception.
 
-    // <Suspense> boundary — coordinate descendant suspense queries (#1742).
+${suspense ? `    // <Suspense> boundary — coordinate descendant suspense queries (#1742).
     if (el.hasAttribute('data-stx-suspense') && !el.__stx_suspense_bound) {
       bindSuspense(el, scope);
       // bindSuspense processes the content subtree itself; don't double-process.
       return;
-    }
+    }` : ''}
 
     // Handle @for / :for / x-for first (reactive list)
     var hasColonForLoop = el.hasAttribute(':for') && isForDirectiveExpression(el.getAttribute(':for'));
@@ -257,9 +300,8 @@ else if (part) {
     }
 
     // Handle @if / :if / x-if (conditional rendering)
-    if (el.hasAttribute('@if') || el.hasAttribute(':if') || el.hasAttribute('x-if')) {
-      var ifAttr = el.hasAttribute(':if') ? ':if' : el.hasAttribute('x-if') ? 'x-if' : '@if';
-
+    var ifAttr = _pickAttr(el, [':if', 'x-if', '@if']);
+    if (ifAttr) {
       // If else/else-if siblings follow, drive the whole chain with one
       // mutually-exclusive effect; otherwise the single-element fast path.
       var ifChain = findIfChain(el, ifAttr);
@@ -270,10 +312,10 @@ else if (part) {
     }
 
     // Handle @show / :show / x-show (visibility toggle - keeps element in DOM)
-    var isNativeModal = el.tagName === 'MODAL';
-    if ((el.hasAttribute('@show') && !isNativeModal)
-      || el.hasAttribute(':show') || el.hasAttribute('x-show')) {
-      var showAttr = el.hasAttribute(':show') ? ':show' : el.hasAttribute('x-show') ? 'x-show' : '@show';
+    var showAttr = el.tagName === 'MODAL'
+      ? _pickAttr(el, [':show', 'x-show'])
+      : _pickAttr(el, [':show', 'x-show', '@show']);
+    if (showAttr) {
       bindShow(el, el.getAttribute(showAttr), scope, showAttr);
     }
 
@@ -310,50 +352,18 @@ else if (part) {
     const evalAttrExpr = (rawExpr, evaluationScope) => {
       const activeScope = evaluationScope || attrCapturedScope;
       // Decode HTML entities that browsers may encode in attribute values
-      // e.g. :text="a > b" may be stored as :text="a &gt; b" in HTML
-      // Nearly no expression holds an entity: six replaces on every run of every binding.
       var expr = rawExpr.indexOf('&') === -1 ? rawExpr : rawExpr.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&#x27;/g,"'");
-      try {
-        if (/^__[A-Z_]+__$/.test(expr.trim())) return expr;
-
-        // Check for pipe syntax (Feature #2)
-        const pipeResult = parsePipeExpression(expr, activeScope);
+      if (/^__[A-Z_]+__$/.test(expr.trim())) return expr;
+${pipes ? `      try {
+        var pipeResult = parsePipeExpression(expr, activeScope);
         if (pipeResult) {
-          const unwrapScope = createExpressionAutoUnwrapProxy(activeScope, expr);
+          var unwrapScope = createExpressionAutoUnwrapProxy(activeScope, expr);
           var piped = maybeUnwrapSignal(executePipeExpression(pipeResult.valueExpr, pipeResult.pipes, unwrapScope));
           noteExprSuccess(expr);
           return piped;
         }
-
-        // Use auto-unwrap proxy (Feature #1)
-        const unwrapScope = createExpressionAutoUnwrapProxy(activeScope, expr);
-        const fn = __stxCompileScoped(unwrapScope, [], 'return (' + expr + ')');
-        var value = maybeUnwrapSignal(fn(...__stxArgs(fn, unwrapScope)));
-        noteExprSuccess(expr);
-        return value;
-      }
-catch (e) {
-        // Auto-unwrap can break explicit signal calls like errorData().message
-        // Retry without auto-unwrap so signal functions remain callable
-        try {
-          const fn = __stxCompileScoped(activeScope, [], 'return (' + expr + ')');
-          var retried = maybeUnwrapSignal(fn(...__stxArgs(fn, activeScope)));
-          noteExprSuccess(expr);
-          return retried;
-        }
-catch (e2) {
-          reportUnknownBinding(e2, expr, activeScope, el);
-          if (!(e2 instanceof ReferenceError) && !(e2 instanceof TypeError)) console.warn('[STX] Attribute expression error:', expr, e2);
-          // ReferenceError/TypeError stay unlogged HERE on purpose: a signal
-          // may not exist yet on an effect's first pass, and warning on every
-          // one of those trains people to ignore the console. Instead the
-          // failure is recorded and cleared the moment the same expression
-          // evaluates successfully, so only expressions that are STILL broken
-          // when hydration finishes get reported — by the audit (#1773).
-          else noteExprFailure(expr, e2);
-          return '';
-        }
-      }
+      } catch (ep) { /* fall through to standard eval */ }` : ''}
+      return _evalProcessExpr(expr, activeScope, el, '[STX] Attribute expression error:', true);
     };
 
     // One refusal warning per element, as before the policy moved out.
@@ -396,10 +406,10 @@ catch (e2) {
         bindClass(el, value, scope, attributesVisible);
         el.removeAttribute(name);
       }
-      else if (name === '@style' || name === ':style' || name === 'x-style' || name === 'x-bind:style') {
+${styleBinding ? `      else if (name === '@style' || name === ':style' || name === 'x-style' || name === 'x-bind:style') {
         bindStyle(el, value, scope, attributesVisible);
         el.removeAttribute(name);
-      }
+      }` : ''}
       else if (name.startsWith('@bind:') || name.startsWith('x-bind:')
           || (name.startsWith(':') && !name.startsWith('::') && !DIRECTIVE_NAMES[name.slice(1).split('.')[0]] && !EVENT_RE.test(name.slice(1)))
           || (name.startsWith('x-') && !name.startsWith('x-on:') && name !== 'x-ignore' && name !== 'x-ignore.self' && !X_HANDLED[name.split('.')[0]] && !X_HANDLED[name])) {
@@ -412,7 +422,7 @@ catch (e2) {
         if ((attrName === 'value' || attrName === 'checked') && attrName in el) {
           var modelName = value.trim().match(/^([a-zA-Z_$][\\w$]*)(?:\\(\\))?$/);
           var resetModel = modelName && bindingScope[modelName[1]];
-          if (resetModel && resetModel._isSignal && typeof resetModel.set === 'function') {
+          if (resetModel && isSigFn(resetModel) && typeof resetModel.set === 'function') {
             bindFormControlReset(el, attrName, resetModel, function(initial) { resetModel.set(initial); });
           }
         }
@@ -438,8 +448,8 @@ else if (name === '@html' || name === ':html' || name === 'x-html') {
           // Coerce null/undefined to '' so a missing/unresolved binding renders
           // nothing rather than the literal string "undefined" (#1767).
           var markup = evalAttrExpr(value) ?? '';
-          if (stxHost.isNative && stxHost.setMarkup) stxHost.setMarkup(el, markup);
-          else el.innerHTML = markup;
+${native ? `          if (stxHost.isNative && stxHost.setMarkup) stxHost.setMarkup(el, markup);
+          else ` : '          '}el.innerHTML = markup;
         });
         el.removeAttribute(name);
       }
@@ -491,7 +501,7 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
         // x-data data property (e.g. { foo: 'bar' }) sharing a name with
         // x-ref="foo" is not overwritten with the DOM node.
         var refTarget = refScope[value];
-        if (refTarget && typeof refTarget === 'function' && refTarget._isSignal && typeof refTarget.set === 'function') {
+        if (isSigFn(refTarget) && typeof refTarget.set === 'function') {
           var currentRefVal = typeof refTarget.peek === 'function' ? refTarget.peek() : refTarget();
           if (currentRefVal == null || (typeof currentRefVal === 'object' && currentRefVal.nodeType === 1)) {
             refTarget.set(el);
@@ -540,19 +550,7 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
 
     // Process children (skip script/style elements — their text content is not template markup)
     // Skip elements that are roots of nested stx.mount() components — those have their own scope
-    if (!skipChildren && !el.__stx_inert_content && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') {
-      var children = Array.from(el.childNodes);
-      children.forEach(function(child) {
-        if (child.nodeType !== Node.ELEMENT_NODE) { processElement(child, scope); return; }
-        // Skip script elements entirely
-        if (child.tagName === 'SCRIPT') return;
-        // Skip elements already processed by stx.mount() — they have their own scope and effects
-        if (child.__stx_scope) return;
-        // Skip data-stx-scope elements — they are managed by the reactive (x-data) runtime
-        if (child.hasAttribute && child.hasAttribute('data-stx-scope')) return;
-        processElement(child, scope);
-      });
-    }
+    if (!skipChildren && !el.__stx_inert_content && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') _walkChildren(el, scope);
   }
 
   // A bound attribute's new value, written as the element's kind wants it:
@@ -586,20 +584,7 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
       // afterward, the browser otherwise leaves the first option
       // selected. Keep the desired value and reapply it whenever the
       // option tree changes, including later reactive list updates.
-      if (el.tagName === 'SELECT' && !el.__stx_value_observer && typeof window.MutationObserver !== 'undefined') {
-        el.__stx_value_observer = new window.MutationObserver(applyControlValue);
-        el.__stx_value_observer.observe(el, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['value'],
-        });
-        el.__stx_destroy = el.__stx_destroy || [];
-        el.__stx_destroy.push(function() {
-          if (el.__stx_value_observer) el.__stx_value_observer.disconnect();
-          el.__stx_value_observer = null;
-        });
-      }
+      if (el.tagName === 'SELECT') _observeOptions(el, '__stx_value_observer', applyControlValue);
       return;
     }
     // Checked, selected, and indeterminate are live DOM properties, just like value.
@@ -635,7 +620,7 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
     }
 else {
       var attrValue = v;
-      if (typeof v === 'object') {
+      if (typeof v === 'object' && v !== null) {
         try { attrValue = JSON.stringify(v); }
         catch (e) { attrValue = String(v); }
       }
@@ -748,13 +733,8 @@ else {
           return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k) && (k in handlerScope);
         });
         var hasSignals = handlerNames.some(function(k) {
-          var v = handlerScope[k];
-          return v && typeof v === 'function' && (v._isSignal || v._isDerived);
+          return isSigFn(handlerScope[k]);
         });
-        // Detect any direct assignment, compound assignment, or ++/-- mutation of a signal
-        // (including inside multi-statement handlers or callbacks like $nextTick(() => { x = ... })).
-        // Pure method calls like "openModal()" stay on the non-mutating path so they handle
-        // their own signal.set() calls without unintended writebacks.
         var isDirectAssignment = hasSignals && handlerNames.some(function(k) {
           var v = handlerScope[k];
           if (!(v && typeof v === 'function' && v._isSignal)) return false;
@@ -769,12 +749,7 @@ else {
             get: function(t, k) {
               if (k === '$event') return handlerEvent;
               var v = t[k];
-              if (v && typeof v === 'function' && ((v._isSignal && !v._isStxLoopItem) || v._isDerived)
-                && (expressionCallsSignal(value, String(k)) || expressionUsesSignalApi(value, String(k)))) {
-                return v;
-              }
-              if (v && typeof v === 'function' && (v._isSignal || v._isDerived)) return v();
-              return v;
+              return _keepSigFn(v, value, k) ? v : maybeUnwrapSignal(v);
             },
             set: function(t, k, nextVal) {
               var v = t[k];
@@ -789,19 +764,11 @@ else {
           var fn2 = __stxCompile(['__scope__', '$event'], 'with(__scope__){' + value + '}');
           fn2(writeProxy, handlerEvent);
         } else if (hasSignals) {
-          // Function calls with signals in scope keep any signal used through
-          // its object API as a raw signal function, and unwrap the rest for
-          // primitive reads.
           var unwrapVars = handlerNames.map(function(k) {
-            var v = handlerScope[k];
-            if (v && typeof v === 'function' && ((v._isSignal && !v._isStxLoopItem) || v._isDerived)
-              && (expressionCallsSignal(value, k) || expressionUsesSignalApi(value, k))) {
-              return 'var ' + k + ' = __s["' + k + '"]';
-            }
-            return 'var ' + k + ' = __s["' + k + '"] && typeof __s["' + k + '"] === "function" && (__s["' + k + '"]._isSignal || __s["' + k + '"]._isDerived) ? __s["' + k + '"]() : __s["' + k + '"]';
+            return 'var ' + k + '=' + (_keepSigFn(handlerScope[k], value, k) ? '__s["' + k + '"]' : '__u(__s["' + k + '"])');
           }).join(';');
-          var fn3 = __stxCompile(['__s', '$event'], unwrapVars + ';' + value);
-          fn3(handlerScope, handlerEvent);
+          var fn3 = __stxCompile(['__s', '$event', '__u'], unwrapVars + ';' + value);
+          fn3(handlerScope, handlerEvent, maybeUnwrapSignal);
         } else {
           var fn = __stxCompileScoped(handlerScope, ['$event'], value);
           fn(...__stxArgs(fn, handlerScope), handlerEvent);

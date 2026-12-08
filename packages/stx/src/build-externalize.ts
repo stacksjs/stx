@@ -30,7 +30,10 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { analyzeBuiltSiteFeatures } from './build-features'
 import { deferScripts } from './build-defer-scripts'
+import { generateSignalsRuntime } from './signals'
+import { getRouterScript } from 'stx-router'
 
 /** Where externalized assets are written, relative to the output directory. */
 export const EXTERNALIZED_ASSET_DIR = '_stx'
@@ -131,10 +134,40 @@ const BLOB_KINDS: BlobKind[] = [
  * inline body to match, so a second pass extracts nothing and returns the input
  * unchanged.
  */
+export interface ExternalizeSharedAssetsOptions {
+  deferScripts?: boolean
+  /** Enable static usage analysis and feature tree-shaking for production runtime & router (default: true). */
+  treeShake?: boolean
+  /** Project root used to resolve local external script references. */
+  projectRoot?: string
+  /** Public assets directory (relative to `projectRoot` or absolute). */
+  publicDir?: string
+  /** Resolved router config from `stx.config.ts` / build options. */
+  routerConfig?: Record<string, any>
+}
+
+export interface ExternalizeHtmlOptions {
+  scriptIntegrity?: boolean
+  runtimeOverride?: string
+  routerOverride?: string
+}
+
+function isRealProdSignalsRuntime(body: string): boolean {
+  return body.includes('__stx_early_mounts')
+    && body.includes('_cleanupContainer')
+    && !body.includes('window.__stxDevtools.diagnostics')
+}
+
+function isRealProdRouterScript(body: string): boolean {
+  return body.includes('__stxRouter')
+    && body.includes('window.stxRouter=')
+    && !body.includes('function reloadForSkew(')
+}
+
 export function externalizeHtml(
   html: string,
   basePath: string = `/${EXTERNALIZED_ASSET_DIR}`,
-  { scriptIntegrity = false }: { scriptIntegrity?: boolean } = {},
+  { scriptIntegrity = false, runtimeOverride, routerOverride }: ExternalizeHtmlOptions = {},
 ): ExternalizeHtmlResult {
   const assets: ExternalizedAsset[] = []
   const seen = new Set<string>()
@@ -147,14 +180,20 @@ export function externalizeHtml(
       if (/(?:^|\s)stx-inline(?:\s|=|$)/i.test(attrs) || /\b(?:src|href)\s*=/.test(attrs) || !body.trim())
         return whole
 
-      const filename = `${kind.prefix}.${contentHash(body)}.${kind.extension}`
+      let finalBody = body
+      if (kind.prefix === 'runtime' && runtimeOverride && isRealProdSignalsRuntime(body) && runtimeOverride.length < body.length)
+        finalBody = runtimeOverride
+      else if (kind.prefix === 'router' && routerOverride && isRealProdRouterScript(body) && routerOverride.length < body.length)
+        finalBody = routerOverride
+
+      const filename = `${kind.prefix}.${contentHash(finalBody)}.${kind.extension}`
       if (!seen.has(filename)) {
         seen.add(filename)
-        assets.push({ filename, contents: body, contentType: kind.contentType })
+        assets.push({ filename, contents: finalBody, contentType: kind.contentType })
       }
       bytesInlined += body.length
       const integrityAttributes = scriptIntegrity && kind.extension === 'js'
-        ? ` data-stx-externalized integrity="sha256-${createHash('sha256').update(body).digest('base64')}"`
+        ? ` data-stx-externalized integrity="sha256-${createHash('sha256').update(finalBody).digest('base64')}"`
         : ''
       return kind.replace(`${basePath}/${filename}`, integrityAttributes)
     })
@@ -170,14 +209,55 @@ export function externalizeHtml(
  * Safe to run twice: a page whose runtime is already a `src=` reference has no
  * inline body to match, so a second pass is a no-op.
  */
-export function externalizeSharedAssets(outDir: string, options: { deferScripts?: boolean } = {}): ExternalizeResult {
+export function externalizeSharedAssets(outDir: string, options: ExternalizeSharedAssetsOptions = {}): ExternalizeResult {
   const result: ExternalizeResult = { pages: 0, assets: 0, bytesInlined: 0 }
   const assetDir = path.join(outDir, EXTERNALIZED_ASSET_DIR)
   const written = new Set<string>()
+  const files = listHtmlFiles(outDir)
+  if (!files.length) return result
 
-  for (const file of listHtmlFiles(outDir)) {
+  let runtimeOverride: string | undefined
+  let routerOverride: string | undefined
+
+  if (options.treeShake !== false) {
+    let hasProdRuntime = false
+    let hasProdRouter = false
+    for (const file of files) {
+      const html = fs.readFileSync(file, 'utf8')
+      if (!hasProdRuntime) {
+        for (const m of html.matchAll(/<script\b[^>]*\bdata-stx-runtime\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+          if (m[1] && isRealProdSignalsRuntime(m[1])) { hasProdRuntime = true; break }
+        }
+      }
+      if (!hasProdRouter) {
+        for (const m of html.matchAll(/<script\b[^>]*\bdata-stx-router\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+          if (m[1] && isRealProdRouterScript(m[1])) { hasProdRouter = true; break }
+        }
+      }
+      if (hasProdRuntime && hasProdRouter) break
+    }
+
+    if (hasProdRuntime || hasProdRouter) {
+      const analyzed = analyzeBuiltSiteFeatures({
+        outDir,
+        projectRoot: options.projectRoot,
+        publicDir: options.publicDir,
+        routerConfig: options.routerConfig,
+      })
+      if (hasProdRuntime)
+        runtimeOverride = generateSignalsRuntime({ features: analyzed.signals })
+      if (hasProdRouter)
+        routerOverride = getRouterScript({ features: analyzed.router })
+    }
+  }
+
+  for (const file of files) {
     const original = fs.readFileSync(file, 'utf8')
-    const shared = externalizeHtml(original, undefined, { scriptIntegrity: options.deferScripts })
+    const shared = externalizeHtml(original, undefined, {
+      scriptIntegrity: options.deferScripts,
+      runtimeOverride,
+      routerOverride,
+    })
     const deferred = options.deferScripts ? deferScripts(shared.html) : undefined
     const html = deferred?.html ?? shared.html
 

@@ -1,8 +1,9 @@
 /** State and derived primitives embedded in the browser signals runtime. */
-export const SIGNALS_STATE_RUNTIME = `  // ==========================================================================
+export function signalsStateRuntime(development = true, hasSuspense = true): string {
+  return `  // ==========================================================================
   // State Signal
   // ==========================================================================
-
+${hasSuspense ? `
   var activeSuspenseReads = null;
   var suspenseSourcesCreated = false;
 
@@ -11,7 +12,7 @@ export const SIGNALS_STATE_RUNTIME = `  // =====================================
     if (!after || before.size !== after.size) return false;
     for (var entry of after) if (!before.has(entry)) return false;
     return true;
-  }
+  }` : ''}
 
   function state(initialValue) {
     let value = initialValue;
@@ -28,12 +29,12 @@ export const SIGNALS_STATE_RUNTIME = `  // =====================================
     signal.set = (newValue) => {
       console.log('[stx] signal.set:', value, '->', newValue, 'effects:', effects.size);
       if (!Object.is(newValue, value)) {
-        if (__stxDevtoolsTracking) {
+${development ? `        if (__stxDevtoolsTracking) {
           signal._setCount++;
           __stxDevtoolsStats.signalSets++;
           __stxDevtoolsMutations.push({ sid: signal._stxSignalId, prev: __stxShort(value), next: __stxShort(newValue) });
           if (__stxDevtoolsMutations.length > 100) __stxDevtoolsMutations.shift();
-        }
+        }` : ''}
         const prev = value;
         value = newValue;
         subscribers.forEach(cb => {
@@ -60,8 +61,8 @@ export const SIGNALS_STATE_RUNTIME = `  // =====================================
     };
     signal._isSignal = true;
     signal._effects = effects; // DevTools: the subscriber set (reactive graph)
-    signal._setCount = 0; // DevTools: times set() changed the value (when tracking)
-    signal._stxSignalId = ++__stxSignalId; // DevTools: stable id for the mutation log
+${development ? `    signal._setCount = 0; // DevTools: times set() changed the value (when tracking)
+    signal._stxSignalId = ++__stxSignalId; // DevTools: stable id for the mutation log` : ''}
 
     // Vue-compatible .value getter/setter for templates that use signal.value syntax
     Object.defineProperty(signal, 'value', {
@@ -87,16 +88,16 @@ export const SIGNALS_STATE_RUNTIME = `  // =====================================
     let cached;
     let isDirty = true;
     let hasValue = false;
-    let asyncReads = null;
-    let suspenseConsumers = null;
+${hasSuspense ? `    let asyncReads = null;
+    let suspenseConsumers = null;` : ''}
     const effects = new Set();
     const equals = options && typeof options.equals === 'function' ? options.equals : null;
 
     function recompute() {
       const prev = activeEffect;
-      const previousReads = activeSuspenseReads;
+${hasSuspense ? `      const previousReads = activeSuspenseReads;
       const reads = suspenseSourcesCreated ? new Set() : null;
-      activeSuspenseReads = reads;
+      activeSuspenseReads = reads;` : ''}
       dependencyTracker.clear(markDirty);
       activeEffect = markDirty;
       effectStack.push(markDirty);
@@ -107,8 +108,8 @@ export const SIGNALS_STATE_RUNTIME = `  // =====================================
 finally {
         effectStack.pop();
         activeEffect = prev;
-        activeSuspenseReads = previousReads;
-        asyncReads = reads;
+${hasSuspense ? `        activeSuspenseReads = previousReads;
+        asyncReads = reads;` : ''}
       }
       isDirty = false;
     }
@@ -117,12 +118,12 @@ finally {
     // reader. Ordinary value subscribers keep the memo's equality behavior.
     function affectedByRecompute() {
       const before = cached;
-      const beforeReads = asyncReads;
+${hasSuspense ? `      const beforeReads = asyncReads;` : ''}
       const had = hasValue;
       try { recompute(); }
       catch (e) { isDirty = true; return effects; }
       if (!had || !equals(before, cached)) return effects;
-      return suspenseConsumers && !sameSuspenseReads(beforeReads, asyncReads) ? suspenseConsumers : null;
+${hasSuspense ? `      return suspenseConsumers && !sameSuspenseReads(beforeReads, asyncReads) ? suspenseConsumers : null;` : `      return null;`}
     }
 
     // Passes a change on to what read this value. A signal's notification
@@ -152,18 +153,18 @@ finally {
     const signal = () => {
       if (activeEffect) {
         dependencyTracker.track(activeEffect, effects);
-        if (equals && activeSuspenseReads) {
+${hasSuspense ? `        if (equals && activeSuspenseReads) {
           if (!suspenseConsumers) suspenseConsumers = new Set();
           dependencyTracker.track(activeEffect, suspenseConsumers);
-        }
+        }` : ''}
       }
       try {
         if (isDirty) recompute();
         return cached;
       } finally {
-        if (activeSuspenseReads && asyncReads) {
+${hasSuspense ? `        if (activeSuspenseReads && asyncReads) {
           asyncReads.forEach(function(entry) { activeSuspenseReads.add(entry); });
-        }
+        }` : ''}
       }
     };
 
@@ -188,4 +189,7 @@ finally {
   function memo(compute, equals) {
     return derived(compute, { equals: typeof equals === 'function' ? equals : Object.is });
   }
-`
+`;
+}
+
+export const SIGNALS_STATE_RUNTIME = signalsStateRuntime(true, true)

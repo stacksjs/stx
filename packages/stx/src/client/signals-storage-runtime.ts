@@ -1,5 +1,11 @@
 /** Browser storage composables used by the generated client runtime. */
-export const SIGNALS_STORAGE_RUNTIME = `  // Storage access is guarded end to end (stacksjs/stx#1793). Every one of
+export function signalsStorageRuntime(include?: ReadonlySet<string>): string {
+  const has = (name: string): boolean => !include || include.has(name)
+  const hasPrefs = has('usePreferences')
+  const hasLocal = has('useLocalStorage') || hasPrefs
+  const hasSession = has('useSessionStorage')
+  if (!hasLocal && !hasSession) return ''
+  return `  // Storage access is guarded end to end (stacksjs/stx#1793). Every one of
   // these can throw, and each throw took down the whole client script for the
   // page rather than just the composable:
   //
@@ -62,51 +68,30 @@ export const SIGNALS_STORAGE_RUNTIME = `  // Storage access is guarded end to en
     }
   }
 
-  function useLocalStorage(key, defaultValue, options) {
-    var s = state(stxStorageRead(localStorage, key, defaultValue, 'useLocalStorage', options));
-    effect(function() {
-      stxStorageWrite(localStorage, key, s(), 'useLocalStorage', options);
-    });
-    var handler = function(e) {
-      // Fires from ANOTHER tab at an arbitrary later time, so an unguarded
-      // parse here throws inside a window listener with a stack pointing at
-      // the runtime rather than at the consumer.
-      // storageArea is also matched so a sessionStorage write to the same key
-      // name can't clobber this signal — useSessionStorage already filtered,
-      // this side didn't. Synthetic events (tests) leave storageArea null and
-      // are still accepted; real browsers always populate it.
-      if (e.key === key && (!e.storageArea || e.storageArea === localStorage))
-        s.set(stxParseStored(e.newValue, defaultValue, key, 'useLocalStorage', options));
-    };
+  function _bindStorageSync(s, key, defaultValue, label, options, matchesArea) {
     if (!options || options.listenToStorageChanges !== false) {
+      var handler = function(e) {
+        if (e.key === key && (!e.storageArea || matchesArea(e)))
+          s.set(stxParseStored(e.newValue, defaultValue, key, label, options));
+      };
       window.addEventListener('storage', handler);
       onDestroy(function() { window.removeEventListener('storage', handler); });
     }
     return s;
   }
 
-  // Mirror of useLocalStorage against sessionStorage. Strict-mode lint
-  // already suggests this function name as the replacement for raw
-  // window.sessionStorage access; this is the implementation that backs
-  // that hint. Same JSON serialization, cross-tab sync via the 'storage'
-  // event (filtered to sessionStorage's storageArea — localStorage events
-  // share the same listener but fire from a different area).
+${hasLocal ? `  function useLocalStorage(key, defaultValue, options) {
+    var s = state(stxStorageRead(localStorage, key, defaultValue, 'useLocalStorage', options));
+    effect(function() { stxStorageWrite(localStorage, key, s(), 'useLocalStorage', options); });
+    return _bindStorageSync(s, key, defaultValue, 'useLocalStorage', options, function(e) { return e.storageArea === localStorage; });
+  }` : ''}
+${hasSession ? `
   function useSessionStorage(key, defaultValue, options) {
     var s = state(stxStorageRead(sessionStorage, key, defaultValue, 'useSessionStorage', options));
-    effect(function() {
-      stxStorageWrite(sessionStorage, key, s(), 'useSessionStorage', options);
-    });
-    var handler = function(e) {
-      if (e.key === key && (!e.storageArea || e.storageArea === sessionStorage))
-        s.set(stxParseStored(e.newValue, defaultValue, key, 'useSessionStorage', options));
-    };
-    if (!options || options.listenToStorageChanges !== false) {
-      window.addEventListener('storage', handler);
-      onDestroy(function() { window.removeEventListener('storage', handler); });
-    }
-    return s;
-  }
-
+    effect(function() { stxStorageWrite(sessionStorage, key, s(), 'useSessionStorage', options); });
+    return _bindStorageSync(s, key, defaultValue, 'useSessionStorage', options, function(e) { return e.storageArea === sessionStorage; });
+  }` : ''}
+${hasPrefs ? `
   // Typed cross-window preferences object backed by localStorage with safe
   // default merging, single-key helpers (get/set/toggle/patch), and reset().
   function usePreferences(key, defaults, options) {
@@ -150,4 +135,8 @@ export const SIGNALS_STORAGE_RUNTIME = `  // Storage access is guarded end to en
         return fresh;
       }
     };
-  }`
+  }` : ''}
+`;
+}
+
+export const SIGNALS_STORAGE_RUNTIME = signalsStorageRuntime()

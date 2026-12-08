@@ -163,8 +163,55 @@ export function queryTargetMatches(item: string, target: QueryTarget): boolean {
   }
 }
 
+export interface QueryOutboxAdapter {
+  overlay: <T>(target: QueryTarget, data: T, onlyId?: string) => T
+  listen: (events: any, watchers: Set<QueryWatcher>, matches: (item: string, target: QueryTarget) => boolean) => void
+}
+
+/** Outbox overlay and event wiring for query caches. Closure-free. */
+export function createQueryOutboxAdapter(): QueryOutboxAdapter {
+  const outboxes = (): Map<string, { overlay: (target: QueryTarget, data: unknown, onlyId?: string) => unknown }> | null => {
+    const g = globalThis as any
+    return g.__stx_outboxes instanceof Map ? g.__stx_outboxes : null
+  }
+  return {
+    overlay<T>(target: QueryTarget, data: T, onlyId?: string): T {
+      const boxes = outboxes()
+      if (!boxes || !boxes.size)
+        return data
+      let out: any = data
+      boxes.forEach((box) => {
+        try {
+          out = box.overlay(target, out, onlyId)
+        }
+        catch {}
+      })
+      return out as T
+    },
+    listen(events, watchers, matches) {
+      events.addEventListener('stx:outbox', (event: Event) => {
+        const detail = (event as CustomEvent).detail || {}
+        const sent = detail.sent && typeof detail.sent.id === 'string' ? detail.sent : null
+        watchers.forEach((watcher) => {
+          if (sent) {
+            const affects: string[] = Array.isArray(sent.affects) ? sent.affects : []
+            const t = watcher.target()
+            if (!affects.some(item => matches(item, t)))
+              return
+          }
+          watcher.outbox(sent)
+        })
+      })
+    },
+  }
+}
+
 /** The query layer, for one page. Closure-free. */
-export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResponse): QueryCache {
+export function createQueryCache(
+  env: QueryCacheEnv,
+  mayReuse = canReuseDataResponse,
+  outbox: QueryOutboxAdapter | null = createQueryOutboxAdapter(),
+): QueryCache {
   const commit = env.batch || ((run: () => void) => run())
   const prefix = env.prefix || 'stx:kept:'
   const matches = env.matches || ((item: string, target: QueryTarget) => item === target.key || item === target.url)
@@ -186,10 +233,12 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
     return { data: record.d, at: Number(record.at) || 0 }
   }
 
-  const outboxes = (): Map<string, { overlay: (target: QueryTarget, data: unknown, onlyId?: string) => unknown }> | null => {
-    const g = globalThis as any
-    return g.__stx_outboxes instanceof Map ? g.__stx_outboxes : null
+  const writeKept = (key: string, scope: KeptScope, value: unknown): void => {
+    const at = keyFor(key, scope)
+    if (at)
+      env.kept.set(at, value)
   }
+  const clearTimer = (t: ReturnType<typeof setTimeout> | null): void => { if (t) clearTimeout(t) }
 
   const cache: QueryCache = {
     setScope(scope) {
@@ -210,27 +259,13 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
       return at ? env.kept.load(at).then(unpack) : Promise.resolve(undefined)
     },
     persist(key, data, scope) {
-      const at = keyFor(key, scope)
-      if (at)
-        env.kept.set(at, { d: data, at: Date.now() })
+      writeKept(key, scope, { d: data, at: Date.now() })
     },
     discard(key, scope) {
-      const at = keyFor(key, scope)
-      if (at)
-        env.kept.set(at, null)
+      writeKept(key, scope, null)
     },
     overlay(target, data, onlyId) {
-      const boxes = outboxes()
-      if (!boxes || !boxes.size)
-        return data
-      let out: any = data
-      boxes.forEach((box) => {
-        try {
-          out = box.overlay(target, out, onlyId)
-        }
-        catch {}
-      })
-      return out
+      return outbox ? outbox.overlay(target, data, onlyId) : data
     },
     watch(watcher) {
       watchers.add(watcher)
@@ -288,6 +323,14 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
       if (!seeded)
         restoreFrom(scope)
 
+      const applySeed = (found: { data: unknown, at: number } | undefined): void => {
+        base = found ? found.data as T : initial
+        updatedAt.set(found ? found.at : 0)
+      }
+      const clearStatus = (): void => {
+        isFetching.set(false)
+        loading.set(false)
+      }
       // Signed in as someone else since: their data, not the last person's.
       const followScope = (): void => {
         const now = scopeNow()
@@ -299,12 +342,10 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
           out = 0
           fetchedAt = 0
           const found = cache.seed(key, scope)
-          base = found ? found.data as T : initial
-          updatedAt.set(found ? found.at : 0)
+          applySeed(found)
           show()
           error.set(null)
-          isFetching.set(false)
-          loading.set(false)
+          clearStatus()
           if (!found)
             restoreFrom(scope)
         })
@@ -348,12 +389,10 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
           })
         }
         return Promise.race([work, expired]).then((raw) => {
-          if (timer)
-            clearTimeout(timer)
+          clearTimer(timer)
           return { value: (opts.transform ? opts.transform(raw) : raw) as T, reusable: canReuse }
         }, (cause) => {
-          if (timer)
-            clearTimeout(timer)
+          clearTimer(timer)
           throw cause
         })
       }
@@ -382,10 +421,8 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
             if (asked !== generation)
               return
             out = Math.max(0, out - 1)
-            if (!out) {
-              isFetching.set(false)
-              loading.set(false)
-            }
+            if (!out)
+              clearStatus()
           }
           return request(force, url).then((answer) => {
             followScope()
@@ -458,7 +495,7 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
           if (fetchedAt || updatedAt())
             void run(false)
         },
-        outbox: (sent) => {
+        outbox: outbox ? (sent) => {
           followScope()
           if (sent) {
             // Reached the server: keep showing it until the next answer
@@ -468,7 +505,7 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
             void run(true)
           }
           show()
-        },
+        } : () => {},
       })
       queries.set(key, query)
       if (opts.immediate)
@@ -488,19 +525,8 @@ export function createQueryCache(env: QueryCacheEnv, mayReuse = canReuseDataResp
           watcher.updated()
       })
     })
-    events.addEventListener('stx:outbox', (event: Event) => {
-      const detail = (event as CustomEvent).detail || {}
-      const sent = detail.sent && typeof detail.sent.id === 'string' ? detail.sent : null
-      watchers.forEach((watcher) => {
-        if (sent) {
-          const affects: string[] = Array.isArray(sent.affects) ? sent.affects : []
-          const t = watcher.target()
-          if (!affects.some(item => matches(item, t)))
-            return
-        }
-        watcher.outbox(sent)
-      })
-    })
+    if (outbox)
+      outbox.listen(events, watchers, matches)
   }
 
   return cache

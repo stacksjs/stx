@@ -6,7 +6,9 @@
  * DOM. The leading indentation and trailing blank line are intentional: this
  * fragment is interpolated directly into the generated runtime.
  */
-export const SIGNALS_HOST_RUNTIME = `  // ── Host ──
+export function signalsHostRuntime(opts: { replaceStyle?: boolean } = {}): string {
+  const replaceStyle = opts.replaceStyle ?? true
+  return `  // ── Host ──
   //
   // The tree this runtime mutates. Every write the binding layer makes to a
   // node goes through here, so the same runtime can drive something that is not
@@ -47,7 +49,7 @@ export const SIGNALS_HOST_RUNTIME = `  // ── Host ──
       return function() { observer.disconnect(); };
     },
     setStyle: function(node, value, replaceBinding) {
-      // A binding owns its current keys, not the element's entire inline style.
+${replaceStyle ? `      // A binding owns its current keys, not the element's entire inline style.
       // Keep the original value and priority so removing a key restores them.
       if (replaceBinding) {
         var next = Object.create(null);
@@ -138,7 +140,7 @@ export const SIGNALS_HOST_RUNTIME = `  // ── Host ──
         });
         if (node.__stx_visible === false) node.style.display = 'none';
         return;
-      }
+      }` : ''}
       if (typeof value === 'object' && value !== null) {
         Object.assign(node.style, value);
         if (Object.prototype.hasOwnProperty.call(value, 'display')) node.__stx_display = value.display || '';
@@ -268,3 +270,6 @@ export const SIGNALS_HOST_RUNTIME = `  // ── Host ──
     }
   };
 `
+}
+
+export const SIGNALS_HOST_RUNTIME = signalsHostRuntime()

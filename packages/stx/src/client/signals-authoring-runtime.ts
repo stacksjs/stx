@@ -1,6 +1,11 @@
 /** Component authoring composables used by the generated client runtime. */
-export function signalsAuthoringRuntime(createModelSignalSource: string): string {
-  return `  var __stxGeneratedIdCounter = 0;
+export function signalsAuthoringRuntime(createModelSignalSource: string, include?: ReadonlySet<string>): string {
+  const has = (name: string): boolean => !include || include.has(name)
+  const hasUseId = has('useId')
+  const hasUseModel = has('useModel')
+  const hasUseReactiveProp = has('useReactiveProp') || hasUseModel
+  const hasUseEventListener = has('useEventListener')
+  return `${hasUseId ? `  var __stxGeneratedIdCounter = 0;
 
   // Stable, scope-aware DOM ids for component authoring. A component setup
   // runs with window.__STX_CURRENT_ELEMENT__ pointing at its compiled root, so
@@ -21,8 +26,8 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       }
     }
     return normalizedPrefix + '-' + id;
-  }
-
+  }` : ''}
+${hasUseModel ? `
   var createModelSignal = ${createModelSignalSource};
   function useModel(name, options) {
     if (typeof name !== 'string') { options = name || {}; name = 'modelValue'; }
@@ -33,8 +38,8 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
     var emit = window.stx.defineEmits(['update:' + name]);
     return createModelSignal(source, function() { return modifiers() || {}; },
       function(value) { emit('update:' + name, value); }, options, onDestroy, onMount);
-  }
-
+  }` : ''}
+${hasUseReactiveProp ? `
   // Reactive prop binding. Bridges the gap between a parent's clientReactive
   // attribute (e.g. :open="modalOpen()" on a component) and the component's
   // internal state. Returns a signal whose value tracks the named attribute
@@ -111,17 +116,23 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       return typeof staticValue === 'string' && (opts.parse || typeof defaultValue !== 'string')
         ? parse(staticValue) : staticValue;
     }
+    function _findDirect(dict) {
+      return dict && (dict[name] || dict[kebabName] || dict[lowerName]);
+    }
+    function _clearDirect(dict, target) {
+      for (var k in dict) {
+        if (dict[k] === target) delete dict[k];
+      }
+    }
     var initial;
     var lastRaw = null;
     var initialAttribute = readAttribute();
     var initialDirectValues = root && root.__stx_direct_prop_values;
-    var initialDirect = initialDirectValues && (initialDirectValues[name] || initialDirectValues[kebabName] || initialDirectValues[lowerName]);
+    var initialDirect = _findDirect(initialDirectValues);
     if (initialDirect && initialDirect.raw === initialAttribute.raw) {
       lastRaw = initialAttribute.raw;
       initial = initialDirect.missing ? missingPropValue() : initialDirect.value;
-      Object.keys(initialDirectValues).forEach(function(key) {
-        if (initialDirectValues[key] === initialDirect) delete initialDirectValues[key];
-      });
+      _clearDirect(initialDirectValues, initialDirect);
     } else if (initialAttribute.has) {
       lastRaw = initialAttribute.raw;
       initial = parse(lastRaw);
@@ -155,7 +166,7 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       var hasAttr = attribute.has;
       var raw = attribute.raw;
       var directValues = root.__stx_direct_prop_values;
-      var directValue = directValues && (directValues[name] || directValues[kebabName] || directValues[lowerName]);
+      var directValue = _findDirect(directValues);
       // A pending typed write may change false/null/default without changing
       // the absent DOM attribute, especially while this scope is suspended.
       if (raw === lastRaw && !(directValue && directValue.raw === raw)) return;
@@ -163,10 +174,7 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       var next;
       if (directValue && directValue.raw === raw) {
         next = directValue.missing ? missingPropValue() : directValue.value;
-        delete directValues[name];
-        for (var directKey in directValues) {
-          if (directValues[directKey] === directValue) delete directValues[directKey];
-        }
+        _clearDirect(directValues, directValue);
       }
       else {
         next = hasAttr ? parse(raw) : missingPropValue();
@@ -174,7 +182,8 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       if (next !== s()) s.set(next);
     }
     var connected = true;
-    var stopObserving = stxHost.observeAttributes(root, attributeNames, sync);
+    function _obs() { return stxHost.observeAttributes(root, attributeNames, sync); }
+    var stopObserving = _obs();
     // An :if hides a component and shows it again with the same setup, so
     // the link to the parent is dropped on unmount and made again on mount.
     // Disconnected for good, a component re-shown in an :if kept the prop it
@@ -183,7 +192,7 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       if (connected) return;
       connected = true;
       register();
-      stopObserving = stxHost.observeAttributes(root, attributeNames, sync);
+      stopObserving = _obs();
       sync();
     });
     onDestroy(function() {
@@ -194,8 +203,8 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
       });
     });
     return s;
-  }
-
+  }` : ''}
+${hasUseEventListener ? `
   function useEventListener(event, handler, options) {
     var target = (options && options.target) || window;
     if (typeof target === 'string') target = document.querySelector(target);
@@ -203,6 +212,6 @@ export function signalsAuthoringRuntime(createModelSignalSource: string): string
     var opts = { capture: options && options.capture, passive: options && options.passive, once: options && options.once };
     target.addEventListener(event, handler, opts);
     onDestroy(function() { target.removeEventListener(event, handler, opts); });
-  }
+  }` : ''}
 `
 }

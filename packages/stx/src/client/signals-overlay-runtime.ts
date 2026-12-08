@@ -1,5 +1,6 @@
 /** Shared overlay stack and modal facade used by the generated client runtime. */
-export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ─────────────────────────────────────────────────
+export function signalsOverlayRuntime(includeModal = true, native = true): string {
+  return `  // ── Overlay stack ─────────────────────────────────────────────────
   //
   // One stack for everything that takes over the page: stxAlert/stxConfirm,
   // the runtime modal and drawer, @stacksjs/components' Dialog and Drawer, and
@@ -112,7 +113,7 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
 
   // Lock, listen and inert to match the stack after any change.
   function _overlaySync() {
-    if (stxHost.isNative) {
+${native ? `    if (stxHost.isNative) {
       stxHost.syncOverlays(_overlays.map(function(entry) {
         return Object.assign({}, entry, { onRequestClose: function(event) {
           if (entry.onRequestClose) { entry.onRequestClose(event); return; }
@@ -124,7 +125,7 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
         } });
       }));
       return;
-    }
+    }` : ''}
     for (var i = 0; i < _overlayInerted.length; i++) {
       try { _overlayInerted[i].inert = false; }
       catch (_e) { /* element may be gone */ }
@@ -140,12 +141,6 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
       _overlayScroll = null;
     }
     if (!top) {
-      if (_overlayScroll) {
-        document.body.style.overflow = _overlayScroll.body;
-        document.documentElement.style.overflow = _overlayScroll.html;
-        document.body.style.paddingRight = _overlayScroll.pad;
-        _overlayScroll = null;
-      }
       if (_overlayListening) {
         document.removeEventListener('keydown', _overlayKey);
         _overlayListening = false;
@@ -280,8 +275,8 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
         // A native presenter holds callbacks for the last accepted entry.
         // Do not mutate it until the replacement has passed host validation.
         _overlays[at] = updated;
-        try { _overlaySync(); }
-        catch (e) { _overlays[at] = existing; throw e; }
+        ${native ? `try { _overlaySync(); }
+        catch (e) { _overlays[at] = existing; throw e; }` : '_overlaySync();'}
         return;
       }
       var isModal = opts.modal !== false;
@@ -297,18 +292,18 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
         // A popup hands focus back itself, to its own trigger, and only when
         // focus was inside it; a modal layer always does.
         restoreFocus: opts.restoreFocus !== undefined ? opts.restoreFocus !== false : isModal,
-        opener: opts.opener !== undefined ? opts.opener : (stxHost.isNative ? null : document.activeElement),
+        opener: opts.opener !== undefined ? opts.opener : (${native ? 'stxHost.isNative ? null : ' : ''}document.activeElement),
         // Native Modal reports backdrop/back dismissal through the same host
         // event. Shared components supply the applicable dismissal policy.
         onRequestClose: opts.onRequestClose || null
       };
       _overlays.push(entry);
-      try { _overlaySync(); }
-      catch (e) { _overlays.splice(_overlays.indexOf(entry), 1); throw e; }
+      ${native ? `try { _overlaySync(); }
+      catch (e) { _overlays.splice(_overlays.indexOf(entry), 1); throw e; }` : '_overlaySync();'}
       // Synchronously first, so a caller that asserts focus straight after
       // opening sees it; then retried for a panel that is not displayed yet.
       // A popup keeps focus where its own keyboard handling puts it.
-      if (!stxHost.isNative && (isModal || opts.initialFocus)) _overlayFocusIn(entry, 10);
+      if (${native ? '!stxHost.isNative && ' : ''}(isModal || opts.initialFocus)) _overlayFocusIn(entry, 10);
     },
     /** Take an overlay off the stack, wherever it is in it. */
     close: function(id) {
@@ -320,7 +315,7 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
       // Only the overlay that had the keyboard gives it back. Closing one
       // underneath (its owner went away) must not pull focus out of the top.
       var opener = entry.opener;
-      if (!stxHost.isNative && wasTop && entry.restoreFocus && opener && opener.isConnected !== false && typeof opener.focus === 'function') {
+      if (${native ? '!stxHost.isNative && ' : ''}wasTop && entry.restoreFocus && opener && opener.isConnected !== false && typeof opener.focus === 'function') {
         try { opener.focus(); }
         catch (_e) { /* gone; nothing to give focus back to */ }
       }
@@ -336,7 +331,7 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
     }
   };
 
-  // ── Modal system ──────────────────────────────────────────────────
+${includeModal ? `  // ── Modal system ──────────────────────────────────────────────────
   var modal = {
     open: function(id) {
       var el = document.querySelector('[data-stx-modal="' + id + '"]');
@@ -372,5 +367,8 @@ export const SIGNALS_OVERLAY_RUNTIME = `  // ── Overlay stack ────�
       if (el && el.hasAttribute('data-stx-modal-open')) modal.close(id);
       else modal.open(id);
     }
-  };
-`
+  };` : ''}
+`;
+}
+
+export const SIGNALS_OVERLAY_RUNTIME = signalsOverlayRuntime()

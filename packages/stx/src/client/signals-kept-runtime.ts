@@ -1,5 +1,6 @@
 /** Kept-state and cached-query helpers used by the generated client runtime. */
 import { canReuseDataResponse } from '../http-cache-policy'
+import { createQueryOutboxAdapter } from '../offline/query-cache'
 
 export function signalsKeptRuntime(
   createKeptStoreSource: string,
@@ -7,7 +8,16 @@ export function signalsKeptRuntime(
   createQueryCacheSource: string,
   queryTargetMatchesSource: string,
   sharedRequestSource: string,
+  opts: { kept?: boolean, cachedQuery?: boolean, canReuse?: boolean, queryCore?: boolean, outbox?: boolean } = {},
 ): string {
+  const kept = opts.kept ?? true
+  const cachedQuery = opts.cachedQuery ?? true
+  const queryCore = opts.queryCore ?? (kept || cachedQuery)
+  const canReuse = opts.canReuse ?? true
+  const outboxArg = opts.outbox !== false ? `(${createQueryOutboxAdapter.toString()})()` : 'null'
+  if (!queryCore) {
+    return canReuse ? `  var canReuseDataResponse = ${canReuseDataResponse.toString()};\n` : ''
+  }
   return `  // One request for every caller that wants the same answer: run joins one
   // in flight, fresh waits one out and asks again, latest replaces a request
   // counter. See shared-request.ts; cached queries are built on it.
@@ -29,9 +39,9 @@ export function signalsKeptRuntime(
   var STX_KEPT_PREFIX = 'stx:kept:';
   var __stxKept = (${createKeptStoreSource})(undefined, ${indexedDbBackendSource});
   var canReuseDataResponse = ${canReuseDataResponse.toString()};
-  var __stxQueries = (${createQueryCacheSource})({ state: state, batch: batch, kept: __stxKept, prefix: STX_KEPT_PREFIX, matches: ${queryTargetMatchesSource}, sharedRequest: sharedRequest }, canReuseDataResponse);
+  var __stxQueries = (${createQueryCacheSource})({ state: state, batch: batch, kept: __stxKept, prefix: STX_KEPT_PREFIX, matches: ${queryTargetMatchesSource}, sharedRequest: sharedRequest }, canReuseDataResponse, ${outboxArg});
   var queryScope = state(undefined);
-  function stxKeptPrefix(scope) {
+${kept ? `  function stxKeptPrefix(scope) {
     return STX_KEPT_PREFIX + (scope === undefined || scope === null || scope === '' ? '' : String(scope) + ':');
   }
   function keptState(name, initialValue, options) {
@@ -61,21 +71,21 @@ export function signalsKeptRuntime(
   }
   function forgetKeptState(scope) {
     return __stxKept.forget(stxKeptPrefix(scope));
-  }
-  // The account kept state and cached queries belong to when they name none.
+  }` : ''}
+${kept || cachedQuery ? `  // The account kept state and cached queries belong to when they name none.
   function setKeptScope(scope) {
     batch(function() {
       __stxQueries.setScope(scope);
       queryScope.set(scope);
     });
-  }
-  // Finish writing what is kept (before signing out, or in a test).
+  }` : ''}
+${kept ? `  // Finish writing what is kept (before signing out, or in a test).
   function flushKeptState() {
     return __stxKept.flush();
-  }
-  // A query kept per account and refreshed behind: see offline/query-cache.ts.
+  }` : ''}
+${cachedQuery ? `  // A query kept per account and refreshed behind: see offline/query-cache.ts.
   function cachedQuery(key, options) {
     return __stxQueries.cachedQuery(key, options);
-  }
+  }` : ''}
 `
 }

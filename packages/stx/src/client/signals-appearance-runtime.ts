@@ -1,5 +1,25 @@
 /** Color mode, media, visibility, and scroll-lock helpers for the client runtime. */
-export const SIGNALS_APPEARANCE_RUNTIME = `  function useColorMode(options) {
+export function signalsAppearanceRuntime(include?: ReadonlySet<string>): string {
+  const has = (name: string): boolean => !include || include.has(name)
+  const hasDark = has('useDark')
+  const hasColorMode = has('useColorMode') || hasDark
+  const hasPreferredDark = has('usePreferredDark')
+  const hasPreferredLight = has('usePreferredLight')
+  const hasPreferredReducedMotion = has('usePreferredReducedMotion')
+  const hasPreferredContrast = has('usePreferredContrast')
+  const hasMediaQuery = has('useMediaQuery') || hasPreferredDark || hasPreferredLight || hasPreferredReducedMotion || hasPreferredContrast
+  const hasDocVis = has('useDocumentVisibility')
+  const hasScrollLock = has('useScrollLock')
+  return `  function _onEv(t, ev, fn, reg) {
+    if (t.addEventListener) {
+      t.addEventListener(ev, fn);
+      reg(function() { t.removeEventListener(ev, fn); });
+    } else if (t.addListener) {
+      t.addListener(fn);
+      reg(function() { t.removeListener(fn); });
+    }
+  }
+${hasColorMode ? `  function useColorMode(options) {
     options = options || {};
     // The pre-paint boot script (stacksjs/stx#1794) publishes the app's
     // configured options here. Reading them makes a bare useColorMode() agree
@@ -154,8 +174,7 @@ catch (e) {} }
         listeners.forEach(function(fn) { fn(resolved, preference); });
       }
     };
-    mql.addEventListener('change', onSystemChange);
-    cleanups.push(function() { mql.removeEventListener('change', onSystemChange); });
+    _onEv(mql, 'change', onSystemChange, function(fn) { cleanups.push(fn); });
 
     var onStorage = function(e) {
       if (e.key !== storageKey) return;
@@ -168,8 +187,7 @@ catch (e) {} }
         listeners.forEach(function(fn) { fn(resolved, preference); });
       }
     };
-    window.addEventListener('storage', onStorage);
-    cleanups.push(function() { window.removeEventListener('storage', onStorage); });
+    _onEv(window, 'storage', onStorage, function(fn) { cleanups.push(fn); });
 
     onDestroy(function() { cleanups.forEach(function(fn) { fn(); }); listeners = []; });
 
@@ -188,8 +206,8 @@ catch (e) {} }
         }
       };
     }
-  }
-
+  }` : ''}
+${hasDark ? `
   function useDark(options) {
     var cm = useColorMode(options);
     var dark = state(cm.isDark);
@@ -199,36 +217,24 @@ catch (e) {} }
     dark.set = function(value) { cm.set(value ? 'dark' : 'light'); };
     Object.defineProperty(dark, 'isDark', { get: function() { return dark(); } });
     return dark;
-  }
-
+  }` : ''}
+${hasMediaQuery ? `
   function useMediaQuery(query) {
     var mql = window.matchMedia(query);
     var matches = state(mql.matches);
-    var onChange = function(event) { matches.set(event.matches); };
-    if (mql.addEventListener) mql.addEventListener('change', onChange);
-    else if (mql.addListener) mql.addListener(onChange);
-    onDestroy(function() {
-      if (mql.removeEventListener) mql.removeEventListener('change', onChange);
-      else if (mql.removeListener) mql.removeListener(onChange);
-    });
+    _onEv(mql, 'change', function(event) { matches.set(event.matches); }, onDestroy);
     Object.defineProperty(matches, 'matches', { get: function() { return matches(); } });
     Object.defineProperty(matches, 'value', { get: function() { return matches(); } });
     return matches;
-  }
-
-  // 'visible' or 'hidden', kept current: whether the page is on screen (the
-  // app in the foreground, the tab in front). Built in rather than taken from
-  // @stacksjs/browser, whose bundle a page then carried in full (~180KB) for
-  // this one listener.
+  }` : ''}
+${hasDocVis ? `
   function useDocumentVisibility() {
     var visibility = state(typeof document !== 'undefined' ? document.visibilityState : 'visible');
     if (typeof document === 'undefined') return visibility;
-    var onChange = function() { visibility.set(document.visibilityState); };
-    document.addEventListener('visibilitychange', onChange);
-    onDestroy(function() { document.removeEventListener('visibilitychange', onChange); });
+    _onEv(document, 'visibilitychange', function() { visibility.set(document.visibilityState); }, onDestroy);
     return visibility;
-  }
-
+  }` : ''}
+${hasScrollLock ? `
   var scrollLockStates = new WeakMap();
 
   function resolveScrollLockTarget(target) {
@@ -282,10 +288,12 @@ catch (e) {} }
       }
     });
     return locked;
-  }
+  }` : ''}
+${hasPreferredDark ? `  function usePreferredDark() { return useMediaQuery('(prefers-color-scheme: dark)'); }` : ''}
+${hasPreferredLight ? `  function usePreferredLight() { return useMediaQuery('(prefers-color-scheme: light)'); }` : ''}
+${hasPreferredReducedMotion ? `  function usePreferredReducedMotion() { return useMediaQuery('(prefers-reduced-motion: reduce)'); }` : ''}
+${hasPreferredContrast ? `  function usePreferredContrast() { return useMediaQuery('(prefers-contrast: more)'); }` : ''}
+`;
+}
 
-  function usePreferredDark() { return useMediaQuery('(prefers-color-scheme: dark)'); }
-  function usePreferredLight() { return useMediaQuery('(prefers-color-scheme: light)'); }
-  function usePreferredReducedMotion() { return useMediaQuery('(prefers-reduced-motion: reduce)'); }
-  function usePreferredContrast() { return useMediaQuery('(prefers-contrast: more)'); }
-`
+export const SIGNALS_APPEARANCE_RUNTIME = signalsAppearanceRuntime()

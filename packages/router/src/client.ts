@@ -17,8 +17,35 @@
  *   - Loading indicator bar
  *   - Configurable via window.STX_ROUTER_OPTIONS or window.__stxRouterConfig
  */
+export interface RouterScriptFeatures {
+  /** Retained tab/push screen stacks and swipe-back gestures. Default: true. */
+  screens?: boolean
+  /** Automatic endpoint warming (`__stxPrefetchData` / `stx-prefetch-data`). Default: true. */
+  prefetchData?: boolean
+  /** Persist eager prefetched pages in `localStorage` across launches. Default: true. */
+  keepPages?: boolean
+  /** Form submission interception (`data-stx-form` / `interceptForms`). Default: true. */
+  interceptForms?: boolean
+  /** Layout group stylesheets (`data-css="group"` / `data-stx-css-group`). Default: true. */
+  cssGroup?: boolean
+  /** IntersectionObserver visibility prefetching. Default: true. */
+  prefetchVisible?: boolean
+  /** Top viewport loading progress bar. Default: true. */
+  progress?: boolean
+  /** View Transitions API integration. Default: true. */
+  viewTransitions?: boolean
+}
+
+export interface RouterScriptOptions {
+  /** Keep debug `log()` calls and unmangled identifiers. Default: false. */
+  development?: boolean
+  /** Static feature flags for tree-shaking unused router capabilities in production builds. */
+  features?: RouterScriptFeatures
+}
+
 let cachedRouterScript: string | undefined
 let cachedRouterScriptDev: string | undefined
+const cachedRouterVariants = new Map<string, string>()
 
 /**
  * Remove every call to the router's own `log()` helper.
@@ -122,7 +149,187 @@ function minifyRouterScript(source: string, mangle = false): string {
 }
 
 /** The router script as written, before stripping or minification. */
-function routerSource(): string {
+function routerSource(features: RouterScriptFeatures = {}): string {
+  const hasScreens = features.screens !== false
+  const hasPrefetchData = features.prefetchData !== false
+  const hasKeepPages = features.keepPages !== false
+  const hasInterceptForms = features.interceptForms !== false
+  const hasCssGroup = features.cssGroup !== false
+  const hasPrefetchVisible = features.prefetchVisible !== false
+  const hasProgress = features.progress !== false
+  const hasViewTransitions = features.viewTransitions !== false
+
+  const vtBlock = hasViewTransitions
+  ? `
+  var VT_NAME='data-stx-vt-content';
+  function nameTransitionContainer(){
+    var named=getContainer();
+    qsa('['+VT_NAME+']').forEach(function(el){if(el!==named)ra(el,VT_NAME)});
+    if(named&&!hasAttr(named,VT_NAME))sa(named,VT_NAME,'');
+  }
+  var transitionsRunning=0;
+  function unnameTransitionContainer(){
+    if(--transitionsRunning>0)return;
+    transitionsRunning=0;
+    qsa('['+VT_NAME+']').forEach(function(el){ra(el,VT_NAME)});
+  }
+  function namedTransition(callback){
+    nameTransitionContainer();
+    transitionsRunning++;
+    var transition=document.startViewTransition(function(){
+      var out=callback();
+      nameTransitionContainer();
+      if(out&&typeof out.then==='function')return out.then(function(v){nameTransitionContainer();return v});
+      return out;
+    });
+    if(transition&&transition.finished&&typeof transition.finished.then==='function')transition.finished.then(unnameTransitionContainer,unnameTransitionContainer);
+    else unnameTransitionContainer();
+    return transition;
+  }
+  function runViewTransition(callback){
+    if(instantNav||!o.viewTransitions||!document.startViewTransition)return false;
+    try{
+      var transition=namedTransition(callback);
+      var onAbort=function(err){log('[router] view transition aborted:',err&&err.message?err.message:err)};
+      if(transition&&transition.ready&&transition.ready.catch)transition.ready.catch(onAbort);
+      if(transition&&transition.finished&&transition.finished.catch)transition.finished.catch(onAbort);
+      if(transition&&transition.updateCallbackDone&&transition.updateCallbackDone.catch)transition.updateCallbackDone.catch(onAbort);
+      return true;
+    }catch(err){
+      log('[router] view transition unavailable:',err&&err.message?err.message:err);
+      return false;
+    }
+  }`
+  : `
+  function namedTransition(cb){return document.startViewTransition?document.startViewTransition(cb):null}
+  function runViewTransition(){return false}`
+
+  const progressBlock = hasProgress
+  ? `
+  var progEl=null;
+  var progVal=0;
+  var progTimer=null;
+  function setProgress(v){
+    progVal=v<0?0:(v>100?100:v);
+    if(!progEl)return;
+    progEl.style.opacity=progVal>0?'1':'0';
+    progEl.style.transform='scaleX('+(progVal/100)+')';
+  }
+  var progDelay=null;
+  function startProgress(){
+    if(!o.progress||!progEl)return;
+    if(progTimer||progDelay)return;
+    progDelay=setTimeout(function(){
+      progDelay=null;
+      document.body.classList.add('stx-navigating-slow');
+      setProgress(8);
+      progTimer=setInterval(function(){
+        if(progVal>=90)return;
+        var inc=Math.max(0.4,(90-progVal)*0.08);
+        setProgress(progVal+inc);
+      },160);
+    },150);
+  }
+  function finishProgress(){
+    document.body.classList.remove('stx-navigating-slow');
+    if(!o.progress||!progEl)return;
+    if(progDelay){clearTimeout(progDelay);progDelay=null;return}
+    if(progTimer){clearInterval(progTimer);progTimer=null}
+    setProgress(100);
+    setTimeout(function(){
+      if(!progEl)return;
+      progEl.style.opacity='0';
+      setTimeout(function(){progVal=0;if(progEl)progEl.style.transform='scaleX(0)'},260);
+    },180);
+  }`
+  : `
+  function startProgress(){}
+  function finishProgress(){}`
+
+  const prefetchVisibleBlock = hasPrefetchVisible
+  ? `
+  var sightObserver=null;
+  var sightCount=0;var sightBytes=0;var sightDocBytes;
+  function observeLinks(){
+    if(!o.prefetch||!o.cache||o.prefetchVisible===false||typeof IntersectionObserver!=='function')return;
+    afterFirstPaint(observeLinksNow);
+  }
+  function sightBudget(){
+    if(typeof o.prefetchBudgetBytes==='number')return o.prefetchBudgetBytes;
+    if(sightDocBytes===undefined){
+      sightDocBytes=0;
+      try{
+        var nav=performance.getEntriesByType('navigation')[0];
+        if(nav&&typeof nav.decodedBodySize==='number')sightDocBytes=nav.decodedBodySize;
+      }catch(e){}
+    }
+    return sightDocBytes;
+  }
+  function observeLinksNow(){
+    var c=navigator.connection;
+    if(c&&(c.saveData||/2g/.test(c.effectiveType||'')))return;
+    if(!sightObserver)sightObserver=new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if(!en.isIntersecting)return;
+        sightObserver.unobserve(en.target);
+        if(sightCount>=o.prefetchVisibleMax)return;
+        var budget=sightBudget();
+        if(budget>0&&sightBytes>=budget)return;
+        sightCount++;
+        prefetchLink(en.target,false,true);
+      });
+    });
+    sightCount=0;sightBytes=0;
+    var root=activeRoot()||document.body;
+    if(!root||!root.querySelectorAll)return;
+    root.querySelectorAll('[data-stx-link][href]').forEach(function(a){
+      if(a.__stxSeen)return;
+      var p=readAttr(a,'data-stx-prefetch');
+      if(p==='false'||p==='hover'||p==='none')return;
+      a.__stxSeen=1;
+      sightObserver.observe(a);
+    });
+  }`
+  : `
+  var sightBytes=0;
+  function sightBudget(){return 0}
+  function observeLinks(){}`
+
+  const progressCssSnippet = hasProgress
+  ? `
+      if(o.progress){
+        css+='.stx-navigating-slow{cursor:progress}#stx-router-progress{position:fixed;top:0;left:0;right:0;height:'+ph+';background:'+pc+';box-shadow:0 0 8px '+pc+',0 0 4px '+pc+';transform:scaleX(0);transform-origin:left;transition:transform .18s ease-out,opacity .26s ease;opacity:0;pointer-events:none;z-index:999999}';
+      }`
+    : ''
+
+  const progressDomSnippet = hasProgress
+  ? `
+    if(o.progress){
+      progEl=document.getElementById('stx-router-progress');
+      if(!progEl){
+        progEl=ce('div');
+        progEl.id='stx-router-progress';
+        sa(progEl,'role','progressbar');
+        sa(progEl,'aria-hidden','true');
+        document.documentElement.appendChild(progEl);
+      }
+    }`
+    : ''
+
+  const vtCssSnippet = hasViewTransitions
+  ? `
+      if(o.viewTransitions&&'startViewTransition' in document){
+        var dur=(o.viewTransitionDuration||220)+'ms';
+        var ease=o.viewTransitionEasing||'cubic-bezier(0.16, 1, 0.3, 1)';
+        css+='::view-transition-old(root),::view-transition-new(root){animation:none}::view-transition{background:transparent}[data-stx-vt-content]{view-transition-name:stx-content}::view-transition-group(stx-content){overflow:hidden}::view-transition-old(stx-content){animation:stx-r-fade-out '+dur+' '+ease+' both}::view-transition-new(stx-content){animation:stx-r-fade-in '+dur+' '+ease+' both}@keyframes stx-r-fade-out{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-4px)}}@keyframes stx-r-fade-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}@media (prefers-reduced-motion: reduce){::view-transition-old(stx-content),::view-transition-new(stx-content){animation-duration:0s;animation-name:none}}';
+      }`
+    : ''
+
+  const screensCssSnippet = hasScreens
+  ? `
+      css+='[data-stx-screen]{display:inherit;flex-direction:inherit;flex-wrap:inherit;gap:inherit;align-items:inherit;justify-content:inherit;grid-template-columns:inherit;grid-template-rows:inherit;grid-column:1/-1;flex:1 1 auto;align-self:stretch;min-width:0}['+HIDDEN+']{display:none!important}:root{--stx-nav-duration:'+(o.navDuration|0)+'ms;--stx-nav-ease:cubic-bezier(.32,.72,0,1)}@supports(animation-timing-function:linear(0,1)){:root{--stx-nav-ease:linear(0,.079,.236,.403,.551,.671,.764,.833,.883,.919,.944,.962,.974,.983,.988,.992,.995,.997,.998,.999,1)}}[data-stx-animating]{overflow-x:clip}[data-stx-screen-enter],[data-stx-screen-leave]{position:relative;will-change:transform;animation-duration:var(--stx-nav-duration);animation-timing-function:var(--stx-nav-ease);animation-fill-mode:both}html[data-nav-direction=push] [data-stx-screen-enter]{animation-name:stx-nav-in;z-index:3;box-shadow:0 0 24px rgb(0 0 0/.12)}html[data-nav-direction=push] [data-stx-screen-leave]{animation-name:stx-nav-out;z-index:1}html[data-nav-direction=pop] [data-stx-screen-enter]{animation-name:stx-nav-back-in;z-index:1}html[data-nav-direction=pop] [data-stx-screen-leave]{animation-name:stx-nav-back-out;z-index:3;box-shadow:0 0 24px rgb(0 0 0/.12)}[data-stx-screen-dim]{position:fixed;top:0;bottom:0;z-index:2;background:rgb(0 0 0/.1);pointer-events:none;animation:stx-nav-dim var(--stx-nav-duration) var(--stx-nav-ease) both}html[data-nav-direction=pop] [data-stx-screen-dim]{animation-direction:reverse}[data-stx-screen-dim][data-stx-drag]{animation:none}@keyframes stx-nav-in{from{transform:translateX(100%)}to{transform:none}}@keyframes stx-nav-out{from{transform:none}to{transform:translateX(-30%)}}@keyframes stx-nav-back-in{from{transform:translateX(-30%)}to{transform:none}}@keyframes stx-nav-back-out{from{transform:none}to{transform:translateX(100%)}}@keyframes stx-nav-dim{from{opacity:0}to{opacity:1}}@keyframes stx-nav-fade-in{from{opacity:0}}@keyframes stx-nav-fade-out{to{opacity:0}}@media (prefers-reduced-motion: reduce){html[data-nav-direction] [data-stx-screen-enter]{animation-name:stx-nav-fade-in;animation-duration:200ms;box-shadow:none}html[data-nav-direction] [data-stx-screen-leave]{animation-name:stx-nav-fade-out;animation-duration:200ms;box-shadow:none}[data-stx-screen-dim]{display:none}}';`
+    : ''
+
   return `
 ;(function(){
   'use strict';
@@ -152,6 +359,23 @@ function routerSource(): string {
   function dhead(){return document.head}
   function readAttr(element,name){return element.getAttribute(name)}
   function hasAttr(element,name){return element.hasAttribute(name)}
+  function sa(el,k,v){el.setAttribute(k,v)}
+  function ra(el,k){el.removeAttribute(k)}
+  function on(t,e,f,o){if(t&&t.addEventListener)t.addEventListener(e,f,o)}
+  function insertHead(el){return dhead().insertBefore(el,qs('head link[data-css]'))}
+  function scriptRe(body){return new RegExp('<scr'+'ipt\\\\b([^>]*)>'+(body?'([\\\\s\\\\S]*?)<\\\\/scr'+'ipt>':''),'gi')}
+  function isJsType(t,allowMod){return !t||t==='text/javascript'||t==='application/javascript'||(allowMod&&t==='module')}
+  function setCls(el,cls,on){(cls||'').split(' ').forEach(function(c){if(c)el.classList[on?'add':'remove'](c)})}
+  function emit(name,detail,cancelable){return window.dispatchEvent(new CustomEvent(name,{detail:detail,cancelable:!!cancelable}))}
+  function rmPageScripts(){qsa('script[data-stx-page]').forEach(function(s){s.remove()})}
+  function runSwapPhase(content,instant,complete,allowInstant,useScreens,cancel){
+    if(allowInstant)return complete();
+    if(instant&&runInstantSwap(complete))return;
+    if(useScreens)return complete();
+    if(runViewTransition(complete))return;
+    if(instant)return complete();
+    fadeBeforeSwap(content,complete,cancel);
+  }
 
   // ── Scroll position ──
   // Forward navigation goes to the top, or to the hash. Back and forward return
@@ -309,7 +533,7 @@ function routerSource(): string {
       },60);
     }
     h.timer=setTimeout(releaseScrollHold,4000);
-    HOLD_ENDERS.forEach(function(n){window.addEventListener(n,h.stop,{capture:true,passive:true})});
+    HOLD_ENDERS.forEach(function(n){on(window,n,h.stop,{capture:true,passive:true})});
     // Moved by something else (a scrollbar dragged, the page scrolling to
     // what it wants to show): theirs wins. Only the clamp to a page still
     // too short, at its very end, is the hold's own business.
@@ -319,7 +543,7 @@ function routerSource(): string {
       if(Math.abs(at-y)<2||(at<y&&at>=end-1)||h.seen[Math.round(at)])return;
       releaseScrollHold();
     };
-    window.addEventListener('scroll',h.onScroll,{passive:true});
+    on(window,'scroll',h.onScroll,{passive:true});
     scrollHold=h;
   }
   function applyScroll(hash){
@@ -355,7 +579,7 @@ function routerSource(): string {
       if(saved&&(saved[0]||saved[1])){
         var restoreAt=function(){window.scrollTo({left:saved[0],top:saved[1],behavior:'instant'});holdScroll(saved[0],saved[1])};
         if(document.readyState==='complete')restoreAt();
-        else window.addEventListener('load',restoreAt,{once:true});
+        else on(window,'load',restoreAt,{once:true});
       }
     }
     else{
@@ -365,18 +589,19 @@ function routerSource(): string {
     // the only chance to record where the page was left. pagehide fires for
     // both, and unlike beforeunload it does not keep the page out of the
     // back/forward cache.
-    window.addEventListener('pagehide',rememberScroll);
+    on(window,'pagehide',rememberScroll);
   }
 
   // Replace, never merge: absent payloads must forget the outgoing page's data.
   // Run at the committed swap, not during prefetch or a superseded navigation.
   function hydrateServerData(html){
-    window.__STX_RUNTIME_CONFIG__={};
-    var configMatch=html.match(/<script\\b[^>]*\\bdata-stx-runtime-config\\b[^>]*>([\\s\\S]*?)<\\/script>/i);
-    if(configMatch){try{var configValues=JSON.parse(configMatch[1]);if(configValues&&typeof configValues==='object'&&!Array.isArray(configValues))window.__STX_RUNTIME_CONFIG__=configValues}catch(e){}}
-    window.__STX_DATA__={};
-    var match=html.match(/<script\\b[^>]*\\bdata-stx-server-data\\b[^>]*>([\\s\\S]*?)<\\/script>/i);
-    if(match){try{var values=JSON.parse(match[1]);if(values&&typeof values==='object'&&!Array.isArray(values))window.__STX_DATA__=values}catch(e){}}
+    function load(attr,def){
+      var m=html.match(new RegExp('<scr'+'ipt\\\\b[^>]*\\\\b'+attr+'\\\\b[^>]*>([\\\\s\\\\S]*?)<\\\\/scr'+'ipt>','i'));
+      if(m){try{var v=JSON.parse(m[1]);if(v&&typeof v==='object'&&!Array.isArray(v))return v}catch(e){}}
+      return def;
+    }
+    window.__STX_RUNTIME_CONFIG__=load('data-stx-runtime-config',{});
+    window.__STX_DATA__=load('data-stx-server-data',{});
   }
 
   // ── Build skew (stacksjs/stx#1772) ──
@@ -430,51 +655,7 @@ function routerSource(): string {
   // layout pairing a [data-stx-content] with a <main> did the same. So the
   // name goes on the container alone, before the old page is captured and
   // again once the swap has written the new one.
-  var VT_NAME='data-stx-vt-content';
-  function nameTransitionContainer(){
-    var named=getContainer();
-    qsa('['+VT_NAME+']').forEach(function(el){if(el!==named)el.removeAttribute(VT_NAME)});
-    if(named&&!hasAttr(named,VT_NAME))named.setAttribute(VT_NAME,'');
-  }
-  // And it comes off again when the transition is over. A view-transition-name
-  // makes its element a stacking context, so a container left named kept
-  // every page's own overlay - a sheet, a modal, a library Dialog - under the
-  // sticky header and the tab bar whatever its z-index, from the first
-  // navigation on. Apps answered it per overlay; the name is only needed
-  // while the browser is capturing the old and new pages.
-  var transitionsRunning=0;
-  function unnameTransitionContainer(){
-    if(--transitionsRunning>0)return;
-    transitionsRunning=0;
-    qsa('['+VT_NAME+']').forEach(function(el){el.removeAttribute(VT_NAME)});
-  }
-  function namedTransition(callback){
-    nameTransitionContainer();
-    transitionsRunning++;
-    var transition=document.startViewTransition(function(){
-      var out=callback();
-      nameTransitionContainer();
-      if(out&&typeof out.then==='function')return out.then(function(v){nameTransitionContainer();return v});
-      return out;
-    });
-    if(transition&&transition.finished&&typeof transition.finished.then==='function')transition.finished.then(unnameTransitionContainer,unnameTransitionContainer);
-    else unnameTransitionContainer();
-    return transition;
-  }
-  function runViewTransition(callback){
-    if(instantNav||!o.viewTransitions||!document.startViewTransition)return false;
-    try{
-      var transition=namedTransition(callback);
-      var onAbort=function(err){log('[router] view transition aborted:',err&&err.message?err.message:err)};
-      if(transition&&transition.ready&&transition.ready.catch)transition.ready.catch(onAbort);
-      if(transition&&transition.finished&&transition.finished.catch)transition.finished.catch(onAbort);
-      if(transition&&transition.updateCallbackDone&&transition.updateCallbackDone.catch)transition.updateCallbackDone.catch(onAbort);
-      return true;
-    }catch(err){
-      log('[router] view transition unavailable:',err&&err.message?err.message:err);
-      return false;
-    }
-  }
+${vtBlock}
 
   // The fallback fade can outlive the navigation that started it. Keep its
   // styles and timer owned by that swap, resetting them when another wins.
@@ -542,12 +723,12 @@ function routerSource(): string {
   // browser next paints, it shows the new screen whole in the first frame.
   function swapRunsInOneTask(html,base){
     var sync=!pendingRoutedSetups;
-    html.replace(new RegExp('<scr'+'ipt\\\\b([^>]*)>([\\\\s\\\\S]*?)<\\\\/scr'+'ipt>','gi'),function(m,attrs,code){
+    html.replace(scriptRe(true),function(m,attrs,code){
       if(!sync)return m;
       var typeMatch=attrs.match(/\\btype\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
       var scriptType=((typeMatch&&(typeMatch[1]||typeMatch[2]||typeMatch[3]))||'').trim().toLowerCase();
       if(scriptType==='module'){sync=false;return m}
-      if(scriptType&&scriptType!=='text/javascript'&&scriptType!=='application/javascript')return m;
+      if(!isJsType(scriptType))return m;
       var srcMatch=attrs.match(/\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
       var src=srcMatch&&(srcMatch[1]||srcMatch[2]||srcMatch[3]);
       if(src){
@@ -589,54 +770,7 @@ function routerSource(): string {
     }
   }
 
-  // ── Progress bar (0→100% at top of viewport) ──
-  // Native loading indicator baked into the router. Starts when navigation
-  // begins, trickles up to ~90% during fetch, snaps to 100% + fades on
-  // completion. Opt-out via window.__stxRouterConfig={progress:false}.
-  var progEl=null;
-  var progVal=0;
-  var progTimer=null;
-  function setProgress(v){
-    progVal=v<0?0:(v>100?100:v);
-    if(!progEl)return;
-    progEl.style.opacity=progVal>0?'1':'0';
-    progEl.style.transform='scaleX('+(progVal/100)+')';
-  }
-  // Shown only for a navigation that is actually waiting. A page served from
-  // the prefetch cache swaps in a few milliseconds, and drawing then fading a
-  // bar for it made every instant navigation look like a load.
-  var progDelay=null;
-  function startProgress(){
-    if(!o.progress||!progEl)return;
-    // Already counting for this tap (it waited on a prefetch, then went on
-    // to swap): keep the bar where it is rather than start it again.
-    if(progTimer||progDelay)return;
-    progDelay=setTimeout(function(){
-      progDelay=null;
-      document.body.classList.add('stx-navigating-slow');
-      setProgress(8);
-      progTimer=setInterval(function(){
-        if(progVal>=90)return;
-        // Asymptotic trickle — fast at first, slower near 90%
-        var inc=Math.max(0.4,(90-progVal)*0.08);
-        setProgress(progVal+inc);
-      },160);
-    },150);
-  }
-  function finishProgress(){
-    document.body.classList.remove('stx-navigating-slow');
-    if(!o.progress||!progEl)return;
-    if(progDelay){clearTimeout(progDelay);progDelay=null;return}
-    if(progTimer){clearInterval(progTimer);progTimer=null}
-    setProgress(100);
-    // Fade out, then reset. Delays chosen so the "full" state is briefly
-    // visible before the bar disappears.
-    setTimeout(function(){
-      if(!progEl)return;
-      progEl.style.opacity='0';
-      setTimeout(function(){progVal=0;if(progEl)progEl.style.transform='scaleX(0)'},260);
-    },180);
-  }
+${progressBlock}
 
   var cache={};
   // When each entry was fetched, so a cache hit knows whether it is worth
@@ -768,18 +902,18 @@ function routerSource(): string {
       var kind=hasAttr(node,'property')?'property':'name';
       var name=(readAttr(node,kind)||'').toLowerCase();
       if(name!=='description'&&!/^(og|twitter):[\\w:]+$/.test(name))return null;
-      out=ce('meta');out.setAttribute(kind,name);out.setAttribute('content',readAttr(node,'content')||'');return out;
+      out=ce('meta');sa(out,kind,name);sa(out,'content',readAttr(node,'content')||'');return out;
     }
     if(tag==='link'){
       var rel=(readAttr(node,'rel')||'').toLowerCase(),lang=readAttr(node,'hreflang');
       if(rel!=='canonical'&&!(rel==='alternate'&&lang))return null;
-      out=ce('link');out.setAttribute('rel',rel);out.setAttribute('href',readAttr(node,'href')||'');
-      if(rel==='alternate')out.setAttribute('hreflang',lang);return out;
+      out=ce('link');sa(out,'rel',rel);sa(out,'href',readAttr(node,'href')||'');
+      if(rel==='alternate')sa(out,'hreflang',lang);return out;
     }
     return null;
   }
   function pageMetadataNodes(root){return Array.prototype.slice.call(root.querySelectorAll('meta,link'))}
-  function capturePageHead(){return pageMetadataNodes(document.head).map(function(node){var tag=pageMetadataTag(node);return tag?tag.outerHTML:''}).join('')}
+  ` + (hasScreens ? `function capturePageHead(){return pageMetadataNodes(document.head).map(function(node){var tag=pageMetadataTag(node);return tag?tag.outerHTML:''}).join('')}` : '') + `
   function applyPageHead(html){
     var doc=new DOMParser().parseFromString('<html><head>'+html+'</head><body></body></html>','text/html');
     pageMetadataNodes(document.head).forEach(function(node){if(pageMetadataTag(node))node.remove()});
@@ -817,15 +951,15 @@ function routerSource(): string {
   function setContainerAttrs(el,map){
     if(!el)return;
     var prev=(readAttr(el,'data-stx-cattrs')||'').split(',');
-    prev.forEach(function(n){if(n&&!(n in map))el.removeAttribute(n)});
+    prev.forEach(function(n){if(n&&!(n in map))ra(el,n)});
     var names=[];
     for(var k in map){
       if(Object.prototype.hasOwnProperty.call(map,k)&&k!=='data-stx-cattrs'){
-        el.setAttribute(k,map[k]);names.push(k);
+        sa(el,k,map[k]);names.push(k);
       }
     }
-    if(names.length)el.setAttribute('data-stx-cattrs',names.join(','));
-    else el.removeAttribute('data-stx-cattrs');
+    if(names.length)sa(el,'data-stx-cattrs',names.join(','));
+    else ra(el,'data-stx-cattrs');
   }
   function applyContainerAttrs(el,encoded){
     var attrStr='';
@@ -1045,7 +1179,7 @@ function routerSource(): string {
         // innerHTML is marked as already run, and so is every clone of it.
         var live=script.ownerDocument.createElement('script');
         var names=script.getAttributeNames?script.getAttributeNames():Array.prototype.map.call(script.attributes,function(a){return a.name});
-        names.forEach(function(name){if(name!=='type')live.setAttribute(name,readAttr(script,name))});
+        names.forEach(function(name){if(name!=='type')sa(live,name,readAttr(script,name))});
         live.textContent=script.textContent;
         script.parentNode.replaceChild(live,script);
       });
@@ -1088,15 +1222,16 @@ function routerSource(): string {
   // Both emitted shapes carry data-stx-runtime — inline, and the serve-mode
   // src="/_stx/runtime.<hash>.js" — with the content sniff behind it for a
   // document rendered by a server old enough not to stamp the attribute.
-  function documentShipsRuntime(doc,html){
-    if(doc&&doc.querySelector&&doc.querySelector('script[data-stx-runtime]'))return true;
+  function isRuntimeBody(html){
     return html.indexOf("'use strict';var cloakStyle")!==-1
       ||(html.indexOf('_cleanupContainer')!==-1&&html.indexOf('signals runtime loading')!==-1);
   }
+  function documentShipsRuntime(doc,html){
+    if(doc&&doc.querySelector&&doc.querySelector('script[data-stx-runtime]'))return true;
+    return isRuntimeBody(html);
+  }
   function isSignalsRuntimeScript(script,code){
-    return !!(script&&script.hasAttribute&&hasAttr(script,'data-stx-runtime'))
-      ||(code.indexOf('_cleanupContainer')!==-1&&code.indexOf('signals runtime loading')!==-1)
-      ||code.indexOf("'use strict';var cloakStyle")!==-1;
+    return !!(script&&script.hasAttribute&&hasAttr(script,'data-stx-runtime'))||isRuntimeBody(code);
   }
   // The runtime and the router themselves, as external script tags.
   //
@@ -1165,7 +1300,7 @@ function routerSource(): string {
   // #1809 existed to remove.
   function stripInertRegions(frag){
     return frag
-      .replace(new RegExp('<scr'+'ipt\\\\b[\\\\s\\\\S]*?<\\\\/scr'+'ipt>','gi'),'')
+      .replace(scriptRe(true),'')
       .replace(/<style\\b[\\s\\S]*?<\\/style>/gi,'')
       .replace(/<pre\\b[\\s\\S]*?<\\/pre>/gi,'')
       .replace(/<code\\b[\\s\\S]*?<\\/code>/gi,'')
@@ -1215,10 +1350,7 @@ function routerSource(): string {
   // returning '' there meant the file was never requested, which is the bug
   // this whole block exists to fix, reintroduced one level down.
   function externalScriptKey(src,base){
-    try{
-      var absoluteBase=base?new URL(base,location.href).href:location.href;
-      return new URL(src,absoluteBase).href;
-    }catch(e){return ''}
+    return absUrl(src,(base&&absUrl(base))||location.href);
   }
   function rememberExternalScript(src,base){
     var key=externalScriptKey(src,base);
@@ -1263,11 +1395,11 @@ function routerSource(): string {
     if(!routedSetup&&pendingExternalScripts[key])return pendingExternalScripts[key];
     var pending=new Promise(function(resolve){
       var el=ce('script');
-      Object.keys(attrs||{}).forEach(function(name){if(name!=='src')el.setAttribute(name,attrs[name])});
+      Object.keys(attrs||{}).forEach(function(name){if(name!=='src')sa(el,name,attrs[name])});
       el.src=key;
       // A shared dependency installs globals once. Page and component setup
       // recreate scopes after each swap, with the same CSP and integrity checks.
-      el.setAttribute('data-stx-external','');
+      sa(el,'data-stx-external','');
       // In document order: a fragment's composables bundle reads the module
       // registry loaded beside it, and an inserted script is async by default.
       el.async=false;
@@ -1324,7 +1456,7 @@ function routerSource(): string {
       ns.type='module';
       modulePending=new Promise(function(resolve,reject){moduleDone=resolve;ns.onerror=reject});
     }
-    if(entry.moduleJob)ns.setAttribute('data-stx-module-job',entry.moduleJob);
+    if(entry.moduleJob)sa(ns,'data-stx-module-job',entry.moduleJob);
     if(entry.csp){
       var nonceScript=qs('script[nonce]');
       if(nonceScript)ns.nonce=nonceScript.nonce;
@@ -1336,9 +1468,9 @@ function routerSource(): string {
       if(!modulePending&&!alreadyScoped)code='{'+code+(republish?republishTopLevel(code):'')+'}';
       ns.textContent=markRan(code,moduleDone);
     }
-    ns.setAttribute('data-stx-page','');
+    sa(ns,'data-stx-page','');
     if(placeholder&&placeholder.parentNode){
-      ns.setAttribute('data-stx-positioned','');
+      sa(ns,'data-stx-positioned','');
       placeholder.parentNode.replaceChild(ns,placeholder);
     }else document.body.appendChild(ns);
     return modulePending;
@@ -1407,16 +1539,15 @@ function routerSource(): string {
     var part=idx>=0?parts[idx+1]:parts[parts.length-1];
     return part?part.replace(/\\.stx$/i,''):'app';
   }
-  function getCurrentLayoutGroup(){
-    var meta=qs(LAYOUT_GROUP_META);
+  function layoutGroupOf(root,fallbackLayout){
+    var meta=root&&root.querySelector?root.querySelector(LAYOUT_GROUP_META):null;
     if(meta&&readAttr(meta,'content'))return readAttr(meta,'content');
+    if(fallbackLayout!==undefined)return defaultLayoutGroup(fallbackLayout);
     var layout=qs(LAYOUT_META);
     return defaultLayoutGroup(layout?readAttr(layout,'content'):'');
   }
-  function getDocLayoutGroup(doc,layout){
-    var meta=doc&&doc.querySelector?doc.querySelector(LAYOUT_GROUP_META):null;
-    return meta&&readAttr(meta,'content')?readAttr(meta,'content'):defaultLayoutGroup(layout||'');
-  }
+  function getCurrentLayoutGroup(){return layoutGroupOf(document)}
+  function getDocLayoutGroup(doc,layout){return layoutGroupOf(doc,layout||'')}
   function checkLayoutChange(newLayout,targetUrl,newGroup){
     var currentLayout=qs(LAYOUT_META);
     var curLayoutName=currentLayout?readAttr(currentLayout,'content'):'';
@@ -1456,7 +1587,7 @@ function routerSource(): string {
   function syncHistMax(){
     if(histDepth>histMax)histMax=histDepth;
     try{sessionStorage.setItem(HIST_MAX_KEY,String(histMax))}catch(e){}
-    window.dispatchEvent(new CustomEvent('stx:history',{detail:{index:histDepth,max:histMax,canGoBack:histDepth>0,canGoForward:histDepth<histMax}}));
+    emit('stx:history',{index:histDepth,max:histMax,canGoBack:histDepth>0,canGoForward:histDepth<histMax});
   }
   var leaveCbs=[];
   var swapCbs=[];
@@ -1467,7 +1598,7 @@ function routerSource(): string {
   }
   function notifySwapped(url,direction,retained){
     var detail={url:url,direction:direction,retained:!!retained};
-    window.dispatchEvent(new CustomEvent('stx:after-swap',{detail:detail}));
+    emit('stx:after-swap',detail);
     var list=swapCbs.slice();
     for(var i=0;i<list.length;i++){try{list[i](detail)}catch(e){}}
   }
@@ -1519,8 +1650,7 @@ function routerSource(): string {
     navSeq++;
     awaitingKey='';
     isNavigating=false;
-    document.body.classList.remove(o.loadingClass);
-    document.body.classList.remove('stx-navigating-slow');
+    setCls(document.body,o.loadingClass+' stx-navigating-slow',false);
   }
   // The page belongs to another origin: the server says so with
   // X-STX-Location (it cannot redirect a router fetch there, because a
@@ -1568,9 +1698,7 @@ function routerSource(): string {
     // A listener may refuse the navigation with preventDefault(): a form with
     // unsaved changes asking first. A back/forward step (pushState false) has
     // already moved the URL, so it is not cancelable and is never refused.
-    var before=new CustomEvent('stx:before-navigate',{detail:destination,cancelable:pushState!==false});
-    window.dispatchEvent(before);
-    if(before.defaultPrevented){log('[router] navigation refused by a stx:before-navigate listener:',url);return Promise.resolve(false)}
+    if(!emit('stx:before-navigate',destination,pushState!==false)){log('[router] navigation refused by a stx:before-navigate listener:',url);return Promise.resolve(false)}
     url=destination.url;
     releaseScrollHold();
     winSnap=undefined;
@@ -1695,6 +1823,21 @@ function routerSource(): string {
     }
     function swapWith(html,key){pendingCtx=ctx;return swap(html,key,pushState,targetHash)}
 
+    function fetchChecked(fetchUrl,hdrs,fresh){
+      return routerFetch(fetchUrl,hdrs,fresh).then(function(r){
+        if(stale()||leaveOrigin(r))return null;
+        if(!r.ok&&!isAnswer(r))throw httpError(r.status);
+        return r;
+      });
+    }
+    function runBeforeSwap(html,okFn){
+      var loading=beforeSwap(html,url);
+      return loading?loading.then(function(ok){
+        if(!ok){if(!stale())recoverUnbound(url,ctx);return false}
+        return okFn();
+      }):Promise.resolve(okFn());
+    }
+
     if(o.cache&&cache[targetPath]&&!force){
       // Cache hit → promote in LRU order so this entry survives eviction
       // longer than other entries that haven't been touched.
@@ -1708,9 +1851,9 @@ function routerSource(): string {
       if(!isDoc&&checkLayoutChange(layoutCache[targetPath],url,layoutGroupCache[targetPath])){
         // Layout changed — fetch full page and do full document swap
         log('[router] cache hit but layout changed — fetching full page');
-        return routerFetch(url,{'Accept':'text/html'}).then(function(r){
-          if(leaveOrigin(r))return null;
-          if(!r.ok){if(!isAnswer(r))throw httpError(r.status);evictCache(targetPath)}
+        return fetchChecked(url,{'Accept':'text/html'}).then(function(r){
+          if(!r)return null;
+          if(!r.ok)evictCache(targetPath);
           return r.text();
         }).then(function(html){
           if(html===null||stale())return false;
@@ -1725,8 +1868,7 @@ function routerSource(): string {
         pendingLayoutDecl=isDoc?{layout:layoutCache[targetPath]||'',group:layoutGroupCache[targetPath]||''}:null;
         return swapWith(cached,targetPath);
       };
-      var loading=beforeSwap(cached,url);
-      return (loading?loading.then(function(ok){if(!ok){if(!stale())recoverUnbound(url,ctx);return false}return swapCached()}):Promise.resolve(swapCached())).then(function(swapped){
+      return runBeforeSwap(cached,swapCached).then(function(swapped){
         if(swapped===false)return false;
         applyTitle(titleCache[targetPath],cached);
         // Shown from the cache at once; asked again behind it, so a page that
@@ -1741,10 +1883,8 @@ else {
       // the page content. Custom app-shell containers need full documents so
       // the router does not inject a <main> fragment into the wrong element.
       var wantsFragment=shouldUseFragmentResponse();
-      return routerFetch(url,wantsFragment?{'X-STX-Router':'true','Accept':'text/html'}:{'Accept':'text/html'},ctx.fresh).then(function(r){
-        if(stale())return null;
-        if(leaveOrigin(r))return null;
-        if(!r.ok&&!isAnswer(r))throw httpError(r.status);
+      return fetchChecked(url,wantsFragment?{'X-STX-Router':'true','Accept':'text/html'}:{'Accept':'text/html'},ctx.fresh).then(function(r){
+        if(!r||stale())return null;
         var keep=r.ok;
         // A route guard answered with a redirect and fetch followed it
         // transparently, so r.ok is the DESTINATION's 200 and this markup
@@ -1776,10 +1916,9 @@ else {
         // Layout change? Fetch the FULL page (no X-STX-Router header) and do full document swap
         if(isFragment&&checkLayoutChange(newLayout,url,newGroup)){
           log('[router] layout change — fetching full page for document swap');
-          return routerFetch(url,{'Accept':'text/html'},ctx.fresh).then(function(fullRes){
+          return fetchChecked(url,{'Accept':'text/html'},ctx.fresh).then(function(fullRes){
+            if(!fullRes)return null;
             log('[router] full page fetched:',fullRes.status,'ok:',fullRes.ok);
-            if(leaveOrigin(fullRes))return null;
-            if(!fullRes.ok&&!isAnswer(fullRes))throw httpError(fullRes.status);
             return fullRes.text().then(function(html){
               log('[router] full page html length:',html.length);
               return{html:html,isFragment:false,layout:newLayout,layoutGroup:newGroup,title:newTitle,keep:keep&&fullRes.ok};
@@ -1791,22 +1930,16 @@ else {
         if(!result||stale())return false;
         if(result.isFragment)result.html=fragmentMarker(result.runtime)+result.html;
         if(o.cache&&result.keep)setCache(targetPath,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
-        var loading=beforeSwap(result.html,url);
-        return loading?loading.then(function(ok){
-          if(ok||stale())return result;
-          recoverUnbound(url,ctx);
-          return null;
-        }):result;
-      }).then(function(result){
-        if(!result||stale())return false;
-        pendingContainerAttrs=result.isFragment?(result.containerAttrs||''):'';
-        pendingLayoutDecl=result.isFragment?null:{layout:result.layout||'',group:result.layoutGroup||''};
-        return Promise.resolve(swapWith(result.html,targetPath)).then(function(swapped){
-          if(swapped===false)return false;
-          // Fragment swaps carry no <head>; apply the title from the header.
-          // Full-document swaps already set document.title from the <title> tag.
-          if(result.isFragment)applyTitle(result.title,result.html);
-          return true;
+        return runBeforeSwap(result.html,function(){
+          pendingContainerAttrs=result.isFragment?(result.containerAttrs||''):'';
+          pendingLayoutDecl=result.isFragment?null:{layout:result.layout||'',group:result.layoutGroup||''};
+          return Promise.resolve(swapWith(result.html,targetPath)).then(function(swapped){
+            if(swapped===false)return false;
+            // Fragment swaps carry no <head>; apply the title from the header.
+            // Full-document swaps already set document.title from the <title> tag.
+            if(result.isFragment)applyTitle(result.title,result.html);
+            return true;
+          });
         });
       }).catch(failed).finally(done);
     }
@@ -1833,9 +1966,7 @@ else {
   function showNavError(url,err,pushState,hash,ctx){
     var status=err&&err.status||0;
     var offline=!status&&navigator.onLine===false;
-    var ev=new CustomEvent('stx:navigate-error',{cancelable:true,detail:{url:url,status:status,offline:offline,error:err}});
-    window.dispatchEvent(ev);
-    if(ev.defaultPrevented)return false;
+    if(!emit('stx:navigate-error',{url:url,status:status,offline:offline,error:err},true))return false;
     var title=offline?'You are offline':'This page could not be loaded';
     var text=offline?'It will load as soon as you are back online.':status?'Something went wrong on the way. Try again in a moment.':'Check your connection and try again.';
     var html='<!--stx-fragment rt=0--><div class="stx-retry" role="alert" data-stx-retry="'+escAttr(url)+'"><p class="stx-retry-title">'+title+'</p><p class="stx-retry-text">'+text+'</p><button type="button" class="stx-retry-button" data-stx-retry-button>Try again</button></div>';
@@ -1872,13 +2003,13 @@ else {
     navigate(url,'replace',true);
   }
   function retryShown(){var root=activeRoot();var el=root&&root.querySelector?root.querySelector('[data-stx-retry]'):null;return el?readAttr(el,'data-stx-retry'):''}
-  document.addEventListener('click',function(e){
+  on(document,'click',function(e){
     var b=e.target&&e.target.closest?e.target.closest('[data-stx-retry-button]'):null;
     if(!b)return;
     var holder=b.closest('[data-stx-retry]');
     if(holder)navigate(readAttr(holder,'data-stx-retry'),'replace',true);
   });
-  window.addEventListener('online',function(){var u=retryShown();if(u)navigate(u,'replace',true)});
+  on(window,'online',function(){var u=retryShown();if(u)navigate(u,'replace',true)});
 
   // A full document is only safe to partial-swap into the stx shell if it is
   // itself stx-rendered. Pages served by another engine mounted on the same
@@ -1911,9 +2042,9 @@ else {
     if(el)return el;
     el=ce('div');
     el.id='stx-route-announcer';
-    el.setAttribute('aria-live','polite');
-    el.setAttribute('role','status');
-    el.setAttribute('aria-atomic','true');
+    sa(el,'aria-live','polite');
+    sa(el,'role','status');
+    sa(el,'aria-atomic','true');
     // Visually hidden but still ANNOUNCED. display:none and visibility:hidden
     // are both skipped by screen readers, which would make this a silent no-op
     // that looks correct in the DOM.
@@ -1966,7 +2097,7 @@ else {
       var title=(document.title||'').trim();
       if(title&&!unrendered(title))speakRoute(title);
     }
-    if(awaitBind)window.addEventListener('stx:load',onLoad);
+    if(awaitBind)on(window,'stx:load',onLoad);
     // Deferred a tick regardless: the title is applied by the caller after
     // the swap resolves, and the announcement should read the new one.
     schedule(0);
@@ -1980,7 +2111,7 @@ else {
     if(!target||!target.focus)return;
     // The container is not naturally focusable. tabindex="-1" makes it
     // programmatically focusable without inserting it into the tab order.
-    if(!hasAttr(target,'tabindex')){target.setAttribute('tabindex','-1');target.setAttribute('data-stx-route-focus','')}
+    if(!hasAttr(target,'tabindex')){sa(target,'tabindex','-1');sa(target,'data-stx-route-focus','')}
     // preventScroll because scroll position is already decided just above —
     // focusing would otherwise fight scrollToTop and the hash scrollIntoView.
     try{target.focus({preventScroll:true})}catch(e){try{target.focus()}catch(e2){}}
@@ -1997,7 +2128,7 @@ else {
   // stacked into a column on desktop. The current page's complete sheet has to
   // be the last one, every navigation, not just the first time it is seen.
   function absUrl(u,b){if(!u)return '';try{return new URL(u,b||location.href).href}catch(e){return ''}}
-  function genLinks(all){return qsa(all?'head link[data-css][href]':'head link[data-css]:not([data-css="group"])[href]')}
+  function genLinks(all){return qsa(${hasCssGroup ? "all?'head link[data-css][href]':'head link[data-css]:not([data-css=\"group\"])[href]'" : "'head link[data-css][href]'"})}
   function findGeneratedCss(abs,all){
     var found=null;
     genLinks(all!==false).forEach(function(link){
@@ -2024,9 +2155,9 @@ else {
   }
   function createGeneratedCssLink(href,staged){
     var link=ce('link');
-    link.setAttribute('data-css','generated');
-    if(staged)link.setAttribute('data-stx-staged','');
-    link.setAttribute('href',href);
+    sa(link,'data-css','generated');
+    if(staged)sa(link,'data-stx-staged','');
+    sa(link,'href',href);
     holdCss(link);
     return link;
   }
@@ -2060,9 +2191,9 @@ else {
 
   // Put a sheet in <head> unapplied (media="not all") and answer with its __stxCssReady.
   function holdCss(link){
-    link.setAttribute('rel','stylesheet');
-    link.setAttribute('media','not all');
-    link.setAttribute('data-stx-css-pending','');
+    sa(link,'rel','stylesheet');
+    sa(link,'media','not all');
+    sa(link,'data-stx-css-pending','');
     link.__stxCssReady=new Promise(function(resolve){
       var timer=setTimeout(finish,o.cssLoadTimeout);
       function finish(failed){
@@ -2107,8 +2238,8 @@ else {
       genLinks(false).forEach(function(l){if(absUrl(readAttr(l,'href'))===t.abs)matches.push(l)});
       var link=matches.length?matches.pop():createGeneratedCssLink(t.href,false);
       matches.forEach(function(m){m.remove()});
-      link.removeAttribute('data-stx-staged');
-      link.setAttribute('data-css','generated');
+      ra(link,'data-stx-staged');
+      sa(link,'data-css','generated');
       activateCss(link,null);
       chosen.push(link);
     });
@@ -2117,7 +2248,7 @@ else {
       chosen.forEach(function(l){head.appendChild(l)});
   }
 
-  var CSS_GROUP='link[data-css="group"],style[data-stx-css-group]';
+  ` + (hasCssGroup ? `var CSS_GROUP='link[data-css="group"],style[data-stx-css-group]';
   function applyCssGroup(entries,base){
     var head=dhead(),previous=qsa(CSS_GROUP),chosen=[],retained=new Set(),nonce=qs('style[nonce],script[nonce]');
     entries.forEach(function(entry){
@@ -2125,12 +2256,12 @@ else {
       if(entry.href){
         node=findGeneratedCss(absUrl(entry.href,base),true);
         if(!node)return;
-        node.removeAttribute('data-stx-staged');
+        ra(node,'data-stx-staged');
         activateCss(node,null);
-        node.setAttribute('data-css','group');
+        sa(node,'data-css','group');
       }else{
         node=ce('style');
-        node.setAttribute('data-stx-css-group','');
+        sa(node,'data-stx-css-group','');
         node.textContent=entry.css;
         if(nonce)node.nonce=nonce.nonce;
       }
@@ -2150,7 +2281,7 @@ else {
   // 1 = group only, 2 = non-group generated only.
   function fragmentCssHrefs(html,mode){
     var hrefs=[];
-    html.replace(new RegExp('<scr'+'ipt\\\\b[^>]*>[\\\\s\\\\S]*?<\\\\/scr'+'ipt>','gi'),'').replace(new RegExp('<link\\\\b([^>]*)>','gi'),function(m,attrs){
+    html.replace(scriptRe(true),'').replace(new RegExp('<link\\\\b([^>]*)>','gi'),function(m,attrs){
       if(attrs.indexOf('data-css')===-1)return m;
       var isGroup=/\\bdata-css=(["'])group\\1/i.test(attrs);
       if((mode===1&&!isGroup)||(mode===2&&isGroup))return m;
@@ -2159,7 +2290,18 @@ else {
       return m;
     });
     return hrefs;
-  }
+  }` : `
+  function fragmentCssHrefs(html,mode){
+    if(mode===1)return [];
+    var hrefs=[];
+    html.replace(scriptRe(true),'').replace(new RegExp('<link\\\\b([^>]*)>','gi'),function(m,attrs){
+      if(attrs.indexOf('data-css')===-1)return m;
+      var hrefMatch=attrs.match(/\\bhref=(["'])(.*?)\\1/i);
+      if(hrefMatch&&hrefMatch[2])hrefs.push(hrefMatch[2]);
+      return m;
+    });
+    return hrefs;
+  }`) + `
 
   // ── Page stylesheets ──
   // A fragment is the container's inner content, so the <link rel="stylesheet">
@@ -2195,13 +2337,13 @@ else {
   // the document already had is left exactly as it was.
   function activateCss(link,media){
     if(!link||!hasAttr(link,'data-stx-css-pending'))return;
-    link.removeAttribute('data-stx-css-pending');
+    ra(link,'data-stx-css-pending');
     // Apply the destination's query to the parsed sheet. Changing the link's
     // media attribute would let WebKit fetch its @imports again at the swap.
     var sheet=link.sheet;
     if(sheet&&readAttr(link,'media')==='not all')sheet.media.mediaText=media||'';
-    else if(media)link.setAttribute('media',media);
-    else link.removeAttribute('media');
+    else if(media)sa(link,'media',media);
+    else ra(link,'media');
     if(sheet)sheet.disabled=false;
   }
   // Before the swap, as preloadGeneratedCss: the sheets the document lacks are
@@ -2222,9 +2364,9 @@ else {
       if(!link){
         link=ce('link');
         ['crossorigin','integrity'].forEach(function(name){
-          if(hasAttr(decl,name))link.setAttribute(name,readAttr(decl,name));
+          if(hasAttr(decl,name))sa(link,name,readAttr(decl,name));
         });
-        link.setAttribute('href',abs);
+        sa(link,'href',abs);
         holdCss(link);
       }
       pending.push(link.__stxCssReady);
@@ -2238,6 +2380,79 @@ else {
   // incoming page's scripts register next (see beginSwap in the runtime).
   // Called after the outgoing page is put aside and before any incoming
   // script runs. Absent on an older runtime, which drains as it always has.
+  function mergeGeneratedStyle(cssText,attrVal){
+    if(!cssText)return;
+    var curCss=qs('head style[data-css]');
+    if(curCss){
+      var merged=mergeCss(curCss.textContent||'',cssText);
+      if(merged)curCss.textContent=merged;
+      return;
+    }
+    var cw=ce('style');
+    sa(cw,'data-css',attrVal||'generated');
+    cw.textContent=cssText;
+    dhead().appendChild(cw);
+  }
+  function commitRouteNav(url,hash,pushState,scr){
+    if(pushState!==false)writeHistory(pushState,url+(hash||''));
+    renderedPage=cacheKey(url);
+    if(scr)screenCommit(scr,url+(hash||''));
+    refreshCurrentLinks();
+    applyScroll(hash);
+  }
+  function emitRouteCommit(url,direction,focusHash){
+    emit('stx:navigate',{url:url,direction:direction});
+    notifySwapped(url,direction,false);
+    if(focusHash!==false)focusAfterNavigation(focusHash);
+    announceRoute(true);
+  }
+  function execOrderedRouteScripts(scripts,isDoc,incomingSetupName,branchSlots,ctx){
+    scripts.sort(function(a,b){
+      function rank(e){return e.registry?0:e.composables?1:(incomingSetupName?(e.setupName||generatedSetupName(e.text))===incomingSetupName?3:2:(!isDoc&&e.setupName?3:2))}
+      return rank(a)-rank(b);
+    });
+    return runPageScriptEntries(scripts,function(entry){
+      var text=entry.text;
+      if(branchSlots&&branchSlots[entry.slot]){
+        log('[router] leaving a branch script to its :if');
+        return;
+      }
+      var placeholder=entry.slot?qs('script[data-stx-route-script="'+entry.slot+'"]'):null;
+      if(!isDoc){
+        log('[router] exec script len:', text.length, 'has __stx_setup:', text.indexOf('__stx_setup')>-1);
+        var nestedScopedTemplate=false;
+        var scopedLoopSetup=false;
+        if(entry.scoped&&placeholder){
+          qsa('template').forEach(function(template){
+            if(template.contains(placeholder)||(template.content&&template.content.contains(placeholder)))
+              nestedScopedTemplate=true;
+          });
+          scopedLoopSetup=loopOwnsScopedScript(placeholder,text);
+        }
+        if(entry.scoped&&(!placeholder||!placeholder.parentNode||nestedScopedTemplate||scopedLoopSetup)){
+          log('[router] leaving loop-scoped script for component hydration');
+          return;
+        }
+      }
+      if(ownerStays(entry.owner)){
+        log('[router] skipping component that stayed on the page:', entry.owner);
+        return;
+      }
+      var h=hashScript(text);
+      var isSetup=text.indexOf('__stx_setup_')!==-1;
+      var alwaysRun=runsAlways(entry.run,text);
+      if(!entry.runAlways&&!alwaysRun&&!isSetup&&executedScriptHashes[h]){
+        log('[router] skipping already-executed script (hash dedup)');
+        return;
+      }
+      executedScriptHashes[h]=1;
+      if(isDoc)return insertRoutedInlineScript(entry,placeholder,runsAlways(entry.run,text),true);
+      return insertRoutedInlineScript(entry,placeholder,alwaysRun,false);
+    },function(){
+      log('[router] scripts done. _latestSetup:', !!(window.stx&&window.stx._latestSetup));
+      dispatchStxLoad();
+    },ctx);
+  }
   function beginPageSwap(){window.__stxPageModulesReady=null;if(window.stx&&typeof window.stx._beginSwap==='function')window.stx._beginSwap()}
   function swap(html,url,pushState,hash){
     var fragMark=/^<!--stx-fragment(?: rt=([01]))?-->/.exec(html);
@@ -2262,6 +2477,17 @@ else {
     var host=currentContent;
     log('[router] swap: isFragment='+isFragment+' container='+!!currentContent+' tag='+(currentContent&&currentContent.tagName)+' selector='+containerSel+' htmlLen='+html.length);
     if(!currentContent){log('[router] no container — falling back');location.href=url;return Promise.resolve(false)}
+    function runTimedSwap(immediate,screens,fn){
+      if(ctx.id&&ctx.id!==navSeq)return Promise.resolve(false);
+      return new Promise(function(resolve,reject){
+        function done(){
+          if(ctx.id&&ctx.id!==navSeq){resolve(false);return}
+          try{if(pushState!==false)snapScroll();fn();resolve(true)}
+          catch(err){reject(err)}
+        }
+        runSwapPhase(currentContent,instantNav,done,immediate,screens,function(){resolve(false)});
+      });
+    }
 
     // Fragment mode: server returned just the page content (no document wrapper)
     if(isFragment){
@@ -2283,7 +2509,7 @@ else {
         var fragCssGroup=[];
         var fragCss=null;
         var fragExternalScripts=[];
-        var cleanFrag=html.replace(new RegExp('<scr'+'ipt\\\\b([^>]*)>([\\\\s\\\\S]*?)<\\\\/scr'+'ipt>','gi'),function(m,attrs,code){
+        var cleanFrag=html.replace(scriptRe(true),function(m,attrs,code){
           // A data block is not code, and everything below this line assumes it
           // is: the body gets stashed in fragScripts, re-emitted as a pending
           // placeholder, then wrapped in braces and executed. Wrapping a JSON
@@ -2299,7 +2525,7 @@ else {
           // executable, which this path never had.
           var externalAttrs=externalScriptAttributes(attrs);
           var scriptType=(externalAttrs.type||'').trim().toLowerCase();
-          if(scriptType&&scriptType!=='text/javascript'&&scriptType!=='application/javascript'&&scriptType!=='module')return m;
+          if(!isJsType(scriptType,true))return m;
           // An external script has no body, so every check below reads it as
           // nothing to run and the fragment loses it. Queue it instead; the
           // file is where the page's factory usually lives.
@@ -2333,7 +2559,7 @@ else {
         // every button on the page) and the component loses it. Hold scripts
         // aside while the fragment's own styles are collected.
         var heldScripts=[];
-        cleanFrag=cleanFrag.replace(new RegExp('<scr'+'ipt\\\\b[^>]*>[\\\\s\\\\S]*?<\\\\/scr'+'ipt>','gi'),function(m){
+        cleanFrag=cleanFrag.replace(scriptRe(true),function(m){
           heldScripts.push(m);
           return '<!--stx-held-script-'+(heldScripts.length-1)+'-->';
         });
@@ -2344,12 +2570,12 @@ else {
             if(!kind)return m;
             var hrefMatch=linkAttrs.match(/\\bhref=(["'])(.*?)\\1/i);
             if(hrefMatch&&hrefMatch[2]){
-              if(kind[2].toLowerCase()==='group')fragCssGroup.push({href:hrefMatch[2]});
-              else fragCssHrefs.push(hrefMatch[2]);
+              ` + (hasCssGroup ? `if(kind[2].toLowerCase()==='group')fragCssGroup.push({href:hrefMatch[2]});
+              else ` : '') + `fragCssHrefs.push(hrefMatch[2]);
             }
-          }else if(/(?:^|\\s)data-stx-css-group(?:\\s|=|$)/i.test(attrs)){
+          }` + (hasCssGroup ? `else if(/(?:^|\\s)data-stx-css-group(?:\\s|=|$)/i.test(attrs)){
             fragCssGroup.push({css:css});
-          }else if(attrs.indexOf('data-css')!==-1){
+          }` : '') + `else if(attrs.indexOf('data-css')!==-1){
             fragCss=css;
           }else{
             fragStyles.push({attrs:attrs,css:css});
@@ -2360,27 +2586,16 @@ else {
         // Remove old page styles (not css — that gets merged)
         qsa('style[data-stx-page]').forEach(function(s){s.remove()});
         // Merge css CSS from fragment into existing css style
-        if(fragCss){
-          var curCss=qs('head style[data-css]');
-          if(curCss){
-            var merged=mergeCss(curCss.textContent||'',fragCss);
-            if(merged)curCss.textContent=merged;
-          }else{
-            var cw=ce('style');
-            cw.setAttribute('data-css','generated');
-            cw.textContent=fragCss;
-            dhead().appendChild(cw);
-          }
-        }
+        mergeGeneratedStyle(fragCss,'generated');
         pageCss(incomingCss,url,true);
         var fragCssBase=absUrl(url)||location.href;
         promoteGeneratedCss(fragCssHrefs,fragCssBase);
-        applyCssGroup(fragCssGroup,fragCssBase);
+        ` + (hasCssGroup ? `applyCssGroup(fragCssGroup,fragCssBase);` : '') + `
         // Add new page styles
         fragStyles.forEach(function(s){
           var el=ce('style');
           el.textContent=s.css;
-          el.setAttribute('data-stx-page','');
+          sa(el,'data-stx-page','');
           dhead().appendChild(el);
         });
         // Swap content — apply the destination container's own attributes first
@@ -2391,87 +2606,13 @@ else {
         runLeaveCbs(url);
         currentContent.innerHTML=cleanFrag;
         var branchSlots=armBranchScripts(currentContent,{});
-        // Remove old page scripts
-        qsa('script[data-stx-page]').forEach(function(s){s.remove()});
-        if(pushState!==false)writeHistory(pushState,url+(hash||''));
-        renderedPage=cacheKey(url);
-        if(scr)screenCommit(scr,url+(hash||''));
-        refreshCurrentLinks();
-        applyScroll(hash);
-        window.dispatchEvent(new CustomEvent('stx:navigate',{detail:{url:url,direction:ctx.direction}}));
-        notifySwapped(url,ctx.direction,false);
-        // Before page scripts run, so a page that focuses its own control on
-        // mount still wins — its script executes after this.
-        focusAfterNavigation(hash);
-        // Read once the page's scripts have run and the runtime has bound it.
-        announceRoute(true);
+        rmPageScripts();
+        commitRouteNav(url,hash,pushState,scr);
+        emitRouteCommit(url,ctx.direction,hash);
         // Execute page scripts FIRST — they define setup functions and set _latestSetup
         log('[router] frag scripts:', fragScripts.length);
-        qsa('script[data-stx-page]').forEach(function(s){s.remove()});
-        // The page's module registry first (#1957), setups last. A fragment
-        // lists its scripts in document order, and the registry is emitted
-        // after the content it serves: a component that imports a package ran
-        // ahead of it and threw "is not registered on this page". The full
-        // document path orders them the same way (registryFirst, below).
-        function fragOrder(entry){return entry.registry?0:entry.composables?1:entry.setupName?3:2}
-        fragScripts.sort(function(a,b){return fragOrder(a)-fragOrder(b)});
         function runFragScripts(){
-        return runPageScriptEntries(fragScripts,function(entry){
-          var code=entry.text;
-          log('[router] exec script len:', code.length, 'has __stx_setup:', code.indexOf('__stx_setup')>-1);
-          if(branchSlots&&branchSlots[entry.slot]){
-            log('[router] leaving a branch script to its :if');
-            return;
-          }
-          var placeholder=qs('script[data-stx-route-script="'+entry.slot+'"]');
-          var nestedScopedTemplate=false;
-          var scopedLoopSetup=false;
-          if(entry.scoped&&placeholder){
-            qsa('template').forEach(function(template){
-              if(template.contains(placeholder)||(template.content&&template.content.contains(placeholder)))
-                nestedScopedTemplate=true;
-            });
-            scopedLoopSetup=loopOwnsScopedScript(placeholder,code);
-          }
-          if(entry.scoped&&(!placeholder||!placeholder.parentNode||nestedScopedTemplate||scopedLoopSetup)){
-            log('[router] leaving loop-scoped script for component hydration');
-            return;
-          }
-          // Skip scripts that were already executed (layout-level partials
-          // like theme.stx, stores.stx, nav.stx). Their top-level const/let
-          // declarations would throw "Identifier has already been declared"
-          // on re-execution. Setup functions (__stx_setup_) must always
-          // re-execute because each page has its own setup.
-          if(ownerStays(entry.owner)){
-            log('[router] skipping component that stayed on the page:', entry.owner);
-            return;
-          }
-          var h=hashScript(code);
-          var isSetup=code.indexOf('__stx_setup_')!==-1;
-          // Self-contained scope scripts must re-execute on every navigation:
-          // they own their scope, won't collide with prior runs, and
-          // _cleanupContainer deleted their entry from window.stx._scopes on
-          // the way out. Skipping one leaves the page leaf with no scope
-          // registered — bindIf/@event never re-bind and every :if branch
-          // stays visible at once. Declared by the emitter via data-stx-run,
-          // sniffed only as a fallback (#1773).
-          var isAlreadyScoped=runsAlways(entry.run,code);
-          if(!isSetup&&!isAlreadyScoped&&executedScriptHashes[h]){
-            log('[router] skipping already-executed script (hash dedup)');
-            return;
-          }
-          executedScriptHashes[h]=1;
-          return insertRoutedInlineScript(entry,placeholder,isAlreadyScoped,false);
-        },function(){
-        // Guarded: the router ships on every page, the signals runtime only on
-        // pages that have a client script. log() is debug-gated but its
-        // ARGUMENTS are evaluated at the call site regardless, so an unguarded
-        // read here threw on every runtime-less page — aborting the swap and
-        // falling back to a full document load (#1809).
-        log('[router] scripts done. _latestSetup:', !!(window.stx&&window.stx._latestSetup));
-        // THEN fire stx:load — now _latestSetup is set and processElement has the right scope
-        dispatchStxLoad();
-        },ctx);
+          return execOrderedRouteScripts(fragScripts,false,'',branchSlots,ctx);
         }
         // The container's own files first, for the same reason as the
         // full-document path: the inline scripts call into them. Only awaited
@@ -2486,29 +2627,15 @@ else {
       var scr=null;
       var useScreens=screensOn();
       function startFragSwap(){
-        if(ctx.id&&ctx.id!==navSeq)return Promise.resolve(false);
-        return new Promise(function(resolve,reject){
-          function completeFragSwap(){
-            if(ctx.id&&ctx.id!==navSeq){resolve(false);return}
-            try{
-              if(pushState!==false)snapScroll();
-              if(useScreens)settleAnimation();
-              else if(window.stx&&window.stx._cleanupContainer)window.stx._cleanupContainer(currentContent);
-              setDirection(ctx.direction);
-              if(useScreens){scr=screenBegin(host,ctx,html,pushState!==false);currentContent=scr.el}
-              beginPageSwap();
-              if(incomingHead!==null)applyPageHead(incomingHead);
-              doFragSwap();
-              if(scr)screenEnd(scr);
-              resolve(true);
-            }catch(err){reject(err)}
-          }
-          if(instantNav&&swapRunsInOneTask(html,url)){completeFragSwap()}
-          else if(instantNav&&runInstantSwap(completeFragSwap)){}
-          else if(useScreens){completeFragSwap()}
-          else if(runViewTransition(completeFragSwap)){}
-          else if(instantNav){completeFragSwap()}
-          else fadeBeforeSwap(currentContent,completeFragSwap,function(){resolve(false)})
+        return runTimedSwap(instantNav&&swapRunsInOneTask(html,url),useScreens,function(){
+          if(useScreens)settleAnimation();
+          else if(window.stx&&window.stx._cleanupContainer)window.stx._cleanupContainer(currentContent);
+          setDirection(ctx.direction);
+          if(useScreens){scr=screenBegin(host,ctx,html,pushState!==false);currentContent=scr.el}
+          beginPageSwap();
+          if(incomingHead!==null)applyPageHead(incomingHead);
+          doFragSwap();
+          if(scr)screenEnd(scr);
         });
       }
       // A stylesheet this page has never loaded is fetched BEFORE the content
@@ -2517,7 +2644,7 @@ else {
       // With nothing new to load this runs in the same turn, as it always did.
       // The page's own stylesheets wait the same way, for the same reason.
       var fragStageBase=absUrl(url)||location.href;
-      var fragCssReady=allCss([pageCss(incomingCss,url),preloadGeneratedCss(fragmentCssHrefs(html,1),fragStageBase),preloadGeneratedCss(fragmentCssHrefs(html,2),fragStageBase,true)]);
+      var fragCssReady=allCss([pageCss(incomingCss,url),${hasCssGroup ? 'preloadGeneratedCss(fragmentCssHrefs(html,1),fragStageBase),' : ''}preloadGeneratedCss(fragmentCssHrefs(html,2),fragStageBase,true)]);
       return afterCss(fragCssReady,url,startFragSwap);
     }
 
@@ -2557,10 +2684,10 @@ else {
     // same reasons as the fragment path (promoteGeneratedCss).
     var docCssBase=absUrl(url)||location.href;
     var docGeneratedCss=Array.from(doc.head.querySelectorAll('link[data-css]:not([data-css="group"])[href]'),function(link){return readAttr(link,'href')});
-    var docGroupHrefs=Array.from(doc.head.querySelectorAll('link[data-css="group"][href]'),function(link){return readAttr(link,'href')});
+    ` + (hasCssGroup ? `var docGroupHrefs=Array.from(doc.head.querySelectorAll('link[data-css="group"][href]'),function(link){return readAttr(link,'href')});
     var docCssGroup=Array.from(doc.head.querySelectorAll(CSS_GROUP),function(node){
       return node.tagName==='LINK'?{href:readAttr(node,'href')}:{css:node.textContent};
-    });
+    });` : '') + `
 
     function doSwap(){
       // ── Swap <head> styles ──
@@ -2571,14 +2698,8 @@ else {
 
       // Merge css styles instead of replacing — persistent elements
       // (nav, footer) outside <main> still need their utility classes
-      var curCss=qs('head style[data-css]');
       var newCss=null;
       newStyles.forEach(function(s){if(readAttr(s,'data-css'))newCss=s});
-
-      if(curCss&&newCss){
-        var merged=mergeCss(curCss.textContent||'',newCss.textContent||'');
-        if(merged)curCss.textContent=merged;
-      }
 
       var incoming=[];
       // The page's own styles that follow its generated sheets in the
@@ -2592,28 +2713,22 @@ else {
         if(!keepIds[s.id]&&!readAttr(s,'data-css')&&!hasAttr(s,'data-stx-css-group')){
           var ns=ce('style');
           ns.textContent=s.textContent;
-          ns.setAttribute('data-stx-incoming','');
+          sa(ns,'data-stx-incoming','');
           var isLate=!!(firstGenerated&&(firstGenerated.compareDocumentPosition(s)&4));
           if(isLate){dhead().appendChild(ns);lateStyles.push(ns)}
-          else dhead().insertBefore(ns,qs('head link[data-css]'));
+          else insertHead(ns);
           incoming.push(ns);
         }
       });
 
-      // If no existing css but new page has one, add it
-      if(!curCss&&newCss){
-        var ns=ce('style');
-        ns.textContent=newCss.textContent;
-        ns.setAttribute('data-css',readAttr(newCss,'data-css'));
-        dhead().appendChild(ns);
-      }
+      if(newCss)mergeGeneratedStyle(newCss.textContent||'',readAttr(newCss,'data-css'));
 
       // Remove old styles (except persistent ones, css, and incoming)
       curStyles.forEach(function(s){
         if(!keepIds[s.id]&&!hasAttr(s,'data-stx-incoming')&&!hasAttr(s,'data-css')&&!hasAttr(s,'data-stx-css-group'))s.remove();
       });
 
-      incoming.forEach(function(s){s.removeAttribute('data-stx-incoming')});
+      incoming.forEach(function(s){ra(s,'data-stx-incoming')});
 
       // ── Swap <head> stylesheet / font <link>s ──
       // Without this, an SPA navigation to a page whose <link rel="stylesheet">
@@ -2628,30 +2743,29 @@ else {
       // both collapsed to the site root, so 'assets/app.css' on /docs/intro
       // deduped as /assets/app.css — the wrong file, and a false cache hit that
       // skipped the real stylesheet (#1777).
-      var docBase;
-      try{docBase=new URL(url,location.href).href}catch(e){docBase=location.href}
+      var docBase=absUrl(url)||location.href;
       var linkSel='link[rel="stylesheet"],link[rel="preconnect"]';
       var curLinks={};
-      qsa('head '+linkSel).forEach(function(l){var h=readAttr(l,'href');if(h)curLinks[new URL(h,location.href).href]=1});
+      qsa('head '+linkSel).forEach(function(l){var h=absUrl(readAttr(l,'href'));if(h)curLinks[h]=1});
       doc.querySelectorAll('head '+linkSel).forEach(function(l){
         var href=readAttr(l,'href');
         if(!href)return;
         // Generated utility sheets are not additive-only: promoteGeneratedCss
         // below also reorders them.
         if(hasAttr(l,'data-css'))return;
-        var abs=new URL(href,docBase).href;
+        var abs=absUrl(href,docBase);
         // Present, but possibly still held unapplied by a fragment navigation
         // or a prefetch that never swapped; this page makes it live.
         if(curLinks[abs]){activateCss(findPageCss(abs),readAttr(l,'media'));return}
         curLinks[abs]=1;
         var nl=ce('link');
-        Array.from(l.attributes).forEach(function(a){nl.setAttribute(a.name,a.value)});
-        dhead().insertBefore(nl,qs('head link[data-css]'));
+        Array.from(l.attributes).forEach(function(a){sa(nl,a.name,a.value)});
+        insertHead(nl);
       });
       // After every other stylesheet link, so the destination's complete
       // utility sheet is last in the cascade.
       promoteGeneratedCss(docGeneratedCss,docBase);
-      applyCssGroup(docCssGroup,docBase);
+      ` + (hasCssGroup ? `applyCssGroup(docCssGroup,docBase);` : '') + `
       lateStyles.forEach(function(s){dhead().appendChild(s)});
 
       // ── Swap content ──
@@ -2704,19 +2818,18 @@ else {
           // The runtime and router are dropped, not queued: see isSharedClientScript.
           if(hasAttr(s,'src')){if(!isSharedClientScript(s))routedExternalScripts.push({src:readAttr(s,'src'),attrs:externalScriptAttributes(s)});s.remove();return}
           var type=(readAttr(s,'type')||'').trim().toLowerCase();
-          var executable=!type||type==='text/javascript'||type==='application/javascript'||type==='module';
-          if(!executable||!text.trim())return;
+          if(!isJsType(type,true)||!text.trim())return;
           if(isSignalsRuntimeScript(s,text)||text.indexOf('__stxRouter')!==-1){s.remove();return}
           // Loop-owned component setup stays inert with its code, as the
           // fragment path leaves it: bindFor runs it per row.
-          if(hasAttr(s,'data-stx-scoped')&&loopOwnsScopedScript(s,text)){s.setAttribute('type','application/stx-pending');return}
+          if(hasAttr(s,'data-stx-scoped')&&loopOwnsScopedScript(s,text)){sa(s,'type','application/stx-pending');return}
           var slot='document-'+(++routedBodyScriptId);
           var setupName=generatedSetupName(text);
           if(setupName)incomingSetupName=setupName;
           routedBodyScripts.push({text:text,runAlways:true,slot:slot,setupName:setupName,run:readAttr(s,'data-stx-run')||'',owner:readAttr(s,'data-stx-owner')||'',registry:isModuleRegistryScript(s),composables:isComposablesScript(s),csp:hasAttr(s,'data-stx-csp-script'),module:type==='module',moduleJob:readAttr(s,'data-stx-module-job')||''});
           s.textContent='';
-          s.setAttribute('type','application/stx-pending');
-          s.setAttribute('data-stx-route-script',slot);
+          sa(s,'type','application/stx-pending');
+          sa(s,'data-stx-route-script',slot);
         });
       }
       prepareRoutedBodyScripts(isLayoutChange?newBody:newContent);
@@ -2733,22 +2846,17 @@ else {
         if(window.stx&&window.stx._cleanupContainer)window.stx._cleanupContainer(document.body);
         document.body.innerHTML=bodyHTML;
         // Copy body attributes (class, data-stx, etc.)
-        Array.from(newBody.attributes).forEach(function(attr){document.body.setAttribute(attr.name,attr.value)});
-        // Copying only adds. data-stx names the page setup that stx:load falls
-        // back to when no _latestSetup is set, so the outgoing page's name left
-        // behind on a destination without one ran the page being left.
-        if(!hasAttr(newBody,'data-stx'))document.body.removeAttribute('data-stx');
-        // Update layout meta tag
-        var oldMeta=qs(LAYOUT_META);
-        var freshMeta=doc.querySelector(LAYOUT_META);
-        if(oldMeta&&freshMeta)oldMeta.setAttribute('content',readAttr(freshMeta,'content')||'');
-        else if(freshMeta){var m=ce('meta');m.name='stx-layout';m.content=readAttr(freshMeta,'content')||'';dhead().appendChild(m)}
-        var oldGroupMeta=qs(LAYOUT_GROUP_META);
-        var freshGroupMeta=doc.querySelector(LAYOUT_GROUP_META);
-        if(oldGroupMeta&&freshGroupMeta)oldGroupMeta.setAttribute('content',readAttr(freshGroupMeta,'content')||'');
-        else if(freshGroupMeta){var gm=ce('meta');gm.name='stx-layout-group';gm.content=readAttr(freshGroupMeta,'content')||'';dhead().appendChild(gm)}
+        Array.from(newBody.attributes).forEach(function(attr){sa(document.body,attr.name,attr.value)});
+        if(!hasAttr(newBody,'data-stx'))ra(document.body,'data-stx');
+        function syncMeta(sel,name){
+          var old=qs(sel),fresh=doc.querySelector(sel);
+          if(old&&fresh)sa(old,'content',readAttr(fresh,'content')||'');
+          else if(fresh){var m=ce('meta');m.name=name;m.content=readAttr(fresh,'content')||'';dhead().appendChild(m)}
+        }
+        syncMeta(LAYOUT_META,'stx-layout');
+        syncMeta(LAYOUT_GROUP_META,'stx-layout-group');
         // Update container reference for script execution below
-        currentContent=qs(containerSel)||qs('main')||document.body;
+        currentContent=getContainer()||document.body;
       } else {
         // Same layout — swap only container content. Carry the destination
         // container's attributes across too (same reason as the fragment path:
@@ -2758,7 +2866,7 @@ else {
         setContainerAttrs(currentContent,attrMap);
         var cleanHTML=newContent.innerHTML;
         currentContent.innerHTML=cleanHTML;
-        if(incomingSetupName)document.body.setAttribute('data-stx',incomingSetupName);
+        if(incomingSetupName)sa(document.body,'data-stx',incomingSetupName);
       }
 
       // Teardown (including outgoing layout chrome) has finished. Its destroy
@@ -2774,103 +2882,42 @@ else {
         if(hasAttr(s,'data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
-        var src=new URL(readAttr(s,'src'),docBase).href;
+        var src=absUrl(readAttr(s,'src'),docBase);
         outsideExternalScripts.push({src:src,attrs:externalScriptAttributes(s)});
       });
 
       // ── Script re-execution ──
       // Remove previously injected page scripts
-      qsa('script[data-stx-page]').forEach(function(s){s.remove()});
+      rmPageScripts();
 
       var scripts=routedBodyScripts.slice();
       function addScript(text, runAlways, slot, owner, module, moduleJob, registry, composables, csp){
         scripts.push({text:text,runAlways:!!runAlways,slot:slot||'',owner:owner||'',registry:!!registry||REGISTRY_TEXT.test(text),composables:!!composables||COMPOSABLES_TEXT.test(text),module:!!module,csp:!!csp,moduleJob:moduleJob||''});
       }
-      if(isLayoutChange){
-        // Also collect setup functions from <head>, and the page's module
-        // registry (#1957). The registry is anchored to the signals runtime,
-        // and a layout with its own <head> script (analytics, say) pulls the
-        // runtime -- and the registry with it -- into <head>. Collecting only
-        // setups there dropped it, so every component that imports a local
-        // module threw "is not registered on this page" and its template
-        // hydrated against globals: an <input id="email"> bound to
-        // :model="email" showed "[object HTMLInputElement]".
-        doc.querySelectorAll('head script').forEach(function(s){
-          var text=s.textContent||'';
-          if(hasAttr(s,'src')||hasAttr(s,'data-stx-before-runtime'))return;
-          if(!text.trim())return;
-          if(isSignalsRuntimeScript(s,text))return;
-          if(isModuleRegistryScript(s)||isComposablesScript(s))addScript(text,true,'','',s.type==='module',readAttr(s,'data-stx-module-job'),isModuleRegistryScript(s),isComposablesScript(s),hasAttr(s,'data-stx-csp-script'));
-          // Server route params live in the head. A layout change clears the
-          // previous params too, so carry this handoff before the page mounts.
-          else if(hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,hasAttr(s,'data-stx-csp-script'));
-        });
-      } else {
-        // Collect page scripts from <head> AND <body> (outside container).
-        // SSG builds place the setup function in <body> before <main>, not
-        // in <head>. Without this, SPA navigation on static sites never
-        // runs the setup and reactive data stays empty.
-        var seenSetups={};
-        scripts.forEach(function(entry){var t=entry.text;if(t.indexOf('__stx_setup_')!==-1)seenSetups[t]=1});
-        doc.querySelectorAll('script').forEach(function(s){
-          var text=s.textContent||'';
-          if(hasAttr(s,'src')||hasAttr(s,'data-stx-before-runtime'))return;
-          if(!text.trim())return;
-          // Skip signals runtime and router (they contain __stx_setup references but aren't setup functions)
-          if(isSignalsRuntimeScript(s,text))return;
-          if(text.indexOf('__stxRouter')!==-1)return;
-          if(newContent.contains(s))return;
-          // Code only, as prepareRoutedBodyScripts takes it. A layout island's
-          // type="stx/island" script is hydrated by its own trigger, and one
-          // collected here was set up on every navigation, the trigger or not.
-          var scriptType=(readAttr(s,'type')||'').trim().toLowerCase();
-          if(scriptType&&scriptType!=='text/javascript'&&scriptType!=='application/javascript'&&scriptType!=='module')return;
-          // A component with no scope root has no root for the owner check,
-          // so its script is marked data-stx-instance instead. Out here it
-          // belongs to the layout chrome, which this swap leaves in place with
-          // its instance running; running it again set up a second one, and a
-          // stx.mount wrapper re-run from here mounted onto the container, the
-          // incoming page's content (#1958). Fragments leave these out.
-          if(hasAttr(s,'data-stx-instance'))return;
-          var registry=isModuleRegistryScript(s);
-          var composables=isComposablesScript(s);
-          if(!registry&&!composables&&text.indexOf('__stx_setup_')===-1&&!hasAttr(s,'data-stx-scoped')&&!hasAttr(s,'data-stx-page')&&!hasAttr(s,'data-stx-route-params'))return;
-          var key=text;
-          if(seenSetups[key])return;
-          seenSetups[key]=1;
-          // A layout component outside the container carries its owner, so
-          // execScripts skips it when it stayed on the page (#1958).
-          addScript(text,true,'',readAttr(s,'data-stx-owner')||'',s.type==='module',readAttr(s,'data-stx-module-job'),registry,composables,hasAttr(s,'data-stx-csp-script'));
-        });
-      }
+      var seenSetups={};
+      if(!isLayoutChange)scripts.forEach(function(entry){var t=entry.text;if(t.indexOf('__stx_setup_')!==-1)seenSetups[t]=1});
+      doc.querySelectorAll(isLayoutChange?'head script':'script').forEach(function(s){
+        var text=s.textContent||'';
+        if(hasAttr(s,'src')||hasAttr(s,'data-stx-before-runtime')||!text.trim()||isSignalsRuntimeScript(s,text))return;
+        var reg=isModuleRegistryScript(s),comp=isComposablesScript(s),csp=hasAttr(s,'data-stx-csp-script');
+        if(isLayoutChange){
+          if(reg||comp)addScript(text,true,'','',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp);
+          else if(hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,csp);
+          return;
+        }
+        if(text.indexOf('__stxRouter')!==-1||newContent.contains(s)||hasAttr(s,'data-stx-instance'))return;
+        if(!isJsType((readAttr(s,'type')||'').trim().toLowerCase(),true))return;
+        if(!reg&&!comp&&text.indexOf('__stx_setup_')===-1&&!hasAttr(s,'data-stx-scoped')&&!hasAttr(s,'data-stx-page')&&!hasAttr(s,'data-stx-route-params'))return;
+        if(seenSetups[text])return;
+        seenSetups[text]=1;
+        addScript(text,true,'',readAttr(s,'data-stx-owner')||'',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp);
+      });
       // Component setup scripts also assign window.stx._latestSetup. Run the
       // destination page setup last so stx:load hydrates with the page scope,
       // not whichever nested component happened to render last.
-      if(incomingSetupName){
-        scripts.sort(function(a,b){
-          var aPage=(a.setupName||generatedSetupName(a.text))===incomingSetupName?1:0;
-          var bPage=(b.setupName||generatedSetupName(b.text))===incomingSetupName?1:0;
-          return aPage-bPage;
-        });
-      }
-      // The module registry runs before anything that reads it (#1957). The
-      // container's own scripts are collected first and head scripts after,
-      // so without this a component in the page body could run ahead of the
-      // registry it imports from. Stable: the order within each group holds.
-      var registryFirst=scripts.filter(function(e){return e.registry});
-      var composablesNext=scripts.filter(function(e){return !e.registry&&e.composables});
-      if(registryFirst.length||composablesNext.length)scripts=registryFirst.concat(composablesNext,scripts.filter(function(e){return !e.registry&&!e.composables}));
-
       // Push history state (before active link updates so location.pathname is current)
       runLeaveCbs(url);
-      if(pushState!==false)writeHistory(pushState,url+(hash||''));
-      renderedPage=cacheKey(url);
-
-      // Update active nav links
-      refreshCurrentLinks();
-
-      // Scroll
-      applyScroll(hash);
+      commitRouteNav(url,hash,pushState,null);
 
       // Update title
       var newTitle=doc.querySelector('title');
@@ -2898,81 +2945,40 @@ else {
       // data-reduced-motion, which exist only on the live page.
       if(doc.documentElement){
         var curRoot=document.documentElement,incRoot=doc.documentElement;
-        var tokens=function(el,attr){var v=readAttr(el,attr);return v?v.split(/\\s+/).filter(Boolean):[]};
-        var prevCls=tokens(curRoot,'data-stx-html-class'),nextCls=tokens(incRoot,'data-stx-html-class');
-        prevCls.forEach(function(c){if(nextCls.indexOf(c)===-1)curRoot.classList.remove(c)});
-        nextCls.forEach(function(c){curRoot.classList.add(c)});
-        if(nextCls.length)curRoot.setAttribute('data-stx-html-class',nextCls.join(' '));
-        else curRoot.removeAttribute('data-stx-html-class');
-
-        var prevNames=tokens(curRoot,'data-stx-html-attrs'),nextNames=tokens(incRoot,'data-stx-html-attrs');
-        prevNames.forEach(function(n){if(nextNames.indexOf(n)===-1)curRoot.removeAttribute(n)});
-        nextNames.forEach(function(n){var v=readAttr(incRoot,n);if(v!==null)curRoot.setAttribute(n,v)});
-        if(nextNames.length)curRoot.setAttribute('data-stx-html-attrs',nextNames.join(' '));
-        else curRoot.removeAttribute('data-stx-html-attrs');
+        function syncHtmlList(attr,onDrop,onAdd){
+          var tok=function(el){var v=readAttr(el,attr);return v?v.split(/\\s+/).filter(Boolean):[]};
+          var prev=tok(curRoot),next=tok(incRoot);
+          prev.forEach(function(k){if(next.indexOf(k)===-1)onDrop(k)});
+          next.forEach(onAdd);
+          if(next.length)sa(curRoot,attr,next.join(' '));
+          else ra(curRoot,attr);
+        }
+        syncHtmlList('data-stx-html-class',function(c){curRoot.classList.remove(c)},function(c){curRoot.classList.add(c)});
+        syncHtmlList('data-stx-html-attrs',function(n){ra(curRoot,n)},function(n){var v=readAttr(incRoot,n);if(v!==null)sa(curRoot,n,v)});
       }
 
-      window.dispatchEvent(new CustomEvent('stx:navigate',{detail:{url:url,direction:ctx.direction}}));
-      notifySwapped(url,ctx.direction,false);
-      // A layout change is a navigation too, and said nothing at all.
-      announceRoute(true);
+      emitRouteCommit(url,ctx.direction,false);
 
       // Execute page scripts FIRST — they define setup functions and set _latestSetup
       function execScripts(){
-        return runPageScriptEntries(scripts,function(entry){
-          var text=entry.text;
-          if(ownerStays(entry.owner))return;
-          // Skip scripts that were already executed (layout-level partials
-          // like theme.stx). Their top-level const/function declarations
-          // would throw "Identifier has already been declared" on re-execution.
-          // Exception: setup functions (__stx_setup_) must always re-execute
-          // because each page has its own setup, and import statements
-          // need special handling.
-          var h=hashScript(text);
-          var isSetup=text.indexOf('__stx_setup_')!==-1;
-          if(!entry.runAlways&&!isSetup&&executedScriptHashes[h])return;
-          executedScriptHashes[h]=1;
-          // Wrap scripts with import statements as modules (Bug 3 fix)
-          var placeholder=entry.slot?qs('script[data-stx-route-script="'+entry.slot+'"]'):null;
-          return insertRoutedInlineScript(entry,placeholder,runsAlways(entry.run,text),true);
-        },function(){
-        // THEN fire stx:load — now _latestSetup is set and processElement has the right scope
-        dispatchStxLoad();
-        },ctx);
+        return execOrderedRouteScripts(scripts,true,incomingSetupName,null,ctx);
       }
 
       runRouteExternalScripts(outsideExternalScripts.concat(routedExternalScripts),docBase,url+(hash||''),ctx,execScripts);
     }
 
     function startSwap(){
-      if(ctx.id&&ctx.id!==navSeq)return Promise.resolve(false);
-      return new Promise(function(resolve,reject){
-        function completeSwap(){
-          if(ctx.id&&ctx.id!==navSeq){resolve(false);return}
-          try{
-            if(pushState!==false)snapScroll();
-            setDirection(ctx.direction);
-            // A whole document replaces any retained screens as well.
-            collapseScreens();
-            currentContent=getContainer();
-            if(window.stx&&window.stx._cleanupContainer)window.stx._cleanupContainer(currentContent);
-            beginPageSwap();
-            doSwap();
-            resolve(true);
-          }catch(err){reject(err)}
-        }
-        if(instantNav&&runInstantSwap(completeSwap)){
-        }
-        else if(runViewTransition(completeSwap)){
-        }
-        else if(instantNav){
-          // A tab: swap at once, no fade either way.
-          completeSwap();
-        }
-        else fadeBeforeSwap(currentContent,completeSwap,function(){resolve(false)})
+      return runTimedSwap(false,false,function(){
+        setDirection(ctx.direction);
+        // A whole document replaces any retained screens as well.
+        collapseScreens();
+        currentContent=getContainer();
+        if(window.stx&&window.stx._cleanupContainer)window.stx._cleanupContainer(currentContent);
+        beginPageSwap();
+        doSwap();
       });
     }
-    var docCssReady=allCss([preloadGeneratedCss(docGroupHrefs,docCssBase),preloadGeneratedCss(docGeneratedCss,docCssBase,true)]);
+    var docCssReady=allCss([${hasCssGroup ? 'preloadGeneratedCss(docGroupHrefs,docCssBase),' : ''}preloadGeneratedCss(docGeneratedCss,docCssBase,true)]);
     return afterCss(docCssReady,url,startSwap);
   }
 
@@ -2982,22 +2988,7 @@ else {
   // was: the same DOM, its scroll, its signals still live. Re-rendering each
   // of them from the server on every visit is what made an stx app read as a
   // web page in a shell.
-  //
-  // So with screens on, each page is written into a screen of its own,
-  // <div data-stx-screen>, inside the routed container. Leaving one by a push
-  // or a tab switch hides it instead of disposing it; Back and the tab bar
-  // show it again without running anything. Each tab owns a stack of them,
-  // mirrored by the history entries above the one the app opened with.
-  //
-  // The runtime binds whichever element carries data-stx-content before it
-  // falls back to the router's container, so the screen being shown wears
-  // that marker and a navigation binds the new screen alone, leaving the
-  // retained ones as they are. A container that is itself [data-stx-content]
-  // (the app-shell mode) keeps the old behaviour, as does a page without the
-  // signals runtime, which has nothing to retain.
-  //
-  // On when the page has tab links (data-stx-nav="tab"), or always with
-  // screens:true; never with screens:false.
+  ` + (hasScreens ? `
   var SCREEN='data-stx-screen';
   var HIDDEN='data-stx-screen-hidden';
   var TAB_SEL='[data-stx-nav="tab"],[data-native-tab]';
@@ -3648,6 +3639,25 @@ else {
     var keep=active?(tabs[curTab]||[])[active.depth-1]:null;
     eachEntry(function(e){if(e!==active&&e!==keep&&!e.leaving)disposeEntry(e)});
   });
+  ` : `
+  var HIDDEN='data-stx-screen-hidden',tabs={},curTab='',active=null,screensLive=false,swipeSettled=null,animEnd=null,rewinding=null;
+  function screensOn(){return false}
+  function activeRoot(){return getContainer()}
+  function findIn(sel){var root=activeRoot(),el=null;try{el=root&&root.querySelector?root.querySelector(sel):null;if(!el)el=qs(sel)}catch(e){}return el}
+  function setDirection(d){if(d)document.documentElement.setAttribute('data-nav-direction',d)}
+  function settleDirection(){if(isNavigating||animEnd)return;document.documentElement.removeAttribute('data-nav-direction')}
+  function markTab(){}
+  function adoptInitial(){}
+  function saveScroll(){}
+  function eachEntry(){}
+  function collapseScreens(){}
+  function screenBegin(){}
+  function screenCommit(){}
+  function screenEnd(){}
+  function showRetained(){}
+  function settleAnimation(){}
+  function selectTab(h){return navigate(h,'tab')}
+  `) + `
 
   // ── Revalidation and updates ──
   // A page served from the router's cache, or a screen shown again, is asked
@@ -3683,35 +3693,24 @@ else {
   var ownUpdate=false;
   function emitUpdated(url,kind){
     ownUpdate=true;
-    try{window.dispatchEvent(new CustomEvent('stx:updated',{detail:{url:url,kind:kind||'page'}}))}finally{ownUpdate=false}
+    try{emit('stx:updated',{url:url,kind:kind||'page'})}finally{ownUpdate=false}
   }
-  window.addEventListener('stx:updated',function(e){
+  on(window,'stx:updated',function(e){
     var d=e&&e.detail;
     if(ownUpdate||!d||!d.url||d.kind==='api')return;
     try{evictCache(cacheKey(d.url))}catch(err){}
   });
-  try{
-    var sw=navigator.serviceWorker;
-    if(sw&&sw.addEventListener)sw.addEventListener('message',function(e){
-      var d=e&&e.data;
-      if(!d||d.type!=='stx:updated'||window.stxOffline)return;
-      window.dispatchEvent(new CustomEvent('stx:updated',{detail:{url:d.url,kind:d.kind||'page'}}));
-    });
-  }catch(e){}
+  try{on(navigator.serviceWorker,'message',function(e){
+    var d=e&&e.data;
+    if(!d||d.type!=='stx:updated'||window.stxOffline)return;
+    emit('stx:updated',{url:d.url,kind:d.kind||'page'});
+  })}catch(e){}
 
   // ── Prefetch on sight ──
   // Links are fetched as they scroll into view, a few per screen, so most
   // taps find their page already here. Not on a connection that asked to
   // save data, and not for a link marked data-stx-prefetch="false" or
   // "hover" (hover and touch still prefetch everything).
-  var sightObserver=null;
-  var sightCount=0;var sightBytes=0;var sightDocBytes;
-  // Prefetching is for the next page. It must not compete with the paint of
-  // this one, so sight and eager prefetch wait for first contentful paint
-  // (stacksjs/stacks#3082's measurement: two 600 KB documents were already in flight
-  // when the page the person asked for had drawn nothing, three seconds each on a
-  // slow link). A browser without paint timing keeps the immediate behaviour, and
-  // a tab that never paints still gets its prefetches after five seconds.
   function afterFirstPaint(run){
     var fired=false;
     function fire(){ if(fired)return; fired=true; run() }
@@ -3730,55 +3729,7 @@ else {
     }catch(e){}
     fire();
   }
-  function observeLinks(){
-    if(!o.prefetch||!o.cache||o.prefetchVisible===false||typeof IntersectionObserver!=='function')return;
-    afterFirstPaint(observeLinksNow);
-  }
-  // How many bytes of other pages one page load may fetch on sight. An author
-  // sets prefetchBudgetBytes; otherwise it is the size of the document this
-  // origin actually served, read once from navigation timing, so an app of
-  // small pages still prefetches freely and an app of large ones stops early.
-  // Zero means the browser did not tell us, and only the count cap applies.
-  function sightBudget(){
-    if(typeof o.prefetchBudgetBytes==='number')return o.prefetchBudgetBytes;
-    if(sightDocBytes===undefined){
-      sightDocBytes=0;
-      try{
-        var nav=performance.getEntriesByType('navigation')[0];
-        if(nav&&typeof nav.decodedBodySize==='number')sightDocBytes=nav.decodedBodySize;
-      }catch(e){}
-    }
-    return sightDocBytes;
-  }
-  function observeLinksNow(){
-    var c=navigator.connection;
-    if(c&&(c.saveData||/2g/.test(c.effectiveType||'')))return;
-    if(!sightObserver)sightObserver=new IntersectionObserver(function(entries){
-      entries.forEach(function(en){
-        if(!en.isIntersecting)return;
-        sightObserver.unobserve(en.target);
-        if(sightCount>=o.prefetchVisibleMax)return;
-        // The count alone caps documents, not bytes, and this router navigates
-        // by fetching a whole server-rendered page rather than a route chunk.
-        // Twelve chunks is modest; twelve pages was 1.4 MB against a 717 KB
-        // document on the Stacks dashboard. Stop on the budget as well.
-        var budget=sightBudget();
-        if(budget>0&&sightBytes>=budget)return;
-        sightCount++;
-        prefetchLink(en.target,false,true);
-      });
-    });
-    sightCount=0;sightBytes=0;
-    var root=activeRoot()||document.body;
-    if(!root||!root.querySelectorAll)return;
-    root.querySelectorAll('[data-stx-link][href]').forEach(function(a){
-      if(a.__stxSeen)return;
-      var p=readAttr(a,'data-stx-prefetch');
-      if(p==='false'||p==='hover'||p==='none')return;
-      a.__stxSeen=1;
-      sightObserver.observe(a);
-    });
-  }
+${prefetchVisibleBlock}
 
   // ── Link interception ──
   // Links the router must never touch, however it found them. This is the
@@ -3849,7 +3800,7 @@ else {
   // interceptAllLinks:true (window.__stxRouterConfig or build-time
   // config) to intercept any same-origin anchor — used by static-site
   // mode where every page is part of the same SPA shell.
-  document.addEventListener('click',function(e){
+  on(document,'click',function(e){
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
     // A handler on the page has already decided this click is not a
     // navigation, so the router must not perform one - the same contract the
@@ -3889,16 +3840,7 @@ else {
   });
 
   // ── Form submission ──
-  // A submit IS a navigation, and the router only ever watched clicks. So any
-  // in-app form tore down the SPA with a full document load and discarded
-  // every signal on the page, and the only way out was a hand-written fetch in
-  // a @submit handler with its own loading and error state.
-  //
-  // Gated exactly like links: a form opts in with data-stx-form, or
-  // interceptForms claims them all — the same shape as [data-stx-link] /
-  // interceptAllLinks. Deliberately not on by default: a POST has side
-  // effects, so claiming one has to be a decision rather than something that
-  // starts happening on upgrade (#1863).
+  ` + (hasInterceptForms ? `
   function formAttrOf(form,submitter,submitterAttr,formAttr){
     // A submit button overrides the form: formaction / formmethod / formenctype.
     var v=submitter&&submitter.getAttribute?readAttr(submitter,submitterAttr):null;
@@ -4022,9 +3964,10 @@ else {
       form.dispatchEvent(new CustomEvent('stx:form-error',{bubbles:true,detail:{error:err}}));
     }
   });
+  ` : '') + `
 
   // ── Back/forward ──
-  window.addEventListener('popstate',function(){
+  on(window,'popstate',function(){
     // A tab switch rewinding to the first entry: not a navigation of its own.
     if(rewinding){rewinding();return}
     var settled=swipeSettled;
@@ -4100,14 +4043,13 @@ else {
   // screen with a dozen links in view used to download and evaluate every
   // one of them on arrival, competing with the page being read.
   // ── Automatic route data prefetch ──
-  // Pages carry discovered read-only API endpoints in <meta name="stx-prefetch-data">
-  // (plus declarative <link rel="prefetch" as="fetch">). Warming them sequentially on
-  // intent (hover/focus/touch) or idle populates server/agent caches before the route
-  // opens, eliminating hand-written prefetch scripts.
+  ` + (hasPrefetchData ? `
   var dataWarmedAt={};
   var dataWarming={};
   var idleDataRunning=false;
   function unescAttr(v){return String(v||'').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')}
+  function tagAttr(tag,name){var m=new RegExp('\\\\b'+name+'=(?:"([^"]*)"|\\\\x27([^\\\\x27]*)\\\\x27)','i').exec(tag);return m?(m[1]||m[2]||''):''}
+  function dataFreshMs(){return +o.prefetchDataFreshMs||60000}
   function isSameOriginDataUrl(u){return typeof u==='string'&&u.charAt(0)==='/'&&u.charAt(1)!=='/'&&!/\\s/.test(u)}
   function extractPrefetchData(html){
     if(!html)return [];
@@ -4123,23 +4065,23 @@ else {
     }
     var mRe=/<meta\\b[^>]*name=["']stx-prefetch-data["'][^>]*>/gi,mm;
     while((mm=mRe.exec(html))!==null){
-      var cm=/\\bcontent=(?:"([^"]*)"|'([^']*)')/i.exec(mm[0]);
-      if(!cm)continue;
+      var rawC=tagAttr(mm[0],'content');
+      if(!rawC)continue;
       try{
-        var parsed=JSON.parse(unescAttr(cm[1]||cm[2]||''));
+        var parsed=JSON.parse(unescAttr(rawC));
         if(Array.isArray(parsed))parsed.forEach(function(item){push(typeof item==='string'?{url:item}:item)});
       }catch(e){}
     }
     var lRe=/<link\\b[^>]*rel=["']prefetch["'][^>]*>/gi,lm;
     while((lm=lRe.exec(html))!==null){
       if(!/\\bas=["']fetch["']/i.test(lm[0]))continue;
-      var hm=/\\bhref=(?:"([^"]*)"|'([^']*)')/i.exec(lm[0]);
-      if(!hm)continue;
-      var dm=/\\bdata-method=(?:"([^"]*)"|'([^']*)')/i.exec(lm[0]);
-      var db=/\\bdata-body=(?:"([^"]*)"|'([^']*)')/i.exec(lm[0]);
+      var rawH=tagAttr(lm[0],'href');
+      if(!rawH)continue;
+      var dm=tagAttr(lm[0],'data-method');
+      var db=tagAttr(lm[0],'data-body');
       var body;
-      if(db){try{body=JSON.parse(unescAttr(db[1]||db[2]||''))}catch(e){}}
-      push({url:unescAttr(hm[1]||hm[2]||''),method:dm?(dm[1]||dm[2]||'GET').toUpperCase():'GET',body:body});
+      if(db){try{body=JSON.parse(unescAttr(db))}catch(e){}}
+      push({url:unescAttr(rawH),method:(dm||'GET').toUpperCase(),body:body});
     }
     return out;
   }
@@ -4174,7 +4116,7 @@ else {
     var method=(ep.method||'GET').toUpperCase();
     var bodyStr=method==='POST'?JSON.stringify(ep.body||{}):undefined;
     var k=pdKey(ep.url,method,bodyStr);
-    var fresh=+o.prefetchDataFreshMs||60000;
+    var fresh=dataFreshMs();
     if(pdStore[k]&&Date.now()-pdStore[k].at<fresh)return Promise.resolve();
     if(pdInFlight[k])return pdInFlight[k];
     var ctrl=typeof AbortController==='function'?new AbortController():null;
@@ -4201,7 +4143,7 @@ else {
     if(!o.prefetchData||!html||isDocHidden())return Promise.resolve();
     if(dataWarming[key])return dataWarming[key];
     var last=dataWarmedAt[key]||0;
-    var fresh=+o.prefetchDataFreshMs||60000;
+    var fresh=dataFreshMs();
     if(fromIdle?last>0:(Date.now()-last<fresh))return Promise.resolve();
     var steps=extractPrefetchData(html);
     if(!steps.length)return Promise.resolve();
@@ -4252,6 +4194,16 @@ else {
     };
     afterFirstPaint(function(){setTimeout(go,2500)});
   }
+  ` : `
+  function extractPrefetchData(){return []}
+  function pdClear(){}
+  function warmOneEndpoint(){return Promise.resolve()}
+  function warmRouteData(){}
+  function warmIdleData(){}
+  function scheduleIdleData(){}
+  var dataWarmedAt={};
+  function isDocHidden(){return typeof document==='undefined'||!document||!!document.hidden}
+  `) + `
 
   function prefetchLink(link,fresh,glance){
     // Same opt-out set as the click path. Without it, hovering a link the
@@ -4324,12 +4276,7 @@ else {
   }
 
   // ── Pages kept between launches ──
-  // An eager link's page (a tab bar's) is kept in localStorage under the build
-  // that rendered it, and put back into the cache when the next launch of the
-  // same build starts. The first tap after opening the app is then a swap,
-  // not a round trip, however far the server is; the eager prefetch replaces
-  // the kept copy behind it. Pages of any other build are dropped, since a
-  // runtime must never be handed another build's fragment (#1772).
+  ` + (hasKeepPages ? `
   var KEPT_PREFIX='stx:pages:';
   var KEPT_MAX_BYTES=400000;
   function keptStore(){try{return window.localStorage||null}catch(e){return null}}
@@ -4361,6 +4308,11 @@ else {
     }catch(e){}
   }
   var restored={};
+  ` : `
+  var restored={};
+  function keepPage(){}
+  function restoreKeptPages(){}
+  `) + `
 
   // A prefetched page's module registry (the file its imports are bundled
   // into, one per page) is loaded with the prefetch, not on the tap. It only
@@ -4373,7 +4325,7 @@ else {
   // files still on their way, or null when there are none.
   function loadModuleRegistries(html,base){
     var waits=[];
-    html.replace(new RegExp('<scr'+'ipt\\\\b([^>]*)>','gi'),function(m,attrs){
+    html.replace(scriptRe(),function(m,attrs){
       var srcMatch=attrs.match(/\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
       var src=srcMatch&&(srcMatch[1]||srcMatch[2]||srcMatch[3]);
       if(!src)return m;
@@ -4405,7 +4357,7 @@ else {
     // handle, so it does not hold this up. Generated sheets are root paths.
     var cssBase=absUrl(base)||location.href;
     pageCss(fragmentPageCss(html),base);
-    preloadGeneratedCss(fragmentCssHrefs(html,1),cssBase);
+    ` + (hasCssGroup ? `preloadGeneratedCss(fragmentCssHrefs(html,1),cssBase);` : '') + `
     preloadGeneratedCss(fragmentCssHrefs(html,2),cssBase,true);
     var waits=loadModuleRegistries(html,base);
     if(!waits)return null;
@@ -4481,12 +4433,12 @@ else {
       var link=e.target.closest('[data-stx-link]')||(o.interceptAllLinks?e.target.closest('a[href]'):null);
       if(link)prefetchLink(link);
     };
-    document.addEventListener('mouseover',onIntent,true);
-    document.addEventListener('focusin',onIntent,true);
-    document.addEventListener('touchstart',onIntent,{capture:true,passive:true});
-    window.addEventListener('stx:load',prefetchEager);
-    window.addEventListener('stx:load',function(){setTimeout(observeLinks,0)});
-    document.addEventListener('visibilitychange',function(){if(!document.hidden)warmIdleData()});
+    on(document,'mouseover',onIntent,true);
+    on(document,'focusin',onIntent,true);
+    on(document,'touchstart',onIntent,{capture:true,passive:true});
+    on(window,'stx:load',prefetchEager);
+    on(window,'stx:load',function(){setTimeout(observeLinks,0)});
+    on(document,'visibilitychange',function(){if(!document.hidden)warmIdleData()});
   }
 
   // ── Active link management ──
@@ -4568,35 +4520,28 @@ else {
       states.forEach(function(x){
         var a=x.a,st=x.st;
         var on=kept?a===kept.a:(st.exact||st.matched);
-        var ac=readAttr(a,'data-stx-active-class')||'active';
-        ac.split(' ').forEach(function(cls){if(cls){if(on)a.classList.add(cls);else a.classList.remove(cls)}});
-        if(on)a.setAttribute('data-stx-nav-current','');else a.removeAttribute('data-stx-nav-current');
+        setCls(a,readAttr(a,'data-stx-active-class')||'active',on);
+        if(on)sa(a,'data-stx-nav-current','');else ra(a,'data-stx-nav-current');
       });
     });
   }
 
-  // Both passes, always in this order. A link inside a <nav> is current only on
-  // its own page (or one it names in data-stx-active-match), so updateNav has
-  // the last word. Navigation used to run them the other way round, which lit
-  // a nav's parent links by prefix after an in-app navigation but not after a
-  // full load of the same URL.
   function refreshCurrentLinks(){
     updateActiveLinks();
     updateNav();
   }
 
   function updateActiveLinks(){
-    // Update active classes on <stx-link> elements (and legacy data-stx-link)
     var links=qsa('[data-stx-link]');
     links.forEach(function(link){
       var st=linkState(readAttr(link,'to')||readAttr(link,'href')||'',readAttr(link,'data-stx-active-match'));
       if(!st)return;
       var ac=readAttr(link,'active-class')||readAttr(link,'data-stx-active-class')||'active';
       var eac=readAttr(link,'exact-active-class')||readAttr(link,'data-stx-exact-active-class')||'exact-active';
-      ac.split(' ').forEach(function(cls){if(cls)link.classList.remove(cls)});
-      eac.split(' ').forEach(function(cls){if(cls)link.classList.remove(cls)});
-      if(st.exact)eac.split(' ').forEach(function(cls){if(cls)link.classList.add(cls)});
-      if(st.active)ac.split(' ').forEach(function(cls){if(cls)link.classList.add(cls)});
+      setCls(link,ac,false);
+      setCls(link,eac,false);
+      if(st.exact)setCls(link,eac,true);
+      if(st.active)setCls(link,ac,true);
       markCurrent(link,st.exact);
     });
   }
@@ -4622,10 +4567,10 @@ else {
   function markCurrent(link,isExact){
     var now=readAttr(link,'aria-current');
     if(isExact){
-      if(now!=='page')link.setAttribute('aria-current','page');
+      if(now!=='page')sa(link,'aria-current','page');
       return;
     }
-    if(now==='page'||now==='true')link.removeAttribute('aria-current');
+    if(now==='page'||now==='true')ra(link,'aria-current');
   }
 
   // ── Progress bar DOM + style ──
@@ -4653,82 +4598,40 @@ else {
       // navigation and wins (navigate), where pointer-events:none used to
       // swallow it.
       var css='[data-stx-route-focus]:focus{outline:none}html.stx-instant::view-transition-group(*),html.stx-instant::view-transition-old(*),html.stx-instant::view-transition-new(*){animation:none!important}';
-      if(o.progress){
-        css+='.stx-navigating-slow{cursor:progress}#stx-router-progress{position:fixed;top:0;left:0;right:0;height:'+ph+';background:'+pc+';box-shadow:0 0 8px '+pc+',0 0 4px '+pc+';transform:scaleX(0);transform-origin:left;transition:transform .18s ease-out,opacity .26s ease;opacity:0;pointer-events:none;z-index:999999}';
-      }
-      // One View Transitions block. There used to be two, and the second
-      // (injected after this one) silently overrode the first: the page stays
-      // put and only the routed content fades, which is what this now says
-      // once. Only the routed container carries the name, set by
-      // nameTransitionContainer as a transition starts: never a retained
-      // screen inside it, a nested <main>, or a second content element.
-      if(o.viewTransitions&&'startViewTransition' in document){
-        var dur=(o.viewTransitionDuration||220)+'ms';
-        var ease=o.viewTransitionEasing||'cubic-bezier(0.16, 1, 0.3, 1)';
-        css+='::view-transition-old(root),::view-transition-new(root){animation:none}::view-transition{background:transparent}';
-        css+='[data-stx-vt-content]{view-transition-name:stx-content}::view-transition-group(stx-content){overflow:hidden}';
-        css+='::view-transition-old(stx-content){animation:stx-r-fade-out '+dur+' '+ease+' both}::view-transition-new(stx-content){animation:stx-r-fade-in '+dur+' '+ease+' both}';
-        css+='@keyframes stx-r-fade-out{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-4px)}}';
-        css+='@keyframes stx-r-fade-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}';
-        css+='@media (prefers-reduced-motion: reduce){::view-transition-old(stx-content),::view-transition-new(stx-content){animation-duration:0s;animation-name:none}}';
-      }
-      // Screens: a hidden one takes no room, and a screen lays its page out
-      // the way the container would have. Push and pop are iOS's: the new
-      // screen slides in from the right edge while the one under it moves a
-      // third of the way left and dims, over --stx-nav-duration on a spring
-      // (linear() where the browser has it). Reduced motion cross-fades.
-      css+='[data-stx-screen]{display:inherit;flex-direction:inherit;flex-wrap:inherit;gap:inherit;align-items:inherit;justify-content:inherit;grid-template-columns:inherit;grid-template-rows:inherit;grid-column:1/-1;flex:1 1 auto;align-self:stretch;min-width:0}['+HIDDEN+']{display:none!important}';
-      css+=':root{--stx-nav-duration:'+(o.navDuration|0)+'ms;--stx-nav-ease:cubic-bezier(0.32,0.72,0,1)}@supports (animation-timing-function:linear(0,1)){:root{--stx-nav-ease:linear(0,.079,.236,.403,.551,.671,.764,.833,.883,.919,.944,.962,.974,.983,.988,.992,.995,.997,.998,.999,1)}}';
-      css+='[data-stx-animating]{overflow-x:clip}[data-stx-screen-enter],[data-stx-screen-leave]{position:relative;will-change:transform;animation-duration:var(--stx-nav-duration);animation-timing-function:var(--stx-nav-ease);animation-fill-mode:both}';
-      css+='html[data-nav-direction=push] [data-stx-screen-enter]{animation-name:stx-nav-in;z-index:3;box-shadow:0 0 24px rgb(0 0 0 / .12)}html[data-nav-direction=push] [data-stx-screen-leave]{animation-name:stx-nav-out;z-index:1}';
-      css+='html[data-nav-direction=pop] [data-stx-screen-enter]{animation-name:stx-nav-back-in;z-index:1}html[data-nav-direction=pop] [data-stx-screen-leave]{animation-name:stx-nav-back-out;z-index:3;box-shadow:0 0 24px rgb(0 0 0 / .12)}';
-      css+='[data-stx-screen-dim]{position:fixed;top:0;bottom:0;z-index:2;background:rgb(0 0 0 / .1);pointer-events:none;animation:stx-nav-dim var(--stx-nav-duration) var(--stx-nav-ease) both}html[data-nav-direction=pop] [data-stx-screen-dim]{animation-direction:reverse}[data-stx-screen-dim][data-stx-drag]{animation:none}';
-      css+='@keyframes stx-nav-in{from{transform:translateX(100%)}to{transform:none}}@keyframes stx-nav-out{from{transform:none}to{transform:translateX(-30%)}}@keyframes stx-nav-back-in{from{transform:translateX(-30%)}to{transform:none}}@keyframes stx-nav-back-out{from{transform:none}to{transform:translateX(100%)}}@keyframes stx-nav-dim{from{opacity:0}to{opacity:1}}@keyframes stx-nav-fade-in{from{opacity:0}}@keyframes stx-nav-fade-out{to{opacity:0}}';
-      css+='@media (prefers-reduced-motion: reduce){html[data-nav-direction] [data-stx-screen-enter]{animation-name:stx-nav-fade-in;animation-duration:200ms;box-shadow:none}html[data-nav-direction] [data-stx-screen-leave]{animation-name:stx-nav-fade-out;animation-duration:200ms;box-shadow:none}[data-stx-screen-dim]{display:none}}';
-      // The screen a failed load leaves behind (showNavError).
+${progressCssSnippet}
+${vtCssSnippet}
+${screensCssSnippet}
       css+='.stx-retry{display:flex;flex-direction:column;align-items:center;gap:.5rem;padding:4rem 1.5rem;text-align:center}.stx-retry-title{margin:0;font-weight:600;font-size:1.0625rem}.stx-retry-text{margin:0;opacity:.7;max-width:20rem}.stx-retry-button{margin-top:.75rem;padding:.5rem 1.25rem;border:0;border-radius:999px;background:var(--native-accent,#2563eb);color:#fff;font:inherit;font-weight:600}';
       s.textContent=css;
       dhead().appendChild(s);
     }
-    if(o.progress&&!document.getElementById('stx-router-progress')){
-      var el=ce('div');
-      el.id='stx-router-progress';
-      el.setAttribute('role','progressbar');
-      el.setAttribute('aria-hidden','true');
-      // Append to <html>, not <body>: when the router swaps the body
-      // (container:'body' for full-page static-site SPAs) the progress
-      // element gets wiped along with it. <html> stays put across
-      // swaps, so the bar survives multi-hop navigation.
-      document.documentElement.appendChild(el);
-      progEl=el;
-    } else if(o.progress){
-      progEl=document.getElementById('stx-router-progress');
-    }
+${progressDomSnippet}
   }
 
 
   // ── Public API ──
+  function prefetchAndWarm(url,storeOnly){
+    var key=cacheKey(url);
+    if(cache[key])return warmRouteData(key,cache[key],false);
+    var wantsFragment=shouldUseFragmentResponse();
+    return fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){
+      if(!result)return;
+      if(!storeOnly||o.cache)setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
+      return warmRouteData(key,result.html,false);
+    }).catch(function(){});
+  }
+  function addCb(list,fn){
+    if(typeof fn!=='function')return function(){};
+    list.push(fn);
+    return function(){var i=list.indexOf(fn);if(i!==-1)list.splice(i,1)};
+  }
   var router={
     navigate:navigate,
     navigateTo:navigate,
-    prefetch:function(url){
-      var key=cacheKey(url);
-      if(!cache[key]){
-        var wantsFragment=shouldUseFragmentResponse();
-        return fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){if(result){setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);warmRouteData(key,result.html,false)}}).catch(function(){});
-      }
-      return warmRouteData(key,cache[key],false);
-    },
+    prefetch:function(url){return prefetchAndWarm(url,false)},
     prefetchData:function(url){
       if(url&&typeof url==='object'&&url.url)return warmOneEndpoint(url);
-      var key=cacheKey(url);
-      if(cache[key])return warmRouteData(key,cache[key],false);
-      var wantsFragment=shouldUseFragmentResponse();
-      return fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){
-        if(!result)return;
-        if(o.cache)setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
-        return warmRouteData(key,result.html,false);
-      }).catch(function(){});
+      return prefetchAndWarm(url,true);
     },
     warmRoute:function(url){
       if(isDocHidden())return Promise.resolve();
@@ -4749,16 +4652,8 @@ else {
         if(cache[rk])extractPrefetchData(cache[rk]).forEach(function(ep){pdClear(ep.url)});
       }else for(var k in dataWarmedAt)delete dataWarmedAt[k];
     },
-    onLeave:function(fn){
-      if(typeof fn!=='function')return function(){};
-      leaveCbs.push(fn);
-      return function(){var i=leaveCbs.indexOf(fn);if(i!==-1)leaveCbs.splice(i,1)};
-    },
-    onSwap:function(fn){
-      if(typeof fn!=='function')return function(){};
-      swapCbs.push(fn);
-      return function(){var i=swapCbs.indexOf(fn);if(i!==-1)swapCbs.splice(i,1)};
-    },
+    onLeave:function(fn){return addCb(leaveCbs,fn)},
+    onSwap:function(fn){return addCb(swapCbs,fn)},
     canGoBack:function(){return histDepth>0},
     canGoForward:function(){return histDepth<histMax},
     historyState:function(){return {index:histDepth,max:histMax,canGoBack:histDepth>0,canGoForward:histDepth<histMax}},
@@ -4784,18 +4679,19 @@ else {
     invalidate:function(url){
       evictCache(cacheKey(url||(pagePath())));
     },
-    clearCache:function(){for(var k in cache)delete cache[k];for(var lk in layoutCache)delete layoutCache[lk];for(var gk in layoutGroupCache)delete layoutGroupCache[gk];cacheOrder.length=0},
+    clearCache:function(){Object.keys(cache).forEach(evictCache)},
     // Switch to the tab whose link points at href, as a tap on it would:
     // its retained screens and its own back stack (selectTab).
     selectTab:selectTab,
     back:function(){return history.back()},
     // The screens kept alive, for a page or a test that wants to look.
-    screens:function(){var out=[];eachEntry(function(e,id){out.push({url:e.url,tab:id,depth:e.depth,live:!!e.el,active:e===active})});return out},
+    screens:function(){${hasScreens ? `var out=[];eachEntry(function(e,id){out.push({url:e.url,tab:id,depth:e.depth,live:!!e.el,active:e===active})});return out` : `return []`}},
     cache:cache,
     swap:swap,
     updateNav:updateNav
   };
 
+  ` + (hasPrefetchData ? `
   window.__stxPrefetchData={
     take:function(url,init){
       var m=((init&&init.method)||'GET').toUpperCase();
@@ -4804,7 +4700,7 @@ else {
       if(m==='POST'&&init&&init.body!=null&&typeof init.body!=='string')return null;
       if(!isSameOriginDataUrl(String(url)))return null;
       var k=pdKey(String(url),m,init?init.body:undefined);
-      var fresh=+o.prefetchDataFreshMs||60000;
+      var fresh=dataFreshMs();
       function pop(){
         var e=pdStore[k];
         if(!e)return null;
@@ -4820,6 +4716,9 @@ else {
     },
     clear:pdClear
   };
+  ` : `
+  window.__stxPrefetchData={take:function(){return null},clear:function(){}};
+  `) + `
   router.__rev=ROUTER_REV;
   window.__stxRouter=router;
   window.stxRouter=router;
@@ -4836,7 +4735,7 @@ else {
     prefetchEager();
     observeLinks();
     scheduleIdleData();
-    window.addEventListener('craft:window:reopen',function(e){
+    on(window,'craft:window:reopen',function(e){
       var d=e&&e.detail;
       if(!d||typeof d.url!=='string'||!d.url)return;
       try{
@@ -4844,13 +4743,13 @@ else {
         if(u.origin!==location.origin)return;
         var dest=u.pathname+u.search+u.hash;
         if(dest===pagePath()+location.hash)return;
-        if(!window.dispatchEvent(new CustomEvent('stx:window-reopen',{cancelable:true,detail:{name:d.name,url:dest}})))return;
+        if(!emit('stx:window-reopen',{name:d.name,url:dest},true))return;
         navigate(dest);
       }catch(err){}
     });
   }
 
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+  if(document.readyState==='loading')on(document,'DOMContentLoaded',init);else init();
 })();
 `
 }
@@ -4868,12 +4767,48 @@ else {
  * in by name: the outside sees window.stxRouter and the events. It takes
  * about a quarter off; the dev build keeps the names for reading.
  */
-export function getRouterScript(): string {
-  if (cachedRouterScript)
-    return cachedRouterScript
+function routerFeatureKey(development: boolean, features?: RouterScriptFeatures): string {
+  if (!features)
+    return `${development ? 1 : 0}:default`
+  const f = features
+  return [
+    development ? 1 : 0,
+    f.screens !== false ? 1 : 0,
+    f.prefetchData !== false ? 1 : 0,
+    f.keepPages !== false ? 1 : 0,
+    f.interceptForms !== false ? 1 : 0,
+    f.cssGroup !== false ? 1 : 0,
+    f.prefetchVisible !== false ? 1 : 0,
+    f.progress !== false ? 1 : 0,
+    f.viewTransitions !== false ? 1 : 0,
+  ].join(':')
+}
 
-  cachedRouterScript = minifyRouterScript(stripRouterLogs(routerSource()), true)
-  return cachedRouterScript
+export function getRouterScript(options?: RouterScriptOptions): string {
+  const dev = options?.development === true
+  const features = options?.features
+  if (!features && !dev) {
+    if (cachedRouterScript)
+      return cachedRouterScript
+    cachedRouterScript = minifyRouterScript(stripRouterLogs(routerSource()), true)
+    return cachedRouterScript
+  }
+  if (!features && dev) {
+    if (cachedRouterScriptDev)
+      return cachedRouterScriptDev
+    cachedRouterScriptDev = minifyRouterScript(routerSource())
+    return cachedRouterScriptDev
+  }
+
+  const key = routerFeatureKey(dev, features)
+  const cached = cachedRouterVariants.get(key)
+  if (cached)
+    return cached
+
+  const raw = routerSource(features)
+  const built = dev ? minifyRouterScript(raw) : minifyRouterScript(stripRouterLogs(raw), true)
+  cachedRouterVariants.set(key, built)
+  return built
 }
 
 /**
@@ -4883,9 +4818,5 @@ export function getRouterScript(): string {
  * a developer runs behaves exactly like what ships.
  */
 export function getRouterScriptDev(): string {
-  if (cachedRouterScriptDev)
-    return cachedRouterScriptDev
-
-  cachedRouterScriptDev = minifyRouterScript(routerSource())
-  return cachedRouterScriptDev
+  return getRouterScript({ development: true })
 }

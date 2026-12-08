@@ -1,5 +1,13 @@
 /** Reactive list binding for the generated client runtime. */
-export const SIGNALS_FOR_RUNTIME = `  function bindFor(el, passedScope = componentScope, attrName = '@for') {
+export function signalsForRuntime(
+  development = true,
+  opts: { loadingEmpty?: boolean, slotScope?: boolean, transitionGroup?: boolean, native?: boolean } = {},
+): string {
+  const loadingEmpty = opts.loadingEmpty ?? true
+  const slotScope = opts.slotScope ?? true
+  const transitionGroup = opts.transitionGroup ?? true
+  const native = opts.native ?? true
+  return `  function bindFor(el, passedScope = componentScope, attrName = '@for') {
     if (el.__stx_for_bound) return;
     el.__stx_for_bound = true;
     const expr = el.getAttribute(attrName);
@@ -12,7 +20,7 @@ export const SIGNALS_FOR_RUNTIME = `  function bindFor(el, passedScope = compone
     }
 
     const [, itemName, indexName, listExpr] = match;
-    const slotMetadata = el.getAttribute('data-stx-slot-scope');
+${slotScope ? `    const slotMetadata = el.getAttribute('data-stx-slot-scope');
     let slotScopeInfo = null;
     let slotCallerScope = null;
     let readSlotBindings = null;
@@ -35,7 +43,7 @@ export const SIGNALS_FOR_RUNTIME = `  function bindFor(el, passedScope = compone
         console.error('[stx] Invalid scoped slot binding:', error);
         return;
       }
-    }
+    }` : ''}
     let parent = el.parentNode;
 
     // Guard: if element has no parent, it's detached - skip processing
@@ -77,7 +85,7 @@ export const SIGNALS_FOR_RUNTIME = `  function bindFor(el, passedScope = compone
     // Check if element also has @if / :if - need to handle together
     const ifExpr = el.getAttribute('@if') || el.getAttribute(':if');
 
-    // Feature #3: Check for @loading and @empty siblings/content
+${loadingEmpty ? `    // Feature #3: Check for @loading and @empty siblings/content
     const loadingExpr = el.getAttribute('@loading');
     const emptyExpr = el.getAttribute('@empty');
 
@@ -103,7 +111,7 @@ export const SIGNALS_FOR_RUNTIME = `  function bindFor(el, passedScope = compone
         continue;
       }
       break;
-    }
+    }` : ''}
 
     // Capture the scope NOW before element is removed from DOM
     const capturedScope = findElementScope(el) || findElementScope(parent);
@@ -135,8 +143,8 @@ else {
       wrapper.removeAttribute('@for');
       wrapper.removeAttribute(':for');
       wrapper.removeAttribute('x-for');
-      wrapper.removeAttribute('@loading');
-      wrapper.removeAttribute('@empty');
+${loadingEmpty ? `      wrapper.removeAttribute('@loading');
+      wrapper.removeAttribute('@empty');` : ''}
       wrapper.removeAttribute(':key');
       wrapper.removeAttribute('x-bind:key');
       // Also remove @if / :if / x-if - we'll handle it inline
@@ -144,9 +152,9 @@ else {
       templateContent = wrapper;
     }
 
-    // The native row plan: undefined until the first row asks for it, null
+${native ? `    // The native row plan: undefined until the first row asks for it, null
     // where this template keeps the generic path.
-    let rowPlan;
+    let rowPlan;` : ''}
     let currentElements = [];
     // One entry per list item, each holding EVERY node that item rendered.
     // currentElements stays flat for transition snapshots, but the keyed
@@ -156,8 +164,8 @@ else {
     // with each key, leaving the list rotated after an update.
     let currentGroups = [];
     let currentKeys = [];
-    let loadingElement = null;
-    let emptyElement = null;
+${loadingEmpty ? `    let loadingElement = null;
+    let emptyElement = null;` : ''}
 
     // A <template :for> can contain another structural directive. That
     // nested directive replaces its source node with a placeholder and owns
@@ -184,15 +192,16 @@ else {
       return nodes;
     };
 
+    const _disposeAndRemove = (e) => {
+      disposeSubtreeEffects(e);
+      disposeSubtreeScopes(e); stxHost.remove(e);
+    };
     const removeGroup = (group) => {
       const liveNodes = liveGroupNodes(group);
       const liveSet = new Set(liveNodes);
-      liveNodes.forEach(e => { disposeSubtreeEffects(e); disposeSubtreeScopes(e); stxHost.remove(e); });
+      liveNodes.forEach(_disposeAndRemove);
       group.forEach(groupNode => {
-        if (liveSet.has(groupNode)) return;
-        disposeSubtreeEffects(groupNode);
-        disposeSubtreeScopes(groupNode);
-        stxHost.remove(groupNode);
+        if (!liveSet.has(groupNode)) _disposeAndRemove(groupNode);
       });
     };
 
@@ -203,36 +212,8 @@ else {
       currentKeys = [];
     };
 
-    // Helper to evaluate with captured scope (auto-unwraps signals)
-    // NOTE: This eagerly reads ALL signals in scope — use evalLazy inside effects
-    // to avoid over-broad dependency tracking.
-    const evalExpr = (expression, extraScope = {}) => {
-      try {
-        // Skip placeholder expressions like __TITLE__ (build-time placeholders)
-        if (/^__[A-Z_]+__$/.test(expression.trim())) {
-          return expression;
-        }
-        // Use passedScope instead of componentScope to preserve context through nested processing
-        var scope = layerTemplateScopes(globalHelpers, passedScope, (capturedScope || {}), extraScope);
-        const unwrapScope = createAutoUnwrapProxy(scope, function(prop) {
-          if (typeof prop !== 'string') return false;
-          return expressionCallsSignal(expression, prop)
-            || expressionUsesSignalApi(expression, prop);
-        });
-        const fn = __stxCompileScoped(scope, [], 'return ' + expression);
-        return fn(...__stxArgs(fn, unwrapScope));
-      }
-catch (e) {
-        reportUnknownBinding(e, expression, scope || {}, el);
-        if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] Expression error:', expression, e);
-        return '';
-      }
-    };
-
-    // Lazy eval: uses with() so only variables ACTUALLY ACCESSED by the expression
-    // trigger signal reads. This prevents unrelated signals (like modalOpen) from
-    // being tracked as dependencies when we only care about the list signal.
-    const evalLazy = (expression, extraScope = {}) => {
+    // Eval helper: lazy uses __stxCompileScoped(unwrapScope) so only accessed signals subscribe (#1733).
+    const _evalForExpr = (expression, extraScope, lazy) => {
       try {
         if (/^__[A-Z_]+__$/.test(expression.trim())) return expression;
         var scope = layerTemplateScopes(globalHelpers, passedScope, (capturedScope || {}), extraScope);
@@ -241,20 +222,19 @@ catch (e) {
           return expressionCallsSignal(expression, prop)
             || expressionUsesSignalApi(expression, prop);
         });
-        // Compiled over the names the expression mentions (__stxCompileScoped),
-        // so only those are read and register as dependencies. It used with()
-        // over the proxy, which JavaScriptCore resolves through proxy traps on
-        // every identifier - 36x slower than V8 for a list of message rows.
-        const fn = __stxCompileScoped(unwrapScope, [], 'return ' + expression + '');
+        const fn = __stxCompileScoped(lazy ? unwrapScope : scope, [], 'return ' + expression);
         return fn(...__stxArgs(fn, unwrapScope));
-      } catch (e) {
+      }
+      catch (e) {
         reportUnknownBinding(e, expression, scope || {}, el);
         if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] Expression error:', expression, e);
         return '';
       }
     };
+    const evalExpr = (expression, extraScope = {}) => _evalForExpr(expression, extraScope, false);
+    const evalLazy = (expression, extraScope = {}) => _evalForExpr(expression, extraScope, true);
 
-    // Helper to show loading state
+${loadingEmpty ? `    // Helper to show loading state
     const showLoading = () => {
       hideLoading();
       hideEmpty();
@@ -292,7 +272,7 @@ catch (e) {
         stxHost.remove(emptyElement);
         emptyElement = null;
       }
-    };
+    };` : ''}
 
     // Helper: create DOM element(s) for a single list item.
     // The item is wrapped in a signal so bindings track it reactively. The pair
@@ -305,11 +285,11 @@ catch (e) {
       itemSignal._isStxLoopItem = true;
       const indexSignal = state(index);
 
-      const itemScope = slotScopeInfo
+      const itemScope = ${slotScope ? `slotScopeInfo
         ? layerTemplateScopes(globalHelpers, slotCallerScope)
-        : layerTemplateScopes(globalHelpers, passedScope, (capturedScope || {}));
+        : ` : ''}layerTemplateScopes(globalHelpers, passedScope, (capturedScope || {}));
       Object.defineProperty(itemScope, itemName, { value: itemSignal, writable: true, enumerable: true, configurable: true });
-      if (slotScopeInfo) {
+${slotScope ? `      if (slotScopeInfo) {
         slotScopeInfo.names.forEach(function(name) {
           Object.defineProperty(itemScope, name, { enumerable: true, configurable: true, get: function() {
             return readSlotBindings(...__stxArgs(readSlotBindings, slotCallerScope), itemSignal())[name];
@@ -317,24 +297,24 @@ catch (e) {
         });
       } else {
         if (indexName) Object.defineProperty(itemScope, indexName, { value: indexSignal, writable: true, enumerable: true, configurable: true });
-      }
+      }` : `      if (indexName) Object.defineProperty(itemScope, indexName, { value: indexSignal, writable: true, enumerable: true, configurable: true });`}
 
       const elements = [];
       if (isTemplate) {
         elements.push(stxHost.anchor('stx-for-item-start'));
         Array.from(templateContent.childNodes).forEach(node => {
           const clone = stxHost.clone(node);
-          if (slotScopeInfo) {
+${slotScope ? `          if (slotScopeInfo) {
             clone.__stx_for_scope = itemScope;
             clone.__stx_slot_scope = itemScope;
-          }
+          }` : ''}
           if (clone.nodeType === 1) {
             // Structural directives need a live parent. Keep the iteration
             // scope on the clone until the keyed diff inserts it, then bind.
             clone.__stx_for_scope = itemScope;
             if (!clone.hasAttribute('data-stx-scope')) {
-              if (slotScopeInfo) clone.__stx_scope = itemScope;
-              else clone.__stx_row_scope = itemScope;
+              ${slotScope ? `if (slotScopeInfo) clone.__stx_scope = itemScope;
+              else clone.__stx_row_scope = itemScope;` : `clone.__stx_row_scope = itemScope;`}
             }
             markLoopRow(clone, itemName, itemSignal);
           }
@@ -343,16 +323,16 @@ catch (e) {
         elements.push(stxHost.anchor('stx-for-item-end'));
       } else {
         const clone = stxHost.clone(templateContent);
-        // Projection selected the caller before cloning. The keyed iteration
+${slotScope ? `        // Projection selected the caller before cloning. The keyed iteration
         // now owns its scope and must retain the new item/index bindings.
         if (clone.hasAttribute('data-stx-slot-owner')) {
           clone.removeAttribute('data-stx-slot-owner');
           if (!clone.hasAttribute('data-stx-scope')) clone.__stx_row_scope = itemScope;
-        }
+        }` : ''}
         clone.__stx_for_scope = itemScope;
         if (!clone.hasAttribute('data-stx-scope')) {
-          if (slotScopeInfo) clone.__stx_scope = itemScope;
-          else clone.__stx_row_scope = itemScope;
+          ${slotScope ? `if (slotScopeInfo) clone.__stx_scope = itemScope;
+          else clone.__stx_row_scope = itemScope;` : `clone.__stx_row_scope = itemScope;`}
         }
         markLoopRow(clone, itemName, itemSignal);
         elements.push(clone);
@@ -394,7 +374,7 @@ catch (e) {
       // Use evalLazy for the list expression — only tracks the list signal,
       // not every signal in the component scope. This prevents unrelated
       // signals (modalOpen, menuOpen, etc.) from triggering a full rebuild.
-      // Check loading state if @loading attribute provided (Feature #3)
+${loadingEmpty ? `      // Check loading state if @loading attribute provided (Feature #3)
       if (loadingExpr) {
         const isLoading = evalLazy(loadingExpr);
         if (isLoading) {
@@ -405,7 +385,7 @@ catch (e) {
         }
       }
 
-      hideLoading();
+      hideLoading();` : ''}
 
       // Evaluate list with LAZY tracking — only the list signal is tracked
       let list = evalLazy(listExpr);
@@ -446,24 +426,13 @@ catch (e) {
         if (!ifValue) {
           // Dispose scopes registered by items before they leave the DOM (#1727).
           clearRenderedItems();
-          hideEmpty();
+${loadingEmpty ? '          hideEmpty();' : ''}
           return;
         }
       }
 
       if (!Array.isArray(list)) {
-        // Silent return here used to mask a class of real misuse:
-        // most often a signal call that threw mid-expression, or a
-        // :for over undefined from a typo. One warn line saves a lot
-        // of "list rendered no rows despite the data being there"
-        // debugging cycles.
-        //
-        // Diagnostic: dump the scope identifiers so the caller can see
-        // whether the expression's root identifier was in scope at all
-        // (and if so, what type it was and whether it carried the
-        // _isStxStore marker). Only fires on the warn path, which is
-        // rare, so the extra Object.keys / spread cost is negligible.
-        var diagScope;
+${development ? `        var diagScope;
         var rootName = '?';
         var rootInScope = true;
         var rootVal;
@@ -479,24 +448,6 @@ catch (e) {
           diagScope = '[root=' + rootName + ' inScope=' + rootInScope + ' type=' + (typeof rootVal) + ' isStxStore=' + !!(rootVal && rootVal._isStxStore) + ' keys=' + rootKeys + ']';
         }
         catch (_e) { diagScope = '[diag-error]'; rootInScope = true; }
-
-        /*
-         * Name the cause rather than guessing at it (stacksjs/stx#2051).
-         *
-         * This used to end with "If this is a signal call, try the bare
-         * reference" every single time. In the most common failure the
-         * identifier is not a signal at all -- it is a bare name the client
-         * scope has never heard of, usually a declaration from a
-         * script-server block, which :for cannot see because it is expanded
-         * on the client. The hint sent people to the wrong layer: one app
-         * read it, concluded the signals-and-:for pattern was unreliable, and
-         * was rebuilt on hand-written getElementById wiring.
-         *
-         * The scope dump already answered the question -- inScope=false was
-         * right there, ahead of the guess -- so lead with it, and keep the
-         * signal advice for when the value really is a signal, which is the
-         * one case where it applies.
-         */
         var advice;
         if (!rootInScope) {
           advice = 'Nothing named ' + rootName + ' is in the client scope. A script-server declaration is not available here: :for is expanded on the client. '
@@ -509,7 +460,7 @@ catch (e) {
         else {
           advice = String(listExpr).trim() + ' resolved to a ' + (typeof list) + ', not an array.';
         }
-        console.warn('[STX] :for expected an array; got ' + (list === '' ? 'empty/error' : typeof list) + ' for expression "' + listExpr + '". ' + diagScope + ' ' + advice);
+        console.warn('[STX] :for expected an array; got ' + (list === '' ? 'empty/error' : typeof list) + ' for expression "' + listExpr + '". ' + diagScope + ' ' + advice);` : `        console.warn('[STX] :for expected array:', listExpr, typeof list);`}
         return;
       }
 
@@ -517,7 +468,7 @@ catch (e) {
       if (list.length === 0) {
         // Dispose scopes registered by items before they leave the DOM (#1727).
         clearRenderedItems();
-        if (emptyExpr) {
+${loadingEmpty ? `        if (emptyExpr) {
           const emptyContent = evalLazy(emptyExpr);
           // Held in the same slot the @for-empty template uses, so hideEmpty
           // takes it away when the list fills and a second empty render
@@ -532,20 +483,20 @@ catch (e) {
           }
         } else if (emptyTemplate) {
           showEmpty();
-        }
+        }` : ''}
         return;
       }
 
-      hideEmpty();
+${loadingEmpty ? '      hideEmpty();' : ''}
 
-      // ── <TransitionGroup> detection (#1742) ───────────────────────
+${transitionGroup ? `      // ── <TransitionGroup> detection (#1742) ───────────────────────
       // Active only when the list's parent is a [data-stx-transition-group]
       // AND it has already rendered once (no enter animation on first mount).
       // tgReady gates ALL animation work, so plain :for lists are untouched.
       var tgIsGroup = !!(parent && parent.hasAttribute && parent.hasAttribute('data-stx-transition-group'));
       var tgName = tgIsGroup ? (parent.getAttribute('data-stx-transition-group') || 'v') : null;
       var tgReady = tgIsGroup && !!parent.__stx_tg_init;
-      var tgFirst = tgReady ? tgSnapshot(currentElements) : null;
+      var tgFirst = tgReady ? tgSnapshot(currentElements) : null;` : ''}
 
       // ── Key-based diffing ─────────────────────────────────────────
       // Build new key list
@@ -642,16 +593,16 @@ catch (e) {
           // A native screen builds its rows from a plan of the template, made
           // with the first row (signals-native-row-runtime). A row is bound
           // before it is inserted, so it reaches the host whole.
-          if (rowPlan === undefined) {
+${native ? `          if (rowPlan === undefined) {
             // A native :for is a template holding the row; a plan covers a
             // template of one element (the usual row) or a bare element.
             const rowTemplate = isTemplate
               ? (templateContent.childNodes.length === 1 ? templateContent.childNodes[0] : null)
               : templateContent;
             rowPlan = stxHost.isNative && typeof planNativeRow === 'function' && typeof stxHost.cloneElement === 'function'
-              && rowTemplate && !slotScopeInfo && !componentSetupTemplates.length ? planNativeRow(rowTemplate) : null;
+              && rowTemplate && !${slotScope ? 'slotScopeInfo && !' : ''}componentSetupTemplates.length ? planNativeRow(rowTemplate) : null;
           }
-          if (rowPlan && !tgIsGroup) {
+          if (rowPlan${transitionGroup ? ' && !tgIsGroup' : ''}) {
             const plannedItem = state(list[i]);
             plannedItem._isStxLoopItem = true;
             const plannedIndex = state(i);
@@ -670,21 +621,19 @@ catch (e) {
             newElements.push(...plannedRow);
             newGroups.push(plannedRow);
             continue;
-          }
+          }` : ''}
           // New item — create DOM elements with a fresh item signal
           const elements = createItemElements(list[i], i, key);
-          // A native row is created with its key, so a recycling list knows
-          // which item it is rather than only which node.
-          if (keyExpr && !repeatedKey && typeof stxHost.setKey === 'function') {
+${native ? `          if (keyExpr && !repeatedKey && typeof stxHost.setKey === 'function') {
             const rowRoots = elements.filter(el => el && el.nodeType === 1 && el.tagName !== 'SCRIPT');
             if (rowRoots.length === 1) stxHost.setKey(rowRoots[0], key);
-          }
+          }` : ''}
           elements.forEach(el => {
             // Before the cursor, not before the placeholder: a new row inserted
             // in the MIDDLE of the list must land at its own position, without
             // forcing every row after it to be moved to get back in order.
             stxHost.insert(parent, el, cursor || placeholder);
-            if (tgReady && el.isConnected) tgEnter(el, tgName);
+${transitionGroup ? '            if (tgReady && el.isConnected) tgEnter(el, tgName);' : ''}
           });
           // The loop tracks its list and keys, not reads made while wiring up
           // a row. A child can read a forwarded prop and then reconcile that
@@ -703,9 +652,8 @@ catch (e) {
                 // and in the deferred :if pass.
                 if (!el.__stx_disposers && el.tagName !== 'SCRIPT')
                   el.__stx_effect_disposers = trackEffects(function() { processElement(el, itemScope); });
-                el.removeAttribute('x-cloak');
-                el.querySelectorAll('[x-cloak]').forEach(c => c.removeAttribute('x-cloak'));
-              } else if (slotScopeInfo && el.nodeType === Node.TEXT_NODE && (el.textContent || '').includes('{{')) {
+                revealCloak(el);
+${slotScope ? `              } else if (slotScopeInfo && el.nodeType === Node.TEXT_NODE && (el.textContent || '').includes('{{')) {
                 const itemScope = el.__stx_for_scope;
                 delete el.__stx_for_scope;
                 // Interpolation replaces the original text node. Its effects
@@ -713,7 +661,7 @@ catch (e) {
                 const release = trackEffects(function() { processElement(el, itemScope); });
                 const anchor = elements[0];
                 const previous = anchor.__stx_effect_disposers;
-                anchor.__stx_effect_disposers = function() { if (previous) previous(); release(); };
+                anchor.__stx_effect_disposers = function() { if (previous) previous(); release(); };` : ''}
               }
             });
           });
@@ -731,11 +679,8 @@ catch (e) {
       // second case, so a duplicate key's leftover rows stayed on screen.
       for (const groups of oldKeyMap.values()) {
         if (groups.length > 0) {
-          // In a transition group, run the leave animation and let it remove the
-          // node; otherwise remove immediately. Scopes are disposed up-front
-          // either way (their destroy hooks shouldn't wait on a CSS transition).
           groups.forEach((group) => {
-            if (tgReady) {
+${transitionGroup ? `            if (tgReady) {
               const liveNodes = liveGroupNodes(group);
               const transitioned = new Set();
               liveNodes.forEach((el) => {
@@ -745,18 +690,13 @@ catch (e) {
                 else stxHost.remove(el);
               });
               group.forEach((el) => {
-                if (transitioned.has(el) || liveNodes.includes(el)) return;
-                disposeSubtreeEffects(el);
-                disposeSubtreeScopes(el);
-                stxHost.remove(el);
+                if (!transitioned.has(el) && !liveNodes.includes(el)) _disposeAndRemove(el);
               });
             }
             else {
               removeGroup(group);
-            }
+            }` : `            removeGroup(group);`}
           });
-          // The row's signals went with its group, so there is no key-indexed
-          // map left to prune here.
         }
       }
 
@@ -764,11 +704,14 @@ catch (e) {
       currentGroups = newGroups;
       currentKeys = newKeys;
 
-      // ── <TransitionGroup> play (#1742) ────────────────────────────
+${transitionGroup ? `      // ── <TransitionGroup> play (#1742) ────────────────────────────
       // FLIP the surviving elements from their snapshotted positions, then mark
       // the group rendered so the next update animates.
       if (tgReady && tgFirst) tgFlip(newElements, tgFirst, tgName);
-      if (tgIsGroup) parent.__stx_tg_init = true;
+      if (tgIsGroup) parent.__stx_tg_init = true;` : ''}
     }, { bindingNode: placeholder });
   }
-`
+`;
+}
+
+export const SIGNALS_FOR_RUNTIME = signalsForRuntime(true, { loadingEmpty: true, slotScope: true, transitionGroup: true, native: true })

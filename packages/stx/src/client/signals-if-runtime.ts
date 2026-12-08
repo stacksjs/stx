@@ -1,5 +1,8 @@
 /** Single-branch conditional binding for the generated client runtime. */
-export const SIGNALS_IF_RUNTIME = `  const detachedBranches = new Set();
+export function signalsIfRuntime(opts: { transition?: boolean, native?: boolean } = {}): string {
+  const transition = opts.transition ?? true
+  const native = opts.native ?? true
+  return `  const detachedBranches = new Set();
   function resumeDetachedBranches() {
     if (!detachedBranches.size) return;
     Array.from(detachedBranches).forEach(function(resume) {
@@ -8,7 +11,7 @@ export const SIGNALS_IF_RUNTIME = `  const detachedBranches = new Set();
       resume();
     });
   }
-
+${transition ? `
   // A leave transition on a single-element :if (data-stx-if-transition="name").
   // The element is a toggle: it is kept while hidden and put back on the next
   // show, and its bindings stay live meanwhile. Kept on the page to animate,
@@ -35,7 +38,7 @@ export const SIGNALS_IF_RUNTIME = `  const detachedBranches = new Set();
     if (!copy) return;
     el.__stx_if_leaving = null;
     if (copy.parentNode) stxHost.remove(copy);
-  }
+  }` : ''}
 
   function bindIf(el, passedScope = componentScope, attrName = '@if') {
     // Guard: prevent double-binding on the same element
@@ -96,29 +99,20 @@ export const SIGNALS_IF_RUNTIME = `  const detachedBranches = new Set();
     // comparison like count > 5 reads the signal value), then retry with the
     // raw scope so call syntax like count() === 0 still works (#1733).
     const evalExpr = (expression) => {
-      // Skip placeholder expressions like __TITLE__ (build-time placeholders)
-      if (/^__[A-Z_]+__$/.test(expression.trim())) {
-        return expression;
-      }
-      try {
-        var scope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-        const unwrapScope = createExpressionAutoUnwrapProxy(scope, expression);
-        const fn = __stxCompileScoped(unwrapScope, [], 'return ' + expression + '');
-        return fn(...__stxArgs(fn, unwrapScope));
-      }
-catch (e1) {
-        try {
-          // Retry without the unwrap proxy so call-syntax (signal()) works.
-          const scope2 = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-          const fn2 = __stxCompileScoped(scope2, [], 'return ' + expression + '');
-          return fn2(...__stxArgs(fn2, scope2));
-        }
-catch (e2) {
-          reportUnknownBinding(e2, expression, scope || {}, el);
-          if (!(e2 instanceof ReferenceError) && !(e2 instanceof TypeError)) console.warn('[STX] Expression error:', expression, e2);
-          return '';
-        }
-      }
+      // Retry without the unwrap proxy so call-syntax (signal()) works.
+      if (/^__[A-Z_]+__$/.test(expression.trim())) return expression;
+      var scope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
+      return _evalProcessExpr(expression, scope, el, '[STX] Expression error:', false, true);
+    };
+
+    const _disposeNodes = (nodes) => {
+      if (!nodes.length) return;
+      suspendSubtreeScopes(nodes);
+      nodes.forEach(node => {
+        disposeSubtreeEffects(node);
+        disposeSubtreeScopes(node, true);
+        stxHost.remove(node);
+      });
     };
 
     // Track if children have been processed
@@ -151,10 +145,7 @@ catch (e2) {
       nodes.forEach(node => {
         if (!node.__stx_disposers && node.tagName !== 'SCRIPT')
           node.__stx_effect_disposers = trackEffects(function() { processElement(node, childScope); });
-        if (node.nodeType === 1) {
-          node.removeAttribute('x-cloak');
-          node.querySelectorAll('[x-cloak]').forEach(c => c.removeAttribute('x-cloak'));
-        }
+        if (node.nodeType === 1) revealCloak(node);
       });
       resumeDetachedBranches();
     };
@@ -208,24 +199,10 @@ else if (!value && isInserted) {
           if (endMarker && endMarker.parentNode === parent) {
             var leaving = [];
             for (var cursor = placeholder.nextSibling; cursor && cursor !== endMarker; cursor = cursor.nextSibling) leaving.push(cursor);
-            suspendSubtreeScopes(leaving);
-            var doomed = placeholder.nextSibling;
-            while (doomed && doomed !== endMarker) {
-              var nextDoomed = doomed.nextSibling;
-              disposeSubtreeEffects(doomed);
-              disposeSubtreeScopes(doomed, true);
-              stxHost.remove(doomed);
-              doomed = nextDoomed;
-            }
+            _disposeNodes(leaving);
             stxHost.remove(endMarker);
           }
-          var remaining = currentNodes.filter(node => node.parentNode);
-          suspendSubtreeScopes(remaining);
-          remaining.forEach(node => {
-            disposeSubtreeEffects(node);
-            disposeSubtreeScopes(node, true);
-            stxHost.remove(node);
-          });
+          _disposeNodes(currentNodes.filter(node => node.parentNode));
           currentNodes = [];
           isInserted = false;
           childrenProcessed = false;
@@ -248,11 +225,10 @@ else {
         // false branch is hidden in the first render and in every loop row;
         // the structural remove/insert below still preserves browser and
         // native lifecycle behaviour when the branch changes.
-        if (stxHost.isNative) stxHost.setVisible(el, !!value);
+${native ? '        if (stxHost.isNative) stxHost.setVisible(el, !!value);' : ''}
         if (value && !isInserted) {
           console.log('[stx] bindIf INSERTING element for :if=' + expr);
-          // Shown again before its leaving copy finished: the copy goes now.
-          dropIfLeavingCopy(el);
+${transition ? '          dropIfLeavingCopy(el);' : ''}
           const insertionAnchor = placeholder.nextSibling;
           currentNodes.forEach(node => stxHost.insert(parent, node, insertionAnchor));
           if (parent && parent.__stx_detached_if) currentNodes.forEach(node => parent.__stx_detached_if.delete(node));
@@ -276,8 +252,8 @@ else if (!value && isInserted) {
           console.log('[stx] bindIf REMOVING element for :if=' + expr, 'el.isConnected:', el.isConnected, 'parent:', parent.tagName);
           // Only snapshot a bound branch. Initially false markup and branches
           // still waiting to hydrate can contain raw template expressions.
-          var leaveTransition = !stxHost.isNative && el.getAttribute ? el.getAttribute('data-stx-if-transition') : null;
-          if (leaveTransition && childrenProcessed && !el.__stx_if_pending && el.isConnected && parent) leaveIfWithCopy(el, parent, leaveTransition);
+${transition ? `          var leaveTransition = ${native ? '!stxHost.isNative && ' : ''}el.getAttribute ? el.getAttribute('data-stx-if-transition') : null;
+          if (leaveTransition && childrenProcessed && !el.__stx_if_pending && el.isConnected && parent) leaveIfWithCopy(el, parent, leaveTransition);` : ''}
           el.__stx_if_visible.set(false);
           // Unmounted, not disposed: the components in it release what they
           // hold while their markup is still on the page, and keep their scopes.
@@ -361,8 +337,7 @@ else if (!value && isInserted) {
             // cloak removal (after processElement on the root) already
             // ran before this deferred processing, so newly-inserted
             // :if children still have x-cloak and stay hidden.
-            el.removeAttribute('x-cloak');
-            el.querySelectorAll('[x-cloak]').forEach(function(c) { c.removeAttribute('x-cloak'); });
+            revealCloak(el);
             // Deferred bind complete — the audit may inspect this subtree now.
             el.__stx_if_pending = false;
             // Branches inside this one that were hidden with it can bind now.
@@ -376,16 +351,15 @@ else if (!value && isInserted) {
           // shown while detached (inside content not on the page yet) waits a
           // macrotask, when it has been placed.
           if (el.isConnected) {
-            // A native host sends the insertion as soon as its current
-            // mutation turn ends. Hydrating in a later microtask would put the
-            // handler registration in a second batch, leaving a same-turn tap
-            // with the source expression instead of a native handler id.
-            if (stxHost.isNative) peek(hydrateShownBranch);
-            else queueMicrotask(function() { peek(hydrateShownBranch); });
+${native ? `            if (stxHost.isNative) peek(hydrateShownBranch);
+            else queueMicrotask(function() { peek(hydrateShownBranch); });` : `            queueMicrotask(function() { peek(hydrateShownBranch); });`}
           }
           else setTimeout(hydrateShownBranch, 0);
         }
       }
     }, { bindingNode: placeholder });
   }
-`
+`;
+}
+
+export const SIGNALS_IF_RUNTIME = signalsIfRuntime({ transition: true, native: true })

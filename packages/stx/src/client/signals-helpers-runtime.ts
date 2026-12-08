@@ -1,5 +1,6 @@
 /** Formatting helpers and object dependency tracking used by client bindings. */
-export const SIGNALS_HELPERS_RUNTIME = `  // ==========================================================================
+export function signalsHelpersRuntime(includeFormatters = true): string {
+  return `  // ==========================================================================
   // Name and word lists, remembered
   // ==========================================================================
 
@@ -54,7 +55,7 @@ export const SIGNALS_HELPERS_RUNTIME = `  // ===================================
   // Global Helpers (Feature #5)
   // ==========================================================================
 
-  const globalHelpers = {
+  const globalHelpers = ${includeFormatters ? `{
     // Number formatting
     fmt(n) {
       if (n == null) return '0';
@@ -221,7 +222,7 @@ catch (e) {
       }
       return n.toLocaleString();
     }
-  };
+  };` : '{};'}
 
   function track(target, key) {
     if (!activeEffect) return;
@@ -238,4 +239,7 @@ catch (e) {
     const deps = depsMap.get(key);
     if (deps) notifySubscribers(deps);
   }
-`
+`;
+}
+
+export const SIGNALS_HELPERS_RUNTIME = signalsHelpersRuntime(true)

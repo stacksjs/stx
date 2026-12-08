@@ -20,16 +20,7 @@ export const SIGNALS_MODEL_RUNTIME = `  function bindModel(el, expr, passedScope
       var direct = capturedScope[expr];
       if (direct && typeof direct === 'function' && (direct._isSignal || direct._isDerived))
         return direct();
-      try {
-        var unwrapScope = createExpressionAutoUnwrapProxy(capturedScope, expr);
-        var fn = __stxCompileScoped(unwrapScope, [], 'return (' + expr + ')');
-        return fn(...__stxArgs(fn, unwrapScope));
-      }
-      catch (e) {
-        reportUnknownBinding(e, expr, capturedScope, el);
-        if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] ' + attrName + ' get error:', expr, e);
-        return '';
-      }
+      return _evalProcessExpr(expr, capturedScope, el, '[STX] ' + attrName + ' get error:', false, true);
     };
     const setValue = (val) => {
       try {
@@ -109,20 +100,7 @@ catch (e) {
       var syncSelect = () => { var next = getValue() ?? ''; if (el.value !== next) el.value = next; };
       el.__stx_model_sync = syncSelect;
       effect(syncSelect);
-      if (!el.__stx_model_observer && typeof window.MutationObserver !== 'undefined') {
-        el.__stx_model_observer = new window.MutationObserver(syncSelect);
-        el.__stx_model_observer.observe(el, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['value'],
-        });
-        el.__stx_destroy = el.__stx_destroy || [];
-        el.__stx_destroy.push(function() {
-          if (el.__stx_model_observer) el.__stx_model_observer.disconnect();
-          el.__stx_model_observer = null;
-        });
-      }
+      _observeOptions(el, '__stx_model_observer', syncSelect);
       stxHost.listen(el, 'change', () => setValue(coerceValue(el.value)));
     }
 else {

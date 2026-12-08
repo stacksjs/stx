@@ -1,7 +1,7 @@
 /** Effects, batching, tracking, and signal utility helpers for the client runtime. */
-export const SIGNALS_EFFECT_RUNTIME = signalsEffectRuntime(true)
+export const SIGNALS_EFFECT_RUNTIME = signalsEffectRuntime(true, true)
 
-export function signalsEffectRuntime(development: boolean): string {
+export function signalsEffectRuntime(development: boolean, hasSuspense = true): string {
   return `  // ==========================================================================
   // Effect
   // ==========================================================================
@@ -15,13 +15,13 @@ ${development ? `  const effectDiagnostics = [];
     if (effectDiagnostics.length > 100) effectDiagnostics.shift();
     console.warn('[stx] [' + code + '] ' + message, trace);
   }` : ''}
-  var suspenseBindingElement = null;
+${hasSuspense ? '  var suspenseBindingElement = null;' : ''}
 
   function effect(fn, options = {}) {
     let cleanup;
     let isDisposed = false;
-    const bindingNode = options.bindingNode || suspenseBindingElement;
-    let readBoundary = null;
+${hasSuspense ? `    const bindingNode = options.bindingNode || suspenseBindingElement;
+    let readBoundary = null;` : ''}
 ${development ? `    let depth = 0;
     let reportedReentry = false;
     const owner = typeof window !== 'undefined' && window.__STX_CURRENT_ELEMENT__;
@@ -33,7 +33,7 @@ ${development ? `      if (++depth === 10 && !reportedReentry) {
         reportedReentry = true;
         reportEffectReentry(scopeId);
       }` : ''}
-      if (__stxDevtoolsTracking) { runEffect._runCount++; __stxDevtoolsStats.effectRuns++; }
+${development ? '      if (__stxDevtoolsTracking) { runEffect._runCount++; __stxDevtoolsStats.effectRuns++; }' : ''}
       dependencyTracker.clear(runEffect);
       if (cleanup) {
         const pending = cleanup;
@@ -42,12 +42,12 @@ ${development ? `      if (++depth === 10 && !reportedReentry) {
         catch (e) { console.error('[stx] effect cleanup error:', e); }
       }
       const prev = activeEffect;
-      const previousReads = activeSuspenseReads;
+${hasSuspense ? `      const previousReads = activeSuspenseReads;
       const nextBoundary = suspenseSourcesCreated && bindingNode
         ? (nearestSuspenseBoundary(bindingNode) || (!bindingNode.isConnected ? readBoundary : null))
         : null;
       const reads = nextBoundary ? new Set() : null;
-      activeSuspenseReads = reads;
+      activeSuspenseReads = reads;` : ''}
       activeEffect = runEffect;
       effectStack.push(runEffect);
       try {
@@ -67,10 +67,10 @@ ${development ? `      if (++depth === 10 && !reportedReentry) {
         // from body-level processElement walking into mount-scoped content.
         isDisposed = true;
         dependencyTracker.clear(runEffect);
-        if (readBoundary) {
+${hasSuspense ? `        if (readBoundary) {
           updateSuspenseReads(readBoundary, runEffect, bindingNode, null);
           readBoundary = null;
-        }
+        }` : ''}
         // Only log if this is likely a real error, not a stale SPA effect.
         // Stale effects reference variables from a previous page's scope that no longer exist.
         //
@@ -90,31 +90,31 @@ ${development ? `      if (++depth === 10 && !reportedReentry) {
       finally {
         effectStack.pop();
         activeEffect = prev;
-        activeSuspenseReads = previousReads;
+${hasSuspense ? '        activeSuspenseReads = previousReads;' : ''}
 ${development ? '        depth--;' : ''}
         if (isDisposed) {
           dependencyTracker.clear(runEffect);
         } else {
-          if (readBoundary && readBoundary !== nextBoundary) updateSuspenseReads(readBoundary, runEffect, bindingNode, null);
+${hasSuspense ? `          if (readBoundary && readBoundary !== nextBoundary) updateSuspenseReads(readBoundary, runEffect, bindingNode, null);
           readBoundary = nextBoundary;
-          if (readBoundary) updateSuspenseReads(readBoundary, runEffect, bindingNode, reads);
+          if (readBoundary) updateSuspenseReads(readBoundary, runEffect, bindingNode, reads);` : ''}
         }
       }
     };
 
-    runEffect._isStxEffect = true; // DevTools
+${development ? `    runEffect._isStxEffect = true; // DevTools
     runEffect._stxId = ++__stxEffectId; // DevTools: stable effect id
-    runEffect._runCount = 0; // DevTools: times this effect re-ran (when tracking)
+    runEffect._runCount = 0; // DevTools: times this effect re-ran (when tracking)` : ''}
 
     if (options.immediate !== false) runEffect();
     const dispose = () => {
       isDisposed = true;
       dependencyTracker.clear(runEffect);
       pendingEffects.delete(runEffect);
-      if (readBoundary) {
+${hasSuspense ? `      if (readBoundary) {
         updateSuspenseReads(readBoundary, runEffect, bindingNode, null);
         readBoundary = null;
-      }
+      }` : ''}
       // Idempotent. A removed :for row is disposed on removal, and the page
       // tracker that collected its effects on first render still holds the
       // same disposer, which cleanupContainer calls on SPA navigation (#1954).
@@ -211,29 +211,29 @@ finally {
   function untrack(v) {
     if (!(isSignal(v) || (typeof v === 'function' && v._isDerived))) return v;
     const prev = activeEffect;
-    const previousReads = activeSuspenseReads;
+${hasSuspense ? `    const previousReads = activeSuspenseReads;
+    activeSuspenseReads = null;` : ''}
     activeEffect = null;
-    activeSuspenseReads = null;
     try {
       return v();
     }
 finally {
         activeEffect = prev;
-      activeSuspenseReads = previousReads;
+${hasSuspense ? '      activeSuspenseReads = previousReads;' : ''}
     }
   }
 
   function peek(fn) {
     const prev = activeEffect;
-    const previousReads = activeSuspenseReads;
+${hasSuspense ? `    const previousReads = activeSuspenseReads;
+    activeSuspenseReads = null;` : ''}
     activeEffect = null;
-    activeSuspenseReads = null;
     try {
       return fn();
     }
 finally {
         activeEffect = prev;
-      activeSuspenseReads = previousReads;
+${hasSuspense ? '      activeSuspenseReads = previousReads;' : ''}
     }
   }
 `

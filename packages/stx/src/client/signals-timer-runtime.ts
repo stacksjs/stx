@@ -1,8 +1,24 @@
 /** Timer and utility composables used by the generated client runtime. */
-export const SIGNALS_TIMER_RUNTIME = `  // ==========================================================================
+export function signalsTimerRuntime(include?: ReadonlySet<string>): string {
+  const has = (name: string): boolean => !include || include.has(name)
+  const hasDesktop = has('useNativeDesktop')
+  const hasDebouncedVal = has('useDebouncedValue') || has('refDebounced')
+  const hasDebounce = has('useDebounce') || has('useDebounceFn') || hasDebouncedVal
+  const hasThrottle = has('useThrottle') || has('useThrottleFn')
+  const hasTimeout = has('useTimeout') || has('useTimeoutFn')
+  const needsWaitOr = hasDebounce || hasThrottle || hasTimeout
+  const hasInterval = has('useInterval')
+  const hasToggle = has('useToggle')
+  const hasCounter = has('useCounter')
+  const hasClickOutside = has('useClickOutside')
+  const hasFocus = has('useFocus')
+  const hasNextTick = has('nextTick') || has('watch')
+  const hasWatchMultiple = has('watchMultiple')
+  const hasAsync = has('useAsync')
+  return `  // ==========================================================================
   // Timer & Utility Composables
   // ==========================================================================
-
+${hasDesktop ? `
   // Native bridge access and readiness live here so templates need no browser globals.
   function useNativeDesktop() {
     var get = function() { return window.craft || null; };
@@ -25,16 +41,16 @@ export const SIGNALS_TIMER_RUNTIME = `  // =====================================
       return stop;
     };
     return get;
-  }
-
+  }` : ''}
+${needsWaitOr ? `
   // A wait of 0 is a wait of 0. These defaults were written with ||, which
   // also replaces 0: useTimeout(fn, 0), meant as "on the next turn", waited a
   // full second, and a debounce or throttle of 0 waited 250ms. Only an omitted
   // wait takes the default, as in the module composables (use-timer.ts).
   function waitOr(value, fallback) {
     return value === undefined ? fallback : value;
-  }
-
+  }` : ''}
+${hasDebounce ? `
   function useDebounce(fn, delay) {
     delay = waitOr(delay, 250);
     var timer = null;
@@ -65,8 +81,8 @@ export const SIGNALS_TIMER_RUNTIME = `  // =====================================
   }
 
   // VueUse-compatible alias; both names use the same callback contract.
-  var useDebounceFn = useDebounce;
-
+  var useDebounceFn = useDebounce;` : ''}
+${hasDebouncedVal ? `
   function useDebouncedValue(getter, delay) {
     delay = waitOr(delay, 250);
     var current = getter();
@@ -95,8 +111,8 @@ export const SIGNALS_TIMER_RUNTIME = `  // =====================================
   }
 
   // VueUse-compatible alias; keep the existing value-ref shape.
-  var refDebounced = useDebouncedValue;
-
+  var refDebounced = useDebouncedValue;` : ''}
+${hasThrottle ? `
   function useThrottle(fn, limit) {
     limit = waitOr(limit, 250);
     var timer = null;
@@ -125,8 +141,8 @@ else if (timer === null) {
     return throttled;
   }
 
-  var useThrottleFn = useThrottle;
-
+  var useThrottleFn = useThrottle;` : ''}
+${hasInterval ? `
   function useInterval(interval, options, thirdOptions) {
     // Accept the callback-first form too — useInterval(fn, 1000) is what most
     // callers reach for, and silently ignoring the callback (the previous
@@ -196,8 +212,8 @@ else if (timer === null) {
         return function() { listeners = listeners.filter(function(f) { return f !== fn; }); };
       }
     };
-  }
-
+  }` : ''}
+${hasTimeout ? `
   function useTimeout(callback, delay) {
     delay = waitOr(delay, 1000);
     var timer = null;
@@ -235,8 +251,8 @@ else if (timer === null) {
     };
   }
 
-  var useTimeoutFn = useTimeout;
-
+  var useTimeoutFn = useTimeout;` : ''}
+${hasToggle ? `
   function useToggle(initial) {
     var current = !!initial;
     var listeners = [];
@@ -251,8 +267,8 @@ else if (timer === null) {
       }
     };
     return [ref, toggle, set];
-  }
-
+  }` : ''}
+${hasCounter ? `
   function useCounter(initial, options) {
     initial = initial || 0;
     options = options || {};
@@ -273,8 +289,8 @@ else if (timer === null) {
         return function() { listeners = listeners.filter(function(f) { return f !== fn; }); };
       }
     };
-  }
-
+  }` : ''}
+${hasClickOutside ? `
   function useClickOutside(target, handler) {
     function resolveTarget() {
       if (typeof target === 'string') return document.querySelector(target);
@@ -298,8 +314,8 @@ else if (timer === null) {
     function remove() { document.removeEventListener('pointerdown', listener, true); }
     onDestroy(remove);
     return { remove: remove };
-  }
-
+  }` : ''}
+${hasFocus ? `
   function useFocus(target) {
     var focused = false;
     var listeners = [];
@@ -334,8 +350,8 @@ else if (timer === null) {
         return function() { listeners = listeners.filter(function(f) { return f !== fn; }); };
       }
     };
-  }
-
+  }` : ''}
+${hasNextTick ? `
   // Queue work after the current synchronous signal/effect flush and after
   // structural directives finish their deferred subtree hydration. The
   // microtask schedules this timer only after every subscriber has run, so a
@@ -350,8 +366,8 @@ else if (timer === null) {
         }, 0);
       });
     });
-  }
-
+  }` : ''}
+${hasWatchMultiple ? `
   // Watch several sources at once, calling back with (newValues, oldValues).
   // Declared and auto-imported but never implemented here (#1804). NOT an alias
   // of $watch, which spreads the values and passes no oldValues — callers
@@ -377,8 +393,8 @@ else if (timer === null) {
       callback(newValues, oldValues);
       oldValues = newValues;
     });
-  }
-
+  }` : ''}
+${hasAsync ? `
   function useAsync(fn, options) {
     options = options || {};
     var asyncState = 'idle';
@@ -411,5 +427,8 @@ else if (timer === null) {
         return function() { listeners = listeners.filter(function(f) { return f !== fn; }); };
       }
     };
-  }
-`
+  }` : ''}
+`;
+}
+
+export const SIGNALS_TIMER_RUNTIME = signalsTimerRuntime()

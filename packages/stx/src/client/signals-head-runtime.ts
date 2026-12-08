@@ -1,5 +1,9 @@
 /** Client-side document head and SEO helpers. */
-export const SIGNALS_HEAD_RUNTIME = `  // ==========================================================================
+export function signalsHeadRuntime(opts: { head?: boolean, seoMeta?: boolean } = {}): string {
+  const seoMeta = opts.seoMeta ?? true
+  const head = (opts.head ?? true) || seoMeta
+  if (!head) return ''
+  return `  // ==========================================================================
   // Client-side useHead / useSeoMeta
   // ==========================================================================
 
@@ -74,7 +78,7 @@ export const SIGNALS_HEAD_RUNTIME = `  // ======================================
     else { onMount(apply); }
   }
 
-  function useSeoMeta(config) {
+${seoMeta ? `  function useSeoMeta(config) {
     var meta = [];
     if (config.title) meta.push({ name: 'title', content: config.title });
     if (config.description) meta.push({ name: 'description', content: config.description });
@@ -90,5 +94,8 @@ export const SIGNALS_HEAD_RUNTIME = `  // ======================================
     if (config.robots) meta.push({ name: 'robots', content: config.robots });
     if (config.canonical) meta.push({ property: 'og:url', content: config.canonical });
     useHead({ title: config.title || config.ogTitle, meta: meta });
-  }
-`
+  }` : ''}
+`;
+}
+
+export const SIGNALS_HEAD_RUNTIME = signalsHeadRuntime()

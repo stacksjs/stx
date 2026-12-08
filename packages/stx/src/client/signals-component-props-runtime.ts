@@ -24,27 +24,7 @@ export const SIGNALS_COMPONENT_PROPS_RUNTIME = `  function bindParentComponentPr
       var sourceName = binding.sourceName;
       var expression = binding.expression;
       effect(function() {
-        var value;
-        try {
-          // Support both signal styles in forwarded props:
-          //   :open="open" and :open="open()".
-          // Auto-unwrap bare signals, but preserve a signal function when this
-          // expression explicitly calls it or accesses its object API.
-          var unwrapScope = createAutoUnwrapProxy(scope, function(prop) {
-            if (typeof prop !== 'string') return false;
-            return expressionCallsSignal(expression, prop)
-              || expressionUsesSignalApi(expression, prop);
-          });
-          var fn = __stxCompileScoped(unwrapScope, [], 'return (' + expression + ')');
-          value = fn(...__stxArgs(fn, unwrapScope));
-          if (value && typeof value === 'function' && (value._isSignal || value._isDerived)) value = value();
-        }
-        catch (e) {
-          reportUnknownBinding(e, expression, scope, el);
-          if (!(e instanceof ReferenceError) && !(e instanceof TypeError))
-            console.warn('[STX] Parent component prop error:', expression, e);
-          value = undefined;
-        }
+        var value = _evalProcessExpr(expression, scope, el, '[STX] Parent component prop error:', false, false, undefined);
 
         // Preserve native prop types; the DOM host reflects boolean presence
         // and serializes structured values at its own boundary.
@@ -82,18 +62,22 @@ export const SIGNALS_COMPONENT_PROPS_RUNTIME = `  function bindParentComponentPr
     return projectedSlotCallerScope(el, pageScope) || componentCallerScopeFrom(el && (el.parentElement || el.parentNode), (el && el.__stx_parent_scope) || pageScope);
   }
 
+  function _directSlotScope(node, pageScope) {
+    if (!node) return null;
+    if (node.__stx_row_scope) return node.__stx_row_scope;
+    if (node.__stx_page_scope) return layerTemplateScopes(node.__stx_page_scope, pageScope);
+    if (node.__stx_scope && !node.hasAttribute('data-stx-scope')) return node.__stx_scope;
+    return null;
+  }
   function projectedSlotCallerScope(el, pageScope) {
-    if (el && el.__stx_row_scope) return el.__stx_row_scope;
-    if (el && el.__stx_page_scope) return layerTemplateScopes(el.__stx_page_scope, pageScope);
-    if (el && el.__stx_scope && !el.hasAttribute('data-stx-scope')) return el.__stx_scope;
+    var direct = _directSlotScope(el, pageScope);
+    if (direct) return direct;
     var owner = el && el.getAttribute && el.getAttribute('data-stx-slot-owner');
     if (!owner) return null;
     var receiver = el.parentElement || el.parentNode;
     while (receiver && receiver !== document) {
-      if (receiver.__stx_row_scope) return receiver.__stx_row_scope;
-      if (receiver.__stx_page_scope) return layerTemplateScopes(receiver.__stx_page_scope, pageScope);
-      // A routed page or keyed row can replace the caller inside a persistent shell.
-      if (receiver.__stx_scope && !receiver.hasAttribute('data-stx-scope')) return receiver.__stx_scope;
+      var found = _directSlotScope(receiver, pageScope);
+      if (found) return found;
       // The owner is named by whichever id the slot content was stamped with:
       // the component's live scope id, or the template id it was cloned from.
       // A loop clone carries both, and they differ. Reading only the template

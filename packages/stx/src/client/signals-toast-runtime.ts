@@ -1,21 +1,44 @@
+/** Dark-mode probe shared by toast and dialog surfaces. */
+export const SIGNALS_RESOLVE_DARK_RUNTIME = `  function _resolveDark(override) {
+    if (override != null)
+      return !!override;
+
+    var root = document.documentElement;
+    if (root.classList.contains('dark'))
+      return true;
+
+    var attr = root.getAttribute('data-theme') || root.getAttribute('data-color-mode');
+    if (attr === 'dark')
+      return true;
+    if (attr === 'light')
+      return false;
+
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  var _uiColors = { success: '#16a34a', error: '#dc2626', info: '#2563eb', warning: '#d97706', question: '#6366f1' };
+  var _uiCircle = '<circle cx="12" cy="12" r="10"/>';
+  var _uiPaths = {
+    success: _uiCircle + '<path d="M9 12l2 2 4-4"/>',
+    error: _uiCircle + '<line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+    info: _uiCircle + '<line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    warning: '<path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    question: _uiCircle + '<path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'
+  };
+  function _uiSvg(w, c, d) {
+    return '<svg width="' + w + '" height="' + w + '" viewBox="0 0 ' + (w === 16 ? '16 16" fill="currentColor' : '24 24" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round') + '">' + d + '</svg>';
+  }`
+
 /** Toast notification helpers used by the generated client runtime. */
 export const SIGNALS_TOAST_RUNTIME = `  // ==========================================================================
   // Toast notification system
   // ==========================================================================
 
+${SIGNALS_RESOLVE_DARK_RUNTIME}
   var _toastId = 0;
-  var _toastIcons = {
-    success: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>',
-    error: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
-    info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
-    warning: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
-  };
-  var _toastColors = {
-    success: '#16a34a',
-    error: '#dc2626',
-    info: '#2563eb',
-    warning: '#d97706'
-  };
+  function _toastIcon(type) {
+    var k = _uiColors[type] && type !== 'question' ? type : 'info';
+    return _uiSvg(20, _uiColors[k], _uiPaths[k]);
+  }
 
   /*
    * The outlet, moved to document.body the first time it is used. A <ToastOutlet>
@@ -23,6 +46,15 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
    * in it, by the next router fragment swap (stacksjs/stx#2328). A second
    * outlet arriving with a new page defers to the one already on document.body.
    */
+  function _toastKeySel(key) {
+    return '[data-stx-toast-key="' + String(key).replace(/\"/g, '') + '"]';
+  }
+  function _toastEl(tag, css, attrs) {
+    var d = document.createElement(tag);
+    if (css) d.style.cssText = css;
+    if (attrs) for (var k in attrs) d.setAttribute(k, attrs[k]);
+    return d;
+  }
   var _toastOutlet = null;
   function _getToastContainer() {
     var all = document.querySelectorAll('#stx-toast-container');
@@ -83,23 +115,6 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
    * shipped the exact bug #1875 describes; that is what a per-call-site fix
    * costs. See #1912.
    */
-  function _resolveDark(override) {
-    if (override != null)
-      return !!override;
-
-    var root = document.documentElement;
-    if (root.classList.contains('dark'))
-      return true;
-
-    var attr = root.getAttribute('data-theme') || root.getAttribute('data-color-mode');
-    if (attr === 'dark')
-      return true;
-    if (attr === 'light')
-      return false;
-
-    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  }
-
   function addToast(type, message, options) {
     var container = _getToastContainer();
     if (!container) {
@@ -122,7 +137,7 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
      */
     var key = opts.id != null ? String(opts.id) : '';
     if (key) {
-      var prior = container.querySelector('[data-stx-toast-key="' + key.replace(/\"/g, '') + '"]');
+      var prior = container.querySelector(_toastKeySel(key));
       // Removed outright rather than through removeToast, which animates for
       // 300ms first. This is a REPLACEMENT, not a dismissal: animating the old
       // one out while the new one animates in shows both at once, in the same
@@ -135,58 +150,39 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
 
     // Enforce max toasts — remove oldest
     var existing = container.querySelectorAll('[data-stx-toast]:not([data-stx-toast-exiting])');
-    while (existing.length >= maxToasts && existing.length > 0) {
-      var oldId = existing[0].getAttribute('data-stx-toast');
-      removeToast(oldId);
-      existing = container.querySelectorAll('[data-stx-toast]:not([data-stx-toast-exiting])');
+    for (var ei = 0; ei <= existing.length - maxToasts; ei++) {
+      removeToast(existing[ei].getAttribute('data-stx-toast'));
     }
 
     var anims = _getToastAnimClass(container);
-    var borderColor = _toastColors[type] || _toastColors.info;
-    var icon = _toastIcons[type] || _toastIcons.info;
+    var borderColor = (_uiColors[type] && type !== 'question' ? _uiColors[type] : _uiColors.info);
+    var icon = _toastIcon(type);
     var isDark = _resolveDark(opts.dark);
     var bg = isDark ? '#1f2937' : '#ffffff';
     var textColor = isDark ? '#f3f4f6' : '#1f2937';
-    var shadow = isDark ? '0 4px 12px rgba(0,0,0,0.4)' : '0 4px 12px rgba(0,0,0,0.15)';
+    var shadow = isDark ? '0 4px 12px rgba(0,0,0,.4)' : '0 4px 12px rgba(0,0,0,.15)';
 
-    var el = document.createElement('div');
+    var elAttrs = { 'data-stx-toast': String(id), role: type === 'error' || type === 'warning' ? 'alert' : 'status' };
+    if (key) elAttrs['data-stx-toast-key'] = key;
+    var el = _toastEl('div', 'pointer-events:auto;display:flex;align-items:flex-start;gap:.75rem;padding:.875rem 1rem;border-radius:.5rem;border-left:4px solid ' + borderColor + ';background:' + bg + ';color:' + textColor + ';box-shadow:' + shadow + ';animation:' + anims.inAnim + ' .3s ease;font-family:system-ui,-apple-system,sans-serif;font-size:.875rem;line-height:1.4;max-width:100%', elAttrs);
     el.id = 'stx-toast-' + id;
-    el.setAttribute('data-stx-toast', String(id));
-    if (key)
-      el.setAttribute('data-stx-toast-key', key);
-    el.setAttribute('role', type === 'error' || type === 'warning' ? 'alert' : 'status');
     el.__stxToastOpener = document.activeElement;
-    el.style.cssText = 'pointer-events:auto;display:flex;align-items:flex-start;gap:0.75rem;padding:0.875rem 1rem;border-radius:0.5rem;border-left:4px solid ' + borderColor + ';background:' + bg + ';color:' + textColor + ';box-shadow:' + shadow + ';animation:' + anims.inAnim + ' 0.3s ease;font-family:system-ui,-apple-system,sans-serif;font-size:0.875rem;line-height:1.4;max-width:100%';
 
-    var iconSpan = document.createElement('span');
-    iconSpan.style.cssText = 'flex-shrink:0;display:flex;align-items:center;margin-top:1px';
-    iconSpan.setAttribute('aria-hidden', 'true');
+    var iconSpan = _toastEl('span', 'flex-shrink:0;display:flex;align-items:center;margin-top:1px', { 'aria-hidden': 'true' });
     if (opts.loading) {
       iconSpan.setAttribute('data-stx-toast-loading', '');
       iconSpan.style.cssText += ';width:1.25rem;height:1.25rem;box-sizing:border-box;border:2px solid ' + borderColor + ';border-inline-end-color:transparent;border-radius:50%;animation:stx-toast-spin .75s linear infinite';
     }
     else iconSpan.innerHTML = icon;
 
-    /*
-     * Title above message, when one is given (#1913).
-     *
-     * Collapsing the two into one string loses the hierarchy that makes a toast
-     * scannable, and every one of the 16 call sites in the reporting app passed
-     * a title. A wrapper is used only when there IS a title, so the untitled
-     * shape renders exactly as it did.
-     */
-    var msgSpan = document.createElement(opts.title || opts.actions ? 'div' : 'span');
-    msgSpan.style.cssText = 'flex:1;word-wrap:break-word';
+    var msgSpan = _toastEl(opts.title || opts.actions ? 'div' : 'span', 'flex:1;word-wrap:break-word');
 
     if (opts.title) {
-      var titleEl = document.createElement('div');
-      titleEl.setAttribute('data-stx-toast-title', '');
-      titleEl.style.cssText = 'font-weight:600;margin-bottom:0.125rem';
+      var titleEl = _toastEl('div', 'font-weight:600;margin-bottom:.125rem', { 'data-stx-toast-title': '' });
       titleEl.textContent = opts.title;
       msgSpan.appendChild(titleEl);
 
-      var bodyEl = document.createElement('div');
-      bodyEl.style.cssText = 'opacity:0.9';
+      var bodyEl = _toastEl('div', 'opacity:.9');
       bodyEl.textContent = message;
       msgSpan.appendChild(bodyEl);
     }
@@ -195,8 +191,7 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
     }
 
     if (Array.isArray(opts.actions) && opts.actions.length) {
-      var actions = document.createElement('div');
-      actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.5rem';
+      var actions = _toastEl('div', 'display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem');
       opts.actions.forEach(function(action) {
         if (!action || typeof action.label !== 'string' || !action.label.trim()) return;
         var control;
@@ -204,7 +199,7 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
           var url;
           try { url = new URL(action.href, document.baseURI); } catch (_) { return; }
           if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
-          control = document.createElement('a');
+          control = _toastEl('a', 'padding:.25rem .5rem;border:1px solid currentColor;border-radius:.3rem;background:none;color:inherit;cursor:pointer;font:inherit;font-weight:600;text-decoration:none', { 'data-stx-toast-action': '' });
           control.href = url.href;
           if (action.target === '_blank') {
             control.target = '_blank';
@@ -212,7 +207,7 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
           }
         }
         else if (typeof action.onClick === 'function') {
-          control = document.createElement('button');
+          control = _toastEl('button', 'padding:.25rem .5rem;border:1px solid currentColor;border-radius:.3rem;background:none;color:inherit;cursor:pointer;font:inherit;font-weight:600;text-decoration:none', { 'data-stx-toast-action': '' });
           control.type = 'button';
           control.addEventListener('click', function() {
             if (el.__stxToastRemoving) return;
@@ -221,20 +216,16 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
           });
         }
         else return;
-        control.setAttribute('data-stx-toast-action', '');
         control.textContent = action.label;
-        control.style.cssText = 'padding:0.25rem 0.5rem;border:1px solid currentColor;border-radius:0.3rem;background:none;color:inherit;cursor:pointer;font:inherit;font-weight:600;text-decoration:none';
         actions.appendChild(control);
       });
       if (actions.childElementCount) msgSpan.appendChild(actions);
     }
 
-    var closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
     var dismissLabel = (container.getAttribute('data-stx-toast-dismiss-label') || container.getAttribute('dismiss-label') || '').trim() || 'Dismiss notification';
-    closeBtn.setAttribute('aria-label', dismissLabel);
-    closeBtn.style.cssText = 'flex-shrink:0;background:none;border:none;cursor:pointer;padding:0;color:' + (isDark ? '#9ca3af' : '#6b7280') + ';font-size:1.125rem;line-height:1;display:flex;align-items:center';
-    closeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z"/></svg>';
+    var closeBtn = _toastEl('button', 'flex-shrink:0;background:none;border:none;cursor:pointer;padding:0;color:' + (isDark ? '#9ca3af' : '#6b7280') + ';font-size:1.125rem;line-height:1;display:flex;align-items:center', { 'aria-label': dismissLabel });
+    closeBtn.type = 'button';
+    closeBtn.innerHTML = _uiSvg(16, '', '<path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z"/>');
     closeBtn.addEventListener('click', function() { removeToast(id); });
 
     el.appendChild(iconSpan);
@@ -267,18 +258,13 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
         focused = !!(event.relatedTarget && el.contains(event.relatedTarget));
         if (!focused) resumeExpiry();
       }
-      el.addEventListener('mouseenter', enterToast);
-      el.addEventListener('mouseleave', leaveToast);
-      el.addEventListener('focusin', focusToast);
-      el.addEventListener('focusout', blurToast);
+      var toastEvs = [['mouseenter', enterToast], ['mouseleave', leaveToast], ['focusin', focusToast], ['focusout', blurToast]];
+      toastEvs.forEach(function(pair) { el.addEventListener(pair[0], pair[1]); });
       el.__stxToastDispose = function() {
         disposed = true;
         if (expiry !== null) clearTimeout(expiry);
         expiry = null;
-        el.removeEventListener('mouseenter', enterToast);
-        el.removeEventListener('mouseleave', leaveToast);
-        el.removeEventListener('focusin', focusToast);
-        el.removeEventListener('focusout', blurToast);
+        toastEvs.forEach(function(pair) { el.removeEventListener(pair[0], pair[1]); });
         el.__stxToastDispose = null;
       };
       resumeExpiry();
@@ -299,7 +285,7 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
         // know which kind it is holding (#1913).
         if (typeof id === 'string') {
           var c = _getToastContainer();
-          var match = c && c.querySelector('[data-stx-toast-key="' + id.replace(/\"/g, '') + '"]');
+          var match = c && c.querySelector(_toastKeySel(id));
           if (match)
             removeToast(match.getAttribute('data-stx-toast'));
           return;
@@ -338,11 +324,11 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
     }
     return {
       show: show,
-      success: function(message, options) { return toast.success(message, options); },
-      error: function(message, options) { return toast.error(message, options); },
-      info: function(message, options) { return toast.info(message, options); },
-      warning: function(message, options) { return toast.warning(message, options); },
-      dismiss: function(id) { toast.dismiss(id); }
+      success: toast.success,
+      error: toast.error,
+      info: toast.info,
+      warning: toast.warning,
+      dismiss: toast.dismiss
     };
   }
 

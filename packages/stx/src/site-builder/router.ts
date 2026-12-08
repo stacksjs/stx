@@ -52,7 +52,7 @@ export async function injectRouterScript(html: string, options?: RouterOptions):
 
   const configBlock = `<script>window.__stxRouterConfig=${JSON.stringify(merged)};</script>\n`
 
-  const block = `${configBlock}<script>${script}</script>`
+  const block = `${configBlock}<script data-stx-router>${script}</script>`
 
   return insertBeforeBodyClose(html, block)
 }

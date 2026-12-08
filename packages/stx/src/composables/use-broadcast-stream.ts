@@ -76,21 +76,22 @@ export function useBroadcastStream(options: BroadcastStreamClientOptions): { clo
               })
             : reader.read())
           if (chunk.done) break
-          buffer = (buffer + decoder.decode(chunk.value, { stream: true })).replace(/\r\n/g, '\n')
+          const nl = String.fromCharCode(10)
+          buffer = (buffer + decoder.decode(chunk.value, { stream: true })).replace(/\r\n/g, nl)
           if (buffer.length > 1024 * 1024) throw new Error('Broadcast frame too large')
           let end: number
-          while ((end = buffer.indexOf('\n\n')) !== -1) {
+          while ((end = buffer.indexOf(nl + nl)) !== -1) {
             const block = buffer.slice(0, end); buffer = buffer.slice(end + 2)
             let blockId: string | undefined
             const dataLines: string[] = []
-            for (const line of block.split('\n')) {
+            for (const line of block.split(nl)) {
               if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
               else if (line.startsWith('id:')) {
                 const v = line.slice(3).trimStart()
                 if (!v.includes('\0')) blockId = lastId = v
               }
             }
-            const data = dataLines.join('\n')
+            const data = dataLines.join(nl)
             if (!data) continue
             let frame: unknown
             try { frame = JSON.parse(data) }

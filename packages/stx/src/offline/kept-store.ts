@@ -172,6 +172,14 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
     }
   }
 
+  const serialize = (v: unknown): string | undefined => {
+    try {
+      return JSON.stringify(v === undefined ? null : v)
+    }
+    catch {
+      return undefined
+    }
+  }
   const writeStorage = (key: string, json: string): boolean => {
     if (!storage)
       return false
@@ -201,10 +209,9 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
       if (!backend) {
         // The backend went away after this was scheduled for it.
         inBackend.delete(key)
-        try {
-          writeStorage(key, JSON.stringify(value === undefined ? null : value))
-        }
-        catch {}
+        const json = serialize(value)
+        if (json !== undefined)
+          writeStorage(key, json)
         return undefined
       }
       let record: unknown
@@ -295,13 +302,9 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
         schedule(key, value)
         return
       }
-      let json: string
-      try {
-        json = JSON.stringify(value === undefined ? null : value)
-      }
-      catch {
+      const json = serialize(value)
+      if (json === undefined)
         return
-      }
       if (json.length <= limit && writeStorage(key, json))
         return
       // Too large for localStorage (or refused by it): the backend keeps it,
@@ -316,18 +319,15 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
     },
 
     forget(prefix) {
-      for (const key of Array.from(memory.keys())) {
-        if (key.indexOf(prefix) === 0)
-          memory.delete(key)
+      const drop = (collection: Map<string, unknown> | Set<string>): void => {
+        for (const key of Array.from(collection.keys())) {
+          if (key.indexOf(prefix) === 0)
+            collection.delete(key)
+        }
       }
-      for (const key of Array.from(waiting.keys())) {
-        if (key.indexOf(prefix) === 0)
-          waiting.delete(key)
-      }
-      for (const key of Array.from(inBackend)) {
-        if (key.indexOf(prefix) === 0)
-          inBackend.delete(key)
-      }
+      drop(memory)
+      drop(waiting)
+      drop(inBackend)
       try {
         if (storage) {
           for (let i = storage.length - 1; i >= 0; i--) {

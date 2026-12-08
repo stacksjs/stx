@@ -1,5 +1,6 @@
 /** Loop-row conditional deferral for the generated client runtime. */
-export const SIGNALS_LOOP_CONDITIONAL_RUNTIME = `  // A :for row is a clone of its template, so a conditional element in the row
+export function signalsLoopConditionalRuntime(native = true): string {
+  return `  // A :for row is a clone of its template, so a conditional element in the row
   // is built for every row whether or not its condition ever holds; :if then
   // parks the false ones. In WebKit a <video> or <audio> sets up a media player
   // as it is created: a message list with one media slot per attachment took
@@ -14,36 +15,25 @@ export const SIGNALS_LOOP_CONDITIONAL_RUNTIME = `  // A :for row is a clone of i
   // anything holding a script.
   var IF_ATTRS = [':if', 'x-if', '@if'];
   var FOR_ATTRS = [':for', 'x-for', '@for'];
+  function _firstAttr(el, attrs) {
+    for (var i = 0; i < attrs.length; i++) if (el.hasAttribute(attrs[i])) return attrs[i];
+    return null;
+  }
+  function eligibleBranchBase(el) {
+    if (_firstAttr(el, FOR_ATTRS) || getElseAttrInfo(el)) return false;
+    var next = el.nextElementSibling;
+    if (next && (getElseAttrInfo(next) || next.tagName === 'SCRIPT')) return false;
+    return !el.hasAttribute('data-stx-scope') && !el.hasAttribute('x-data');
+  }
   function deferRowConditionals(root) {
-    if (stxHost.isNative || !root || !root.querySelectorAll || typeof document === 'undefined' || !document.createElement) return;
-    // Inert HTML template content is a DOM allocation optimisation. Native
-    // hosts already clone recorded descriptors and bind conditions through
-    // their host operations; their document facade has no template content.
+    if (${native ? 'stxHost.isNative || ' : ''}!root || !root.querySelectorAll || typeof document === 'undefined' || !document.createElement) return;
     if (!document.createElement('template').content) return;
-    // A walk, not a selector: escaping ':' and '@' in an attribute selector
-    // through this generated source is easy to get wrong, and wrong throws.
     var candidates = Array.prototype.slice.call(root.querySelectorAll('*'));
     for (var i = 0; i < candidates.length; i++) {
       var el = candidates[i];
       if (el.tagName === 'TEMPLATE' || !el.parentNode) continue;
-      var attr = null;
-      for (var a = 0; a < IF_ATTRS.length; a++) {
-        if (el.hasAttribute(IF_ATTRS[a])) { attr = IF_ATTRS[a]; break; }
-      }
-      if (!attr) continue;
-      var skip = false;
-      for (var f = 0; f < FOR_ATTRS.length; f++) {
-        if (el.hasAttribute(FOR_ATTRS[f])) skip = true;
-      }
-      if (skip || getElseAttrInfo(el)) continue;
-      var next = el.nextElementSibling;
-      if (next && (getElseAttrInfo(next) || next.tagName === 'SCRIPT')) continue;
-      if (el.hasAttribute('data-stx-scope') || el.hasAttribute('x-data') || el.querySelector('script')) continue;
-      // An outer loop already emptied this one into a shared branch. It holds
-      // no script now, but only bindIf's own pass fills it: a clone of
-      // template content is bound as it is, and the component stayed an empty
-      // element in every row of the inner loop (stacksjs/stx#2197).
-      if (el.hasAttribute('data-stx-lazy')) continue;
+      var attr = _firstAttr(el, IF_ATTRS);
+      if (!attr || !eligibleBranchBase(el) || el.querySelector('script') || el.hasAttribute('data-stx-lazy')) continue;
       var holder = document.createElement('template');
       holder.setAttribute(attr, el.getAttribute(attr));
       el.removeAttribute(attr);
@@ -65,19 +55,15 @@ export const SIGNALS_LOOP_CONDITIONAL_RUNTIME = `  // A :for row is a clone of i
   var __stxLazyBranches = new Map();
   var __stxLazyCounter = 0;
   function shareHeavyRowBranches(root) {
-    if (stxHost.isNative || !root || !root.querySelectorAll || typeof document === 'undefined' || !document.createDocumentFragment) return;
+    if (${native ? 'stxHost.isNative || ' : ''}!root || !root.querySelectorAll || typeof document === 'undefined' || !document.createDocumentFragment) return;
     var candidates = Array.prototype.slice.call(root.querySelectorAll('[data-stx-scope]'));
     if (!candidates.length) return;
     var branches = [];
     candidates.forEach(function(component) {
       for (var el = component.parentElement; el; el = el.parentElement) {
         if (el.tagName === 'TEMPLATE') return;
-        var attr = null;
-        for (var a = 0; a < IF_ATTRS.length; a++) {
-          if (el.hasAttribute(IF_ATTRS[a])) { attr = IF_ATTRS[a]; break; }
-        }
-        if (attr) {
-          if (branches.indexOf(el) === -1 && eligibleHeavyBranch(el)) branches.push(el);
+        if (_firstAttr(el, IF_ATTRS)) {
+          if (branches.indexOf(el) === -1 && eligibleBranchBase(el)) branches.push(el);
           return;
         }
         if (!root.contains(el)) return;
@@ -94,16 +80,6 @@ export const SIGNALS_LOOP_CONDITIONAL_RUNTIME = `  // A :for row is a clone of i
       el.setAttribute('data-stx-lazy', id);
     });
   }
-  function eligibleHeavyBranch(el) {
-    for (var f = 0; f < FOR_ATTRS.length; f++) {
-      if (el.hasAttribute(FOR_ATTRS[f])) return false;
-    }
-    if (getElseAttrInfo(el)) return false;
-    var next = el.nextElementSibling;
-    if (next && (getElseAttrInfo(next) || next.tagName === 'SCRIPT')) return false;
-    if (el.hasAttribute('data-stx-scope') || el.hasAttribute('x-data')) return false;
-    return true;
-  }
   // Fill a row's empty conditional element with a copy of its branch, with the
   // component ids of THIS copy, before the branch is hydrated and bound.
   function materializeLazyBranch(el) {
@@ -113,8 +89,11 @@ export const SIGNALS_LOOP_CONDITIONAL_RUNTIME = `  // A :for row is a clone of i
     var source = __stxLazyBranches.get(id);
     if (!source) return;
     var fragment = document.createDocumentFragment();
-    source.forEach(function(node) { fragment.appendChild(stxHost.clone(node)); });
+    source.forEach(function(node) { fragment.appendChild(${native ? 'stxHost.clone(node)' : 'node.cloneNode(true)'}); });
     el.appendChild(fragment);
     remapForComponentScopes([el]);
   }
-`
+`;
+}
+
+export const SIGNALS_LOOP_CONDITIONAL_RUNTIME = signalsLoopConditionalRuntime()

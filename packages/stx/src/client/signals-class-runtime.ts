@@ -68,13 +68,9 @@ export const SIGNALS_CLASS_RUNTIME = `  function bindClass(el, expr, passedScope
           if (value[cls]) cls.split(/\\s+/).filter(Boolean).forEach(t => el.classList.add(t));
         });
       }
-else if (Array.isArray(value)) {
-        var _clsArr = joinClasses(value.filter(Boolean).join(' '));
-        if (typeof el.className === 'string') el.className = _clsArr; else el.setAttribute('class', _clsArr);
-      }
-else {
-        var _clsStr = joinClasses(value || '');
-        if (typeof el.className === 'string') el.className = _clsStr; else el.setAttribute('class', _clsStr);
+      else {
+        var _cls = joinClasses(Array.isArray(value) ? value.filter(Boolean).join(' ') : (value || ''));
+        if (typeof el.className === 'string') el.className = _cls; else el.setAttribute('class', _cls);
       }
     });
   }

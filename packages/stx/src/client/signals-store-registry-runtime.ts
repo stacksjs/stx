@@ -1,4 +1,5 @@
-export const SIGNALS_STORE_REGISTRY_RUNTIME = `    // ── Store System ──
+export function signalsStoreRegistryRuntime(development = true): string {
+  return `    // ── Store System ──
     // Pinia-inspired, signals-based. Stores survive SPA navigation.
 
     defineStore: function(id, setupOrOptions, storeOptions) {
@@ -7,7 +8,7 @@ export const SIGNALS_STORE_REGISTRY_RUNTIME = `    // ── Store System ──
       //
       // During a store HMR pass the definition is deliberately re-run, so the
       // cached instance must NOT short-circuit it (#1877 ask 4).
-      if (window.stx._stores.has(id) && !window.stx.__hmrStoreReplacing) {
+      if (window.stx._stores.has(id)${development ? ' && !window.stx.__hmrStoreReplacing' : ''}) {
         console.log('[stx:store] returning existing store:', id);
         return window.stx._stores.get(id);
       }
@@ -388,7 +389,7 @@ export const SIGNALS_STORE_REGISTRY_RUNTIME = `    // ── Store System ──
       return result;
     },
 
-    // Replace the store definitions in place, keeping their state — the
+${development ? `    // Replace the store definitions in place, keeping their state — the
     // acceptHMRUpdate contract (#1877 ask 4). Called by the dev server's HMR
     // client when a file under storesDir changes, instead of reloading the
     // document and throwing away everything the SPA exists to preserve.
@@ -435,7 +436,7 @@ export const SIGNALS_STORE_REGISTRY_RUNTIME = `    // ── Store System ──
         catch (e) { /* a refresh that cannot run is not worth a reload here */ }
       }
       return true;
-    },
+    },` : ''}
 
     registerStoresClient: function(stores) {
       window.__STX_STORES__ = window.__STX_STORES__ || {};
@@ -458,5 +459,8 @@ export const SIGNALS_STORE_REGISTRY_RUNTIME = `    // ── Store System ──
       }
       console.log('[stx:store] useStore:', id);
       return store;
-    },`
+    },`;
+}
+
+export const SIGNALS_STORE_REGISTRY_RUNTIME = signalsStoreRegistryRuntime(true)
 

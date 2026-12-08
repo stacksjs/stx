@@ -22,23 +22,20 @@ export const SIGNALS_HANDLER_RUNTIME = `  // Each answer depends only on the exp
     });
   }
 
+  function _matchSig(expression, name, tail) {
+    return new RegExp('(?:^|[^\\\\w$])' + name.replace(/[-/\\\\^$*+?.()|[\\]{}]/g, '\\\\$&') + tail).test(expression);
+  }
   function expressionUsesSignalMethod(expression, name) {
-    var escapedName = name.replace(/[-/\\\\^$*+?.()|[\\]{}]/g, '\\\\$&');
-    return new RegExp('(?:^|[^\\\\w$])' + escapedName + '\\\\s*\\\\.\\\\s*(?:set|update|subscribe|toggle|input|change)\\\\s*\\\\(').test(expression);
+    return _matchSig(expression, name, '\\\\s*\\\\.\\\\s*(?:set|update|subscribe|toggle|input|change)\\\\s*\\\\(');
   }
-
   function expressionUsesSignalValue(expression, name) {
-    var escapedName = name.replace(/[-/\\\\^$*+?.()|[\\]{}]/g, '\\\\$&');
-    return new RegExp('(?:^|[^\\\\w$])' + escapedName + '\\\\s*\\\\.\\\\s*value\\\\b').test(expression);
+    return _matchSig(expression, name, '\\\\s*\\\\.\\\\s*value\\\\b');
   }
-
   function expressionCallsSignal(expression, name) {
     return rememberedSignalPattern('call', expression, name, expressionCallsSignalNow);
   }
-
   function expressionCallsSignalNow(expression, name) {
-    var escapedName = name.replace(/[-/\\\\^$*+?.()|[\\]{}]/g, '\\\\$&');
-    return new RegExp('(?:^|[^\\\\w$])' + escapedName + '\\\\s*\\\\(').test(expression);
+    return _matchSig(expression, name, '\\\\s*\\\\(');
   }
 
   // What an expression does with a signal it names: calls it, calls one of

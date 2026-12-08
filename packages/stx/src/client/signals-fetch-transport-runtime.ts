@@ -1,5 +1,6 @@
 /** Shared HTTP transport, hooks, errors, and CSRF support for the generated client runtime. */
-export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a value for the mutation log (so the buffer holds no
+export function signalsFetchTransportRuntime(development = true): string {
+  return `${development ? `  // Short, ref-free repr of a value for the mutation log (so the buffer holds no
   // live references and big objects don't bloat it).
   function __stxShort(v) {
     try {
@@ -8,7 +9,7 @@ export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a v
       var s = JSON.stringify(v);
       return s.length > 60 ? (s.slice(0, 60) + '…') : s;
     } catch (e) { return '[unserializable]'; }
-  }
+  }` : ''}
   // Wraps fetch with timing + a timeline record (the data layer's queries).
   // Turn a non-ok Response into an Error, reading the body FIRST.
   //
@@ -176,7 +177,7 @@ export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a v
   }
 
   async function __stxPrepareFetch(source, url, opts) {
-    var started = __stxDevtoolsNow();
+${development ? '    var started = __stxDevtoolsNow();' : ''}
     opts = opts || {};
     // Before the hooks, so an onRequest hook sees (and may override) it.
     var signal = opts.signal;
@@ -195,12 +196,12 @@ export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a v
       opts = reqCtx.options || opts;
     }
     __stxCheckAbort(signal);
-    return { url: url, options: opts, signal: signal, started: started };
+    return { url: url, options: opts, signal: signal${development ? ', started: started' : ''} };
   }
 
   async function __stxFetch(source, url, opts, prepared) {
     var request = await (prepared || __stxPrepareFetch(source, url, opts));
-    var t0 = request.started;
+${development ? '    var t0 = request.started;' : ''}
     url = request.url;
     opts = request.options;
     function checkAbort() {
@@ -234,7 +235,7 @@ export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a v
           window.__stxRouter.invalidateData();
         }
       }
-      __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: r.status, ok: r.ok, ms: __stxDevtoolsNow() - t0 });
+${development ? '      __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: r.status, ok: r.ok, ms: __stxDevtoolsNow() - t0 });' : ''}
       if (__stxFetchHooks.onResponse) {
         await __stxFetchHooks.onResponse({ source: source, url: String(url), options: opts, response: r });
         checkAbort();
@@ -243,24 +244,27 @@ export const SIGNALS_FETCH_TRANSPORT_RUNTIME = `  // Short, ref-free repr of a v
         var recovered = await __stxFetchHooks.onResponseError({ source: source, url: String(url), options: opts, response: r, error: null });
         checkAbort();
         if (__stxIsResponse(recovered)) {
-          __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: recovered.status, ok: recovered.ok, retried: true, ms: __stxDevtoolsNow() - t0 });
+${development ? '          __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: recovered.status, ok: recovered.ok, retried: true, ms: __stxDevtoolsNow() - t0 });' : ''}
           return recovered;
         }
       }
       return r;
     } catch (e) {
       checkAbort();
-      __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: 0, ok: false, error: String((e && e.message) || e), ms: __stxDevtoolsNow() - t0 });
+${development ? '      __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: 0, ok: false, error: String((e && e.message) || e), ms: __stxDevtoolsNow() - t0 });' : ''}
       // A network-level failure (no Response) also reaches the hook, so a retry
       // can cover a dropped connection, not only an auth status.
       if (__stxFetchHooks.onResponseError) {
         var recoveredErr = await __stxFetchHooks.onResponseError({ source: source, url: String(url), options: opts, response: null, error: e });
         checkAbort();
         if (__stxIsResponse(recoveredErr)) {
-          __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: recoveredErr.status, ok: recoveredErr.ok, retried: true, ms: __stxDevtoolsNow() - t0 });
+${development ? '          __stxDevtoolsRecordQuery({ source: source, url: String(url), method: method, status: recoveredErr.status, ok: recoveredErr.ok, retried: true, ms: __stxDevtoolsNow() - t0 });' : ''}
           return recoveredErr;
         }
       }
       throw e;
     }
-  }`
+  }`;
+}
+
+export const SIGNALS_FETCH_TRANSPORT_RUNTIME = signalsFetchTransportRuntime(true)
