@@ -4,7 +4,10 @@
  * swapping page content, and a server-queued flash for the next page.
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { StxToastBuiltin } from '../../src/builtins/toast'
+import { processDirectives } from '../../src/process'
 import { generateSignalsRuntimeDev } from '../../src/signals'
 import { FLASH_TOAST_COOKIE, flashToast, withToast } from '../../src/toast-flash'
 
@@ -71,6 +74,41 @@ describe('useToast', () => {
     window.useToast().show({ message: 'after', duration: 0 })
     expect(outlets()).toEqual([container])
     expect(toasts().map(t => t.textContent)).toEqual(['kept', 'after'].map(t => expect.stringContaining(t)) as never)
+  })
+
+  it('translates the dismiss button accessible name via dismissLabel while preserving the English default and focus restoration (#2261)', async () => {
+    // 1. Default <StxToast /> keeps "Dismiss notification".
+    const defaultRendered = await processDirectives('<button id="opener">Open</button><StxToast />', {}, join(tmpdir(), 'toast-default.stx'), { cache: false, debug: false }, new Set())
+    document.body.innerHTML = defaultRendered
+    window.useToast().show({ message: 'Default toast', duration: 0 })
+    const defaultClose = toasts()[0]!.querySelector<HTMLButtonElement>('button:not([data-stx-toast-action])')!
+    expect(defaultClose.getAttribute('aria-label')).toBe('Dismiss notification')
+
+    // 2. Renderer-to-runtime with Spanish dismissLabel containing quotation marks.
+    const spanishLabel = 'Descartar "notificación"'
+    const localizedRendered = await processDirectives(
+      '<button id="opener">Publicar</button><StxToast position="bottom-center" :dismissLabel="label" />',
+      { label: spanishLabel },
+      join(tmpdir(), 'toast-es.stx'),
+      { cache: false, debug: false },
+      new Set(),
+    )
+    document.body.innerHTML = localizedRendered
+    const opener = document.getElementById('opener') as HTMLButtonElement
+    opener.focus()
+
+    window.useToast().show({ title: 'Guardado', message: 'Publicación programada', type: 'success', duration: 0 })
+    window.stx.toast.warning('Revisa el horario', { duration: 0 })
+    const renderedToasts = toasts()
+    expect(renderedToasts).toHaveLength(2)
+
+    const buttons = renderedToasts.map(item => item.querySelector<HTMLButtonElement>('button:not([data-stx-toast-action])')!)
+    expect(buttons.map(btn => btn.getAttribute('aria-label'))).toEqual([spanishLabel, spanishLabel])
+
+    buttons[0]!.focus()
+    buttons[0]!.click()
+    expect(renderedToasts[0]!.hasAttribute('data-stx-toast-exiting')).toBe(true)
+    expect(document.activeElement).toBe(opener)
   })
 })
 

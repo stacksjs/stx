@@ -1,4 +1,7 @@
+import { WebView } from 'bun'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { resolve } from 'node:path'
+import { processDirectives } from '../../stx/src/process'
 import { type BrowserPage, openBrowserPage } from './support/browser-page'
 
 let page: BrowserPage
@@ -57,4 +60,64 @@ return { held, id }; })()`)
     expect(result.held).toBe(true)
     expect(await page.until(`!document.getElementById('stx-toast-${result.id}')`)).toBe(true)
   })
+})
+
+describe('toast dismissLabel localization (#2261)', () => {
+  it('exposes the translated dismissLabel on the real close button, dismisses on Enter, and returns focus to the opener in Chrome', async () => {
+    const root = resolve(import.meta.dir, '..')
+    const spanishLabel = 'Descartar "notificación"'
+    const source = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Avisos</title></head><body>
+      <script client>
+        function openNotice() {
+          toast.success('Cambios guardados', { title: 'Listo', duration: 0 })
+        }
+      </script>
+      <button id="open-notice" type="button" @click="openNotice()">Guardar cambios</button>
+      <StxToast position="bottom-center" dismissLabel='Descartar "notificación"' />
+    </body></html>`
+    const html = await processDirectives(source, {}, resolve(root, 'toast-dismiss-es.stx'), { root, cache: false, debug: false }, new Set())
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+    })
+    const view = new WebView({ headless: true, width: 800, height: 600, backend: { type: 'chrome', url: false } })
+    try {
+      await view.navigate(server.url.href)
+      for (let i = 0; i < 100; i++) {
+        if (await view.evaluate('Boolean(window.stx && document.getElementById("stx-toast-container"))')) break
+        await Bun.sleep(20)
+      }
+      await view.click('#open-notice')
+      for (let i = 0; i < 100; i++) {
+        if (await view.evaluate('Boolean(document.querySelector("[data-stx-toast] button"))')) break
+        await Bun.sleep(20)
+      }
+
+      const ariaLabel = await view.evaluate('document.querySelector("[data-stx-toast] button")?.getAttribute("aria-label")')
+      expect(ariaLabel).toBe(spanishLabel)
+
+      await view.cdp('Accessibility.enable')
+      const axTree = await view.cdp<{ nodes: Array<{ role?: { value?: string }, name?: { value?: string } }> }>('Accessibility.getFullAXTree')
+      const axButtonNames = axTree.nodes
+        .filter(node => node.role?.value === 'button')
+        .map(node => node.name?.value)
+      expect(axButtonNames).toContain(spanishLabel)
+      expect(axButtonNames).not.toContain('Dismiss notification')
+
+      await view.evaluate('document.querySelector("[data-stx-toast] button").focus()')
+      await view.press('Enter')
+
+      for (let i = 0; i < 100; i++) {
+        if (await view.evaluate('!document.querySelector("[data-stx-toast]")')) break
+        await Bun.sleep(20)
+      }
+      expect(await view.evaluate('Boolean(document.querySelector("[data-stx-toast]"))')).toBe(false)
+      expect(await view.evaluate('document.activeElement?.id')).toBe('open-notice')
+    }
+    finally {
+      view.close()
+      server.stop(true)
+    }
+  }, 30_000)
 })

@@ -33,7 +33,11 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
     if (!container) container = all[0] || null;
     if (!container) return null;
     for (var j = 0; j < all.length; j++) {
-      if (all[j] !== container && all[j].parentNode) all[j].parentNode.removeChild(all[j]);
+      if (all[j] !== container) {
+        var nextLabel = all[j].getAttribute('data-stx-toast-dismiss-label');
+        if (nextLabel) container.setAttribute('data-stx-toast-dismiss-label', nextLabel);
+        if (all[j].parentNode) all[j].parentNode.removeChild(all[j]);
+      }
     }
     if (container.parentNode !== document.body && document.body) document.body.appendChild(container);
     _toastOutlet = container;
@@ -227,10 +231,11 @@ export const SIGNALS_TOAST_RUNTIME = `  // =====================================
 
     var closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.setAttribute('aria-label', 'Dismiss notification');
+    var dismissLabel = (container.getAttribute('data-stx-toast-dismiss-label') || container.getAttribute('dismiss-label') || '').trim() || 'Dismiss notification';
+    closeBtn.setAttribute('aria-label', dismissLabel);
     closeBtn.style.cssText = 'flex-shrink:0;background:none;border:none;cursor:pointer;padding:0;color:' + (isDark ? '#9ca3af' : '#6b7280') + ';font-size:1.125rem;line-height:1;display:flex;align-items:center';
     closeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z"/></svg>';
-    closeBtn.onclick = function() { removeToast(id); };
+    closeBtn.addEventListener('click', function() { removeToast(id); });
 
     el.appendChild(iconSpan);
     el.appendChild(msgSpan);

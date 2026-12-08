@@ -9,7 +9,7 @@
  *   <ToastOutlet />            (the same component, the name app shells reach for)
  *   <StxToast />
  *   <StxToast position="top-right" max="5" />
- *   <StxToast position="bottom-left" />
+ *   <StxToast position="bottom-left" dismissLabel="Descartar notificación" />
  *
  * Positions: top-right (default), top-left, top-center,
  *            bottom-right, bottom-left, bottom-center
@@ -52,6 +52,8 @@ export const StxToastBuiltin: BuiltinComponentDef = {
   render(props: ResolvedProps, _slotContent: string, _ctx: RenderContext): string {
     const position = escapeAttr(resolveProp(props, 'position') || 'top-right')
     const max = resolveNumericProp(props, 'max', 5)
+    const rawDismissLabel = (resolveProp(props, 'dismissLabel') ?? resolveProp(props, 'dismiss-label'))?.trim()
+    const dismissAttr = rawDismissLabel ? ` data-stx-toast-dismiss-label="${escapeAttr(rawDismissLabel)}"` : ''
 
     const posStyle = POSITION_STYLES[position] || POSITION_STYLES['top-right']
 
@@ -59,7 +61,7 @@ export const StxToastBuiltin: BuiltinComponentDef = {
      * A polite live region, so every toast added is announced; an error or a
      * warning is itself role="alert", which is assertive (stacksjs/stx#2328).
      */
-    return `<div id="stx-toast-container" role="region" aria-label="Notifications" aria-live="polite" aria-relevant="additions" data-stx-toast-position="${position}" data-stx-toast-max="${max}" style="position:fixed;${posStyle};z-index:999999;display:flex;flex-direction:column;gap:0.5rem;pointer-events:none;max-width:24rem;width:100%"></div>
+    return `<div id="stx-toast-container" role="region" aria-label="Notifications" aria-live="polite" aria-relevant="additions" data-stx-toast-position="${position}" data-stx-toast-max="${max}"${dismissAttr} style="position:fixed;${posStyle};z-index:999999;display:flex;flex-direction:column;gap:0.5rem;pointer-events:none;max-width:24rem;width:100%"></div>
 <style>
 @keyframes stx-toast-in{from{opacity:0;transform:translateX(100%)}to{opacity:1;transform:translateX(0)}}
 @keyframes stx-toast-out{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(100%)}}

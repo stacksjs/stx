@@ -161,6 +161,12 @@ describe('builtin attribute escaping', () => {
     expect(out).toContain('&quot; onload=&quot;alert(1)')
   })
 
+  it('StxToast escapes the dismissLabel prop (#2261)', () => {
+    const out = StxToastBuiltin.render(staticProps({ dismissLabel: BREAKOUT }), '', ctx)
+    expect(out).not.toContain('" onload="alert(1)')
+    expect(out).toContain('&quot; onload=&quot;alert(1)')
+  })
+
   it('leaves benign prop values untouched (no over-escaping)', () => {
     const out = StxModalBuiltin.render(staticProps({ id: 'settings' }), '', ctx)
     expect(out).toContain('id="stx-modal-settings"')
