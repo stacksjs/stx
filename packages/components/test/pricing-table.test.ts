@@ -6,7 +6,7 @@
  */
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'bun:test'
-import { formatFeature, formatPrice, preparePlans, yearlySaving } from '../src/ui/pricing/pricing'
+import { defaultPricingLabels, fillLabel, formatFeature, formatPrice, preparePlans, pricingLabels, yearlySaving } from '../src/ui/pricing/pricing'
 import { boot, closeBrowser, layout, page, renderApp, settle } from '../../stx/test/router/spa-harness'
 
 const UI = path.join(import.meta.dir, '..', 'src', 'ui')
@@ -49,7 +49,51 @@ describe('pricing helpers', () => {
     expect(plans[0]).toMatchObject({ current: false, ctaLabel: 'Get started' })
     expect(plans[2]).toMatchObject({ ctaLabel: 'Talk to us' })
   })
+
+  it('writes its own words from the labels it is given', () => {
+    expect(pricingLabels()).toEqual(defaultPricingLabels)
+    expect(pricingLabels({ free: 'Kostenlos', custom: '', unknown: 'x', save: 3 })).toEqual({ ...defaultPricingLabels, free: 'Kostenlos' })
+    expect(fillLabel('{plan}: {amount} pro Monat, {missing}', { plan: 'Pro', amount: '29 $' })).toBe('Pro: 29 $ pro Monat, {missing}')
+
+    const labels = pricingLabels(GERMAN)
+    expect(formatPrice(PLANS[1]!, 'year', 'de-DE', labels)).toEqual({ interval: 'year', amount: '290\u00A0$', per: '/Jahr', note: '24,17\u00A0$/Monat bei jährlicher Zahlung', spoken: 'Pro: 290\u00A0$ pro Jahr' })
+    expect(formatPrice(PLANS[0]!, 'month', 'de-DE', labels)).toMatchObject({ amount: 'Kostenlos', spoken: 'Free: kostenlos' })
+    expect(formatPrice(PLANS[2]!, 'month', 'de-DE', labels)).toMatchObject({ amount: 'Individuell', spoken: 'Enterprise: individueller Preis' })
+    expect(formatFeature(true, FEATURES[0]!.items[0]!, 'de-DE', labels).spoken).toBe('Enthalten')
+    expect(formatFeature(false, FEATURES[0]!.items[0]!, 'de-DE', labels).spoken).toBe('Nicht enthalten')
+
+    const { plans } = preparePlans(PLANS, FEATURES, { currentPlan: 'free', locale: 'de-DE', labels: GERMAN })
+    expect(plans[0]).toMatchObject({ ctaLabel: 'Aktueller Tarif' })
+    expect(plans[1]).toMatchObject({ badge: 'Am beliebtesten', saving: 'Spare 17 %', ctaLabel: 'Start Pro' })
+    expect(plans[2]!.cells[1]![0]!.spoken).toBe('Enthalten')
+    expect(preparePlans([{ name: 'Team', prices: { month: 9 } }], [], { labels: GERMAN }).plans[0]!.ctaLabel).toBe('Loslegen')
+  })
 })
+
+const GERMAN = {
+  monthly: 'Monatlich',
+  yearly: 'Jährlich',
+  yearlySaving: 'Jährlich (bis zu {percent} % sparen)',
+  billingPeriod: 'Abrechnungszeitraum',
+  featuresCaption: 'Funktionen je Tarif',
+  included: 'Enthalten',
+  notIncluded: 'Nicht enthalten',
+  currentPlan: 'Aktueller Tarif',
+  currentPlanSuffix: ' (aktueller Tarif)',
+  free: 'Kostenlos',
+  custom: 'Individuell',
+  perMonth: '/Monat',
+  perYear: '/Jahr',
+  yearlyNote: '{amount}/Monat bei jährlicher Zahlung',
+  spokenPerMonth: '{plan}: {amount} pro Monat',
+  spokenPerYear: '{plan}: {amount} pro Jahr',
+  spokenFree: '{plan}: kostenlos',
+  spokenCustom: '{plan}: individueller Preis',
+  mostPopular: 'Am beliebtesten',
+  save: 'Spare {percent} %',
+  contactSales: 'Vertrieb kontaktieren',
+  getStarted: 'Loslegen',
+}
 
 // Rendered from the library's own directory: SegmentedControl's stylesheet is
 // a relative `src`, which a copy elsewhere cannot resolve.
@@ -91,6 +135,20 @@ afterEach(() => {
 })
 
 describe('PricingTable', () => {
+  it('renders in the words it is given, cards and matrix alike', async () => {
+    const a = await app(`currentPlan="free" locale="de-DE" :labels='${JSON.stringify(GERMAN)}'`)
+    try {
+      const html = a.documents.get('/')!
+      for (const words of ['Jährlich (bis zu 17 % sparen)', 'Monatlich', 'Abrechnungszeitraum', 'Funktionen je Tarif', '24,17\u00A0$/Monat bei jährlicher Zahlung', '/Jahr', 'Am beliebtesten', 'Spare 17 %', 'Aktueller Tarif', 'Individuell', 'Enthalten', 'Nicht enthalten'])
+        expect(html).toContain(words)
+      for (const words of ['Yearly', 'Monthly', 'Billing period', 'Features by plan', 'billed yearly', 'Most popular', 'Current plan', 'Not included'])
+        expect(html).not.toContain(words)
+    }
+    finally {
+      await a.dispose()
+    }
+  }, SLOW)
+
   it('renders the cards and the matrix on the server', async () => {
     const a = await app('currentPlan="free"')
     try {

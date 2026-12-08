@@ -1,9 +1,11 @@
-import type { PricingInterval, PricingPlanInput, PricingSectionInput } from './pricing'
+import type { PricingInterval, PricingLabels, PricingPlanInput, PricingSectionInput } from './pricing'
 
 export { default as PricingPlan } from './PricingPlan.stx'
 export { default as PricingTable } from './PricingTable.stx'
 export {
+  defaultPricingLabels,
   type FeatureCell,
+  fillLabel,
   formatFeature,
   formatPrice,
   type PreparedPlan,
@@ -12,6 +14,8 @@ export {
   type PricingCta,
   type PricingFeatureInput,
   type PricingInterval,
+  type PricingLabels,
+  pricingLabels,
   type PricingPlanInput,
   type PricingSectionInput,
   yearlySaving,
@@ -29,6 +33,8 @@ export interface PricingTableProps {
   locale?: string
   /** Accessible name of the section. Default `Plans`. */
   label?: string
+  /** The components' own words, for a page in another language. Default English; see `defaultPricingLabels`. */
+  labels?: Partial<PricingLabels>
   /** Show the monthly/yearly toggle. Default true. */
   toggle?: boolean
   /** Show the feature matrix on wide screens. Default true. */
@@ -45,5 +51,7 @@ export interface PricingPlanProps {
   interval?: PricingInterval
   currentPlan?: string
   locale?: string
+  /** The card's own words, for a page in another language. Default English. */
+  labels?: Partial<PricingLabels>
   className?: string
 }

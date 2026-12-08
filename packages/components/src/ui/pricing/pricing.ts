@@ -73,6 +73,80 @@ export interface PreparedPlan {
   cells: FeatureCell[][]
 }
 
+/**
+ * Every word the pricing components write themselves, so a page in another
+ * language passes its own. `{name}` placeholders are filled in: `{plan}` the
+ * plan's name, `{amount}` a formatted price, `{percent}` a whole percentage.
+ */
+export interface PricingLabels {
+  monthly: string
+  yearly: string
+  yearlySaving: string
+  billingPeriod: string
+  featuresCaption: string
+  included: string
+  notIncluded: string
+  currentPlan: string
+  /** After a plan's name in the feature matrix, read by screen readers only. */
+  currentPlanSuffix: string
+  free: string
+  custom: string
+  perMonth: string
+  perYear: string
+  yearlyNote: string
+  spokenPerMonth: string
+  spokenPerYear: string
+  spokenFree: string
+  spokenCustom: string
+  mostPopular: string
+  save: string
+  contactSales: string
+  getStarted: string
+}
+
+export const defaultPricingLabels: PricingLabels = {
+  monthly: 'Monthly',
+  yearly: 'Yearly',
+  yearlySaving: 'Yearly (save up to {percent}%)',
+  billingPeriod: 'Billing period',
+  featuresCaption: 'Features by plan',
+  included: 'Included',
+  notIncluded: 'Not included',
+  currentPlan: 'Current plan',
+  currentPlanSuffix: ' (current plan)',
+  free: 'Free',
+  custom: 'Custom',
+  perMonth: '/month',
+  perYear: '/year',
+  yearlyNote: '{amount}/month billed yearly',
+  spokenPerMonth: '{plan}: {amount} per month',
+  spokenPerYear: '{plan}: {amount} per year',
+  spokenFree: '{plan}: free',
+  spokenCustom: '{plan}: custom pricing',
+  mostPopular: 'Most popular',
+  save: 'Save {percent}%',
+  contactSales: 'Contact sales',
+  getStarted: 'Get started',
+}
+
+/** The defaults with any string `given` replaces; anything else in `given` is ignored. */
+export function pricingLabels(given?: unknown): PricingLabels {
+  const labels = { ...defaultPricingLabels }
+  if (given && typeof given === 'object') {
+    for (const key of Object.keys(labels) as Array<keyof PricingLabels>) {
+      const value = (given as Record<string, unknown>)[key]
+      if (typeof value === 'string' && value !== '')
+        labels[key] = value
+    }
+  }
+  return labels
+}
+
+/** `template` with each `{name}` replaced by `values[name]`. */
+export function fillLabel(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) => name in values ? String(values[name]) : whole)
+}
+
 const INTERVALS: PricingInterval[] = ['month', 'year']
 
 function slug(value: string): string {
@@ -99,24 +173,26 @@ export function yearlySaving(prices: PricingPlanInput['prices']): number {
   return saving > 0.005 ? saving : 0
 }
 
-export function formatPrice(plan: PricingPlanInput, interval: PricingInterval, locale = 'en-US'): PricedInterval {
+export function formatPrice(plan: PricingPlanInput, interval: PricingInterval, locale = 'en-US', labels: PricingLabels = defaultPricingLabels): PricedInterval {
   const currency = (plan.currency || 'USD').toUpperCase()
   const value = plan.prices?.[interval]
   if (value === null || value === undefined || !Number.isFinite(Number(value)))
-    return { interval, amount: 'Custom', per: '', note: '', spoken: `${plan.name}: custom pricing` }
+    return { interval, amount: labels.custom, per: '', note: '', spoken: fillLabel(labels.spokenCustom, { plan: plan.name }) }
   const n = Number(value)
   if (n === 0)
-    return { interval, amount: 'Free', per: '', note: '', spoken: `${plan.name}: free` }
+    return { interval, amount: labels.free, per: '', note: '', spoken: fillLabel(labels.spokenFree, { plan: plan.name }) }
   const amount = money(n, currency, locale)
-  const note = interval === 'year' ? `${money(Math.round((n / 12) * 100) / 100, currency, locale)}/month billed yearly` : ''
-  return { interval, amount, per: `/${interval}`, note, spoken: `${plan.name}: ${amount} per ${interval}` }
+  const note = interval === 'year' ? fillLabel(labels.yearlyNote, { amount: money(Math.round((n / 12) * 100) / 100, currency, locale) }) : ''
+  const per = interval === 'year' ? labels.perYear : labels.perMonth
+  const spoken = fillLabel(interval === 'year' ? labels.spokenPerYear : labels.spokenPerMonth, { plan: plan.name, amount })
+  return { interval, amount, per, note, spoken }
 }
 
-export function formatFeature(value: unknown, feature: PricingFeatureInput, locale = 'en-US'): FeatureCell {
+export function formatFeature(value: unknown, feature: PricingFeatureInput, locale = 'en-US', labels: PricingLabels = defaultPricingLabels): FeatureCell {
   if (value === true)
-    return { kind: 'included', text: '', spoken: 'Included' }
+    return { kind: 'included', text: '', spoken: labels.included }
   if (value === false || value === null || value === undefined || value === '')
-    return { kind: 'excluded', text: '', spoken: 'Not included' }
+    return { kind: 'excluded', text: '', spoken: labels.notIncluded }
   const text = typeof value === 'number'
     ? `${new Intl.NumberFormat(locale).format(value)}${feature.unit ? ` ${feature.unit}` : ''}`
     : String(value)
@@ -140,8 +216,9 @@ export function normaliseSections(sections: unknown, plans: PricingPlanInput[]):
   return keys.length ? [{ section: '', items: keys.map(key => ({ key, label: key })) }] : []
 }
 
-export function preparePlans(plansInput: unknown, sectionsInput: unknown, options: { currentPlan?: string, locale?: string } = {}): { plans: PreparedPlan[], sections: Array<{ section: string, items: PricingFeatureInput[] }>, maxSaving: number } {
+export function preparePlans(plansInput: unknown, sectionsInput: unknown, options: { currentPlan?: string, locale?: string, labels?: Partial<PricingLabels> } = {}): { plans: PreparedPlan[], sections: Array<{ section: string, items: PricingFeatureInput[] }>, maxSaving: number } {
   const locale = options.locale || 'en-US'
+  const labels = pricingLabels(options.labels)
   const list = (Array.isArray(plansInput) ? plansInput : []).filter((p): p is PricingPlanInput => !!p && typeof p === 'object' && typeof (p as PricingPlanInput).name === 'string')
   const sections = normaliseSections(sectionsInput, list)
   const features = sections.flatMap(s => s.items)
@@ -155,7 +232,7 @@ export function preparePlans(plansInput: unknown, sectionsInput: unknown, option
     const highlights = Array.isArray(plan.highlights) && plan.highlights.length
       ? plan.highlights.map(String)
       : features
-      .map(f => ({ f, cell: formatFeature(plan.features?.[f.key], f, locale) }))
+      .map(f => ({ f, cell: formatFeature(plan.features?.[f.key], f, locale, labels) }))
       .filter(({ cell }) => cell.kind !== 'excluded')
       .map(({ f, cell }) => cell.kind === 'value' ? `${f.label}: ${cell.text}` : f.label)
     return {
@@ -163,14 +240,14 @@ export function preparePlans(plansInput: unknown, sectionsInput: unknown, option
       name: plan.name,
       description: plan.description || '',
       highlighted: plan.highlighted === true,
-      badge: plan.highlighted ? (plan.badge || 'Most popular') : '',
+      badge: plan.highlighted ? (plan.badge || labels.mostPopular) : '',
       current,
-      prices: INTERVALS.map(interval => formatPrice(plan, interval, locale)),
-      saving: saving ? `Save ${Math.round(saving * 100)}%` : '',
+      prices: INTERVALS.map(interval => formatPrice(plan, interval, locale, labels)),
+      saving: saving ? fillLabel(labels.save, { percent: Math.round(saving * 100) }) : '',
       highlights,
-      ctaLabel: current ? 'Current plan' : (cta.label || (plan.prices?.month === null ? 'Contact sales' : 'Get started')),
+      ctaLabel: current ? labels.currentPlan : (cta.label || (plan.prices?.month === null ? labels.contactSales : labels.getStarted)),
       ctaHref: current ? '' : (cta.href || ''),
-      cells: sections.map(s => s.items.map(f => formatFeature(plan.features?.[f.key], f, locale))),
+      cells: sections.map(s => s.items.map(f => formatFeature(plan.features?.[f.key], f, locale, labels))),
     }
   })
   return { plans, sections, maxSaving }

@@ -1,5 +1,5 @@
 <script server>
-import { preparePlans } from './pricing'
+import { fillLabel, preparePlans, pricingLabels } from './pricing'
 
 /*
  * <PricingTable>: plans side by side, from data (stacksjs/stx#2322), so a
@@ -23,12 +23,13 @@ export const showMatrix = $bool($props.matrix, true)
 export const className = $props.className || ''
 export const rawPlans = Array.isArray($props.plans) ? $props.plans : []
 export const features = $props.features || null
-const prepared = preparePlans(rawPlans, features, { currentPlan, locale })
+export const labels = pricingLabels($props.labels)
+const prepared = preparePlans(rawPlans, features, { currentPlan, locale, labels })
 export const plans = prepared.plans
 export const sections = prepared.sections
 export const hasMatrix = showMatrix && sections.some(s => s.items.length > 0) && plans.length > 0
-export const yearlyLabel = prepared.maxSaving > 0 ? `Yearly (save up to ${Math.round(prepared.maxSaving * 100)}%)` : 'Yearly'
-export const intervalOptions = [{ value: 'month', label: 'Monthly' }, { value: 'year', label: yearlyLabel }]
+export const yearlyLabel = prepared.maxSaving > 0 ? fillLabel(labels.yearlySaving, { percent: Math.round(prepared.maxSaving * 100) }) : labels.yearly
+export const intervalOptions = [{ value: 'month', label: labels.monthly }, { value: 'year', label: yearlyLabel }]
 export const tableId = `pricing-${$uid}`
 const columns = Math.min(4, Math.max(1, plans.length))
 const gridColumns = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-2 xl:grid-cols-4' }
@@ -83,7 +84,7 @@ defineExpose({ interval: current, chooseInterval })
 <section id="{{ tableId }}" class="{{ rootClasses }}" data-stx-pricing data-interval="{{ interval }}" aria-label="{{ label }}">
   @if(showToggle)
   <div class="mb-8 flex justify-center">
-    <SegmentedControl :options="intervalOptions" :value="interval" label="Billing period" @change="chooseInterval" />
+    <SegmentedControl :options="intervalOptions" :value="interval" :label="labels.billingPeriod" @change="chooseInterval" />
   </div>
   @endif
 
@@ -92,7 +93,7 @@ defineExpose({ interval: current, chooseInterval })
   @else
   <div class="{{ gridClasses }}" data-stx-pricing-cards>
     @foreach(rawPlans as raw)
-    <PricingPlan :plan="raw" :features="features" :currentPlan="currentPlan" :locale="locale" />
+    <PricingPlan :plan="raw" :features="features" :currentPlan="currentPlan" :locale="locale" :labels="labels" />
     @endforeach
   </div>
   @endif
@@ -100,12 +101,12 @@ defineExpose({ interval: current, chooseInterval })
   @if(hasMatrix)
   <div class="mt-12 hidden overflow-x-auto lg:block" data-stx-pricing-matrix>
     <table class="w-full table-fixed border-collapse text-left text-sm">
-      <caption class="sr-only">Features by plan</caption>
+      <caption class="sr-only">{{ labels.featuresCaption }}</caption>
       <thead>
         <tr>
           <td class="w-1/3 py-3"></td>
           @foreach(plans as plan)
-          <th scope="col" class="px-4 py-3 text-base font-semibold text-fg">{{ plan.name }}@if(plan.current)<span class="sr-only"> (current plan)</span>@endif</th>
+          <th scope="col" class="px-4 py-3 text-base font-semibold text-fg">{{ plan.name }}@if(plan.current)<span class="sr-only">{{ labels.currentPlanSuffix }}</span>@endif</th>
           @endforeach
         </tr>
       </thead>
@@ -121,9 +122,9 @@ defineExpose({ interval: current, chooseInterval })
           <th scope="row" class="py-3 pr-4 font-normal text-fg-soft">{{ feature.label }}</th>
           @foreach(plans as plan)
           @if(plan.cells[sectionIndex][featureIndex].kind === 'included')
-          <td class="px-4 py-3 text-success"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" /></svg><span class="sr-only">Included</span></td>
+          <td class="px-4 py-3 text-success"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" /></svg><span class="sr-only">{{ labels.included }}</span></td>
           @elseif(plan.cells[sectionIndex][featureIndex].kind === 'excluded')
-          <td class="px-4 py-3 text-fg-muted"><span aria-hidden="true">—</span><span class="sr-only">Not included</span></td>
+          <td class="px-4 py-3 text-fg-muted"><span aria-hidden="true">—</span><span class="sr-only">{{ labels.notIncluded }}</span></td>
           @else
           <td class="px-4 py-3 text-fg tabular-nums">{{ plan.cells[sectionIndex][featureIndex].text }}</td>
           @endif

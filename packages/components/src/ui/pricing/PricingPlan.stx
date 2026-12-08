@@ -1,5 +1,5 @@
 <script server cache>
-import { preparePlans } from './pricing'
+import { preparePlans, pricingLabels } from './pricing'
 
 /*
  * <PricingPlan>: one plan as a card (stacksjs/stx#2322). <PricingTable> draws
@@ -11,7 +11,8 @@ import { preparePlans } from './pricing'
  * sets that attribute itself only when given `interval`; inside a table the
  * table's own toggle decides.
  */
-const prepared = preparePlans([$props.plan], $props.features, { currentPlan: $props.currentPlan || '', locale: $props.locale || 'en-US' })
+export const labels = pricingLabels($props.labels)
+const prepared = preparePlans([$props.plan], $props.features, { currentPlan: $props.currentPlan || '', locale: $props.locale || 'en-US', labels })
 export const plan = prepared.plans[0] || null
 export const interval = $props.interval === 'year' ? 'year' : $props.interval === 'month' ? 'month' : ''
 export const className = $props.className || ''
@@ -29,7 +30,7 @@ export const ctaClasses = plan && plan.highlighted && !plan.current
   @if(plan.badge)
   <p class="absolute -top-3 left-6 rounded-full bg-accent-solid px-3 py-0.5 text-xs font-semibold text-accent-ink">{{ plan.badge }}</p>
   @endif
-  <h3 id="{{ headingId }}" class="text-lg font-semibold text-fg">{{ plan.name }}@if(plan.current) <span class="ml-2 rounded-full bg-success-soft px-2 py-0.5 align-middle text-xs font-medium text-success-soft-ink">Current plan</span>@endif</h3>
+  <h3 id="{{ headingId }}" class="text-lg font-semibold text-fg">{{ plan.name }}@if(plan.current) <span class="ml-2 rounded-full bg-success-soft px-2 py-0.5 align-middle text-xs font-medium text-success-soft-ink">{{ labels.currentPlan }}</span>@endif</h3>
   @if(plan.description)
   <p class="mt-1 text-sm text-fg-soft">{{ plan.description }}</p>
   @endif

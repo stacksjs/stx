@@ -58,13 +58,40 @@ const features = [
 | `toggle` | `boolean` | `true` | Show the monthly/yearly SegmentedControl, labelled with the best yearly saving |
 | `matrix` | `boolean` | `true` | Show the feature matrix on wide screens |
 | `label` | `string` | `'Plans'` | Accessible name of the section |
+| `labels` | `Partial<PricingLabels>` | English | The components' own words, for a page in another language (see below) |
 
 Slots: the default slot replaces the generated cards (use `<PricingPlan>` children to give a plan its own call to action), and `footnotes`.
 
 Events: `select` (plan, interval) when a call to action is chosen; `interval-change` (interval).
 
 ### PricingPlan
-`plan`, `features`, `interval` (pins the card to one interval; inside a table the toggle decides), `currentPlan`, `locale`, `className`. A `cta` slot replaces the call to action.
+`plan`, `features`, `interval` (pins the card to one interval; inside a table the toggle decides), `currentPlan`, `locale`, `labels`, `className`. A `cta` slot replaces the call to action. Cards in a table's default slot do not inherit the table's `labels`; pass them to each card.
+
+## Other languages
+
+`locale` formats prices and numbers; `labels` replaces the words the components write themselves. Give only the ones you translate, and the rest stay English. `{plan}`, `{amount}` and `{percent}` are filled in:
+
+| Label | English |
+|-------|---------|
+| `monthly`, `yearly` | `Monthly`, `Yearly` |
+| `yearlySaving` | `Yearly (save up to {percent}%)` |
+| `billingPeriod` | `Billing period` (the toggle's accessible name) |
+| `featuresCaption` | `Features by plan` (the matrix caption) |
+| `included`, `notIncluded` | `Included`, `Not included` |
+| `currentPlan`, `currentPlanSuffix` | `Current plan`, ` (current plan)` |
+| `free`, `custom` | `Free`, `Custom` |
+| `perMonth`, `perYear` | `/month`, `/year` |
+| `yearlyNote` | `{amount}/month billed yearly` |
+| `spokenPerMonth`, `spokenPerYear`, `spokenFree`, `spokenCustom` | `{plan}: {amount} per month`, `… per year`, `{plan}: free`, `{plan}: custom pricing` |
+| `mostPopular` | `Most popular` |
+| `save` | `Save {percent}%` |
+| `contactSales`, `getStarted` | `Contact sales`, `Get started` |
+
+```stx
+<PricingTable :plans="plans" locale="de-DE" :labels="{ monthly: 'Monatlich', yearly: 'Jährlich', yearlySaving: 'Jährlich (bis zu {percent} % sparen)', free: 'Kostenlos' }" />
+```
+
+`defaultPricingLabels` holds the English set, and `pricingLabels(partial)` merges a partial set over it.
 
 ## Layout and accessibility
 
