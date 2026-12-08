@@ -103,3 +103,12 @@ test('overlapping locale renders keep their script translation and route query',
   }
   expect((await (await german).text()).match(/<main[^>]*>[^<]*/)?.[0]).toContain('data-locale="de" data-scope="de" data-region="wuppertal">Deutsch')
 })
+
+// A /de/ page has to say it is German before any script runs: screen readers
+// pick their voice from <html lang> (WCAG 3.1.1) and crawlers index by it.
+for (const [route, lang] of [['/page', 'en'], ['/de/page', 'de'], ['/nl/page', 'nl']]) {
+  test(`full page is served with <html lang="${lang}">: ${route}`, async () => {
+    const html = await (await fetch(`${base}${route}`)).text()
+    expect(html.match(/<html\b[^>]*>/)?.[0]).toContain(`lang="${lang}"`)
+  })
+}

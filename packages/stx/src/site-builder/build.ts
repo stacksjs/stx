@@ -30,8 +30,8 @@ import { injectRouterScript } from './router'
 import { injectThemeBootstrap } from './theme'
 import { buildIsolatingFailures } from '../isolated-build'
 import {
+  applyLocaleHead,
   applyTranslations,
-  buildAlternateLinks,
   buildLangPickerScript,
   localizePath,
   resolveI18n,
@@ -165,7 +165,7 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
         // Per-locale: <html lang>, hreflang alternates, og:locale,
         // canonical pointing at the *localized* URL (overriding the
         // default-locale canonical injectSeo just wrote).
-        html = applyLocaleHead(html, options, i18n, locale, basePath)
+        html = applyLocaleHead(html, i18n, locale, basePath, options.url)
         // Rewrite any internal `<a href="/...">` that points at a known
         // page so non-default-locale visitors stay inside their locale
         // when they click around. Without this, every nav click on a
@@ -350,55 +350,6 @@ function pruneEmptyJsChunks(outDir: string): void {
 
 function stripDeadScriptTags(html: string): string {
   return html.replace(/<script[^>]*src=["']\.\/chunk-[^"']*\.js["'][^>]*><\/script>\s*/g, '')
-}
-
-/**
- * Apply per-locale `<html lang>`, hreflang alternates, og:locale, and
- * a localized canonical URL. Runs after `injectSeo` so it can overwrite
- * the canonical that step wrote with one that points at the actual
- * URL the user is on (with the locale prefix).
- */
-function applyLocaleHead(
-  html: string,
-  site: SiteConfig,
-  i18n: ReturnType<typeof resolveI18n>,
-  locale: string,
-  basePath: string,
-): string {
-  if (!i18n) return html
-
-  // <html lang="…">
-  if (/<html\b[^>]*\blang=/i.test(html))
-    html = html.replace(/<html\b([^>]*)\blang="[^"]*"/i, `<html$1lang="${locale}"`)
-  else
-    html = html.replace(/<html\b([^>]*)>/i, `<html$1 lang="${locale}">`)
-
-  const localizedUrl = `${site.url.replace(/\/$/, '')}${localizePath(basePath, locale, i18n.defaultLocale)}`
-
-  // Replace canonical
-  if (/<link rel="canonical"/.test(html)) {
-    html = html.replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${escapeAttr(localizedUrl)}">`)
-  }
-
-  // Replace og:locale
-  const ogLocale = locale.includes('_') || locale.includes('-') ? locale : locale.toLowerCase()
-  if (/<meta property="og:locale"/.test(html))
-    html = html.replace(/<meta property="og:locale"[^>]*>/, `<meta property="og:locale" content="${escapeAttr(ogLocale)}">`)
-
-  // Replace og:url with the localized URL
-  if (/<meta property="og:url"/.test(html))
-    html = html.replace(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${escapeAttr(localizedUrl)}">`)
-
-  // hreflang alternates
-  const alternates = buildAlternateLinks(site.url, basePath, i18n)
-  if (!html.includes('hreflang='))
-    html = html.replace(/<link rel="canonical"[^>]*>/, m => `${alternates}\n  ${m}`)
-
-  return html
-}
-
-function escapeAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
 /**

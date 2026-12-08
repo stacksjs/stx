@@ -316,6 +316,51 @@ export function buildLangPickerScript(
   return `<script data-stx-lang-picker="1">window.__stxI18n=${data};(function(){function cfg(){return window.__stxI18n}function localeFromPath(p){var d=cfg();for(var i=0;i<d.locales.length;i++){var c=d.locales[i];if(p==='/'+c||p==='/'+c+'/')return c;if(p.indexOf('/'+c+'/')===0)return c}return d.defaultLocale}function localePathFor(loc,p){var d=cfg();var stripped=p;for(var i=0;i<d.locales.length;i++){var c=d.locales[i];if(p==='/'+c||p==='/'+c+'/'){stripped='/';break}if(p.indexOf('/'+c+'/')===0){stripped=p.slice(c.length+1);break}}if(loc===d.defaultLocale)return stripped;if(stripped==='/')return '/'+loc+'/';return '/'+loc+stripped}cfg().localizeHref=function(href){try{var u=new URL(href,location.origin);if(u.origin!==location.origin)return href;return localePathFor(localeFromPath(location.pathname),u.pathname)+(u.search||'')+(u.hash||'')}catch(_){return href}};function syncFromUrl(){var d=cfg();var loc=localeFromPath(location.pathname);d.current=loc;var picker=document.querySelector(d.pickerSelector);if(picker){var btns=picker.querySelectorAll('[data-lang]');for(var i=0;i<btns.length;i++){var b=btns[i];if(b.getAttribute('data-lang')===loc)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')}}if(document.documentElement.lang!==loc)document.documentElement.lang=loc}function onLangClick(e){var d=cfg();var btn=e.target&&e.target.closest&&e.target.closest('[data-lang]');if(!btn)return;var picker=document.querySelector(d.pickerSelector);if(!picker||!picker.contains(btn))return;e.preventDefault();e.stopPropagation();var loc=btn.getAttribute('data-lang');if(!loc||loc===localeFromPath(location.pathname))return;var dest=localePathFor(loc,location.pathname);var r=window.__stxRouter;if(r&&r.navigate)r.navigate(dest,true,true);else location.assign(dest)}syncFromUrl();if(window.__stxLangPickerBound){document.removeEventListener('click',window.__stxLangPickerClick,true);window.removeEventListener('stx:navigate',window.__stxLangPickerSync);window.removeEventListener('popstate',window.__stxLangPickerSync)}window.__stxLangPickerClick=onLangClick;window.__stxLangPickerSync=syncFromUrl;window.__stxLangPickerBound=1;document.addEventListener('click',onLangClick,true);window.addEventListener('stx:navigate',syncFromUrl);window.addEventListener('popstate',syncFromUrl)})();</script>`
 }
 
+/**
+ * Per-locale `<html lang>`, and with a site URL the localized canonical,
+ * `og:locale`, `og:url` and hreflang alternates. The static build and
+ * `serve` both run it after SEO injection, so the canonical it replaces is
+ * the one that step wrote and points at the URL the visitor is on, prefix
+ * included. Without it a `/de/` page is served as `lang="en"`, which screen
+ * readers pronounce as English (WCAG 3.1.1) and crawlers index as English.
+ */
+export function applyLocaleHead(
+  html: string,
+  i18n: ResolvedI18n | null,
+  locale: string,
+  basePath: string,
+  siteUrl?: string,
+): string {
+  if (!i18n) return html
+  const lang = escapeAttr(locale)
+
+  if (/<html\b[^>]*\blang=/i.test(html))
+    html = html.replace(/<html\b([^>]*)\blang="[^"]*"/i, `<html$1lang="${lang}"`)
+  else
+    html = html.replace(/<html\b([^>]*)>/i, `<html$1 lang="${lang}">`)
+
+  if (!siteUrl) return html
+
+  const localizedUrl = `${siteUrl.replace(/\/$/, '')}${localizePath(basePath, locale, i18n.defaultLocale)}`
+
+  if (/<link rel="canonical"/.test(html))
+    html = html.replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${escapeAttr(localizedUrl)}">`)
+
+  const ogLocale = locale.includes('_') || locale.includes('-') ? locale : locale.toLowerCase()
+  if (/<meta property="og:locale"/.test(html))
+    html = html.replace(/<meta property="og:locale"[^>]*>/, `<meta property="og:locale" content="${escapeAttr(ogLocale)}">`)
+
+  if (/<meta property="og:url"/.test(html))
+    html = html.replace(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${escapeAttr(localizedUrl)}">`)
+
+  if (!html.includes('hreflang=')) {
+    const alternates = buildAlternateLinks(siteUrl, basePath, i18n)
+    html = html.replace(/<link rel="canonical"[^>]*>/, m => `${alternates}\n  ${m}`)
+  }
+
+  return html
+}
+
 function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }

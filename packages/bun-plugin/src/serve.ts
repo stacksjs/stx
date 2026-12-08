@@ -4269,6 +4269,12 @@ function __stxOverlay(errs){
     // event delegation). Without this, the language picker is a
     // visual-only no-op. Inject before `</body>` so the picker DOM
     // exists when the script runs.
+    // <html lang>, localized canonical, og:locale and hreflang, as the static
+    // build writes them. Without it a /de/ page was served as lang="en" and
+    // only the picker script corrected it, after load.
+    if (i18nConfig && stx.applyLocaleHead)
+      html = stx.applyLocaleHead(html, i18nConfig, locale, normalizedPath, siteConfig?.url)
+
     if (i18nConfig && stx.buildLangPickerScript) {
       const pickerScript = stx.buildLangPickerScript(i18nConfig, locale)
       html = insertBeforeBodyClose(html, pickerScript)

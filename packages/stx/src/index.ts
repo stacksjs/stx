@@ -345,6 +345,7 @@ export {
 export { runDoctor, formatDoctorReport, findPantryPackage } from './doctor'
 export type { DoctorCheck, DoctorReport, DoctorOptions, CheckStatus } from './doctor'
 export {
+  applyLocaleHead,
   applyTranslations,
   buildAlternateLinks,
   buildLangPickerScript,

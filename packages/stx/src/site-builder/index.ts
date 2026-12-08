@@ -5,6 +5,7 @@ export { generateRobots } from './robots'
 export { injectRouterScript, type RouterOptions } from './router'
 export { injectThemeBootstrap, type ThemeOptions } from './theme'
 export {
+  applyLocaleHead,
   applyTranslations,
   buildAlternateLinks,
   buildLangPickerScript,
