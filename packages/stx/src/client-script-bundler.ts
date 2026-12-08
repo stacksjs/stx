@@ -10,6 +10,7 @@ import { requiresAsyncBody } from './module-syntax'
  * @module client-script-bundler
  */
 
+import { resolveBarrelExport, type ResolvedBarrelExport } from './client-barrel-resolver'
 import { extractExports as scopeExports } from './client-scope-bindings'
 import path from 'node:path'
 import fs from 'node:fs' // kept for mkdir/rmSync (no Bun equivalent for dir ops)
@@ -36,7 +37,8 @@ import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 // 12: top-level await stays asynchronous through the bundle namespace.
 // 13: transitive CSS artifacts emitted by Bun.build are persisted alongside cached JS bundles.
 // 14: a dynamic import() becomes a load of the page registry (#2332), not raw text.
-const BUNDLE_CACHE_VERSION = 14
+// 15: pure re-export barrels are unwrapped to their source module registry ids (#2333).
+const BUNDLE_CACHE_VERSION = 15
 
 function isPrivateClientSource(file: string, root: string, serverApi: boolean | ServerApiOptions | undefined): boolean {
   return /^(?:(?:stx|ui)\.config\.[cm]?[jt]s|runtime-config-(?:server|loader)\.[cm]?[jt]s)$/.test(path.basename(file))
@@ -536,7 +538,14 @@ export function normalizeRegistrySpecifiers(code: string, registered: ReadonlyMa
  * A missing entry throws with the id named: a component whose module never
  * loaded should fail at its first line, not later with an undefined binding.
  */
-export function rewriteRegistryImports(code: string, reads: string[]): string {
+export function rewriteRegistryImports(
+  code: string,
+  reads: string[],
+  options?: {
+    resolveBarrel?: (id: string, exported: string) => ResolvedBarrelExport | null
+    onUnwrapped?: (resolved: ResolvedBarrelExport) => void
+  },
+): string {
   let counter = 0
   const moduleVar = (id: string): string => {
     const name = `__stxMod${counter++}`
@@ -546,6 +555,21 @@ export function rewriteRegistryImports(code: string, reads: string[]): string {
       `if (${name} === undefined) throw new Error("[stx] module " + ${JSON.stringify(key)} + " is not registered on this page (#1957)");`,
     )
     return name
+  }
+  const parseNamed = (list: string): Array<{ imported: string, local: string }> | null => {
+    const parsed: Array<{ imported: string, local: string }> = []
+    for (const raw of list.split(',')) {
+      const part = raw.trim()
+      if (!part)
+        continue
+      const match = part.match(/^("(?:[^"\\]|\\.)*"|[\w$]+)(?:\s+as\s+([\w$]+))?$/)
+      if (!match)
+        return null
+      const imported = match[1].startsWith('"') ? JSON.parse(match[1]) as string : match[1]
+      const local = match[2] ?? imported
+      parsed.push({ imported, local })
+    }
+    return parsed
   }
   const bindNamed = (list: string, mod: string): void => {
     for (const raw of list.split(',')) {
@@ -563,14 +587,69 @@ export function rewriteRegistryImports(code: string, reads: string[]): string {
 
   code = code.replace(/^[ \t]*import(?:\s+|(?=[{*]))([^;"']+?)\s*from\s*["'](stx-module:[^"']+)["'];?[ \t]*$/gm, (_all, rawClause: string, spec: string) => {
     const id = spec.slice(MODULE_SPECIFIER_PREFIX.length)
-    const mod = moduleVar(id)
     let clause = rawClause.trim()
+    let defaultLocal: string | null = null
     const leadingDefault = clause.match(/^([\w$]+)\s*(?:,\s*|$)/)
     if (leadingDefault && !clause.startsWith('{') && !clause.startsWith('*')) {
-      reads.push(`var ${leadingDefault[1]} = ${mod}.default;`)
+      defaultLocal = leadingDefault[1]!
       clause = clause.slice(leadingDefault[0].length).trim()
     }
     const namespace = clause.match(/^\*\s*as\s+([\w$]+)$/)
+
+    // Unwrap pure re-export barrels when the reader imports specific bindings
+    // rather than the whole namespace (#2333).
+    if (options?.resolveBarrel && !namespace) {
+      const bindings: Array<{ imported: string, local: string }> = []
+      let parseable = true
+      if (defaultLocal)
+        bindings.push({ imported: 'default', local: defaultLocal })
+      if (clause.startsWith('{')) {
+        const named = parseNamed(clause.replace(/^\{|\}$/g, ''))
+        if (named)
+          bindings.push(...named)
+        else
+          parseable = false
+      }
+      else if (clause.length > 0) {
+        parseable = false
+      }
+
+      if (parseable && bindings.length > 0) {
+        const resolved = bindings.map(binding => ({
+          binding,
+          target: options.resolveBarrel!(id, binding.imported),
+        }))
+        if (resolved.every(entry => entry.target !== null)) {
+          const grouped = new Map<string, Array<{ local: string, exported: string }>>()
+          for (const entry of resolved) {
+            const target = entry.target!
+            options.onUnwrapped?.(target)
+            let list = grouped.get(target.id)
+            if (!list) {
+              list = []
+              grouped.set(target.id, list)
+            }
+            list.push({ local: entry.binding.local, exported: target.exported })
+          }
+          for (const [targetId, targetBindings] of grouped) {
+            const mod = moduleVar(targetId)
+            for (const { local, exported } of targetBindings) {
+              if (exported === '*')
+                reads.push(`var ${local} = ${mod};`)
+              else if (exported === 'default')
+                reads.push(`var ${local} = ${mod}.default;`)
+              else
+                reads.push(`var ${local} = ${mod}[${JSON.stringify(exported)}];`)
+            }
+          }
+          return ''
+        }
+      }
+    }
+
+    const mod = moduleVar(id)
+    if (defaultLocal)
+      reads.push(`var ${defaultLocal} = ${mod}.default;`)
     if (namespace)
       reads.push(`var ${namespace[1]} = ${mod};`)
     else if (clause.startsWith('{'))
@@ -1547,7 +1626,19 @@ async function buildBundle(
     // the external-import extraction below, which would otherwise hoist them
     // out of the bundle scope as imports the browser cannot resolve.
     const registryReads: string[] = []
-    bundled = rewriteRegistryImports(normalizeRegistrySpecifiers(bundled, registrySpecifiers), registryReads)
+    bundled = rewriteRegistryImports(normalizeRegistrySpecifiers(bundled, registrySpecifiers), registryReads, {
+      resolveBarrel: (id, exported) => resolveBarrelExport(id, exported, {
+        fromDir: templateDir,
+        projectRoot,
+        registryRoot: process.cwd(),
+        substitutes: options.substitutes,
+        isPrivate: file => isPrivateClientSource(file, projectRoot, options.serverApi),
+      }),
+      onUnwrapped: (resolved) => {
+        for (const file of resolved.files)
+          inputFiles.add(file)
+      },
+    })
 
     // External runtime imports must remain at top level so the downstream
     // auto-import transform can replace them with window.stx bindings.

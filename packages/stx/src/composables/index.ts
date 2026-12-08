@@ -6,6 +6,11 @@
  *
  * @example
  * ```ts
+ * // Import from a subpath directly (preferred in non-bundled modules):
+ * import { useHotkey } from '@stacksjs/stx/composables/use-keyboard'
+ *
+ * // Or import named composables from the barrel — `<script client>` unwraps
+ * // pure re-export barrels to each composable's own module in the page registry:
  * import {
  *   useStorage,
  *   useCookie,

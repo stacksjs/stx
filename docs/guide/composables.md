@@ -670,6 +670,21 @@ clock.stop() // permanently releases the frame and visibility listener
 
 The composable is delivered on demand in client scripts, registers with STX's
 component cleanup, and returns inert controls during server rendering. Imported
-TypeScript modules explicitly import it from `@stacksjs/stx/composables` and own
-its `stop()` lifecycle. Advance a simulation using a fixed-step accumulator when
-its results must be independent of display refresh rate.
+TypeScript modules explicitly import it from `@stacksjs/stx/composables/use-animation-frame`
+(or from `@stacksjs/stx/composables`) and own its `stop()` lifecycle. Advance a
+simulation using a fixed-step accumulator when its results must be independent of
+display refresh rate.
+
+## Importing individual composables
+
+Each composable module is also exported on its own subpath (`@stacksjs/stx/composables/<file>`):
+
+```ts
+import { useHotkey } from '@stacksjs/stx/composables/use-keyboard'
+```
+
+In `<script client>` blocks, named imports from `@stacksjs/stx/composables` (and
+other pure re-export barrels) are automatically unwrapped to each symbol's source
+module in the page module registry, so importing one composable ships only that
+composable and its dependencies and shares a single module instance with components
+that import the subpath directly.
