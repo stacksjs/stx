@@ -1260,12 +1260,29 @@ async function renderDirectives(
       }
       if (isTopLevel) {
         result = orderPageModules(result)
-        if (options.csp?.enabled && options.csp.precompile) {
+        const explicitCspPrecompile = Boolean(options.csp?.enabled && options.csp.precompile)
+        const servedAutoPrecompile = !explicitCspPrecompile
+          && options.buildMode === 'serve'
+          && Boolean(options.autoShell)
+          && !options._nativeHostAttrs
+          && options.csp?.precompile !== false
+          && !context.__stx_template_only
+          && (result.includes('data-stx-runtime') || result.includes('data-stx-reactive') || result.includes('__stx_runHandler'))
+        if (explicitCspPrecompile || servedAutoPrecompile) {
           try {
             const { precompileCspBindings } = await import('./csp-precompile')
-            result = precompileCspBindings(result, minifiesClientCode(options.buildMode, options.minifyClient), options.emitIslandChunks, deferredStyles)
+            result = precompileCspBindings(
+              result,
+              minifiesClientCode(options.buildMode, options.minifyClient),
+              options.emitIslandChunks,
+              deferredStyles,
+              explicitCspPrecompile,
+            )
           }
-          catch (error) { throw new StxValidationError('CSP precompilation failed: ' + String(error)) }
+          catch (error) {
+            if (explicitCspPrecompile)
+              throw new StxValidationError('CSP precompilation failed: ' + String(error))
+          }
         }
         if (options.csp?.enabled && options.csp.useNonce && typeof context.cspNonce === 'string')
           result = addNonceToInlineContent(result, context.cspNonce)

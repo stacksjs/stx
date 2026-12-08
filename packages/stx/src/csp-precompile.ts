@@ -16,7 +16,7 @@ function cspRegistry() {
 }
 
 /** Compile the finished author template, never data later written by a binding. */
-export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false, deferFragments: boolean | 'named' = false): string {
+export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false, deferFragments: boolean | 'named' = false, strict = true): string {
   for (const script of scanHtmlScriptElements(html).reverse()) {
     if (parseAttributes(script.attrs, { html: true }).some(attr => attr.name === 'data-stx-csp')) html = html.slice(0, script.start) + html.slice(script.end)
   }
@@ -37,7 +37,14 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     const { bodies, globals } = current
     const existing = bodies.get(key)
     if (existing !== undefined) return existing
-    const compiled = compileCspExpressionParts(body)
+    let compiled: ReturnType<typeof compileCspExpressionParts>
+    try {
+      compiled = compileCspExpressionParts(body)
+    }
+    catch (error) {
+      if (strict) throw error
+      return ''
+    }
     for (const [name, writes] of compiled.globals) globals.set(name, (globals.get(name) ?? false) || writes)
     bodies.set(key, compiled.run)
     return compiled.run
@@ -50,6 +57,7 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
       // The runtime has both spellings of a read. Keep both lookups, backed
       // by one factory for the same expression.
       const compiled = add('return (' + expr + ')')
+      if (!compiled) continue
       const bare = 'return ' + expr
       if (!current.bodies.has(bare)) current.bodies.set(bare, compiled)
     }
@@ -150,7 +158,14 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
       current.setups.set(key, `function(){\n${text}\n}`)
       setupKeys.set(script.start, key)
     }
-    const ast = parse(text, { ecmaVersion: 'latest', sourceType: type === 'module' ? 'module' : 'script' })
+    let ast: Node
+    try {
+      ast = parse(text, { ecmaVersion: 'latest', sourceType: type === 'module' ? 'module' : 'script' })
+    }
+    catch (error) {
+      if (strict) throw error
+      continue
+    }
     const visit = (node: Node): void => {
       if (node.type === 'CallExpression') {
         const call = node as Node & { callee: { name?: string, property?: { name?: string } }, arguments: Array<{ value?: unknown }> }
@@ -174,6 +189,7 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
   let output = html
   for (const entry of scanHtmlScriptElements(html).reverse()) {
     const open = output.slice(entry.start, entry.bodyStart)
+    if (/\bsrc\s*=/i.test(open)) continue
     const key = setupKeys.get(entry.start)
     let attributes = ''
     if (!/\bdata-stx-csp-script\b/.test(open)) attributes += ' data-stx-csp-script'
@@ -191,12 +207,13 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     const registry = registries[index]!
     if (!registry.bodies.size && !registry.setups.size) continue
     const position = updatedDeferred[index]!.openEnd
-    output = output.slice(0, position) + emitCspRegistry(registry, minify, true) + output.slice(position)
+    output = output.slice(0, position) + emitCspRegistry(registry, minify, true, strict) + output.slice(position)
   }
-  return output.slice(0, at) + emitCspRegistry(page, minify) + output.slice(at)
+  if (!strict && !page.bodies.size && !page.setups.size) return output
+  return output.slice(0, at) + emitCspRegistry(page, minify, false, strict) + output.slice(at)
 }
 
-function emitCspRegistry({ bodies, globals, setups }: ReturnType<typeof cspRegistry>, minify: boolean, fragment = false): string {
+function emitCspRegistry({ bodies, globals, setups }: ReturnType<typeof cspRegistry>, minify: boolean, fragment = false, strict = true): string {
   let registry = '__stxCspRegistry__'
   let sharedGlobals = '__stxCspGlobals__'
   const accessors = emitCspGlobalAccessors(globals)
@@ -213,7 +230,8 @@ function emitCspRegistry({ bodies, globals, setups }: ReturnType<typeof cspRegis
     `${keys.map(key => `${registry}.expressions[${JSON.stringify(key)}]=`).join('')}{run:${compiled},globals:${sharedGlobals}};`,
   ).join('\n')
   const factories = [...setups].map(([key, value]) => `${registry}.setups[${JSON.stringify(key)}]=${value};`).join('\n')
-  const code = `(function(){var ${registry}=window.__STX_CSP__||(window.__STX_CSP__={expressions:Object.create(null),setups:Object.create(null)});\nvar ${sharedGlobals}=${accessors};\n${entries}\n${factories}\n})();`
+  const strictFlag = strict ? `${registry}.strict=true;\n` : ''
+  const code = `(function(){var ${registry}=window.__STX_CSP__||(window.__STX_CSP__={expressions:Object.create(null),setups:Object.create(null)});\n${strictFlag}var ${sharedGlobals}=${accessors};\n${entries}\n${factories}\n})();`
   // The router must preserve these bytes: wrapping or appending completion
   // markers changes their CSP hash. Registry ordering also applies to fragments.
   const source = minify

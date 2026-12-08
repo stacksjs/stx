@@ -28,7 +28,10 @@ export const SIGNALS_EXPRESSION_COMPILER_RUNTIME = `  // Compiled expression fun
         && (assignment || value._isStxLoopItem || (!expressionCallsSignal(expression, name) && !expressionUsesSignalApi(expression, name))) ? value() : value;
     });
     values.$event = event;
-    var result = __stxRunCompiled(window.__STX_CSP__.expressions[expression], values, [scope, event], window);
+    var compiledHandler = window.__STX_CSP__.expressions[expression];
+    var result = compiledHandler || window.__STX_CSP__.strict
+      ? __stxRunCompiled(compiledHandler, values, [scope, event], window)
+      : (new Function('__v__', 'with(__v__){' + expression + '}'))(values);
     if (assignment) names.forEach(function(name) {
       var signal = scope[name];
       if (signal && signal._isSignal && values[name] !== signal()) signal.set(values[name]);
@@ -36,7 +39,13 @@ export const SIGNALS_EXPRESSION_COMPILER_RUNTIME = `  // Compiled expression fun
     return result;
   }
   if (window.__STX_CSP__) window.__STX_CSP__.run = function(key, scope, args, receiver) {
-    return __stxRunCompiled(window.__STX_CSP__.expressions[key], scope, args || [], receiver);
+    var entry = window.__STX_CSP__.expressions[key];
+    if (!entry && !window.__STX_CSP__.strict) {
+      if (key.indexOf('event:') === 0) return (new Function('$event', '$el', key.slice(6))).apply(receiver, args || []);
+      if (key.indexOf('reactive:') === 0) return (new Function('$event', '$el', 'with(this){' + key.slice(9) + ';}')).apply(receiver, args || []);
+      return (new Function('$el', key)).apply(receiver, args || []);
+    }
+    return __stxRunCompiled(entry, scope, args || [], receiver);
   };
   function reportUnknownBinding(error, expression, scope, node) {
     // Native setup names are final by hydration. Undefined values and async
@@ -53,13 +62,16 @@ export const SIGNALS_EXPRESSION_COMPILER_RUNTIME = `  // Compiled expression fun
     if (!fn) {
       if (csp) {
         const entry = csp.expressions[body];
-        if (!entry) throw new Error('[stx:csp] Uncompiled binding: ' + body);
-        fn = function() {
-          'use strict';
-          var values = Object.create(null);
-          for (var i = 0; i < params.length; i++) values[params[i]] = arguments[i];
-          return __stxRunCompiled(entry, values, arguments, this);
-        };
+        if (entry) {
+          fn = function() {
+            'use strict';
+            var values = Object.create(null);
+            for (var i = 0; i < params.length; i++) values[params[i]] = arguments[i];
+            return __stxRunCompiled(entry, values, arguments, this);
+          };
+        }
+        else if (csp.strict) throw new Error('[stx:csp] Uncompiled binding: ' + body);
+        else fn = new Function(...params, body);
       }
       else fn = new Function(...params, body);
       // Bounded: expressions are finite per page, but SPA navigation adds more.

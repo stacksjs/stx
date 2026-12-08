@@ -4072,7 +4072,7 @@ function __stxOverlay(errs){
       if (paramNames.length > 0) {
         // A cached shell keeps the placeholder and each request fills it.
         const serializedParams = cacheShell ? ROUTE_PARAMS_PLACEHOLDER : serializeRouteParams(paramsObj)
-        const paramsScript = `<script data-stx-route-params>(function(){var p=${serializedParams};window.__stx_rp=p;if(window.stx){window.stx._rp=p;if(window.stx.setRouteParams)window.stx.setRouteParams(p)}})()</script>`
+        const paramsScript = `<script data-stx-route-params data-stx-csp-script>(function(){var p=${serializedParams};window.__stx_rp=p;if(window.stx){window.stx._rp=p;if(window.stx.setRouteParams)window.stx.setRouteParams(p)}})()</script>`
         if (output.includes('</head>')) {
           output = insertBeforeHeadClose(output, paramsScript)
         }
@@ -5427,7 +5427,9 @@ function __stxOverlay(errs){
                   )
 
                   // Clear stale _latestSetup from previous page, then append new page scripts
-                  const clearStale = stxConfig.csp?.enabled && stxConfig.csp.precompile ? '' : '<script data-stx-page>if(window.stx)window.stx._latestSetup=null;</script>'
+                  const clearStale = (stxConfig.csp?.enabled && stxConfig.csp.precompile) || content.includes('data-stx-csp')
+                    ? ''
+                    : `<script data-stx-page${stxConfig.csp?.useHashes ? '' : ' data-stx-csp-script'}>if(window.stx)window.stx._latestSetup=null;</script>`
                   const inlinePageScripts = pageSetupScripts.filter(script => !externalPageScripts.includes(script))
                   const componentFactoryScripts = inlinePageScripts.filter(script => script.includes('data-stx-component-factories'))
                   const trailingPageScripts = inlinePageScripts.filter(script => !script.includes('data-stx-component-factories'))
