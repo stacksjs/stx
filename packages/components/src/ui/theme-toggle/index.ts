@@ -3,6 +3,11 @@ export { default as ThemeToggle } from './ThemeToggle.stx'
 export interface ThemeToggleProps {
   /** `group` shows light / dark / system; `button` cycles through them. */
   variant?: 'group' | 'button'
+  /**
+   * The control's accessible name as the server renders it. Default: `Colour theme`.
+   * Once hydrated, the icon-only button names the current theme instead.
+   */
+  label?: string
   lightLabel?: string
   darkLabel?: string
   systemLabel?: string

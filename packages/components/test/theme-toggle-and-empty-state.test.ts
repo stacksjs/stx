@@ -125,6 +125,39 @@ describe('#1981 — ThemeToggle drives the framework\'s colour mode', () => {
 })
 
 /*
+ * Before hydration, and for anyone without JavaScript, the server HTML is the
+ * whole control. The icon-only button's live name comes from `:aria-label`,
+ * which only the client fills in, so the server has to give it one of its own.
+ */
+describe('ThemeToggle server HTML', () => {
+  const opts = { debug: false, partialsDir: PARTIALS_DIR, componentsDir: PARTIALS_DIR } as never
+
+  async function render(tag: string): Promise<string> {
+    await setupTestDirs()
+    await createPartialFile('ThemeToggle.stx', readFileSync(path.join(UI, 'theme-toggle/ThemeToggle.stx'), 'utf-8'))
+    try {
+      return await processDirectives(`<div>${tag}</div>`, {}, 'page.stx', opts, new Set())
+    }
+    finally {
+      await cleanupTestDirs()
+    }
+  }
+
+  it('names the icon-only button without waiting for hydration', async () => {
+    const html = await render('<ThemeToggle variant="button" />')
+    const button = html.match(/<button[^>]*>/)?.[0] ?? ''
+
+    expect(button).toMatch(/(?:^|\s)aria-label="Colour theme"/)
+    expect(button).toContain(':aria-label="triggerLabel()"')
+  })
+
+  it('takes the server name from the label prop, on both variants', async () => {
+    expect(await render('<ThemeToggle variant="button" label="Theme" />')).toMatch(/<button[^>]*\saria-label="Theme"/)
+    expect(await render('<ThemeToggle label="Theme" />')).toContain('role="group" aria-label="Theme"')
+  })
+})
+
+/*
  * Server-rendered, because that is all EmptyState is: no client script, no
  * state, nothing to hydrate.
  */

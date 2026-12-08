@@ -19,6 +19,12 @@ export const className = $props.className || ''
 export const lightLabel = $props.lightLabel || 'Light'
 export const darkLabel = $props.darkLabel || 'Dark'
 export const systemLabel = $props.systemLabel || 'System'
+/**
+ * The name the server renders. Which theme is stored lives in the browser, so
+ * the server cannot say "Theme: Dark"; without this the icon-only button has no
+ * name until hydration, and none at all without JavaScript.
+ */
+export const label = $props.label || 'Colour theme'
 /** Labels are read by assistive tech in `button` variant, where only an icon shows. */
 export const showLabels = $bool($props.showLabels, variant === 'group')
 
@@ -99,7 +105,7 @@ defineExpose({ preference, resolved, choose, cycle, isActive, triggerLabel })
 </script>
 
 @if(variant === 'group')
-  <div class="{{ groupClasses }}" role="group" aria-label="Colour theme">
+  <div class="{{ groupClasses }}" role="group" aria-label="{{ label }}">
     <button
       type="button"
       :class="optionButtonClasses('light')"
@@ -138,6 +144,7 @@ defineExpose({ preference, resolved, choose, cycle, isActive, triggerLabel })
   <button
     type="button"
     class="{{ buttonClasses }}"
+    aria-label="{{ label }}"
     :aria-label="triggerLabel()"
     :title="triggerLabel()"
     @click="cycle()"
