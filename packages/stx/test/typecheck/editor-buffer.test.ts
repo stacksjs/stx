@@ -94,7 +94,8 @@ describe('the declaration reference', () => {
   it('is left out, and says so, when code sits on line 1', () => {
     const virtual = buildVirtualTypeScript('<script>const a = 1</script>', { reference: '/x.d.ts' })
     expect(virtual.referenced).toBe(false)
-    expect(virtual.text).not.toContain('reference')
+    expect(virtual.text).not.toContain('/// <reference')
+    expect(virtual.text).not.toContain('/x.d.ts')
   })
 })
 

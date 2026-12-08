@@ -43,7 +43,7 @@ export interface BrowserPageOptions {
   renderOptions?: Partial<StxOptions>
   headers?: (html: string) => Record<string, string>
   transformHtml?: (html: string) => string | Promise<string>
-  route?: (request: Request) => Response | undefined
+  route?: (request: Request) => Response | undefined | Promise<Response | undefined>
 }
 
 export async function openBrowserPage(options: BrowserPageOptions): Promise<BrowserPage> {
@@ -56,7 +56,7 @@ export async function openBrowserPage(options: BrowserPageOptions): Promise<Brow
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    fetch: request => options.route?.(request) ?? new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8', ...options.headers?.(page) } }),
+    fetch: async request => (await options.route?.(request)) ?? new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8', ...options.headers?.(page) } }),
   })
   const view = new WebView({ headless: true, width: options.width ?? 1000, height: options.height ?? 800, backend: APPLE ? { type: 'webkit' } : { type: 'chrome', url: false } } as any)
   await view.navigate(server.url.href)

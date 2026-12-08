@@ -242,40 +242,34 @@ onMount(() => {
     const page = await openBrowserPage({
       name: `caller-ref-${mode}-revisit`,
       body: '',
-      transformHtml: () => initialHtml,
-      headers: () => ({ 'Content-Security-Policy': policy }),
       ready: 'window.stx && window.__loadedSnapshots?.length === 1',
-      route(request) {
+      async route(request) {
         const url = new URL(request.url)
         if (url.pathname === '/api/analytics') {
           analyticsReads++
           return Response.json({ total: analyticsReads === 1 ? 14 : 26 }, { headers: { 'Cache-Control': 'no-store' } })
         }
         if (mode === 'request' && request.headers.has(deferredFragmentHeader)) {
-          return (async () => {
-            await awaitFragmentGate()
-            return store.respond(request, new URL(url.pathname + url.search, 'http://stx.local')) ?? new Response(null, { status: 404 })
-          })() as any
+          await awaitFragmentGate()
+          return store.respond(request, url) ?? new Response(null, { status: 404 })
         }
         if (mode === 'static' && staticFragments.has(url.pathname)) {
-          return (async () => {
-            await awaitFragmentGate()
-            return new Response(staticFragments.get(url.pathname)!, {
-              headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-            })
-          })() as any
+          await awaitFragmentGate()
+          return new Response(staticFragments.get(url.pathname)!, {
+            headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          })
         }
         if (url.pathname === '/queue')
-          return respondRoute(request, staticQueueHtml) as any
+          return respondRoute(request, staticQueueHtml)
         if (url.pathname === '/' && request.headers.get('X-STX-Fragment') === 'true') {
-          return (async () => respondRoute(
+          return respondRoute(
             request,
             mode === 'request' ? await compileDocument(analyticsSource, 'analytics.stx') : staticAnalyticsHtml,
-          ))() as any
+          )
         }
-        if (url.pathname !== '/')
-          return servedAsset(url.pathname) ?? new Response(null, { status: 404 })
-        return undefined
+        if (url.pathname === '/')
+          return respondRoute(request, staticAnalyticsHtml)
+        return servedAsset(url.pathname) ?? new Response(null, { status: 404 })
       },
     })
 

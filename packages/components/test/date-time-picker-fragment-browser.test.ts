@@ -125,15 +125,25 @@ it('preserves Calendar date, range bounds, and Spanish labels across first open 
   const page = await openBrowserPage({
     name: 'date-time-picker-request-fragment-csp',
     body: '',
-    transformHtml: () => initialHtml,
-    headers: () => ({ 'Content-Security-Policy': policy }),
     ready: 'window.stx && window.scheduleFixture && document.querySelector("#schedule-host[data-stx-fragment]")',
     route(request) {
       const url = new URL(request.url)
       if (request.headers.has(deferredFragmentHeader))
-        return store.respond(request, canonical) ?? new Response(null, { status: 404 })
-      if (url.pathname !== '/')
-        return servedAsset(url.pathname) ?? new Response(null, { status: 404 })
+        return store.respond(request, url) ?? new Response(null, { status: 404 })
+      if (url.pathname === '/') {
+        return prepareRequestFragments(
+          request,
+          url,
+          new Response(finalized, {
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Content-Security-Policy': policy,
+            },
+          }),
+          store,
+        )
+      }
+      return servedAsset(url.pathname) ?? new Response(null, { status: 404 })
     },
   })
 
