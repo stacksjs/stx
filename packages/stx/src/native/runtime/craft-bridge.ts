@@ -90,6 +90,7 @@ function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
     audio: capabilities.has('audio'),
     audioRecording: capabilities.has('audioRecording'),
     eventStream: capabilities.has('eventStream'),
+    webSocket: capabilities.has('webSocket'),
     linking: capabilities.has('linking'),
     network: capabilities.has('network'),
     deviceInfo: capabilities.has('device'),

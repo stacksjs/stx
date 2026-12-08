@@ -8,7 +8,7 @@ describe('craft.qrScanner bridge', () => {
     let onMessage: ((raw: string) => void) | null = null
     const nativeBridge: any = {
       platform: 'ios',
-      capabilities: ['qrScanner', 'clipboard'],
+      capabilities: ['qrScanner', 'clipboard', 'webSocket'],
       postMessage(raw: string) {
         const msg = JSON.parse(raw)
         sent.push(msg)
@@ -33,6 +33,7 @@ describe('craft.qrScanner bridge', () => {
     protocol.initialize(nativeBridge)
     const craft = installCraftBridge(protocol, nativeBridge, {}, {})
     expect(craft.capabilities.qrScanner).toBe(true)
+    expect(craft.capabilities.webSocket).toBe(true)
     expect(typeof craft.qrScanner?.scan).toBe('function')
 
     const result = await craft.qrScanner!.scan()
