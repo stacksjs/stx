@@ -31,7 +31,7 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-function installRouter(options: { progress?: boolean, fetchDelay?: number, fragment?: string } = {}) {
+function installRouter(options: { progress?: boolean, fetchDelay?: number, fragment?: string, fullDocument?: string } = {}) {
   const window = new Window({ url: 'http://localhost/' })
   window.document.write(`<html><head>
       <meta name="stx-layout" content="layouts/app.stx">
@@ -65,6 +65,12 @@ function installRouter(options: { progress?: boolean, fetchDelay?: number, fragm
     fetch: async () => {
       if (options.fetchDelay)
         await sleep(options.fetchDelay)
+      if (options.fullDocument) {
+        return new Response(options.fullDocument, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        })
+      }
       return new Response(options.fragment ?? '<section>next</section>', {
         status: 200,
         headers: { 'Content-Type': 'text/html', 'X-STX-Fragment': 'true', 'X-STX-Layout': 'layouts/app.stx', 'X-STX-Layout-Group': 'app' },
@@ -170,5 +176,28 @@ describe('instant navigation', () => {
     await sleep(250)
     expect(bar()?.style.opacity).toBe('1')
     await sleep(400)
+  })
+
+  it.each(['fragment', 'document'] as const)('flushes stx:load before microtasks run on an ordinary %s swap (#2290)', async (mode) => {
+    const { window } = installRouter(mode === 'fragment'
+      ? { fragment: '<section>next</section><script>window.__page = 1</script>' }
+      : { fullDocument: '<!doctype html><html><head><meta name="stx-layout" content="layouts/app.stx"><meta name="stx-layout-group" content="app"></head><body><main><section>next</section><script>window.__page = 1</script></main></body></html>' })
+    const bound: string[] = []
+    let boundBeforeMicrotask = false
+    ;(window as any).stx = {
+      _flushLoad: () => {
+        bound.push((window.document.querySelector('main')?.textContent || '').trim())
+      },
+    }
+    window.addEventListener('stx:load', () => {
+      queueMicrotask(() => {
+        boundBeforeMicrotask = bound.length === 1
+      })
+    }, { once: true })
+    click(window, 'plain')
+    await sleep(150)
+    expect(window.location.pathname).toBe('/about')
+    expect(bound).toEqual([expect.stringContaining('next')])
+    expect(boundBeforeMicrotask).toBe(true)
   })
 })

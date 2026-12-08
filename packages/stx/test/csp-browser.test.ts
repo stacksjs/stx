@@ -88,12 +88,19 @@ document.addEventListener('securitypolicyviolation', event => window.__violation
         await page.run('window.probe = undefined; document.getElementById("back").click()')
         expect(await page.until('document.getElementById("setup-link")')).toBe(true)
       }
-      await page.run('document.getElementById("setup-link").click()')
-      expect(await page.until('window.probe && document.querySelector("#open")')).toBe(true)
-      expect(await page.json('return window.documentReceipt')).toBe(true)
-      expect(await page.json(`return Boolean(${form})`)).toBe(false)
-      await page.run('document.querySelector("#open").click()')
-      const opened = await page.until(`${button}?.textContent.trim() === 'Create account'`)
+      await page.run(`
+        window.__beforeClickHasForm = null
+        window.addEventListener('stx:load', () => {
+          queueMicrotask(() => {
+            window.__beforeClickHasForm = Boolean(${form})
+            document.querySelector('#open')?.click()
+          })
+        }, { once: true })
+        document.getElementById('setup-link').click()
+      `)
+      expect(await page.until('window.probe && window.__beforeClickHasForm !== null')).toBe(true)
+      expect(await page.json('return [window.documentReceipt, window.__beforeClickHasForm]')).toEqual([true, false])
+      const opened = await page.until(`${button}?.textContent.trim() === 'Create account'`, 40)
       // Timed out twice on Linux CI and never locally (#2280). Say what the
       // page held: no form is a binding that never ran, a form without its
       // label is a component that never hydrated, and errors or violations

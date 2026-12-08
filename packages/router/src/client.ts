@@ -559,11 +559,11 @@ function routerSource(): string {
     });
     return sync;
   }
-  function runInOneTask(complete){
-    // The runtime binds on stx:load after a debounce; bind now, in this task.
-    function flush(){if(window.stx&&typeof window.stx._flushLoad==='function')window.stx._flushLoad()}
-    window.addEventListener('stx:load',flush,{once:true});
-    try{complete()}finally{window.removeEventListener('stx:load',flush)}
+  function flushStxLoad(){if(window.stx&&typeof window.stx._flushLoad==='function')window.stx._flushLoad()}
+  function dispatchStxLoad(){
+    // The runtime binds on stx:load after a debounce; bind now, in this task (#2290).
+    window.dispatchEvent(new Event('stx:load'));
+    flushStxLoad();
   }
   function runInstantSwap(complete){
     if(!document.startViewTransition)return false;
@@ -573,10 +573,9 @@ function routerSource(): string {
     try{
       var transition=namedTransition(function(){
         scriptsPending=0;
-        // The runtime binds the page on stx:load after a short debounce; run
-        // it now, so the frame this reveals is bound rather than showing its
-        // {{ }} for a frame before they fill in.
-        var loaded=new Promise(function(resolve){window.addEventListener('stx:load',function(){if(window.stx&&typeof window.stx._flushLoad==='function')window.stx._flushLoad();resolve()},{once:true});setTimeout(resolve,300)});
+        // dispatchStxLoad flushes the runtime bind before leaving the load task,
+        // so the frame this reveals is bound rather than showing raw {{ }}.
+        var loaded=new Promise(function(resolve){window.addEventListener('stx:load',resolve,{once:true});setTimeout(resolve,300)});
         complete();
         return loaded.then(function(){return whenHydrated(300)});
       });
@@ -2467,7 +2466,7 @@ else {
         // falling back to a full document load (#1809).
         log('[router] scripts done. _latestSetup:', !!(window.stx&&window.stx._latestSetup));
         // THEN fire stx:load — now _latestSetup is set and processElement has the right scope
-        window.dispatchEvent(new Event('stx:load'));
+        dispatchStxLoad();
         },ctx);
         }
         // The container's own files first, for the same reason as the
@@ -2500,7 +2499,7 @@ else {
               resolve(true);
             }catch(err){reject(err)}
           }
-          if(instantNav&&swapRunsInOneTask(html,url)){runInOneTask(completeFragSwap)}
+          if(instantNav&&swapRunsInOneTask(html,url)){completeFragSwap()}
           else if(instantNav&&runInstantSwap(completeFragSwap)){}
           else if(useScreens){completeFragSwap()}
           else if(runViewTransition(completeFragSwap)){}
@@ -2934,7 +2933,7 @@ else {
           return insertRoutedInlineScript(entry,placeholder,runsAlways(entry.run,text),true);
         },function(){
         // THEN fire stx:load — now _latestSetup is set and processElement has the right scope
-        window.dispatchEvent(new Event('stx:load'));
+        dispatchStxLoad();
         },ctx);
       }
 
