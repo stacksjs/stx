@@ -392,8 +392,20 @@ const UNWRAP_HELPER_DECL
     + ` ? (T extends () => infer V ? T & V : T)`
     + ` : T`
 
+const INTERPOLATION_RE = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}/
+
 export function substituteInterpolations(value: string): string {
-  return value
+  // When a server interpolation sits inside a quoted string literal
+  // (e.g. `quality() === '{{ item.id }}'`), replacing only the `{{ ... }}`
+  // leaves a narrow literal `'__stx_interpolated'` that triggers TS2367/TS2345
+  // against union-typed signals and parameters. Replace the entire quoted
+  // literal containing an interpolation with the `any`-typed placeholder.
+  const withoutQuotedInterpolations = value
+    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, match => (
+      INTERPOLATION_RE.test(match) ? INTERPOLATION_PLACEHOLDER : match
+    ))
+
+  return withoutQuotedInterpolations
     .replace(/\{\{[\s\S]*?\}\}/g, INTERPOLATION_PLACEHOLDER)
     .replace(/\{!![\s\S]*?!!\}/g, INTERPOLATION_PLACEHOLDER)
 }
