@@ -568,6 +568,23 @@ export interface NativePasskeyAssertion {
 
 export type NativePasskeyCredential = NativePasskeyRegistration | NativePasskeyAssertion
 
+export interface NativeQRScanResult {
+  value?: string
+  format?: string | number
+  cancelled?: boolean
+}
+
+export interface NativePressEvent {
+  x?: number
+  y?: number
+  locationX?: number
+  locationY?: number
+  width?: number
+  height?: number
+  normalizedX?: number
+  normalizedY?: number
+}
+
 export interface NativeCraft {
   pedometerPassive?: NativePedometerPassive
   healthBackground?: NativeHealthBackground
@@ -650,6 +667,10 @@ export interface NativeCraft {
   }
   /** Sign in with Apple (`capabilities.appleSignIn`). */
   signInWithApple?: (options?: { nonce?: string }) => Promise<{ userId: string, email?: string, name?: string, identityToken?: string, authorizationCode?: string }>
+  /** Native QR/barcode scanner sheet (`capabilities.qrScanner`). */
+  qrScanner?: {
+    scan: (options?: Record<string, unknown>) => Promise<NativeQRScanResult>
+  }
   /** Native file descriptors for pickers, downloads and the share sheet (`capabilities.files`). */
   files?: {
     pickImage: (options?: { source?: 'camera' | 'library', maxPixels?: number, quality?: number }) => Promise<NativeFile | null>

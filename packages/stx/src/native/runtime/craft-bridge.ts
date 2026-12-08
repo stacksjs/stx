@@ -43,6 +43,7 @@ function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
     speechRecognition: false,
     share: capabilities.has('share'),
     camera: capabilities.has('camera'),
+    qrScanner: capabilities.has('qrScanner'),
     files: capabilities.has('files'),
     media: capabilities.has('media'),
     // `craft.files.exportVideo`: every iOS app, Android apps built with enableVideoExport.
@@ -1028,6 +1029,11 @@ export function installCraftBridge(
       try { exports.get(payload.id)?.(Math.max(0, Math.min(1, payload.progress))) }
       catch { /* A progress observer cannot change the export's result. */ }
     })
+  }
+  if (capabilities.has('qrScanner')) {
+    craft.qrScanner = {
+      scan: (options: AnyRecord = {}) => ask('QRScanner', 'scan', [options]),
+    }
   }
   if (capabilities.has('files')) {
     craft.files = {
