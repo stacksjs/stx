@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildComponentLibrary as sourceBuild } from '../../src/component-library'
 import { createTempDir } from '../../src/temp-dir'
+import { runInstalledTypeScript, TYPESCRIPT_INTEGRATION_BUDGET_MS } from '../../test-utils/typescript-compiler'
 
 const buildComponentLibrary = process.env.STX_LIBRARY_DIST ? (await import('../../dist/component-library.js')).buildComponentLibrary : sourceBuild
 const roots: string[] = []
@@ -144,10 +145,9 @@ const badPair: OverloadEventMap['pair'] = new CustomEvent('pair', { detail: ['wr
 void [change, overload, payload, callback, invalid, badPair]
 `)
   await Bun.write(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true, strict: true, skipLibCheck: false, target: 'esnext', lib: ['esnext', 'dom'], module: 'esnext', moduleResolution: 'bundler', types: [] }, files: ['consumer.ts'] }))
-  const compiler = Bun.spawn(['bun', 'x', '--bun', 'tsc', '-p', join(root, 'tsconfig.json'), '--pretty', 'false'], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe' })
-  const [code, stdout, stderr] = await Promise.all([compiler.exited, new Response(compiler.stdout).text(), new Response(compiler.stderr).text()])
-  expect(code, stdout + stderr).toBe(0)
-}, 30000)
+  const { code, output } = await runInstalledTypeScript(['-p', join(root, 'tsconfig.json'), '--pretty', 'false'], { fromUrl: import.meta.url })
+  expect(code, output).toBe(0)
+}, TYPESCRIPT_INTEGRATION_BUDGET_MS)
 
 test('cross-script public method types survive macro-only event contract consumption', async () => {
   const root = createTempDir('stx-library-cross-script-events-')
@@ -231,10 +231,9 @@ const wrong: RetainEventMap['change'] = ['value']
 void [event, wrong, callback]
 `)
   await Bun.write(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true, strict: true, skipLibCheck: false, target: 'esnext', lib: ['esnext', 'dom'], module: 'esnext', moduleResolution: 'bundler', types: [] }, files: ['consumer.ts'] }))
-  const compiler = Bun.spawn(['bun', 'x', '--bun', 'tsc', '-p', join(root, 'tsconfig.json'), '--pretty', 'false'], { stdout: 'pipe', stderr: 'pipe' })
-  const [code, stdout, stderr] = await Promise.all([compiler.exited, new Response(compiler.stdout).text(), new Response(compiler.stderr).text()])
-  expect(code, stdout + stderr).toBe(0)
-}, 30000)
+  const { code, output } = await runInstalledTypeScript(['-p', join(root, 'tsconfig.json'), '--pretty', 'false'], { fromUrl: import.meta.url })
+  expect(code, output).toBe(0)
+}, TYPESCRIPT_INTEGRATION_BUDGET_MS)
 
 test('optional tuple details model omitted, explicit undefined and supplied arguments', async () => {
   const root = createTempDir('stx-optional-emits-')
@@ -267,10 +266,9 @@ const required: string = omitted.detail
 void [omitted, namedOmitted, callback, wrong, required]
 `)
   await Bun.write(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true, strict: true, skipLibCheck: false, target: 'esnext', lib: ['esnext', 'dom'], module: 'esnext', moduleResolution: 'bundler', types: [] }, files: ['consumer.ts'] }))
-  const compiler = Bun.spawn(['bun', 'x', '--bun', 'tsc', '-p', join(root, 'tsconfig.json'), '--pretty', 'false'], { stdout: 'pipe', stderr: 'pipe' })
-  const [code, stdout, stderr] = await Promise.all([compiler.exited, new Response(compiler.stdout).text(), new Response(compiler.stderr).text()])
-  expect(code, stdout + stderr).toBe(0)
-}, 30000)
+  const { code, output } = await runInstalledTypeScript(['-p', join(root, 'tsconfig.json'), '--pretty', 'false'], { fromUrl: import.meta.url })
+  expect(code, output).toBe(0)
+}, TYPESCRIPT_INTEGRATION_BUDGET_MS)
 
 test('mount-owned destroy hooks survive prop renders and reconnect exactly once', async () => {
   const root = createTempDir('stx-mount-destroy-')

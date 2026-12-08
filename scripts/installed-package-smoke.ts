@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createTempDir, removeTempDir } from '../packages/stx/src/temp-dir'
-import { verifyPublicTypes } from './public-types-consumer'
+import { resolveInstalledTypeScriptCommand } from '../packages/stx/test-utils/typescript-compiler'
 import { packageCandidateRegistry } from './package-candidate-registry'
+import { verifyPublicTypes } from './public-types-consumer'
 
 const root = process.cwd()
 // Removed when the smoke passes, and on exit or interrupt when it does not.
@@ -72,6 +74,7 @@ copyFileSync(join(root, 'packages/stx/test-utils/happy-dom.ts'), join(smokeRoot,
 // Only test harnesses are copied; compiler and native signal code stay installed.
 copyFileSync(join(root, 'packages/stx/test-utils/browser-fixture.ts'), join(smokeRoot, 'browser-fixture.ts'))
 copyFileSync(join(root, 'packages/stx/test-utils/component-method-scope.ts'), join(smokeRoot, 'component-method-scope.ts'))
+copyFileSync(join(root, 'packages/stx/test-utils/typescript-compiler.ts'), join(smokeRoot, 'typescript-compiler.ts'))
 for (const fixture of ['component-library-emits.test.ts', 'component-library-emits-browser.test.ts', 'component-library-method-scope.test.ts', 'component-library-method-scope-browser.test.ts']) {
   const test = readFileSync(join(root, 'packages/stx/test/web-components', fixture), 'utf8')
     .replaceAll("'../../src/component-library'", "'@stacksjs/stx/component-library'")
@@ -81,6 +84,7 @@ for (const fixture of ['component-library-emits.test.ts', 'component-library-emi
     .replaceAll("'../../src/temp-dir'", "'@stacksjs/stx/temp-dir'")
     .replaceAll("'../../test-utils/browser-fixture'", "'./browser-fixture'")
     .replaceAll("'../../test-utils/component-method-scope'", "'./component-method-scope'")
+    .replaceAll("'../../test-utils/typescript-compiler'", "'./typescript-compiler'")
     .replace("const buildComponentLibrary = process.env.STX_LIBRARY_DIST ? (await import('../../dist/component-library.js')).buildComponentLibrary : sourceBuild", 'const buildComponentLibrary = sourceBuild')
   writeFileSync(join(smokeRoot, fixture), test)
 }
@@ -275,7 +279,8 @@ writeFileSync(join(smokeRoot, 'mouse-tsconfig.json'), JSON.stringify({
   },
   files: ['mouse-consumer.ts'],
 }, null, 2))
-await run([process.execPath, '--bun', join(smokeRoot, 'node_modules/typescript/bin/tsc'), '--project', 'mouse-tsconfig.json'])
+const smokeCompiler = await resolveInstalledTypeScriptCommand(pathToFileURL(join(smokeRoot, 'package.json')).href)
+await run([...smokeCompiler, '--project', 'mouse-tsconfig.json'])
 
 writeFileSync(join(smokeRoot, 'mouse-good.stx'), `<script client>
 const mouse = useMouse({ touch: false, resetOnLeave: true })
