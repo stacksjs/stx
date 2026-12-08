@@ -240,6 +240,40 @@ update; an ordinary `let` provides a live binding without scheduling renders.
 - Run database queries
 - Use Bun or Node.js APIs
 
+### Importing a Module When It Is Needed
+
+A module a client script imports is bundled once per page into the page's
+module registry, which runs before the page paints. For a large library that a
+component needs only after it mounts, such as a map, import it with `import()`:
+
+```html
+<script client>
+const mapEl = useRef('mapEl')
+let map = null
+
+onMount(async () => {
+  const { Map } = await import('ts-maps')
+  map = new Map(mapEl.value, { center: [45, -40], zoom: 2 })
+})
+</script>
+
+<div ref="mapEl"></div>
+```
+
+When a page is served, a module that it imports only this way goes into a
+registry of its own, a separate file. The first `import()` of one of its
+modules fetches that file. Later calls and other components reuse it, and SPA
+navigation does not fetch or run it again. CSS the module imports is still
+linked from the page.
+
+The module stays in the page's registry, with one instance, when:
+
+- any script on the page also imports it statically
+- it shares a source file with the page's other modules
+- the page is a static build
+
+`import()` returns the same module either way.
+
 ### Running an Inline Script Before Hydration
 
 A `<script server>` block can register a document-level check with

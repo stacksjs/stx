@@ -35,7 +35,8 @@ import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 // 11: bundle namespaces preserve live exports assigned by lifecycle hooks.
 // 12: top-level await stays asynchronous through the bundle namespace.
 // 13: transitive CSS artifacts emitted by Bun.build are persisted alongside cached JS bundles.
-const BUNDLE_CACHE_VERSION = 13
+// 14: a dynamic import() becomes a load of the page registry (#2332), not raw text.
+const BUNDLE_CACHE_VERSION = 14
 
 function isPrivateClientSource(file: string, root: string, serverApi: boolean | ServerApiOptions | undefined): boolean {
   return /^(?:(?:stx|ui)\.config\.[cm]?[jt]s|runtime-config-(?:server|loader)\.[cm]?[jt]s)$/.test(path.basename(file))
@@ -442,6 +443,20 @@ export function hasUserImports(code: string): boolean {
     }
   }
 
+  // And a dynamic `import('module')` (#2332). Left unbundled it reached the
+  // browser as written, where a bare specifier does not resolve; bundled, it
+  // becomes a load of the page's registry for that module.
+  const dynamicRegex = /(?<![\w$.])import\s*\(\s*(['"])([^'"]+)\1\s*\)/g
+  while ((match = dynamicRegex.exec(code)) !== null) {
+    const source = match[2]
+    if (/\.css(?:\?.*)?$/.test(source) || /^(?:https?:)?\/\//.test(source))
+      continue
+    if (!EXTERNAL_PATTERNS.some(p => p.test(source))) {
+      logBundlerDiagnostic('detected dynamic import:', source)
+      return true
+    }
+  }
+
   return false
 }
 
@@ -500,6 +515,13 @@ export function normalizeRegistrySpecifiers(code: string, registered: ReadonlyMa
     (whole, head: string, quote: string, spec: string) => {
       const target = registered.get(spec)
       return target && !spec.startsWith(MODULE_SPECIFIER_PREFIX) ? `${head}${quote}${target}${quote}` : whole
+    },
+  ).replace(
+    // A dynamic `import()` of one (#2332), wherever it stands.
+    /(?<![\w$.])import\(\s*(["'])([^"']+)\1\s*\)/g,
+    (whole, quote: string, spec: string) => {
+      const target = registered.get(spec)
+      return target && !spec.startsWith(MODULE_SPECIFIER_PREFIX) ? `import(${quote}${target}${quote})` : whole
     },
   )
 }
@@ -561,8 +583,23 @@ export function rewriteRegistryImports(code: string, reads: string[]): string {
     moduleVar(spec.slice(MODULE_SPECIFIER_PREFIX.length))
     return ''
   })
+  // A dynamic import (#2332) asks the page for the module when it runs:
+  // `globalThis.__stxImport("<id>")`, the read a page scans for (see
+  // client-module-registry.ts). A page that serves the module in a registry
+  // of its own defines `__stxImport` to fetch that registry the first time;
+  // otherwise the module is in the page's registry, and this one answers.
+  let lazy = false
+  code = code.replace(/(?<![\w$.])import\(\s*["'](stx-module:[^"']+)["']\s*\)/g, (_all, spec: string) => {
+    lazy = true
+    return `globalThis.__stxImport(${JSON.stringify(spec.slice(MODULE_SPECIFIER_PREFIX.length))})`
+  })
+  if (lazy)
+    reads.push(`if (!globalThis.__stxImport) globalThis.__stxImport = ${REGISTRY_IMPORT_FALLBACK};`)
   return code
 }
+
+/** `__stxImport` for a page whose registry holds every module it imports. */
+const REGISTRY_IMPORT_FALLBACK = 'function(id) { var m = globalThis.__stxModules && globalThis.__stxModules[id]; return m === undefined ? Promise.reject(new Error("[stx] module " + JSON.stringify(id) + " is not registered on this page (#2332)")) : Promise.resolve(m); }'
 
 /**
  * The file an import specifier actually names, or undefined.

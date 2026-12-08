@@ -136,6 +136,12 @@ So `<CommentsList client="visible">` ships its rendered HTML up front, but doesn
 create signals, run effects, *or* fire its data-loading `fetch` until it scrolls
 into view — the whole island is dormant until then.
 
+A module that only deferred islands import stays out of the page's module
+registry when the page is served. It goes into a registry of its own, which the
+first of those islands loads when it hydrates. A component that hydrates at load
+but needs a module only later can use `import()` instead (see
+[Script Types](/guide/script-types#importing-a-module-when-it-is-needed)).
+
 ### Per-island chunking (production)
 
 By default a deferred island's setup script still ships **inline** (inert), so its

@@ -27,22 +27,65 @@ import path from 'node:path'
  */
 const REGISTRY_READ = /__stxModules\["((?:[^"\\]|\\.)*)"\]/g
 
-/** Module ids read anywhere in `sources`, sorted so the bundle key is stable. */
-export function registeredModuleIdsIn(...sources: Array<string | null | undefined>): string[] {
-  const ids = new Set<string>()
+/**
+ * The call `rewriteRegistryImports` makes of a dynamic `import()` (#2332):
+ * `globalThis.__stxImport("<json-escaped id>")`, a promise of the module.
+ */
+const LAZY_READ = /__stxImport\("((?:[^"\\]|\\.)*)"\)/g
+
+function idsMatching(pattern: RegExp, marker: string, sources: Array<string | null | undefined>, into: Set<string>): Set<string> {
   for (const source of sources) {
-    if (!source || !source.includes('__stxModules['))
+    if (!source || !source.includes(marker))
       continue
-    for (const match of source.matchAll(REGISTRY_READ)) {
+    for (const match of source.matchAll(pattern)) {
       try {
-        ids.add(JSON.parse(`"${match[1]}"`) as string)
+        into.add(JSON.parse(`"${match[1]}"`) as string)
       }
       catch {
         // Not one of ours; a hand-written read with an escape we did not emit.
       }
     }
   }
-  return [...ids].sort()
+  return into
+}
+
+/**
+ * Module ids read anywhere in `sources`, sorted so the bundle key is stable:
+ * those imported statically and those imported with `import()`. A registry
+ * built from these holds a lazily imported module too, which is what a page
+ * that does not serve it apart (`lazyModuleIdsIn`) needs.
+ */
+export function registeredModuleIdsIn(...sources: Array<string | null | undefined>): string[] {
+  const ids = idsMatching(REGISTRY_READ, '__stxModules[', sources, new Set())
+  return [...idsMatching(LAZY_READ, '__stxImport(', sources, ids)].sort()
+}
+
+/** Module ids `sources` import statically, sorted. */
+export function staticModuleIdsIn(...sources: Array<string | null | undefined>): string[] {
+  return [...idsMatching(REGISTRY_READ, '__stxModules[', sources, new Set())].sort()
+}
+
+/** Module ids `sources` import with `import()` (#2332), sorted. */
+export function lazyModuleIdsIn(...sources: Array<string | null | undefined>): string[] {
+  return [...idsMatching(LAZY_READ, '__stxImport(', sources, new Set())].sort()
+}
+
+/**
+ * `source` without its `import()` calls of the modules in `ids`, for a scan
+ * that is to see only what else reads them: what the page registry is built
+ * from, when those modules are served in a registry of their own.
+ */
+export function withoutLazyReads(source: string, ids: ReadonlySet<string>): string {
+  if (!ids.size || !source.includes('__stxImport('))
+    return source
+  return source.replace(LAZY_READ, (call, raw: string) => {
+    try {
+      return ids.has(JSON.parse(`"${raw}"`) as string) ? '' : call
+    }
+    catch {
+      return call
+    }
+  })
 }
 
 /** What each registered module is read for, by id: its names, or null for the whole module. */
@@ -72,6 +115,8 @@ export function registeredModuleNamesIn(...sources: Array<string | null | undefi
     for (const name of names) into.add(name)
     result.set(id, into)
   }
+  // A dynamic import resolves to the whole namespace.
+  for (const id of lazyModuleIdsIn(...sources)) read(id, null)
   for (const source of sources) {
     if (!source || !source.includes('__stxModules['))
       continue
@@ -91,7 +136,7 @@ export function registeredModuleNamesIn(...sources: Array<string | null | undefi
     }
     const total = source.match(/__stxModules\["(?:[^"\\]|\\.)*"\]/g)?.length ?? 0
     if (bindings.length === 0 || total !== bindings.length) {
-      for (const id of registeredModuleIdsIn(source)) read(id, null)
+      for (const id of staticModuleIdsIn(source)) read(id, null)
       continue
     }
     for (const [at, binding] of bindings.entries()) {
@@ -556,4 +601,26 @@ export async function buildSharedModuleRegistries(
     console.warn(`[stx] could not share the native routes' modules, building each route's alone: ${formatBuildFailure(error)}`)
     return null
   }
+}
+
+/**
+ * The script a page runs, ahead of its component scripts, when it serves the
+ * modules it imports only with `import()` in a registry of their own (#2332):
+ * it records which file holds each module and defines `__stxImport` to load
+ * that file the first time one of them is asked for. The file is requested
+ * once per page, by the first call, however many modules and components read
+ * it, and kept for SPA navigation: a page that names it again finds its
+ * modules registered and loads nothing. Every page that runs this defines the
+ * same function, so the one defined last serves every component.
+ */
+export function lazyModuleLoaderScript(sources: Readonly<Record<string, string>>): string {
+  const entries = Object.entries(sources)
+    .map(([id, src]) => `s[${JSON.stringify(id)}]=${JSON.stringify(src)};`)
+    .join('')
+  return `(function(){var g=globalThis,s=g.__stxLazyModules||(g.__stxLazyModules={}),l=g.__stxLazyLoads||(g.__stxLazyLoads={});${entries}`
+    + `function read(id){var m=g.__stxModules&&g.__stxModules[id];if(m===undefined)throw new Error('[stx] module '+JSON.stringify(id)+' is not registered on this page (#2332)');return m}`
+    + `g.__stxImport=function(id){var m=g.__stxModules&&g.__stxModules[id];if(m!==undefined)return Promise.resolve(m);var src=s[id];if(!src)return Promise.resolve().then(function(){return read(id)});`
+    + `var load=l[src]||(l[src]=new Promise(function(resolve,reject){var e=document.createElement('script');e.src=src;var n=document.querySelector('script[nonce]');if(n&&n.nonce)e.nonce=n.nonce;`
+    + `e.onload=function(){resolve()};e.onerror=function(){delete l[src];reject(new Error('[stx] could not load the modules in '+src+' (#2332)'))};document.head.appendChild(e)}));`
+    + `return load.then(function(){return read(id)})}})();`
 }
