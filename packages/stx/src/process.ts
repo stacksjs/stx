@@ -21,7 +21,7 @@ import { namedCssGroup } from './build-css-bundles'
 import { hoistDocumentStyles } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
-import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStashedScripts, stashScriptElements, withHtmlMaskMemos } from './html-masking'
+import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, withHtmlMaskMemos } from './html-masking'
 import { processA11yDirectives } from './a11y'
 import { generateLifecycleRuntime } from './composables'
 import { processTemplateBindings } from './reactive-bindings'
@@ -454,6 +454,71 @@ interface PageBundles {
   frameworkScript: string | null
   /** The registry of modules only deferred fragments read, for those fragments to carry (#2296). */
   deferredModules: DeferredModules | null
+  /** The registry of modules only deferred islands read, loaded when the first of them hydrates. */
+  islandModules: IslandModules | null
+}
+
+/** A registry served as its own file, which the islands reading its modules load before they set up. */
+interface IslandModules {
+  src: string
+  ids: string[]
+  code: string
+}
+
+const islandScriptType = /(?:^|\s)type\s*=\s*(?:"stx\/island"|'stx\/island')/i
+
+/**
+ * The page with the setup scripts of its deferred islands (`client="visible"`
+ * and the other triggers) left out, and those scripts: what the eager
+ * registry is built from, and what only an island reads. An island's setup
+ * does not run until its trigger fires, so neither need the modules it alone
+ * imports, which can be a whole map library. Only in serve mode, where that
+ * registry is a file the island can fetch; a static build keeps it inline.
+ */
+function splitIslandText(html: string, options: StxOptions): { outside: string, inside: string[] } | null {
+  if (options.buildMode !== 'serve' || !html.includes('stx/island') || !html.includes('__stxModules['))
+    return null
+  const outside: string[] = []
+  const inside: string[] = []
+  let cursor = 0
+  for (const script of scanHtmlScriptElements(html)) {
+    if (!islandScriptType.test(script.attrs))
+      continue
+    const body = html.slice(script.bodyStart, script.bodyEnd)
+    if (!body.includes('__stxModules['))
+      continue
+    outside.push(html.slice(cursor, script.bodyStart))
+    inside.push(body)
+    cursor = script.bodyEnd
+  }
+  if (!inside.length)
+    return null
+  outside.push(html.slice(cursor))
+  return { outside: outside.join(''), inside }
+}
+
+/**
+ * Point each deferred island that reads one of the island-only modules at
+ * their registry. The runtime loads it, once however many islands name it,
+ * before it runs the island's setup.
+ */
+function placeIslandModules(html: string, modules: IslandModules): string {
+  const wanted = new Set(modules.ids)
+  const pieces: string[] = []
+  let cursor = 0
+  for (const script of scanHtmlScriptElements(html)) {
+    if (!islandScriptType.test(script.attrs) || /\bdata-stx-island-modules\s*=/i.test(script.attrs))
+      continue
+    if (!registeredModuleIdsIn(html.slice(script.bodyStart, script.bodyEnd)).some(id => wanted.has(id)))
+      continue
+    const openEnd = script.bodyStart - 1
+    pieces.push(html.slice(cursor, openEnd), ` data-stx-island-modules="${modules.src}"`)
+    cursor = openEnd
+  }
+  if (!pieces.length)
+    return html
+  pieces.push(html.slice(cursor))
+  return pieces.join('')
 }
 
 /** A registry that travels inside the deferred fragments reading its modules (#2296). */
@@ -542,12 +607,17 @@ async function buildPageBundles(
   dependencies: Set<string>,
   context: Record<string, any>,
 ): Promise<PageBundles> {
-  const built: PageBundles = { modulesTag: null, modulesCode: null, storeTag: null, storeCode: null, composableTag: null, composableCode: null, frameworkScript: null, deferredModules: null }
+  const built: PageBundles = { modulesTag: null, modulesCode: null, storeTag: null, storeCode: null, composableTag: null, composableCode: null, frameworkScript: null, deferredModules: null, islandModules: null }
   const sharedSetup = context.__stx_shared_page_setup as string | undefined
   // What deferred fragments alone read stays out of the page's registry (#2296).
   const split = context.__stx_native_screen ? null : splitDeferredText(result, options)
+  // So does what deferred islands alone read. An island inside a deferred
+  // fragment travels with that fragment and its registry instead.
+  const islands = context.__stx_native_screen ? null : splitIslandText(split?.outside ?? result, options)
   let deferredCode: string | null = null
   let deferredInputs: string[] = []
+  let islandCode: string | null = null
+  let islandInputs: string[] = []
 
   // Framework composables the page actually calls but the runtime does
   // not provide (#1805). Bundled from the real modules rather than
@@ -596,7 +666,7 @@ async function buildPageBundles(
         const stores = everyStore
           ? await storeLoader.getStoreScript(storesDir).then(code => code ? { code, stores: ['*'], functions: null } : null)
           : await storeLoader.getStoreScriptFor(storesDir, sharedSetup ? [authored, sharedSetup] : [authored], {
-              reads: storeLoader.storesReadInFiles([...registryInputs, ...deferredInputs, ...composableInputs]),
+              reads: storeLoader.storesReadInFiles([...registryInputs, ...deferredInputs, ...islandInputs, ...composableInputs]),
               runOnce: true,
             })
         if (stores) {
@@ -627,12 +697,17 @@ async function buildPageBundles(
     // store imports, bundled and evaluated ONCE for the page, so module
     // state is shared instead of duplicated per component bundle.
     const registry: { code?: string, inputs?: string[] } = {}
-    built.modulesTag = await buildModulesTag([split?.outside ?? result, sharedSetup ?? null, storeScan], options, dependencies, registry)
+    built.modulesTag = await buildModulesTag([islands?.outside ?? split?.outside ?? result, sharedSetup ?? null, storeScan], options, dependencies, registry)
     built.modulesCode = registry.code ?? null
     registryInputs = registry.inputs ?? []
     built.deferredModules = null
     deferredCode = null
     deferredInputs = []
+    built.islandModules = null
+    islandCode = null
+    islandInputs = []
+    // False once the registry holds every module again, islands' included.
+    let islandsApart = !!islands
     if (split) {
       const eagerIds = registeredModuleIdsIn(split.outside, sharedSetup, storeScan)
       const deferred = await buildDeferredModules(split.inside, eagerIds, registryInputs, options)
@@ -647,6 +722,33 @@ async function buildPageBundles(
         // Kept with the page: the registry is built for every module again.
         const whole: { code?: string, inputs?: string[] } = {}
         built.modulesTag = await buildModulesTag([result, sharedSetup ?? null, storeScan], options, dependencies, whole)
+        built.modulesCode = whole.code ?? null
+        registryInputs = whole.inputs ?? []
+        islandsApart = false
+      }
+    }
+    if (islands && islandsApart) {
+      // A module a deferred fragment reads too is left out of that fragment's
+      // registry, counted as the islands' page module: it stays in the page.
+      const eagerIds = registeredModuleIdsIn(islands.outside, sharedSetup, storeScan)
+      const islandIds = registeredModuleIdsIn(...islands.inside).filter(id => !eagerIds.includes(id))
+      const fragmentIds = split ? registeredModuleIdsIn(...split.inside) : []
+      const apart = islandIds.length && !islandIds.some(id => fragmentIds.includes(id))
+        ? await buildDeferredModules(islands.inside, eagerIds, registryInputs, options)
+        : null
+      const src = apart?.deferred.tag.match(/\ssrc="([^"]+)"/)?.[1]
+      if (apart && src) {
+        built.islandModules = { src, ids: apart.deferred.ids, code: apart.code }
+        islandCode = apart.code
+        islandInputs = apart.inputs
+        for (const input of apart.inputs)
+          dependencies.add(input)
+      }
+      else if (islandIds.length) {
+        // Kept with the page: inline-only code, a source file shared with the
+        // page's own modules, or a module a fragment reads as well.
+        const whole: { code?: string, inputs?: string[] } = {}
+        built.modulesTag = await buildModulesTag([split?.outside ?? result, sharedSetup ?? null, storeScan], options, dependencies, whole)
         built.modulesCode = whole.code ?? null
         registryInputs = whole.inputs ?? []
       }
@@ -670,7 +772,7 @@ async function buildPageBundles(
     try {
       const { getComposableScript } = await importOnce('stx/composable-loader', () => import('./composable-loader'))
       const resolvedComposablesDir = (options as any).composablesDir as string | undefined
-      const pending = [sharedSetup ?? null, built.modulesCode ?? built.modulesTag, deferredCode, storeScan, built.frameworkScript].filter((text): text is string => text !== null)
+      const pending = [sharedSetup ?? null, built.modulesCode ?? built.modulesTag, deferredCode, islandCode, storeScan, built.frameworkScript].filter((text): text is string => text !== null)
       const composableCode = await getComposableScript(options._layerComposableDirs ?? resolvedComposablesDir, result, pending, composableInputs)
       if (composableCode) {
         built.composableCode = composableCode
@@ -708,7 +810,7 @@ async function pageBundleTags(
   options: StxOptions,
   dependencies: Set<string>,
   context: Record<string, any> = {},
-): Promise<{ tags: string[], deferredModules: DeferredModules | null }> {
+): Promise<{ tags: string[], deferredModules: DeferredModules | null, islandModules: IslandModules | null }> {
   const { withModuleSubstitutes, moduleSubstitutionKey } = await import('./client-script-bundler')
   const catalogs = await import('./message-catalogs')
   const messagesOption = (options as { messages?: import('./message-catalogs').PageMessagesOptions }).messages
@@ -743,7 +845,7 @@ async function pageBundleTags(
 
   let messagesTag: string | null = null
   if (messages) {
-    const areas = catalogs.messageAreasIn(built.modulesCode, built.storeCode, built.composableCode, built.deferredModules?.code)
+    const areas = catalogs.messageAreasIn(built.modulesCode, built.storeCode, built.composableCode, built.deferredModules?.code, built.islandModules?.code)
     const code = catalogs.pageMessagesScript(messages, catalogs.pageLanguages(result, messages), areas)
     if (code) {
       const attrs = 'data-stx-scoped data-stx-run="always" data-stx-messages'
@@ -752,7 +854,7 @@ async function pageBundleTags(
   }
   const tags = [messagesTag, built.modulesTag, built.storeTag, built.composableTag, built.frameworkScript]
     .filter((tag): tag is string => tag !== null)
-  return { tags, deferredModules: built.deferredModules }
+  return { tags, deferredModules: built.deferredModules, islandModules: built.islandModules }
 }
 
 let warnedPageMessages = false
@@ -1179,12 +1281,14 @@ async function renderDirectives(
       if (isTopLevel) {
         const runtime = findScriptBlockByAttribute(result, 'data-stx-runtime')
         if (runtime) {
-          const { tags, deferredModules } = await pageBundleTags(result, options, dependencies, context)
+          const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
           // Move the runtime and attach its dependent bundles in the same
           // rebuild. These used to be two consecutive page-sized splices.
           result = placeSignalsRuntimeBeforeScripts(result, tags.map(tag => `\n${tag}`).join(''))
           if (deferredModules)
             result = placeDeferredModules(result, deferredModules, options)
+          if (islandModules)
+            result = placeIslandModules(result, islandModules)
         }
         else {
           // No runtime to anchor to, but a client script can still import a

@@ -13,6 +13,34 @@ export const SIGNALS_LAZY_HYDRATION_RUNTIME = `  // Lazy hydration: defer proces
     return false;
   }
 
+  // The registry of modules only deferred islands import is served as its own
+  // file and named on each island that reads it (data-stx-island-modules). It is
+  // requested once, by the first island to hydrate; the rest wait for it.
+  var islandModuleLoads = {};
+  function loadIslandModules(src, done) {
+    var load = islandModuleLoads[src];
+    if (!load) {
+      load = islandModuleLoads[src] = { done: false, waiting: [] };
+      var script = document.createElement('script');
+      script.src = src;
+      script.onload = script.onerror = function(event) {
+        if (event && event.type === 'error') {
+          // The island's setup then fails naming the module it could not
+          // read, and the server-rendered HTML stays as it is.
+          console.error('[stx] island modules failed to load:', src);
+          window.dispatchEvent(new CustomEvent('stx:island-error', { detail: { src: src } }));
+        }
+        load.done = true;
+        var waiting = load.waiting;
+        load.waiting = [];
+        waiting.forEach(function(callback) { callback(); });
+      };
+      document.head.appendChild(script);
+    }
+    if (load.done) done();
+    else load.waiting.push(done);
+  }
+
   function deferHydration(el, trigger, scope) {
     if (el.__stx_hydration_scheduled) return;
     el.__stx_hydration_scheduled = true;
@@ -80,46 +108,52 @@ export const SIGNALS_LAZY_HYDRATION_RUNTIME = `  // Lazy hydration: defer proces
       // registers the scope (signals + methods) AND runs any side-effectful
       // setup (e.g. a fetch in the <script client> body) at hydration time.
       var islandScript = sid ? document.querySelector('script[data-stx-island="' + sid + '"]') : null;
-      if (islandScript && !islandScript.__stx_ran) {
-        islandScript.__stx_ran = true;
-        var chunkSrc = islandScript.getAttribute && islandScript.getAttribute('data-stx-src');
-        if (chunkSrc) {
-          // Chunked island (production build): the IIFE lives in a separate
-          // file fetched only now. Load it via a real <script src> (CSP-clean —
-          // no eval/new Function) and defer ALL downstream work to its load
-          // event, since the scope isn't registered until the chunk executes.
-          var s = document.createElement('script');
-          s.src = chunkSrc;
-          // Subresource Integrity (opt-in at build): pin the chunk's bytes.
-          var integ = islandScript.getAttribute('data-stx-integrity');
-          if (integ) s.integrity = integ;
-          s.onload = finishHydrate;
-          s.onerror = function() {
-            // Network error / 404: the island can't become interactive. Log,
-            // emit an observable event (analytics/monitoring can react), then
-            // best-effort finish. The server-rendered HTML stays visible
-            // (x-cloak was already removed on arming) — it just won't wire up.
-            console.error('[stx] island chunk load failed:', sid, chunkSrc);
-            window.dispatchEvent(new CustomEvent('stx:island-error', { detail: { el: el, scopeId: sid, src: chunkSrc } }));
-            finishHydrate();
-          };
-          document.head.appendChild(s);
-          return; // finishHydrate runs from the chunk's load event
-        }
-        // Inline island (dev / SSR / chunking off): execute synchronously.
-        // eslint-disable-next-line no-new-func
-        try {
-          if (window.__STX_CSP__) {
-            var setupKey = islandScript.getAttribute('data-stx-csp-setup') || islandScript.textContent;
-            var compiledSetup = window.__STX_CSP__.setups[setupKey];
-            if (!compiledSetup) throw new Error('[stx:csp] Missing precompiled island setup');
-            compiledSetup();
+      var setupIsland = function() {
+        if (islandScript && !islandScript.__stx_ran) {
+          islandScript.__stx_ran = true;
+          var chunkSrc = islandScript.getAttribute && islandScript.getAttribute('data-stx-src');
+          if (chunkSrc) {
+            // Chunked island (production build): the IIFE lives in a separate
+            // file fetched only now. Load it via a real <script src> (CSP-clean —
+            // no eval/new Function) and defer ALL downstream work to its load
+            // event, since the scope isn't registered until the chunk executes.
+            var s = document.createElement('script');
+            s.src = chunkSrc;
+            // Subresource Integrity (opt-in at build): pin the chunk's bytes.
+            var integ = islandScript.getAttribute('data-stx-integrity');
+            if (integ) s.integrity = integ;
+            s.onload = finishHydrate;
+            s.onerror = function() {
+              // Network error / 404: the island can't become interactive. Log,
+              // emit an observable event (analytics/monitoring can react), then
+              // best-effort finish. The server-rendered HTML stays visible
+              // (x-cloak was already removed on arming) — it just won't wire up.
+              console.error('[stx] island chunk load failed:', sid, chunkSrc);
+              window.dispatchEvent(new CustomEvent('stx:island-error', { detail: { el: el, scopeId: sid, src: chunkSrc } }));
+              finishHydrate();
+            };
+            document.head.appendChild(s);
+            return; // finishHydrate runs from the chunk's load event
           }
-          else (new Function(islandScript.textContent))();
+          // Inline island (dev / SSR / chunking off): execute synchronously.
+          // eslint-disable-next-line no-new-func
+          try {
+            if (window.__STX_CSP__) {
+              var setupKey = islandScript.getAttribute('data-stx-csp-setup') || islandScript.textContent;
+              var compiledSetup = window.__STX_CSP__.setups[setupKey];
+              if (!compiledSetup) throw new Error('[stx:csp] Missing precompiled island setup');
+              compiledSetup();
+            }
+            else (new Function(islandScript.textContent))();
+          }
+          catch (e) { console.error('[stx] island setup error:', sid, e); }
         }
-        catch (e) { console.error('[stx] island setup error:', sid, e); }
-      }
-      finishHydrate();
+        finishHydrate();
+      };
+      // Modules only deferred islands import arrive with the first of them.
+      var modulesSrc = islandScript && !islandScript.__stx_ran && islandScript.getAttribute && islandScript.getAttribute('data-stx-island-modules');
+      if (modulesSrc) loadIslandModules(modulesSrc, setupIsland);
+      else setupIsland();
     };
 
     // Record how to cancel a still-pending trigger so SPA navigation can tear it
