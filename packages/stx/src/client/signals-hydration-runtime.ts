@@ -40,6 +40,7 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
       }
       else old.parentNode.replaceChild(fresh, old);
     }
+    var callerRefs = componentScope.$refs;
     if (hasPendingSetup) hydrateComponentScopes([container], componentScope);
     // 2. Process scopes registered in this subtree (incl. the container itself).
     var scopeEls = [];
@@ -66,6 +67,7 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
         runMountCallbacks(scopeVars.__mountCallbacks, scopeDestroySink(scopeVars));
       }
     });
+    if (callerRefs) componentScope.$refs = callerRefs;
     // 3. Bind directives across the subtree.
     processElement(container);
     revealCloak(container);

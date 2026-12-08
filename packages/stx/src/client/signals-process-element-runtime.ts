@@ -451,12 +451,33 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
         var refCaller = el.getAttribute('data-stx-ref-caller');
         var refOwnerScope = findElementBindingScope(el, '$refs');
         if (refCaller) {
-          var receiver = refRoot;
-          while (receiver && receiver.getAttribute('data-stx-scope') !== refCaller
-            && receiver.getAttribute('data-stx-template-scope') !== refCaller) {
-            receiver = stxHost.scopeOf(receiver, true);
+          refOwnerScope = null;
+          var nextRefParent = function(node) {
+            return (stxHost.parent ? stxHost.parent(node) : null) || (node && (node.parentElement || node.parentNode));
+          };
+          var readRefAttr = function(node, attr) {
+            return stxHost.getAttribute ? stxHost.getAttribute(node, attr) : (node && node.getAttribute ? node.getAttribute(attr) : null);
+          };
+          var receiver = el;
+          while (receiver && receiver !== document) {
+            if (receiver !== el && receiver.__stx_page_scope) {
+              refOwnerScope = receiver.__stx_page_scope;
+              break;
+            }
+            if (receiver !== el && receiver.__stx_scope && receiver.__stx_scope.$refs && !readRefAttr(receiver, 'data-stx-scope')) {
+              refOwnerScope = receiver.__stx_scope;
+              break;
+            }
+            if (readRefAttr(receiver, 'data-stx-scope') === refCaller
+              || readRefAttr(receiver, 'data-stx-template-scope') === refCaller) {
+              refOwnerScope = receiver.__stx_parent_scope;
+              break;
+            }
+            receiver = nextRefParent(receiver);
           }
-          refOwnerScope = receiver && receiver.__stx_parent_scope;
+          if (!refOwnerScope && refRoot && (readRefAttr(refRoot, 'data-stx-scope') === refCaller || readRefAttr(refRoot, 'data-stx-template-scope') === refCaller)) {
+            refOwnerScope = refRoot.__stx_parent_scope;
+          }
         }
         // The compatibility scope may still carry a sibling's map when a
         // deferred subtree hydrates. Write only to the owner of this ref.

@@ -177,4 +177,79 @@ describe('template ref ownership', () => {
     expect(control.current).toBe(root.querySelector('button'))
     expect(control.current?.textContent).toBe('Ready')
   })
+
+  it('resolves projected caller refs to an intervening SPA route container while preserving nested receivers (#2278)', async () => {
+    document.body.innerHTML = `<div data-stx-scope="shell">
+      <main data-stx-content>
+        <section data-stx-scope="deferred-v1"><div id="host-v1"></div></section>
+      </main>
+    </div>`
+
+    let visit1Canvas: { current: HTMLElement | null } | undefined
+    window.stx._latestSetup = () => {
+      visit1Canvas = window.stx.useRef('chartCanvas')
+      return { visit1Canvas }
+    }
+    window.stx._scopes = {
+      'shell': { $refs: {} },
+      'deferred-v1': { $refs: {} },
+    }
+    window.__stxDomReadyHandler()
+
+    const hostV1 = document.getElementById('host-v1')!
+    hostV1.innerHTML = '<canvas id="canvas-v1" data-stx-ref="chartCanvas" data-stx-ref-caller="shell"></canvas>'
+    await window.stx.hydrate(hostV1)
+    expect(visit1Canvas?.current).toBe(document.getElementById('canvas-v1'))
+
+    // SPA navigation away to /queue (retaining outer shell).
+    const container = document.querySelector('main[data-stx-content]')!
+    window.stx._cleanupContainer(container)
+    container.innerHTML = '<section data-stx-scope="queue-panel"><input id="queue-input" data-stx-ref="filter"></section>'
+    window.stx._scopes['queue-panel'] = { $refs: {} }
+    let queueRef: { current: HTMLElement | null } | undefined
+    window.stx._latestSetup = () => {
+      queueRef = window.stx.useRef('chartCanvas')
+      return { queueRef }
+    }
+    window.dispatchEvent(new CustomEvent('stx:load'))
+    window.stx._flushLoad()
+    expect(queueRef?.current).toBeNull()
+
+    // SPA revisit to /analytics with deferred fragment + nested receiver inside a route component.
+    window.stx._cleanupContainer(container)
+    container.innerHTML = `<section data-stx-scope="deferred-v2">
+      <div id="host-v2"></div>
+    </section>`
+    window.stx._scopes['deferred-v2'] = { $refs: {} }
+    let visit2Canvas: { current: HTMLElement | null } | undefined
+    window.stx._latestSetup = () => {
+      visit2Canvas = window.stx.useRef('chartCanvas')
+      return { visit2Canvas }
+    }
+    window.dispatchEvent(new CustomEvent('stx:load'))
+    window.stx._flushLoad()
+
+    // Before the deferred fragment hydrates, Visit 2's ref map must be empty (not Visit 1's detached canvas).
+    expect(visit2Canvas?.current).toBeNull()
+
+    const hostV2 = document.getElementById('host-v2')!
+    hostV2.innerHTML = `<article data-stx-scope="card">
+      <div data-stx-scope="inner-frame">
+        <span id="nested-badge" data-stx-ref="badge" data-stx-ref-caller="inner-frame">OK</span>
+      </div>
+    </article>
+    <canvas id="canvas-v2" data-stx-ref="chartCanvas" data-stx-ref-caller="shell"></canvas>`
+    const cardScope = { $refs: {} as Record<string, HTMLElement> }
+    window.stx._scopes.card = cardScope
+    window.stx._scopes['inner-frame'] = { $refs: {} }
+    window.__STX_CURRENT_ELEMENT__ = hostV2.querySelector('[data-stx-scope="card"]')
+    const nestedBadge = window.stx.useRef('badge')
+    window.__STX_CURRENT_ELEMENT__ = null
+
+    await window.stx.hydrate(hostV2)
+
+    expect(visit2Canvas?.current).toBe(document.getElementById('canvas-v2'))
+    expect(nestedBadge.current).toBe(document.getElementById('nested-badge'))
+    expect(cardScope.$refs.chartCanvas).toBeUndefined()
+  })
 })

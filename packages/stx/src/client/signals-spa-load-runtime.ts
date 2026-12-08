@@ -24,35 +24,45 @@ catch (e) { console.warn('[stx] destroy callback error:', e); }
     // Apply new page's SFC setup function. During SPA navigation, re-executed page
     // scripts set window.stx._latestSetup to the new setup function. This takes priority
     // over the stale data-stx attribute on body> (which has the PREVIOUS page's function name).
+    var spaPageRefs = {};
+    var priorHostRefs = activeHostSetupRefs;
+    activeHostSetupRefs = spaPageRefs;
+    componentScope.$refs = spaPageRefs;
     var usedLatestSetup = false;
-    if (window.stx._latestSetup && typeof window.stx._latestSetup === 'function') {
-      try {
-        var setupResult = runPageSetup(window.stx._latestSetup);
-        // Keep _latestSetup for re-fires (HMR, auto-refresh re-navigation)
-        // It will be overwritten when a NEW page's script sets it
-        usedLatestSetup = true;
-        if (typeof setupResult === 'object' && setupResult !== null) {
-          console.log('[stx:load] _latestSetup keys:', Object.keys(setupResult).slice(0, 10));
-          assignTemplateScope(componentScope, setupResult);
+    try {
+      if (window.stx._latestSetup && typeof window.stx._latestSetup === 'function') {
+        try {
+          var setupResult = runPageSetup(window.stx._latestSetup);
+          // Keep _latestSetup for re-fires (HMR, auto-refresh re-navigation)
+          // It will be overwritten when a NEW page's script sets it
+          usedLatestSetup = true;
+          if (typeof setupResult === 'object' && setupResult !== null) {
+            console.log('[stx:load] _latestSetup keys:', Object.keys(setupResult).slice(0, 10));
+            assignTemplateScope(componentScope, setupResult);
+          }
+        } catch (e) {
+          console.error('[stx:load] _latestSetup error:', e);
+          usedLatestSetup = true; // Don't fall back to stale data-stx
         }
-      } catch (e) {
-        console.error('[stx:load] _latestSetup error:', e);
-        usedLatestSetup = true; // Don't fall back to stale data-stx
+      }
+      console.log('[stx:load] usedLatestSetup:', usedLatestSetup, 'scope keys:', Object.keys(componentScope).slice(0, 10));
+
+      // Only fall back to [data-stx] attribute lookup if _latestSetup wasn't available.
+      // This handles the initial DOMContentLoaded-like case and pages that don't use _latestSetup.
+      if (!usedLatestSetup) {
+        document.querySelectorAll('[data-stx]').forEach(function(el) {
+          var setupName = el.getAttribute('data-stx');
+          if (setupName && window[setupName]) {
+            var result = runPageSetup(window[setupName]);
+            if (typeof result === 'object') assignTemplateScope(componentScope, result);
+          }
+        });
       }
     }
-    console.log('[stx:load] usedLatestSetup:', usedLatestSetup, 'scope keys:', Object.keys(componentScope).slice(0, 10));
-
-    // Only fall back to [data-stx] attribute lookup if _latestSetup wasn't available.
-    // This handles the initial DOMContentLoaded-like case and pages that don't use _latestSetup.
-    if (!usedLatestSetup) {
-      document.querySelectorAll('[data-stx]').forEach(function(el) {
-        var setupName = el.getAttribute('data-stx');
-        if (setupName && window[setupName]) {
-          var result = runPageSetup(window[setupName]);
-          if (typeof result === 'object') assignTemplateScope(componentScope, result);
-        }
-      });
+    finally {
+      activeHostSetupRefs = priorHostRefs;
     }
+    componentScope.$refs = spaPageRefs;
     var spaPageScopeSnapshot = mergeTemplateScopes(componentScope);
     // The container's caller changes even when its outer slot receiver persists.
     container.__stx_page_scope = spaPageScopeSnapshot;
