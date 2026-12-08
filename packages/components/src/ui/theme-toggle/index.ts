@@ -8,6 +8,8 @@ export interface ThemeToggleProps {
    * Once hydrated, the icon-only button names the current theme instead.
    */
   label?: string
+  /** What the icon-only button says once hydrated; `{theme}` is the current theme's label. Default: `Theme: {theme}`. */
+  themeLabel?: string
   lightLabel?: string
   darkLabel?: string
   systemLabel?: string

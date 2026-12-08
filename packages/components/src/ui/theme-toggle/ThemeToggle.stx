@@ -25,6 +25,8 @@ export const systemLabel = $props.systemLabel || 'System'
  * name until hydration, and none at all without JavaScript.
  */
 export const label = $props.label || 'Colour theme'
+/** What the button says once the stored theme is known; `{theme}` is that theme's label. */
+export const themeLabel = $props.themeLabel || 'Theme: {theme}'
 /** Labels are read by assistive tech in `button` variant, where only an icon shows. */
 export const showLabels = $bool($props.showLabels, variant === 'group')
 
@@ -38,6 +40,7 @@ export const optionActiveClasses = 'inline-flex items-center justify-center gap-
 const emit = defineEmits()
 const variant = {{ variant }}
 const labels = { light: {{ lightLabel }}, dark: {{ darkLabel }}, system: {{ systemLabel }} }
+const themeLabel = {{ themeLabel }}
 
 /*
  * `useColorMode()` owns the class on <html>, the storage key and the system
@@ -98,7 +101,7 @@ function optionButtonClasses(option) {
 const triggerLabel = derived(() => {
   const pref = preference()
   const name = pref === 'auto' ? labels.system : labels[pref]
-  return 'Theme: ' + name
+  return themeLabel.split('{theme}').join(name)
 })
 
 defineExpose({ preference, resolved, choose, cycle, isActive, triggerLabel })

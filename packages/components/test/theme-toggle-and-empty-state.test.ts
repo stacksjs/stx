@@ -113,6 +113,19 @@ describe('#1981 — ThemeToggle drives the framework\'s colour mode', () => {
     }
   })
 
+  it('names the current theme in the words it is given', async () => {
+    const t = await mountToggle('<ThemeToggle variant="button" lightLabel="Hell" darkLabel="Dunkel" systemLabel="System" themeLabel="Farbschema: {theme}" />')
+    try {
+      t.scope.choose('dark')
+      expect(t.scope.triggerLabel()).toBe('Farbschema: Dunkel')
+      t.scope.choose('light')
+      expect(t.scope.triggerLabel()).toBe('Farbschema: Hell')
+    }
+    finally {
+      await t.dispose()
+    }
+  })
+
   it('mounts clean, with no hydration complaints', async () => {
     const t = await mountToggle('<ThemeToggle />')
     try {
