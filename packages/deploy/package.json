@@ -1,7 +1,7 @@
 {
   "name": "@stx/deploy",
   "type": "module",
-  "version": "0.2.1020",
+  "version": "0.2.1021",
   "private": true,
   "description": "Deployment adapters for STX applications. Bun server default, static export, and community adapter interface.",
   "author": "Chris Breuer <chris@stacksjs.org>",

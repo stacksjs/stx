@@ -1,5 +1,64 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1020...v0.2.1021)
+
+## ✨ Features
+
+- **modules**: load a module a client script imports with import() when the code asks for it ([c1962bc](https://github.com/stacksjs/stx/commit/c1962bc)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2332](https://github.com/stacksjs/stx/issues/2332))
+- **components**: EmptyState and the pricing cards take a heading level ([83b3d8b](https://github.com/stacksjs/stx/commit/83b3d8b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: ThemeToggle names the current theme in the words it is given ([b0c1f05](https://github.com/stacksjs/stx/commit/b0c1f05)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: pricing table and plan in any language through labels ([34957ec](https://github.com/stacksjs/stx/commit/34957ec)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **islands**: load the modules only deferred islands import when the first of them hydrates ([3819478](https://github.com/stacksjs/stx/commit/3819478)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2296](https://github.com/stacksjs/stx/issues/2296))
+- **serve**: fingerprint the social image a page names by its own address ([c1b07ec](https://github.com/stacksjs/stx/commit/c1b07ec)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: support custom pre-paint flags in @appearanceBootstrap ([797a7a6](https://github.com/stacksjs/stx/commit/797a7a6)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2217](https://github.com/stacksjs/stx/issues/2217))
+- **components**: let ComboboxInput be named ([c269e12](https://github.com/stacksjs/stx/commit/c269e12)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **toast**: allow translating the StxToast dismiss button label ([ce29c90](https://github.com/stacksjs/stx/commit/ce29c90)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2261](https://github.com/stacksjs/stx/issues/2261))
+- **native**: expose webSocket capability flag on craft bridge ([6eeb87f](https://github.com/stacksjs/stx/commit/6eeb87f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: expose craft.qrScanner bridge capability and tap coordinate types ([1e7881e](https://github.com/stacksjs/stx/commit/1e7881e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: add confirmAction, notifications.notifyIfAway, relative URL open, and declarative menus/shortcut hints ([bd00e06](https://github.com/stacksjs/stx/commit/bd00e06)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: add useStream, useEventSource, and cross-window usePreferences composables ([8802423](https://github.com/stacksjs/stx/commit/8802423)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: auto-navigate on same-origin craft:window:reopen with cancellable stx:window-reopen ([8d164c8](https://github.com/stacksjs/stx/commit/8d164c8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **desktop**: add declarative enableNativeInteractions() and notification route deep-linking with permission coalescing ([bd087e1](https://github.com/stacksjs/stx/commit/bd087e1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: auto-sync Craft appearance & native traits in @appearanceBootstrap and add bytes/shortPath/duration/number pipes ([0c870a6](https://github.com/stacksjs/stx/commit/0c870a6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router,stx**: cache prefetched API responses for one-shot consumption and coalesce in-flight fetches ([13c3f98](https://github.com/stacksjs/stx/commit/13c3f98)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **desktop**: expand @stacksjs/desktop/browser with haptics, quickLook, gestures, fileDrop, powerState, system, dialog and menu helpers ([e36c625](https://github.com/stacksjs/stx/commit/e36c625)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: add zero-config route data prefetching, history tracking, lifecycle hooks, and WebKit fixes ([550c076](https://github.com/stacksjs/stx/commit/550c076)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **test**: repair Linux CI browser fragment scope, server-only list, and editor buffer check ([8454020](https://github.com/stacksjs/stx/commit/8454020)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2302](https://github.com/stacksjs/stx/issues/2302), [#2278](https://github.com/stacksjs/stx/issues/2278))
+- **serve**: stamp <html lang> and the localized head on served pages ([89727a7](https://github.com/stacksjs/stx/commit/89727a7)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: name the icon-only ThemeToggle in server HTML ([478c9e4](https://github.com/stacksjs/stx/commit/478c9e4)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **csp**: precompile served reactive pages for nonce-based script policies ([acf7da2](https://github.com/stacksjs/stx/commit/acf7da2)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2237](https://github.com/stacksjs/stx/issues/2237))
+- **signals**: resolve caller refs in deferred fragments after SPA revisits ([74e5734](https://github.com/stacksjs/stx/commit/74e5734)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2278](https://github.com/stacksjs/stx/issues/2278))
+- **router**: stage generated route stylesheets without moving live links ([a204857](https://github.com/stacksjs/stx/commit/a204857)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2289](https://github.com/stacksjs/stx/issues/2289))
+- **router**: flush stx:load before leaving ordinary document and fragment swaps ([4a5aaef](https://github.com/stacksjs/stx/commit/4a5aaef)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2290](https://github.com/stacksjs/stx/issues/2290))
+- **smoke**: separate ESM declaration qualification and resolve installed tsc ([f32c36e](https://github.com/stacksjs/stx/commit/f32c36e)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2315](https://github.com/stacksjs/stx/issues/2315))
+- **typecheck**: project quoted server interpolations as any-typed placeholder to prevent TS2367/TS2345 ([09489fe](https://github.com/stacksjs/stx/commit/09489fe)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **reactive**: support x-data in-place mutations, // comments in minified HTML, destroy(), and stx.getScope() ([0de68dd](https://github.com/stacksjs/stx/commit/0de68dd)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **tooltip**: render visual Tooltip panel on demand for closed triggers ([b6e4cac](https://github.com/stacksjs/stx/commit/b6e4cac)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2297](https://github.com/stacksjs/stx/issues/2297))
+- **datepicker**: preserve deferred Calendar bindings and localize Today ([b937d69](https://github.com/stacksjs/stx/commit/b937d69)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2302](https://github.com/stacksjs/stx/issues/2302))
+- **settings**: honor explicit initial panes before stored preferences ([1d2e746](https://github.com/stacksjs/stx/commit/1d2e746)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2312](https://github.com/stacksjs/stx/issues/2312), [#2293](https://github.com/stacksjs/stx/issues/2293))
+- **css**: stabilize generated keyframes across named groups ([8457b98](https://github.com/stacksjs/stx/commit/8457b98)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2314](https://github.com/stacksjs/stx/issues/2314))
+- **reactivity**: expose toRaw to browser client modules ([573a909](https://github.com/stacksjs/stx/commit/573a909)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2313](https://github.com/stacksjs/stx/issues/2313))
+- **serve**: prevent caching missing generated stylesheets ([ac139ef](https://github.com/stacksjs/stx/commit/ac139ef)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2330](https://github.com/stacksjs/stx/issues/2330))
+
+## ⚡ Performance Improvements
+
+- **stx**: tree-shake and compact production signals runtime and router under 60 KB gz ([c3f9279](https://github.com/stacksjs/stx/commit/c3f9279)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2210](https://github.com/stacksjs/stx/issues/2210), [stacksjs/postline#186](https://github.com/stacksjs/postline/issues/186))
+- **stx**: unwrap pure re-export barrels in the page module registry ([88629fd](https://github.com/stacksjs/stx/commit/88629fd)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2333](https://github.com/stacksjs/stx/issues/2333))
+- **color-mode**: leave a document already in the mode alone ([c95d1a5](https://github.com/stacksjs/stx/commit/c95d1a5)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1021 ([9ec2841](https://github.com/stacksjs/stx/commit/9ec2841)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1019...v0.2.1020)
 
 ## ✅ Tests
