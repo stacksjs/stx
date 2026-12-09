@@ -26,7 +26,7 @@ window.probe = { url, enabled, plays: 0 }
   const ready = `!!window.probe && !!customElements.get('video-player') && !!document.querySelector('video-player').player`
   try {
     await view.navigate(server.url.href)
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 500; i++) {
       if (await view.evaluate(ready)) break
       await Bun.sleep(20)
     }

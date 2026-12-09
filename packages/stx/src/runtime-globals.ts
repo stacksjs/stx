@@ -187,6 +187,8 @@ export const NON_CLIENT_PRIMITIVES: Readonly<Record<string, { category: NonClien
 export const REACTIVE_RUNTIME_GLOBALS: readonly string[] = STX_RUNTIME_GLOBALS
   .filter(name => !COMPILE_TIME_ONLY_GLOBALS.includes(name))
 
+const REACTIVE_RUNTIME_CALL_RE = new RegExp(`\\b(?:${REACTIVE_RUNTIME_GLOBALS.join('|')})\\s*(?:<[^>]*>)?\\s*\\(`)
+
 /**
  * Does this script call anything that needs the reactive runtime?
  *
@@ -197,9 +199,7 @@ export const REACTIVE_RUNTIME_GLOBALS: readonly string[] = STX_RUNTIME_GLOBALS
 export function usesReactiveRuntime(source: string): boolean {
   if (!source)
     return false
-  return REACTIVE_RUNTIME_GLOBALS.some(name =>
-    new RegExp(`\\b${name}\\s*(?:<[^>]*>)?\\s*\\(`).test(source),
-  )
+  return REACTIVE_RUNTIME_CALL_RE.test(source)
 }
 
 /**
@@ -259,9 +259,54 @@ const HAS_EVENT_HANDLER = /\s@[a-z][\w.:-]*\s*=/i
  * must still bind it imperatively. Conflating the two makes that fallback
  * unreachable.
  */
+const INERT_REGION_SCAN_RE = /<!--[\s\S]*?-->|<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>/gi
+
+/**
+ * Conservative check: returns `true` only when a pattern match at
+ * `[start, end)` is provably outside every `<script server>`, HTML comment,
+ * `<pre>`, and `<code>` region. A `false` return falls back to
+ * `blankInertHtmlRegions` so edge cases (docs pages with code examples) keep
+ * exact semantics while live reactive pages avoid copying the full HTML (#1945).
+ */
+function isOutsideInertRegions(html: string, start: number, end: number): boolean {
+  if (/<script\b/i.test(html) && /\bserver\b/i.test(html)) {
+    for (const script of scanHtmlScriptElements(html)) {
+      if (script.start >= end)
+        break
+      if (script.end > start && scriptAttributes(script.attrs).has('server'))
+        return false
+    }
+  }
+  if (html.includes('<!--') || /<(?:pre|code)\b/i.test(html)) {
+    INERT_REGION_SCAN_RE.lastIndex = 0
+    let match = INERT_REGION_SCAN_RE.exec(html)
+    while (match !== null) {
+      if (match.index >= end)
+        break
+      if (match.index + match[0].length > start)
+        return false
+      match = INERT_REGION_SCAN_RE.exec(html)
+    }
+  }
+  return true
+}
+
+function hasLivePatternFast(template: string, patterns: readonly RegExp[]): boolean {
+  for (let i = 0; i < patterns.length; i++) {
+    const match = patterns[i]!.exec(template)
+    if (match && isOutsideInertRegions(template, match.index, match.index + match[0].length))
+      return true
+  }
+  return false
+}
+
+const RUNTIME_NEEDED_PATTERNS: readonly RegExp[] = [HAS_EVENT_HANDLER, ...TEMPLATE_REACTIVE_PATTERNS]
+
 export function templateHasReactiveContext(template: string, filePath?: string): boolean {
   if (!template)
     return false
+  if (hasLivePatternFast(template, TEMPLATE_REACTIVE_PATTERNS))
+    return true
   // Quoted syntax is not syntax: a docs page showing `:if="open"` inside a code
   // sample is text, and counting it shipped the runtime to pages that never
   // use it (#1835).
@@ -313,6 +358,8 @@ function liveTemplateHasReactiveContext(live: string, filePath?: string): boolea
 export function templateNeedsRuntime(template: string, filePath?: string): boolean {
   if (!template)
     return false
+  if (hasLivePatternFast(template, RUNTIME_NEEDED_PATTERNS))
+    return true
   // Blanked for the same reason as above: `@click="go()"` inside a code sample
   // is documentation, not a handler (#1835). Share this copy with the reactive
   // context test instead of rebuilding the complete page a second time (#1945).

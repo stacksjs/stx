@@ -7,8 +7,9 @@ import { hoistDocumentStyles } from '../../src/document-styles'
 import { processExpressions } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { scanHtmlTags } from '../../src/html-masking'
+import { orderPageModules } from '../../src/page-module-order'
 import { clearRenderMemos } from '../../src/render-memo'
-import { blankInertHtmlRegions, clearBlankCache } from '../../src/runtime-globals'
+import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 
@@ -200,5 +201,37 @@ export const tone = $props.tone || 'neutral'
     expect(filtered.map(t => `${t.closing ? '/' : ''}${t.name}:${t.attributes}`)).toEqual([
       'style:', '/style:', 'style:', '/style:', 'style:', '/style:',
     ])
+  })
+
+  it('fast-paths live reactive detection without misclassifying inert docs examples and skips non-module page scripts', () => {
+    // Docs-only markup: directives/handlers only inside inert regions stay false
+    const docsOnly = [
+      '<!-- <div :if="open" @click="go()"></div> -->',
+      '<pre><code>&lt;button @click="save()" :disabled="busy"&gt;&lt;/button&gt;</code></pre>',
+      '<script server>const label = "data-stx-scoped"</script>',
+      '<p>Mentioning state and derived in prose.</p>',
+    ].join('\n')
+    expect(templateHasReactiveContext(docsOnly)).toBe(false)
+    expect(templateNeedsRuntime(docsOnly)).toBe(false)
+    expect(usesReactiveRuntime('const label = "state"')).toBe(false)
+    expect(usesReactiveRuntime('const count = state<number>(0)')).toBe(true)
+
+    // Live reactive directive outside inert regions hits fast path
+    const liveReactive = `${docsOnly}\n<div :if="ready">Live</div>`
+    expect(templateHasReactiveContext(liveReactive)).toBe(true)
+    expect(templateNeedsRuntime(liveReactive)).toBe(true)
+
+    // Lone event handler needs runtime without establishing a reactive context
+    const loneEvent = `${docsOnly}\n<button @click="submit()">Go</button>`
+    expect(templateHasReactiveContext(loneEvent)).toBe(false)
+    expect(templateNeedsRuntime(loneEvent)).toBe(true)
+
+    // orderPageModules leaves non-module pages untouched and still orders top-level await modules
+    const syncPage = '<script data-stx-runtime>/* huge runtime */</script><script data-stx-scoped>const n = 1</script>'
+    expect(orderPageModules(syncPage)).toBe(syncPage)
+
+    const asyncPage = '<script data-stx-scoped>const x = await Promise.resolve(1)</script><script data-stx-scoped>console.log(2)</script>'
+    const ordered = orderPageModules(asyncPage)
+    expect(ordered).toContain('data-stx-module-bootstrap')
   })
 })

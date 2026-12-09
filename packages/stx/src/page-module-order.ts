@@ -15,7 +15,8 @@ const SCRIPT_SCOPE_TAGS = new Set(['script', 'template'])
 
 /** Only actual element-position scripts; tag-looking prose/attributes are opaque. */
 function pageScripts(html: string) {
-  const tags = scanHtmlTags(html, SCRIPT_SCOPE_TAGS), scripts: Array<{ start: number, end: number, attrs: string, body: string, inert: boolean }> = []
+  const tags = scanHtmlTags(html, SCRIPT_SCOPE_TAGS)
+  const scripts: Array<{ start: number, end: number, bodyStart: number, bodyEnd: number, attrs: string, inert: boolean }> = []
   let templateDepth = 0
   for (let index = 0; index < tags.length; index++) {
     const tag = tags[index]!, name = tag.name.toLowerCase()
@@ -23,7 +24,7 @@ function pageScripts(html: string) {
     if (name !== 'script' || tag.closing) continue
     const close = tags[index + 1]
     if (close?.name.toLowerCase() !== 'script' || !close.closing) continue
-    scripts.push({ start: tag.start, end: close.end, attrs: tag.attributes, body: html.slice(tag.end, close.start), inert: templateDepth > 0 })
+    scripts.push({ start: tag.start, end: close.end, bodyStart: tag.end, bodyEnd: close.start, attrs: tag.attributes, inert: templateDepth > 0 })
   }
   return scripts
 }
@@ -41,7 +42,7 @@ function renderAttributes(attrs: Map<string, string | true>): string {
  * hydration, and structural clones must retain their native setup protocol.
  */
 export function orderPageModules(html: string): string {
-  const scripts = pageScripts(html).map(script => ({ ...script, attributes: scriptAttributes(script.attrs) }))
+  const scripts = pageScripts(html).map(script => ({ ...script, attributes: scriptAttributes(script.attrs), body: undefined as string | undefined }))
   if (scripts.some(({ attributes }) => attributes.has('data-stx-module-bootstrap'))) return html
   const candidates = scripts.filter(({ inert, attributes }) => {
     if (inert || attributes.has('data-stx-module-job') || attributes.has('data-stx-runtime') || attributes.has('data-stx-router')) return false
@@ -49,12 +50,25 @@ export function orderPageModules(html: string): string {
     if (typeof type === 'string' && !['module', 'text/javascript', 'application/javascript'].includes(type.toLowerCase())) return false
     return [...attributes.keys()].some(name => /^data-stx-(?:scoped|modules|stores|(?:framework-)?composables)$/.test(name))
   })
-  const needsModule = ({ attributes, body }: (typeof scripts)[number]): boolean => {
-    if (attributes.get('type') === 'module' || usesImportMeta(body)) return true
+  const scriptBody = (script: (typeof scripts)[number]): string => {
+    if (script.body === undefined)
+      script.body = html.slice(script.bodyStart, script.bodyEnd)
+    return script.body
+  }
+  const needsModule = (script: (typeof scripts)[number]): boolean => {
+    const { attributes, bodyStart, bodyEnd } = script
+    if (attributes.get('type') === 'module') return true
+    const importIdx = html.indexOf('import', bodyStart)
+    const maybeImportMeta = importIdx !== -1 && importIdx < bodyEnd
+    const awaitIdx = attributes.has('data-stx-page-setup') ? -1 : html.indexOf('await', bodyStart)
+    const maybeAwait = awaitIdx !== -1 && awaitIdx < bodyEnd
+    if (!maybeImportMeta && !maybeAwait) return false
+    const body = scriptBody(script)
+    if (maybeImportMeta && usesImportMeta(body)) return true
     // The compiler emits page setup as a synchronous registration. Its
     // request-specific data and nested async callbacks cannot introduce
     // top-level await into the registration outside the setup function.
-    if (attributes.has('data-stx-page-setup') || !/\bawait\b/.test(body)) return false
+    if (!maybeAwait || !/\bawait\b/.test(body)) return false
     try { return requiresAsyncBody(body) }
     catch { return false }
   }
@@ -70,7 +84,7 @@ export function orderPageModules(html: string): string {
     // must also work when compiled as a structural clone's synchronous setup.
     if (!module && (attrs.has('data-stx-owner') || attrs.has('data-stx-instance'))) continue
     result += html.slice(cursor, script.start)
-    let body = script.body
+    let body = scriptBody(script)
     const src = attrs.get('src')
     if (typeof src === 'string') {
       attrs.delete('src')
