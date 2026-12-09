@@ -125,4 +125,11 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   suggestionselect: 'onSuggestionSelect',
   'suggestions-dismiss': 'onSuggestionsDismiss',
   suggestionsdismiss: 'onSuggestionsDismiss',
+  // CraftMacTable-backed FlatList events (craft-native/craft#624).
+  'row-activate': 'onRowActivate',
+  rowactivate: 'onRowActivate',
+  'sort-change': 'onSortChange',
+  sortchange: 'onSortChange',
+  'row-context-menu': 'onRowContextMenu',
+  rowcontextmenu: 'onRowContextMenu',
 }

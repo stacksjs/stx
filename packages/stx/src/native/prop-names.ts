@@ -44,6 +44,8 @@ const NATIVE_PROP_NAMES = [
   'iconOnly',
   // Native UIContextMenuInteraction / PopupMenu items, tooltips, milestone celebrations, and skeleton pulse.
   'contextMenu', 'tooltip', 'celebration', 'pulse',
+  // CraftMacTable-backed FlatList selection props (craft-native/craft#624).
+  'selectionMode', 'selectedKeys',
 ]
 
 /**
@@ -57,7 +59,7 @@ export const NATIVE_BOOLEAN_PROPS = new Set([
   'refreshing', 'scrollEnabled', 'secureTextEntry', 'selectable', 'selectTextOnFocus', 'showsHorizontalScrollIndicator',
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
-  'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse', 'suggestionsLoading',
+  'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse', 'suggestionsLoading', 'table',
 ])
 
 const nativePropNames = new Map(

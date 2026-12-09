@@ -196,8 +196,9 @@ export interface NativeScreenOptions {
   /**
    * The host's answer to a capability request (`Health`, `getWorkouts`,
    * args): data, or a thrown `{ code, message }` for an API_ERROR. Null when
-   * unset. `SecureStorage.set/remove` and `Storage.set/remove` also update
-   * `secureStorage` / `stored` unless this answers `false`.
+   * unset. `SecureStorage.get/set/remove` and `Storage.get/set/remove` read
+   * and update `secureStorage` / `stored` automatically (a non-undefined
+   * answer from `native` overrides `get`, and `false` vetoes `set`/`remove`).
    */
   native?: (module: string, method: string, args: unknown[]) => unknown
   audioRecording?: { start: (owner: string, options?: { maxSeconds?: number }) => Promise<boolean>, stop: (owner: string) => Promise<{ path: string, name: string, type: string, size: number, durationSeconds: number }>, cancel: (owner: string) => Promise<boolean> }
@@ -808,6 +809,11 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
           Promise.resolve().then(async () => {
             const answer = await options.native?.(request.module, request.method, request.args)
             if (ended) return null
+            if (request.module === 'SecureStorage' && request.method === 'get') {
+              if (answer !== undefined) return answer
+              const key = String(request.args[0])
+              return key in secureStorage ? secureStorage[key] : null
+            }
             if (request.module === 'SecureStorage' && ['set', 'remove'].includes(request.method)) {
               if (answer === false) return false
               const key = String(request.args[0])
@@ -816,6 +822,11 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
               else delete secureStorage[key]
               sessionWritten(key, previous)
               return true
+            }
+            if (request.module === 'Storage' && request.method === 'get') {
+              if (answer !== undefined) return answer
+              const key = String(request.args[0])
+              return key in stored ? copy(stored[key]) : null
             }
             if (request.module === 'Storage' && request.method === 'set') {
               if (answer === false) return false

@@ -183,12 +183,16 @@ export const NATIVE_EVENTS = new Set([
   'onRequestClose',
   'onRegionChangeComplete',
   'onRefresh',
+  'onRowActivate',
+  'onRowContextMenu',
   'onScroll',
   'onScrollBeginDrag',
   'onScrollEndDrag',
+  'onSelectionChange',
   'onShow',
   'onShowUnderlay',
   'onSlidingComplete',
+  'onSortChange',
   'onSubmitEditing',
   'onValueChange',
 ])
@@ -199,7 +203,7 @@ const STRUCTURED_OBJECT_PROPS = new Set([
 ])
 
 const STRUCTURED_ARRAY_PROPS = new Set([
-  'sheetDetents', 'stickyHeaderIndices', 'accessibilityActions', 'contextMenu',
+  'sheetDetents', 'stickyHeaderIndices', 'accessibilityActions', 'contextMenu', 'columns', 'selectedKeys',
 ])
 
 
