@@ -38,7 +38,8 @@ import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 // 13: transitive CSS artifacts emitted by Bun.build are persisted alongside cached JS bundles.
 // 14: a dynamic import() becomes a load of the page registry (#2332), not raw text.
 // 15: pure re-export barrels are unwrapped to their source module registry ids (#2333).
-const BUNDLE_CACHE_VERSION = 15
+// 16: dynamic import() inside local modules externalizes into lazy registries (#2334).
+const BUNDLE_CACHE_VERSION = 16
 
 function isPrivateClientSource(file: string, root: string, serverApi: boolean | ServerApiOptions | undefined): boolean {
   return /^(?:(?:stx|ui)\.config\.[cm]?[jt]s|runtime-config-(?:server|loader)\.[cm]?[jt]s)$/.test(path.basename(file))
@@ -800,6 +801,12 @@ function createBundlePlugin(
   substitutes?: ReadonlyMap<string, string>,
   /** More virtual entries (path to source), for a build of several. */
   moreEntries?: ReadonlyMap<string, string>,
+  /**
+   * Externalize dynamic `import()` calls inside local (non-`node_modules`)
+   * modules into `stx-module:` reads so a page registry can serve them lazily
+   * on first call (#2334).
+   */
+  externalizeDynamicImports = false,
 ): BunPlugin {
   // Bun can report Windows paths with a different drive-letter case or
   // separator in onResolve and onLoad. Both callbacks must find the source
@@ -811,16 +818,20 @@ function createBundlePlugin(
   for (const [file, source] of moreEntries ?? [])
     entrySources.set(entryKey(file), source)
   const isEntry = (file: string | undefined): boolean => file !== undefined && entrySources.has(entryKey(file))
+  const isInNodeModules = (file: string | undefined): boolean => Boolean(file && /(?:^|[\\/])node_modules(?:[\\/]|$)/.test(file))
   // A direct import of the script being bundled goes to the page registry
-  // instead of being inlined (#1957). Only the ENTRY's imports: the modules
-  // themselves are never loaded here, so nothing transitive reaches this.
-  // Still recorded as an input so HMR keeps watching the file.
-  const toRegistry = (importer: string, resolved: string, specifier: string): { path: string, external: true } | null => {
+  // instead of being inlined (#1957). When `externalizeDynamicImports` is
+  // enabled for a page registry build (#2334), a dynamic `import()` inside any
+  // local module is also externalized so it can be served lazily apart from
+  // the blocking page registry.
+  const toRegistry = (importer: string, resolved: string, specifier: string, kind?: string): { path: string, external: true } | null => {
     // Let onLoad reject it now, rather than externalizing a private endpoint
     // into a later registry build with a potentially different project root.
     if (isPrivateClientSource(resolved, projectRoot, serverApi))
       return null
-    if (!externalizeUserModules || !isEntry(importer) || !REGISTRY_MODULE_EXTENSION.test(resolved))
+    const fromEntry = externalizeUserModules && isEntry(importer)
+    const fromLocalDynamic = externalizeDynamicImports && kind === 'dynamic-import' && !isInNodeModules(importer)
+    if ((!fromEntry && !fromLocalDynamic) || !REGISTRY_MODULE_EXTENSION.test(resolved))
       return null
     try {
       if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile())
@@ -829,7 +840,12 @@ function createBundlePlugin(
     catch {
       return null
     }
-    inputFiles.add(resolved)
+    // Only record externalized entry imports as inputs of the component script
+    // cache. A registry build externalizing a lazy dynamic import does NOT
+    // inline that target file — recording it here would look like a shared
+    // input between the page registry and the lazy registry and defeat splitting.
+    if (fromEntry)
+      inputFiles.add(resolved)
     // Encoded against process.cwd(), not projectRoot: the page registry
     // decodes ids against the same root, and callers do not all agree on
     // projectRoot. Every caller passes cwd today; pinning it here makes the
@@ -889,7 +905,7 @@ function createBundlePlugin(
         // place of a resolution error at build time.
         const resolved = probeModuleFile(args.path)
         if (resolved) {
-          const registered = toRegistry(args.importer, resolved, args.path)
+          const registered = toRegistry(args.importer, resolved, args.path, args.kind)
           if (registered)
             return registered
           // Not the temp entry. Bun resolves the entrypoint through this hook
@@ -919,7 +935,7 @@ function createBundlePlugin(
       // the cache key (stacksjs/stx#1723).
       build.onResolve({ filter: /^\.\.?\// }, (args) => {
         const resolved = resolveRelative(args.importer, args.path)
-        const registered = toRegistry(args.importer, resolved, args.path)
+        const registered = toRegistry(args.importer, resolved, args.path, args.kind)
         if (registered)
           return registered
         inputFiles.add(resolved)
@@ -947,7 +963,7 @@ function createBundlePlugin(
         ]
         for (const candidate of candidates) {
           if (fs.existsSync(candidate) && fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
-            const registered = toRegistry(args.importer, candidate, args.path)
+            const registered = toRegistry(args.importer, candidate, args.path, args.kind)
             if (registered)
               return registered
             logBundlerDiagnostic(`resolved ${args.path[0]}/ import:`, args.path, '→', candidate)
@@ -974,9 +990,13 @@ function createBundlePlugin(
       // before registering, and every page auto-importing a browser
       // composable (useDocumentVisibility, useIntervalFn, ...) failed to
       // hydrate on "module is not registered on this page".
-      if (externalizeUserModules) {
+      if (externalizeUserModules || externalizeDynamicImports) {
         build.onResolve({ filter: /^(?!node:|bun:)(?:@[\w.-]+\/)?[\w.-]/ }, (args) => {
-          if (!isEntry(args.importer))
+          const fromEntry = externalizeUserModules && isEntry(args.importer)
+          const fromLocalDynamic = externalizeDynamicImports && args.kind === 'dynamic-import' && !isInNodeModules(args.importer)
+          if (!fromEntry && !fromLocalDynamic)
+            return undefined
+          if (/\.css(?:\?.*)?$/.test(args.path))
             return undefined
           const registryPath = `${MODULE_SPECIFIER_PREFIX}npm:${args.path}`
           registrySpecifiers.set(args.path, registryPath)
@@ -1147,6 +1167,12 @@ export async function bundleClientScript(
      */
     externalizeUserModules?: boolean
     /**
+     * Externalize dynamic `import()` calls inside local (non-`node_modules`)
+     * modules into `globalThis.__stxImport(...)` calls so they can be served
+     * in a lazy registry instead of inlined into the page registry (#2334).
+     */
+    externalizeDynamicImports?: boolean
+    /**
      * Re-expose only these names outside the bundle's closure. By default every
      * top-level binding of the script comes back, imports included, because a
      * page's template reads whatever its script declared. A composable is
@@ -1172,6 +1198,7 @@ export async function bundleClientScript(
   const serverApi = (await loadStxConfig(projectRoot)).serverApi
   const minify = options.minify ?? false
   const externalizeUserModules = options.externalizeUserModules ?? true
+  const externalizeDynamicImports = options.externalizeDynamicImports ?? false
   const expose = options.expose?.length ? [...new Set(options.expose)].sort() : undefined
   const cacheDir = options.cacheDir || bundleCacheDir(projectRoot)
   // Read now: the build itself may run later, from the queue.
@@ -1194,7 +1221,8 @@ export async function bundleClientScript(
   const hasher = new Bun.CryptoHasher('md5')
   // Minified or not is part of what was built: a readable bundle cached by a
   // development render was served to production renders asking for minified.
-  hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${externalizeUserModules ? 'registry' : 'inline'}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
+  const registryMode = externalizeUserModules ? 'registry' : externalizeDynamicImports ? 'inline-lazy' : 'inline'
+  hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${registryMode}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
   const hash = hasher.digest('hex').slice(0, 12)
 
   // Check cache. A cache hit requires both the bundled JS to exist AND
@@ -1301,7 +1329,7 @@ export async function bundleClientScript(
 
   assertBundleBuildCanSettle(filePath)
   const build = queueClientBundleBuild(() =>
-    buildBundle(code, filePath, { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, collectInputs: options.collectInputs, collectCss: options.collectCss, externalizeUserModules, serverApi, expose, throwOnFailure: options.throwOnFailure, substitutes: substituted?.modules }),
+    buildBundle(code, filePath, { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, collectInputs: options.collectInputs, collectCss: options.collectCss, externalizeUserModules, externalizeDynamicImports, serverApi, expose, throwOnFailure: options.throwOnFailure, substitutes: substituted?.modules }),
   )
   inFlightBundles.set(hash, build)
   try {
@@ -1414,13 +1442,14 @@ async function buildBundle(
     collectInputs?: string[]
     collectCss?: string[]
     externalizeUserModules: boolean
+    externalizeDynamicImports: boolean
     serverApi?: boolean | ServerApiOptions
     expose?: readonly string[]
     throwOnFailure?: boolean
     substitutes?: ReadonlyMap<string, string>
   },
 ): Promise<string> {
-  const { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, externalizeUserModules } = options
+  const { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, externalizeUserModules, externalizeDynamicImports } = options
 
   // Keep the virtual entry in the project so Bun resolves bare packages
   // with its browser conditions even when STX_DIR points outside the checkout.
@@ -1550,7 +1579,7 @@ async function buildBundle(
       // matched, the export capture found nothing, and the script shipped
       // unbundled with raw imports in a classic <script>.
       minify: minify ? { whitespace: false, identifiers: true, syntax: true } : false,
-      plugins: [createBundlePlugin(projectRoot, templateDir, tmpEntry, code + exportLine, inputFiles, externalizeUserModules, registrySpecifiers, options.serverApi, options.substitutes)],
+      plugins: [createBundlePlugin(projectRoot, templateDir, tmpEntry, code + exportLine, inputFiles, externalizeUserModules, registrySpecifiers, options.serverApi, options.substitutes, undefined, externalizeDynamicImports)],
       define: {
         'process.env.NODE_ENV': minify ? '"production"' : '"development"',
         ...getPublicEnvDefine(),

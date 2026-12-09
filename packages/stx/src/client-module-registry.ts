@@ -245,6 +245,13 @@ export async function buildModuleRegistryScript(
      * modules (for example `import 'ts-maps/styles.css'` inside a helper).
      */
     collectCss?: string[]
+    /**
+     * Keep dynamic `import()` calls inside local modules externalized as
+     * `globalThis.__stxImport(...)` so the page can serve them in a lazy
+     * registry on first call instead of inlining them into the blocking page
+     * registry (#2334).
+     */
+    externalizeDynamicImports?: boolean
   } = {},
 ): Promise<string | null> {
   if (ids.length === 0)
@@ -259,10 +266,15 @@ export async function buildModuleRegistryScript(
   try {
     const { bundleClientScript } = await import('./client-script-bundler')
     // Inline, not externalised: this bundle is where the modules actually live.
+    // Only local modules can host local dynamic imports; skip registering the
+    // dynamic-import hook on pure-npm registries so package-internal resolution
+    // stays untouched.
+    const externalizeDynamicImports = Boolean(options.externalizeDynamicImports && ids.some(id => !id.startsWith('npm:')))
     const bundle = (attemptCss: string[]): Promise<string> => bundleClientScript(entry, path.join(root, '.stx-module-registry.ts'), {
       projectRoot: root,
       minify: options.minify,
       externalizeUserModules: false,
+      externalizeDynamicImports,
       collectInputs: options.collectInputs,
       collectCss: attemptCss,
       throwOnFailure: true,

@@ -221,6 +221,142 @@ describe('a module imported only with import()', () => {
   })
 })
 
+describe('a local module importing lazily with import() (#2334)', () => {
+  it('splits a bare package import() inside a local controller into the lazy registry', async () => {
+    const dir = project({
+      'lib/page.ts': observed('page'),
+      'lib/DemoController.ts': `${observed('controller')}
+export async function joinLazy(a: string, b: string) {
+  const { join } = await import('pathe')
+  return join(a, b)
+}
+`,
+      'components/Demo.stx': `<script client>
+import { joinLazy } from '../lib/DemoController'
+const out = state('')
+async function runDemo() { out.set(await joinLazy('maps', 'v1')) }
+</script><button @click="runDemo()" x-text="out"></button>`,
+      'page.stx': page('<Demo />'),
+    })
+
+    const html = await render(dir)
+    const loader = lazyLoader(html)
+    expect(loader).toBeDefined()
+    expect(loader).toMatch(/s\["npm:pathe"\]="\/_stx\/modules\.[0-9a-f]{16}\.js"/)
+
+    const pageReg = pageRegistries(html).join('\n')
+    expect(pageReg).toContain('globalThis.__stxImport("npm:pathe")')
+    // The npm package itself must not be bundled into the blocking page registry.
+    expect(pageReg).not.toContain('normalizeString')
+
+    const { loads } = browserDocument()
+    run(loader!)
+    for (const code of pageRegistries(html)) run(code)
+    expect([...g.__evaluations].sort()).toEqual(['controller', 'page'])
+    expect(loads).toEqual([])
+
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    const joined = await ctrl.joinLazy('maps', 'v1')
+    expect(joined).toBe('maps/v1')
+    expect(loads).toHaveLength(1)
+    expect(loads[0]).toMatch(/^\/_stx\/modules\.[0-9a-f]{16}\.js$/)
+  })
+
+  it('splits a relative import() deep inside the local module graph and loads it once on first call', async () => {
+    const dir = project({
+      'lib/page.ts': observed('page'),
+      'lib/heavy.ts': observed('heavy'),
+      'lib/helpers/loader.ts': `export function loadHeavy() { return import('../heavy') }\n`,
+      'lib/DemoController.ts': `import { loadHeavy } from './helpers/loader'\n${observed('controller')}export function mount() { return loadHeavy() }\n`,
+      'components/Demo.stx': `<script client>
+import { mount } from '../lib/DemoController'
+const out = state('')
+onMount(() => { void mount().then(m => out.set(m.instance.name)) })
+</script><div x-text="out"></div>`,
+      'page.stx': page('<Demo />'),
+    })
+
+    const html = await render(dir)
+    const loader = lazyLoader(html)
+    expect(loader).toBeDefined()
+    expect(pageRegistries(html).join('\n')).not.toContain('__evaluations || []).concat("heavy")')
+
+    const { loads } = browserDocument()
+    run(loader!)
+    for (const code of pageRegistries(html)) run(code)
+    expect([...g.__evaluations].sort()).toEqual(['controller', 'page'])
+    expect(loads).toEqual([])
+
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    const loaded = await ctrl.mount()
+    expect(loaded.instance.name).toBe('heavy')
+    expect(loads).toHaveLength(1)
+    expect([...g.__evaluations].sort()).toEqual(['controller', 'heavy', 'page'])
+  })
+
+  it('keeps a single instance in the page registry when a local module import() target is also imported statically', async () => {
+    const dir = project({
+      'lib/map.ts': observed('map'),
+      'lib/DemoController.ts': `${observed('controller')}export function mount() { return import('./map') }\n`,
+      'components/Demo.stx': `<script client>
+import { mount } from '../lib/DemoController'
+onMount(() => { void mount() })
+</script><div></div>`,
+      'page.stx': page('<Demo />', 'map'),
+    })
+
+    const html = await render(dir)
+    expect(lazyLoader(html)).toBeUndefined()
+    for (const code of pageRegistries(html)) run(code)
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    const loaded = await ctrl.mount()
+    expect(loaded).toBe(g.__stxModules[idOf('lib/map')])
+    expect([...g.__evaluations].sort()).toEqual(['controller', 'map'])
+  })
+
+  it('keeps both in the page registry when a local module import() target shares a source file with it', async () => {
+    const dir = project({
+      'lib/shared.ts': observed('shared'),
+      'lib/page.ts': observed('page'),
+      'lib/heavy.ts': `import { instance as shared } from './shared'\n${observed('heavy')}export const uses = shared\n`,
+      'lib/DemoController.ts': `import { instance as shared } from './shared'\n${observed('controller')}export const uses = shared\nexport function mount() { return import('./heavy') }\n`,
+      'components/Demo.stx': `<script client>
+import { mount } from '../lib/DemoController'
+onMount(() => { void mount() })
+</script><div></div>`,
+      'page.stx': page('<Demo />'),
+    })
+
+    const html = await render(dir)
+    expect(lazyLoader(html)).toBeUndefined()
+    for (const code of pageRegistries(html)) run(code)
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    const loaded = await ctrl.mount()
+    expect(loaded.uses).toBe(ctrl.uses)
+    expect(g.__evaluations.filter((e: string) => e === 'shared')).toHaveLength(1)
+  })
+
+  it('keeps a local module import() inline in the page registry for a static build', async () => {
+    const dir = project({
+      'lib/page.ts': observed('page'),
+      'lib/heavy.ts': observed('heavy'),
+      'lib/DemoController.ts': `${observed('controller')}export function mount() { return import('./heavy') }\n`,
+      'components/Demo.stx': `<script client>
+import { mount } from '../lib/DemoController'
+onMount(() => { void mount() })
+</script><div></div>`,
+      'page.stx': page('<Demo />'),
+    })
+
+    const html = await render(dir, 'compile')
+    expect(lazyLoader(html)).toBeUndefined()
+    for (const code of pageRegistries(html)) run(code)
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    const loaded = await ctrl.mount()
+    expect(loaded.instance.name).toBe('heavy')
+  })
+})
+
 describe('hasUserImports', () => {
   it('sees a dynamic import of a module, and not of a stylesheet or a URL', () => {
     expect(hasUserImports(`onMount(async () => { const { Map } = await import('ts-maps') })`)).toBe(true)

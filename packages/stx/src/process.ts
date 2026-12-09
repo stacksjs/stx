@@ -352,6 +352,7 @@ export async function buildModulesTag(
   dependencies?: Set<string>,
   /** Receives the registry's code and the files it was built from (`collectInputs`). */
   built?: { code?: string, inputs?: string[], css?: string[] },
+  externalizeDynamicImports = false,
 ): Promise<string | null> {
   try {
     const { registeredModuleIdsIn, buildModuleRegistryScript } = await importOnce(
@@ -369,6 +370,7 @@ export async function buildModulesTag(
       minify: minifiesClientCode(options.buildMode, options.minifyClient),
       collectInputs: inputs,
       collectCss: css,
+      externalizeDynamicImports,
     })
     for (const input of inputs)
       dependencies?.add(input)
@@ -416,6 +418,7 @@ async function buildDeferredModules(
   eagerIds: string[],
   eagerInputs: string[],
   options: StxOptions,
+  externalizeDynamicImports = false,
 ): Promise<{ deferred: DeferredModules, code: string, inputs: string[] } | null> {
   const eager = new Set(eagerIds)
   const ids = registeredModuleIdsIn(...inside).filter(id => !eager.has(id))
@@ -425,7 +428,12 @@ async function buildDeferredModules(
     const { buildModuleRegistryScript } = await importOnce('stx/client-module-registry', () => import('./client-module-registry'))
     const inputs: string[] = []
     const css: string[] = []
-    const code = await buildModuleRegistryScript(ids, { minify: minifiesClientCode(options.buildMode, options.minifyClient), collectInputs: inputs, collectCss: css })
+    const code = await buildModuleRegistryScript(ids, {
+      minify: minifiesClientCode(options.buildMode, options.minifyClient),
+      collectInputs: inputs,
+      collectCss: css,
+      externalizeDynamicImports,
+    })
     if (!code || code.startsWith(';console.error(') || requiresAsyncBody(code))
       return null
     const shared = new Set(eagerInputs)
@@ -657,13 +665,16 @@ async function buildPageBundles(
 ): Promise<PageBundles> {
   const built: PageBundles = { modulesTag: null, modulesCode: null, storeTag: null, storeCode: null, composableTag: null, composableCode: null, frameworkScript: null, deferredModules: null, islandModules: null, lazyModules: null }
   const sharedSetup = context.__stx_shared_page_setup as string | undefined
-  // What the page imports only with import() is served apart (#2332), in serve
-  // mode: the registries below are built from the page without those calls.
-  // Anything imported statically anywhere on the page stays where it is.
+  // What the page imports only with import() is served apart (#2332, #2334),
+  // in serve mode: the registries below are built from the page without those
+  // calls, and dynamic import() calls inside local modules are also kept
+  // external so they can join the lazy registry. Anything imported statically
+  // anywhere on the page stays where it is.
+  const canSplitLazy = !context.__stx_native_screen && !context.__stx_lazy_modules_inline && options.buildMode === 'serve'
   const statics = new Set(staticModuleIdsIn(result, sharedSetup))
-  const lazyIds = new Set(context.__stx_native_screen || context.__stx_lazy_modules_inline || options.buildMode !== 'serve'
-    ? []
-    : lazyModuleIdsIn(result, sharedSetup).filter(id => !statics.has(id)))
+  const lazyIds = new Set(canSplitLazy
+    ? lazyModuleIdsIn(result, sharedSetup).filter(id => !statics.has(id))
+    : [])
   const scanned = withoutLazyReads(result, lazyIds)
   const scannedSetup = sharedSetup === undefined ? undefined : withoutLazyReads(sharedSetup, lazyIds)
   // What deferred fragments alone read stays out of the page's registry (#2296).
@@ -755,7 +766,7 @@ async function buildPageBundles(
     // store imports, bundled and evaluated ONCE for the page, so module
     // state is shared instead of duplicated per component bundle.
     const registry: { code?: string, inputs?: string[] } = {}
-    built.modulesTag = await buildModulesTag([islands?.outside ?? split?.outside ?? scanned, scannedSetup ?? null, storeScan], options, dependencies, registry)
+    built.modulesTag = await buildModulesTag([islands?.outside ?? split?.outside ?? scanned, scannedSetup ?? null, storeScan], options, dependencies, registry, canSplitLazy)
     built.modulesCode = registry.code ?? null
     registryInputs = registry.inputs ?? []
     built.deferredModules = null
@@ -768,7 +779,7 @@ async function buildPageBundles(
     let islandsApart = !!islands
     if (split) {
       const eagerIds = registeredModuleIdsIn(split.outside, scannedSetup, storeScan)
-      const deferred = await buildDeferredModules(split.inside, eagerIds, registryInputs, options)
+      const deferred = await buildDeferredModules(split.inside, eagerIds, registryInputs, options, canSplitLazy)
       if (deferred) {
         built.deferredModules = deferred.deferred
         deferredCode = deferred.code
@@ -779,7 +790,7 @@ async function buildPageBundles(
       else if (registeredModuleIdsIn(...split.inside).some(id => !eagerIds.includes(id))) {
         // Kept with the page: the registry is built for every module again.
         const whole: { code?: string, inputs?: string[] } = {}
-        built.modulesTag = await buildModulesTag([scanned, scannedSetup ?? null, storeScan], options, dependencies, whole)
+        built.modulesTag = await buildModulesTag([scanned, scannedSetup ?? null, storeScan], options, dependencies, whole, canSplitLazy)
         built.modulesCode = whole.code ?? null
         registryInputs = whole.inputs ?? []
         islandsApart = false
@@ -792,7 +803,7 @@ async function buildPageBundles(
       const islandIds = registeredModuleIdsIn(...islands.inside).filter(id => !eagerIds.includes(id))
       const fragmentIds = split ? registeredModuleIdsIn(...split.inside) : []
       const apart = islandIds.length && !islandIds.some(id => fragmentIds.includes(id))
-        ? await buildDeferredModules(islands.inside, eagerIds, registryInputs, options)
+        ? await buildDeferredModules(islands.inside, eagerIds, registryInputs, options, canSplitLazy)
         : null
       const src = apart?.deferred.tag.match(/\ssrc="([^"]+)"/)?.[1]
       if (apart && src) {
@@ -806,7 +817,7 @@ async function buildPageBundles(
         // Kept with the page: inline-only code, a source file shared with the
         // page's own modules, or a module a fragment reads as well.
         const whole: { code?: string, inputs?: string[] } = {}
-        built.modulesTag = await buildModulesTag([split?.outside ?? scanned, scannedSetup ?? null, storeScan], options, dependencies, whole)
+        built.modulesTag = await buildModulesTag([split?.outside ?? scanned, scannedSetup ?? null, storeScan], options, dependencies, whole, canSplitLazy)
         built.modulesCode = whole.code ?? null
         registryInputs = whole.inputs ?? []
       }
@@ -814,16 +825,28 @@ async function buildPageBundles(
 
     built.lazyModules = null
     lazyInputs = []
-    if (lazyIds.size) {
-      // A store that imports one statically has put it in the page's registry.
+    if (canSplitLazy) {
+      // A store or any eager/deferred/island registry that already registered
+      // a module keeps it out of the separate lazy registry so every caller
+      // resolves the same single instance.
       const storeReads = new Set(staticModuleIdsIn(storeScan))
-      const ids = [...lazyIds].filter(id => !storeReads.has(id))
-      const lazy = await buildLazyModules(ids, [...registryInputs, ...deferredInputs, ...islandInputs], options)
-      if (!lazy && ids.length) {
-        // Kept with the page after all: every registry is built again with them.
-        return buildPageBundles(result, options, dependencies, { ...context, __stx_lazy_modules_inline: true })
-      }
-      if (lazy) {
+      const registeredStatic = new Set([
+        ...statics,
+        ...storeReads,
+        ...(built.deferredModules?.ids ?? []),
+        ...(built.islandModules?.ids ?? []),
+      ])
+      const allLazyIds = new Set([
+        ...lazyIds,
+        ...lazyModuleIdsIn(built.modulesCode, deferredCode, islandCode),
+      ])
+      const ids = [...allLazyIds].filter(id => !registeredStatic.has(id)).sort()
+      if (ids.length) {
+        const lazy = await buildLazyModules(ids, [...registryInputs, ...deferredInputs, ...islandInputs], options)
+        if (!lazy) {
+          // Kept with the page after all: every registry is built again with them.
+          return buildPageBundles(result, options, dependencies, { ...context, __stx_lazy_modules_inline: true })
+        }
         built.lazyModules = lazy
         lazyInputs = lazy.inputs
         for (const input of lazy.inputs)
@@ -929,7 +952,7 @@ async function pageBundleTags(
       messagesTag = (await externalBundleTag(attrs, code, options)) ?? `<script ${attrs}>${code.replace(/<\/script/gi, '<\\/script')}</script>`
     }
   }
-  const tags = [messagesTag, built.modulesTag, built.lazyModules?.tag ?? null, built.storeTag, built.composableTag, built.frameworkScript]
+  const tags = [messagesTag, built.lazyModules?.tag ?? null, built.modulesTag, built.storeTag, built.composableTag, built.frameworkScript]
     .filter((tag): tag is string => tag !== null)
   return { tags, deferredModules: built.deferredModules, islandModules: built.islandModules }
 }
