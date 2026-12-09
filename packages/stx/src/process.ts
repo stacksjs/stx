@@ -109,6 +109,21 @@ export { validateClientScript } from './script-validation'
  */
 const PARENT_PLACEHOLDER = '<!--PARENT_CONTENT_PLACEHOLDER-->'
 
+/**
+ * Mark `@parent` in a section of an intermediate layout so the parent layout
+ * splices its section content there, while leaving escaped `@@parent`,
+ * longer words (`a@parents.com`), and comments untouched (#2103).
+ */
+function markLayoutParent(content: string): string {
+  const visible = maskAtElementPosition(
+    content.replace(/\{\{--[\s\S]*?--\}\}/g, comment => ' '.repeat(comment.length)),
+    matchHtmlComment,
+    comment => ' '.repeat(comment.length),
+  ).output
+  const at = visible.search(/(?<![\w@])@parent(?!\w)/)
+  return at === -1 ? content : content.slice(0, at) + PARENT_PLACEHOLDER + content.slice(at + '@parent'.length)
+}
+
 function escapeHtmlAttribute(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -1567,6 +1582,11 @@ async function processDirectivesInternal(
 
   let output = template
 
+  // Preserve @push/@prepend stacks across nested layout chains (#2105).
+  // Strip from context immediately so composers, middleware, and includes never observe it.
+  const inheritedStacks = context.__stx_layout_stacks as { stacks: Record<string, string[]>, htmlComments: string[] } | undefined
+  delete context.__stx_layout_stacks
+
   await runViewComposersForTemplate(filePath, context)
   prepareDirectiveContext(context, opts)
 
@@ -1657,8 +1677,16 @@ async function processDirectivesInternal(
   // and: <link href="./file.css" stx-inline />
   output = await processInlineAssets(output, filePath, dependencies)
 
-  // Store stacks for @push/@stack directives
+  // Store stacks for @push/@stack directives, inheriting any pushes collected
+  // from pages or child layouts in a nested layout chain (#2105). Re-index any
+  // masked HTML comment tokens into this call's table so unmasking stays aligned.
   const stacks: Record<string, string[]> = {}
+  for (const [name, entries] of Object.entries(inheritedStacks?.stacks ?? {})) {
+    stacks[name] = entries.map(entry => entry.replace(/\x00STX_HTML_COMMENT_(\d+)\x00/g, (_, i) => {
+      htmlComments.push(inheritedStacks!.htmlComments[Number(i)] ?? '')
+      return `\x00STX_HTML_COMMENT_${htmlComments.length - 1}\x00`
+    }))
+  }
 
   // Process @push and @prepend directives first
   output = processStackPushDirectives(output, stacks)
@@ -2088,7 +2116,7 @@ async function processDirectivesInternal(
         // Extract layout sections for parent content
         const layoutSections: Record<string, string> = {}
         const processedLayout = layoutContent.replace(/@section\(\s*['"]([^'"]+)['"]\s*\)([\s\S]*?)(?:@show|@endsection)/g, (_, name, content) => {
-          layoutSections[name] = content.trim()
+          layoutSections[name] = markLayoutParent(content.trim())
           return '' // Remove the section from the template
         })
 
@@ -2104,8 +2132,13 @@ async function processDirectivesInternal(
           }
         }
 
-        // Create a new context with merged sections for the nested layout
-        const nestedContext = { ...context, __sections: sections, __layoutChain: [...layoutChain, layoutFullPath] }
+        // Create a new context with merged sections and stacks so far for the nested layout
+        const nestedContext = {
+          ...context,
+          __sections: sections,
+          __layoutChain: [...layoutChain, layoutFullPath],
+          __stx_layout_stacks: { stacks, htmlComments },
+        }
 
         // Process the nested layout by recursively calling processDirectives
         // with the modified template that includes the @layout directive
