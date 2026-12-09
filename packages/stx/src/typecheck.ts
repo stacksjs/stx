@@ -59,6 +59,7 @@ import { nativeComponentContext } from './native-component-context'
 import type { NativeComponentContext } from './native-component-context'
 import { stxImportDiagnostics } from './stx-module-imports'
 import { stxReactivityDiagnostics } from './reactivity-diagnostics'
+import { stxTemplateSafetyDiagnostics } from './template-safety-diagnostics'
 import { findStxPluginEntry } from './stx-plugin-config'
 import { stripCommentsAndLiterals } from './strip-literals'
 import { isJavaScriptScript } from './utils'
@@ -607,7 +608,8 @@ export async function typecheckStxFiles(
 
   for (const file of files) {
     const source = sources.get(file)!
-    const blocks = extractScriptBlocks(source).filter((b) => {
+    const allBlocks = extractScriptBlocks(source)
+    const blocks = allBlocks.filter((b) => {
       if (b.kind === 'server')
         return checkServer
       // A bare `<script>` is a client block — the `client` attribute is an
@@ -626,14 +628,16 @@ export async function typecheckStxFiles(
      * it wraps may each declare their own crossings, and `defineClientPayload`
      * merges rather than replaces.
      */
-    const serverCode = extractScriptBlocks(source)
+    const serverCode = allBlocks
       .filter(block => block.kind === 'server')
       .map(block => block.code)
       .join('\n')
-    const interpolationScope = interpolationScopeCode(extractScriptBlocks(source))
+    const interpolationScope = interpolationScopeCode(allBlocks)
     const component = nativeComponentContext(source)
 
     authoringDiagnostics.push(...stxReactivityDiagnostics(file, source, blocks))
+    if (checkTemplates && !component)
+      authoringDiagnostics.push(...stxTemplateSafetyDiagnostics(file, source, allBlocks))
     for (const d of stxImportDiagnostics(source, blocks)) {
       authoringDiagnostics.push({
         file,
