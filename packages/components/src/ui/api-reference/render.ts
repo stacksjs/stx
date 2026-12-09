@@ -53,7 +53,7 @@ async function highlightCached(code: string, language: string, memo: HighlightMe
     return cached
 
   const html = (await highlightToHtml(code, { language, theme: 'auto' }))
-    ?? `<pre class="syntax"><code>${escapePlainCode(code)}</code></pre>`
+  ?? `<pre class="syntax"><code>${escapePlainCode(code)}</code></pre>`
   memo.set(key, html)
   return html
 }
@@ -231,8 +231,8 @@ export async function renderApiOperationHtml(
     const statusTone = response.status.startsWith('2')
       ? 'stx-api-s-ok'
       : (response.status.startsWith('4') || response.status.startsWith('5'))
-          ? 'stx-api-s-err'
-          : 'stx-api-s-other'
+      ? 'stx-api-s-err'
+      : 'stx-api-s-other'
     const respRef = response.ref
       ? `<a href="#${escapeHtml(response.ref)}" class="font-mono text-xs text-link hover:underline">${escapeHtml(response.schema ?? '')}</a>`
       : ''

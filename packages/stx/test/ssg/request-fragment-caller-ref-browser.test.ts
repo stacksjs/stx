@@ -289,7 +289,7 @@ onMount(() => {
 
       // 2. Navigate away via SPA router while keeping the outer shell mounted.
       await page.run('document.getElementById("nav-queue").click()')
-      expect(await page.until('location.pathname === "/queue" && document.getElementById("queue-status")?.textContent === "Queue ready"')).toBe(true)
+      expect(await page.until('location.pathname === "/queue" && document.getElementById("queue-status")?.textContent === "Queue ready" && typeof window.__queueHasFilter === "boolean"')).toBe(true)
       expect(await page.json('return [window.__shellMounts, window.__queueHasFilter]')).toEqual([1, true])
 
       // 3. Revisit / and hold the fragment request until after the revisit data payload arrives.
