@@ -1,5 +1,41 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1021...v0.2.1022)
+
+## ✨ Features
+
+- **native**: type a Picker's display as menu or wheels ([de5d888](https://github.com/stacksjs/stx/commit/de5d888)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **serve**: add splitServeRuntimeExtensions and #2316 hash-CSP browser E2E coverage ([b4823f6](https://github.com/stacksjs/stx/commit/b4823f6)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2316](https://github.com/stacksjs/stx/issues/2316))
+- **build,router**: split optional data and overlays runtime extensions per page and fragment (#2316) ([1d571eb](https://github.com/stacksjs/stx/commit/1d571eb)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2316](https://github.com/stacksjs/stx/issues/2316))
+- **runtime**: add optional data and overlays runtime extensions and subtree loader (#2316) ([18ad0e7](https://github.com/stacksjs/stx/commit/18ad0e7)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2316](https://github.com/stacksjs/stx/issues/2316))
+- **modules**: split dynamic import() calls inside local client modules into lazy registries ([dadd542](https://github.com/stacksjs/stx/commit/dadd542)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2334](https://github.com/stacksjs/stx/issues/2334))
+- **typecheck**: report template expressions rejected by the safe evaluator ([63f9210](https://github.com/stacksjs/stx/commit/63f9210)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2337](https://github.com/stacksjs/stx/issues/2337))
+- **native**: preserve camelCase table props, events, and storage get in mountNativeScreen ([6249ed7](https://github.com/stacksjs/stx/commit/6249ed7)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2335](https://github.com/stacksjs/stx/issues/2335))
+- **native**: map @pan and @pinch events to onPan and onPinch in native compiler ([3faea24](https://github.com/stacksjs/stx/commit/3faea24)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **hydration**: hydrate a component a :for builds while its :if is hidden ([a814a4a](https://github.com/stacksjs/stx/commit/a814a4a)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2302](https://github.com/stacksjs/stx/issues/2302))
+- **ci**: format api-reference renderer and wait for queue onMount in #2278 browser test ([39606e6](https://github.com/stacksjs/stx/commit/39606e6)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2278](https://github.com/stacksjs/stx/issues/2278))
+- **segmented-control**: draw the segments on the server ([b807542](https://github.com/stacksjs/stx/commit/b807542)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: add renderComponentWithSlot cache-hit fast path and widen video browser poll (#1945) ([a410cd9](https://github.com/stacksjs/stx/commit/a410cd9)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: memoize server-script conversion, skip inert runtime blocks in CSS/composable scans, and collapse HTML blanking passes (#1945) ([1bddb00](https://github.com/stacksjs/stx/commit/1bddb00)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **components**: render ApiReference via shared highlighter and delegated script ([0462fd2](https://github.com/stacksjs/stx/commit/0462fd2)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2336](https://github.com/stacksjs/stx/issues/2336))
+- **stx**: hash componentRenderCache keys and skip caller context on static slots ([4b78de4](https://github.com/stacksjs/stx/commit/4b78de4)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## 🔧 Chores
+
+- release v0.2.1022 ([7343f46](https://github.com/stacksjs/stx/commit/7343f46)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1020...v0.2.1021)
 
 ## ✨ Features
