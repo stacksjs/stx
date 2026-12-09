@@ -68,6 +68,32 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
     return !root || root.isConnected === false || hasPendingStructuralAncestor(root);
   }
 
+  /*
+   * Whether a conditional branch holding this root still owes its subtree the
+   * pass that binds it: hidden before it was first shown, or shown off the
+   * page and waiting to be put back. That pass hydrates the root with the
+   * branch's own scope when the branch shows (#2302).
+   */
+  function heldByPendingBranch(root) {
+    for (var node = root; node; node = node.parentNode)
+      if (typeof node.__stx_branch_pending === 'function' && node.__stx_branch_pending()) return true;
+    return false;
+  }
+
+  /*
+   * A component root this walk must leave alone. Inside a conditional or loop
+   * not bound yet, the directive hydrates it if it renders at all (#2071).
+   * Off the page, it waits only when a pending branch holds it: one bound
+   * earlier in this same walk hid it, and that branch hydrates it with the
+   * caller scope it captured (#2302). A row a :for builds while a branch that
+   * already bound its subtree is hidden is off the page too, but nothing will
+   * walk it again when that branch shows, so it is hydrated here, now, with
+   * the row's scope; skipping it left the row without its component.
+   */
+  function awaitsOwningBranch(root) {
+    return !root || hasPendingStructuralAncestor(root) || (root.isConnected === false && heldByPendingBranch(root));
+  }
+
   function hydrateComponentScopes(nodes, callerScope) {
     var roots = [];
     var scripts = [];
@@ -93,7 +119,7 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
         var scopeId = root.getAttribute('data-stx-scope');
         var templateScopeId = root.getAttribute('data-stx-template-scope');
         return scopeId
-          && !isDetachedOrPendingScope(root)
+          && !awaitsOwningBranch(root)
           && componentSetupMatchesScope(old, scopeId, templateScopeId)
           && (!(window.stx._scopes && window.stx._scopes[scopeId]) || setupRoots.has(root));
       });
@@ -142,7 +168,7 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
         // clone keeps the template's id, whose scope the source reclaimed.
         var scopeId = root.getAttribute('data-stx-scope');
         var originalScopeId = root.getAttribute('data-stx-template-scope') || scopeId;
-        if (!scopeId || isDetachedOrPendingScope(root) || (window.stx._scopes && window.stx._scopes[scopeId])) return;
+        if (!scopeId || awaitsOwningBranch(root) || (window.stx._scopes && window.stx._scopes[scopeId])) return;
         var setup = registeredSetups[originalScopeId];
         if (typeof setup === 'function') runClonedComponentSetup(setup, root);
       });
@@ -156,10 +182,10 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
       // (stacksjs/stx#2071): the walk reached the pane's root while the pane's
       // own :if was still an attribute, so its condition was never asked. The
       // setup half above already leaves these roots alone.
-      // Detached by an ancestor conditional bound earlier in this same walk,
-      // or still inside an unbound conditional or loop: wait until the owning
-      // branch connects and hydrates with its caller scope (#2071, #2302).
-      if (isDetachedOrPendingScope(root)) return;
+      // Hidden by a branch bound earlier in this same walk, or still inside
+      // an unbound conditional or loop: the owning branch hydrates it with
+      // its caller scope when it shows (#2071, #2302).
+      if (awaitsOwningBranch(root)) return;
       var scopeId = root.getAttribute('data-stx-scope');
       var scopeVars = scopeId && window.stx._scopes && window.stx._scopes[scopeId];
       var resolvedCallerScope = resolveComponentCallerScope(root, callerScope);
@@ -190,6 +216,15 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
       root.__stx_disposers = trackEffects(function() {
         processElement(root, childScope);
       });
+      // Off the page: a row a :for built inside a branch that is hidden now.
+      // Bound with its row's scope, but not mounted while nobody can see it.
+      // Suspended, it mounts when the branch shows it again (the branch
+      // resumes the scopes it puts back); removed first, it is owed no
+      // onDestroy (#2302).
+      if (root.isConnected === false) {
+        if (scopeVars.__mountCallbacks && !scopeVars.__mounted) scopeVars.__suspended = true;
+        return;
+      }
       if (scopeVars.__mountCallbacks && !scopeVars.__mounted) {
         scopeVars.__mounted = true;
         runMountCallbacks(scopeVars.__mountCallbacks, scopeDestroySink(scopeVars));

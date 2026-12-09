@@ -117,6 +117,11 @@ ${transition ? `
 
     // Track if children have been processed
     let childrenProcessed = false;
+    // Hidden before its first show, or shown off the page and waiting: this
+    // branch binds its subtree, components included, when it is next shown,
+    // so the component hydration walk leaves the roots it holds to it (#2302).
+    // Once bound, a :for inside it builds rows that nothing walks again.
+    if (!isTemplate) el.__stx_branch_pending = function() { return !childrenProcessed || !!el.__stx_if_pending; };
 
     // Helper to process children with captured scope
     const processChildrenWithScope = () => {

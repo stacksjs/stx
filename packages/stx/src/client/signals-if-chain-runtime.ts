@@ -63,6 +63,9 @@ export function signalsIfChainRuntime(development = true): string {
       b.endMarker = null;
       stxHost.remove(b.el);
       b.childrenProcessed = false;
+      // As a single :if: a branch not picked yet binds what it holds when it
+      // is, and the component hydration walk leaves those roots to it (#2302).
+      if (!b.isTemplate) b.el.__stx_branch_pending = function() { return !b.childrenProcessed; };
     });
 
     // Per-branch evaluator. Evaluated inside the chain effect via with()
