@@ -4,6 +4,21 @@ import { staticFragmentRanges } from './static-fragments'
 
 const protectedTags = new Set(['svg', 'noscript', 'math', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'])
 const styleBoundaryTags = new Set(['head', 'style', 'template', ...protectedTags])
+const IMPLICIT_SCOPE_RE = /@scope(?:\s|\/\*[\s\S]*?\*\/)*\{/gi
+
+function hasImplicitScopeRule(html: string, start: number, end: number): boolean {
+  let pos = html.indexOf('@', start)
+  while (pos !== -1 && pos < end) {
+    if ((html.charCodeAt(pos + 1) | 0x20) === 0x73) {
+      IMPLICIT_SCOPE_RE.lastIndex = pos
+      const match = IMPLICIT_SCOPE_RE.exec(html)
+      if (match !== null && match.index === pos && pos + match[0].length <= end)
+        return true
+    }
+    pos = html.indexOf('@', pos + 1)
+  }
+  return false
+}
 
 function isStructuralTemplate(attributes: string): boolean {
   const attrs = tagAttributes(attributes)
@@ -72,7 +87,7 @@ export function hoistDocumentStyles(html: string, deferFragments: boolean | 'nam
     if (close?.name.toLowerCase() === 'style' && close.closing) {
       // An implicit @scope root is the style element's parent. Relocating it
       // changes that meaning, so it must remain in its original context.
-      if (/@scope(?:\s|\/\*[\s\S]*?\*\/)*\{/i.test(html.slice(tag.end, close.start)))
+      if (hasImplicitScopeRule(html, tag.end, close.start))
         continue
       ranges.push({ start: tag.start, end: close.end })
       index++
@@ -82,10 +97,15 @@ export function hoistDocumentStyles(html: string, deferFragments: boolean | 'nam
     return html
 
   const seen = new Set<string>()
-  const styles = ranges
-    .map(range => html.slice(range.start, range.end))
-    .filter(style => !seen.has(style) && Boolean(seen.add(style)))
-    .join('\n')
+  const uniqueStyles: string[] = []
+  for (let i = 0; i < ranges.length; i++) {
+    const style = html.slice(ranges[i].start, ranges[i].end)
+    if (!seen.has(style)) {
+      seen.add(style)
+      uniqueStyles.push(style)
+    }
+  }
+  const styles = uniqueStyles.join('\n')
   const chunks = [html.slice(0, headClose.start), styles, '\n']
   let cursor = headClose.start
   for (const range of ranges) {

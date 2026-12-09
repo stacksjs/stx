@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { generateCss } from '../../src/dev-server/ts-css'
+import { hoistDocumentStyles } from '../../src/document-styles'
+import { processExpressions } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
+import { scanHtmlTags } from '../../src/html-masking'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache } from '../../src/runtime-globals'
 import { renderComponentWithSlot } from '../../src/utils'
@@ -161,5 +164,41 @@ export const tone = $props.tone || 'neutral'
     finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('short-circuits processExpressions on unchanged templates and single-pass masks scripts/styles', () => {
+    const plain = '<style>.a{color:red}</style><script>const x = 1</script><div>Hello</div>'
+    expect(processExpressions(plain, {}, 'plain.stx')).toBe(plain)
+
+    const clientOnly = '<style>.b{color:blue}</style><script client>const count = state(0)</script><span>{{ count() }}</span>'
+    const unchanged = processExpressions(clientOnly, { __stx_signals_gate: true, __stx_client_signal_names: ['count'] }, 'client.stx')
+    expect(unchanged).toBe(clientOnly)
+
+    const mixed = '<style>.s{color:{{ color }}}</style><style>.raw{content:"{{ kept }}"}</style><script>const re = /{{x}}/</script><p>{{ label }}</p>'
+    const rendered = processExpressions(mixed, { color: 'green', label: 'Ready' }, 'mixed.stx')
+    expect(rendered).toContain('.s{color:green}')
+    expect(rendered).toContain('const re = /{{x}}/')
+    expect(rendered).toContain('<p>Ready</p>')
+  })
+
+  it('hoists deduplicated styles without slicing while preserving @scope blocks and tag-filtered scans', () => {
+    const html = [
+      '<html><head><title>T</title></head><body>',
+      '<style>.dup{color:red}</style>',
+      '<style>.dup{color:red}</style>',
+      '<section><style>@SCOPE /* keep local */ { :scope { color: blue } }</style></section>',
+      '<textarea><style>.ignored{}</style></textarea>',
+      '</body></html>',
+    ].join('')
+
+    const hoisted = hoistDocumentStyles(html)
+    expect(hoisted.indexOf('.dup{color:red}')).toBeLessThan(hoisted.indexOf('</head>'))
+    expect(hoisted.match(/\.dup\{color:red\}/g)).toHaveLength(1)
+    expect(hoisted.indexOf('@SCOPE')).toBeGreaterThan(hoisted.indexOf('</head>'))
+
+    const filtered = scanHtmlTags(html, new Set(['style']))
+    expect(filtered.map(t => `${t.closing ? '/' : ''}${t.name}:${t.attributes}`)).toEqual([
+      'style:', '/style:', 'style:', '/style:', 'style:', '/style:',
+    ])
   })
 })

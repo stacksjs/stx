@@ -89,12 +89,36 @@ function htmlTagEnd(html: string, start: number): number {
   return -1
 }
 
+const RAW_TEXT_FIRST_LETTER_MASK = (1 << ('p'.charCodeAt(0) - 97))
+  | (1 << ('s'.charCodeAt(0) - 97))
+  | (1 << ('t'.charCodeAt(0) - 97))
+  | (1 << ('x'.charCodeAt(0) - 97))
+  | (1 << ('i'.charCodeAt(0) - 97))
+  | (1 << ('n'.charCodeAt(0) - 97))
+
+const tagFilterMasks = new WeakMap<ReadonlySet<string>, number>()
+
+function firstLetterMaskFor(names: ReadonlySet<string>): number {
+  let mask = tagFilterMasks.get(names)
+  if (mask !== undefined)
+    return mask
+  mask = RAW_TEXT_FIRST_LETTER_MASK
+  for (const name of names) {
+    const code = name.charCodeAt(0) | 0x20
+    if (code >= 97 && code <= 122)
+      mask |= 1 << (code - 97)
+  }
+  tagFilterMasks.set(names, mask)
+  return mask
+}
+
 /**
  * Scan tag boundaries once. A lowercase name filter limits the allocated tokens,
  * while every tag still participates in comment, attribute and raw-text handling.
  */
 export function scanHtmlTags(html: string, names?: ReadonlySet<string>): HtmlTagToken[] {
   const tags: HtmlTagToken[] = []
+  const letterMask = names ? firstLetterMaskFor(names) : 0
   let cursor = 0
   while (cursor < html.length) {
     const start = html.indexOf('<', cursor)
@@ -116,11 +140,27 @@ export function scanHtmlTags(html: string, names?: ReadonlySet<string>): HtmlTag
     // read quoted content as markup and can rescan the suffix repeatedly.
     if (end === -1) break
     const closing = html.charCodeAt(start + 1) === 47
-    const name = html.slice(start + (closing ? 2 : 1), attributeStart)
+    const nameStart = start + (closing ? 2 : 1)
+    if (names) {
+      const firstBit = (html.charCodeAt(nameStart) | 0x20) - 97
+      if (firstBit >= 0 && firstBit < 26 && (letterMask & (1 << firstBit)) === 0) {
+        cursor = end + 1
+        continue
+      }
+    }
+    const name = html.slice(nameStart, attributeStart)
     const lower = name.toLowerCase()
     if (!names || names.has(lower)) {
-      const selfClosing = html[end - 1] === '/'
-      tags.push({ start, end: end + 1, name, attributes: html.slice(attributeStart, selfClosing ? end - 1 : end), closing, selfClosing })
+      const selfClosing = html.charCodeAt(end - 1) === 47
+      const attrEnd = selfClosing ? end - 1 : end
+      tags.push({
+        start,
+        end: end + 1,
+        name,
+        attributes: attrEnd > attributeStart ? html.slice(attributeStart, attrEnd) : '',
+        closing,
+        selfClosing,
+      })
     }
     cursor = end + 1
     if (!closing && lower === 'plaintext')
@@ -497,19 +537,19 @@ export function maskAtElementPosition(
       return { output: hit.output, tokens: hit.tokens.slice() }
   }
 
-  const matches = scanMatchingTokens(html, match)
-  if (matches.length === 0)
-    return { output: html, tokens: [] }
-
-  const tokens = matches.map(item => item.token)
+  const tokens: string[] = []
   let output = ''
   let cursor = 0
-  for (let index = 0; index < matches.length; index++) {
-    const item = matches[index]
-    output += html.slice(cursor, item.start)
-    output += placeholder(item.token, index)
-    cursor = item.end
-  }
+  visitMatchingTokens(html, match, (start, end) => {
+    const token = html.slice(start, end)
+    const index = tokens.length
+    tokens.push(token)
+    output += html.slice(cursor, start)
+    output += placeholder(token, index)
+    cursor = end
+  })
+  if (tokens.length === 0)
+    return { output: html, tokens }
   output += html.slice(cursor)
 
   if (memo) {

@@ -1509,46 +1509,74 @@ export function interpolateScriptsInTemplate(
 /**
  * Process template expressions including variables, filters, and operations
  */
+function hasTemplateExpressionInRange(html: string, start: number, end: number): boolean {
+  const mustache = html.indexOf('{{', start)
+  if (mustache !== -1 && mustache < end) {
+    const close = html.indexOf('}}', mustache + 2)
+    if (close !== -1 && close < end)
+      return true
+  }
+  const raw = html.indexOf('{!!', start)
+  if (raw !== -1 && raw < end) {
+    const close = html.indexOf('!!}', raw + 3)
+    if (close !== -1 && close < end)
+      return true
+  }
+  return false
+}
+
+const protectedBlockMatcher: TokenMatcher = (html, i) => {
+  if ((html.charCodeAt(i + 1) | 0x20) !== 0x73)
+    return -1
+  const second = html.charCodeAt(i + 2) | 0x20
+  if (second === 0x63)
+    return matchScriptElement(html, i)
+  if (second === 0x74) {
+    const end = matchStyleElement(html, i)
+    if (end === -1)
+      return -1
+    return hasTemplateExpressionInRange(html, i, end) ? -1 : end
+  }
+  return -1
+}
+
 /**
  * The expression pass, as a chunked pass. `yieldAfterMs` is how long the hot
  * sweep may run uninterrupted before it is allowed to pause; the synchronous
  * entry point passes Infinity, so it never does.
  */
 function* processExpressionsPass(template: string, context: Record<string, any>, filePath: string, yieldAfterMs: number): ChunkedPass<string> {
+  // Fast exit: no `{{`, `{{{`, or `{!!` tokens means nothing in this pass can
+  // match or mutate the output (#1945).
+  if (!template.includes('{{') && !template.includes('{!!'))
+    return template
+
   let output = template
 
-  // Protect <style> and <script> blocks that contain NO stx template
-  // expressions from expression processing.  CSS often contains patterns
-  // like `\s*` or `{content}` that look like template expressions but
-  // aren't, and <script> blocks have their own processing pipeline.
-  // However, layout templates may legitimately embed `{!! var !!}` or
-  // `{{ var }}` inside these tags (e.g. `{!! customCSS !!}` in a <style>),
-  // so only protect blocks without stx expressions.
-  // Element-position-aware masking (see html-masking): only mask <script>/<style>
-  // ELEMENTS, never a tag-like substring inside a quoted attribute value — that
-  // would let the mask round-trip restore raw markup past escaping (an XSS class).
-  // A <style> that itself contains stx expressions is left for processing.
-  const styleMatcher: TokenMatcher = (html, i) => {
-    const end = matchStyleElement(html, i)
-    if (end === -1)
-      return -1
-    return /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}/.test(html.slice(i, end)) ? -1 : end
-  }
-  const maskInto = (src: string, matcher: TokenMatcher, store: string[], fmt: (n: number) => string): string => {
-    const base = store.length
-    const { output: out, tokens } = maskAtElementPosition(src, matcher, (_t, idx) => fmt(base + idx))
-    store.push(...tokens)
+  // Protect <style> blocks without stx template expressions and all <script>
+  // blocks in a single element-position-aware pass (#1945).
+  // CSS often contains patterns like `\s*` or `{content}`, and <script> blocks
+  // have their own processing pipeline (`interpolateScriptExpressions`).
+  // Layout templates may legitimately embed `{!! var !!}` or `{{ var }}` inside
+  // <style>, so only expression-free <style> blocks are masked.
+  const protectedBlocks: string[] = []
+  const scriptBlocks: string[] = []
+  const maskProtected = (src: string): string => {
+    if (!/<(?:script|style)\b/i.test(src))
+      return src
+    const base = protectedBlocks.length
+    const { output: out, tokens } = maskAtElementPosition(src, protectedBlockMatcher, (_t, idx) => `<!--__STX_EXPR_BLK_${base + idx}__-->`)
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i]
+      protectedBlocks.push(token)
+      if ((token.charCodeAt(2) | 0x20) === 0x63)
+        scriptBlocks.push(token)
+    }
     return out
   }
 
-  const styleBlocks: string[] = []
-  output = maskInto(output, styleMatcher, styleBlocks, n => `<!--__STX_STYLE_${n}__-->`)
-
-  // Always protect <script> blocks — they have their own processing
-  // pipeline (interpolateScriptExpressions) and may contain regex
-  // patterns like /{{s*|s*}}/g that look like template expressions.
-  const scriptBlocks: string[] = []
-  output = maskInto(output, matchScriptElement, scriptBlocks, n => `<!--__STX_SCRIPT_EXPR_${n}__-->`)
+  output = maskProtected(output)
+  const maskedBeforeEval = output
 
   // Check if this template uses signals - if so, we need to preserve expressions
   // that reference runtime variables (like loop variables or signal calls).
@@ -1580,80 +1608,93 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
       : [],
   )
 
+  // If all template expressions lived inside masked <script> blocks, nothing
+  // remains to evaluate — return the original template without a restore pass.
+  const hasTriple = output.includes('{{{')
+  const hasRaw = output.includes('{!!')
+  const hasDouble = output.includes('{{')
+  if (!hasTriple && !hasRaw && !hasDouble)
+    return template
+
   // Replace triple curly braces with unescaped expressions {{{ expr }}} - similar to {!! expr !!}
-  output = replaceInterpolations(output, (match, expr, offset) => {
-    if (readsAnyName(expr, clientSignalNames))
-      return match
-    try {
-      const value = evaluateExpression(expr, context, false, r => warnRejectedExpression(r, match, filePath, template))
-      // Return raw content without escaping
-      return value !== undefined && value !== null ? String(value) : ''
-    }
-    catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error)
-      return createDetailedErrorMessage(
-        'Expression',
-        `Error evaluating: {{{ ${expr.trim()}}}}: ${msg}`,
-        filePath,
-        template,
-        offset,
-        match,
-      )
-    }
-  }, 3)
+  if (hasTriple) {
+    output = replaceInterpolations(output, (match, expr, offset) => {
+      if (readsAnyName(expr, clientSignalNames))
+        return match
+      try {
+        const value = evaluateExpression(expr, context, false, r => warnRejectedExpression(r, match, filePath, template))
+        // Return raw content without escaping
+        return value !== undefined && value !== null ? String(value) : ''
+      }
+      catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error)
+        return createDetailedErrorMessage(
+          'Expression',
+          `Error evaluating: {{{ ${expr.trim()}}}}: ${msg}`,
+          filePath,
+          template,
+          offset,
+          match,
+        )
+      }
+    }, 3)
+  }
 
   // Replace {!! expr !!} with unescaped expressions
-  output = output.replace(/\{!!([\s\S]*?)!!\}/g, (match, expr, offset) => {
-    if (readsAnyName(expr, clientSignalNames))
-      return match
-    try {
-      // Compile mode turns an undefined value into a request-time placeholder,
-      // but the rejection is a property of the text, so the request will
-      // reject it too. Warn either way.
-      const value = evaluateExpression(expr, context, false, r => warnRejectedExpression(r, match, filePath, template))
-      // In compile mode: undefined raw expressions become placeholders
-      if (value === undefined && context.__stx_buildMode === 'compile') {
-        return createPlaceholder('raw', expr.trim())
+  if (hasRaw) {
+    output = output.replace(/\{!!([\s\S]*?)!!\}/g, (match, expr, offset) => {
+      if (readsAnyName(expr, clientSignalNames))
+        return match
+      try {
+        // Compile mode turns an undefined value into a request-time placeholder,
+        // but the rejection is a property of the text, so the request will
+        // reject it too. Warn either way.
+        const value = evaluateExpression(expr, context, false, r => warnRejectedExpression(r, match, filePath, template))
+        // In compile mode: undefined raw expressions become placeholders
+        if (value === undefined && context.__stx_buildMode === 'compile') {
+          return createPlaceholder('raw', expr.trim())
+        }
+        // Return raw content without escaping
+        return value !== undefined && value !== null ? String(value) : ''
       }
-      // Return raw content without escaping
-      return value !== undefined && value !== null ? String(value) : ''
-    }
-    catch (error: unknown) {
-      // In compile mode: failed expressions become placeholders
-      if (context.__stx_buildMode === 'compile') {
-        return createPlaceholder('raw', expr.trim())
+      catch (error: unknown) {
+        // In compile mode: failed expressions become placeholders
+        if (context.__stx_buildMode === 'compile') {
+          return createPlaceholder('raw', expr.trim())
+        }
+        const msg = error instanceof Error ? error.message : String(error)
+        return createDetailedErrorMessage(
+          'Expression',
+          `Error evaluating: {!! ${expr.trim()} !!}: ${msg}`,
+          filePath,
+          template,
+          offset,
+          match,
+        )
       }
-      const msg = error instanceof Error ? error.message : String(error)
-      return createDetailedErrorMessage(
-        'Expression',
-        `Error evaluating: {!! ${expr.trim()} !!}: ${msg}`,
-        filePath,
-        template,
-        offset,
-        match,
-      )
-    }
-  })
+    })
+  }
 
-  // After {!! !!} replacement, newly injected content may contain <script> or
-  // <style> blocks (e.g. {!! content !!} injects the signals runtime, whose regex
-  // patterns like /^{{\s*|\s*}}$/g look like template expressions). Protect them
-  // before {{ }} processing. Existing placeholders are HTML comments, so the
-  // element matchers skip them — no "already-protected" guard needed.
-  output = maskInto(output, matchScriptElement, scriptBlocks, n => `<!--__STX_SCRIPT_EXPR_${n}__-->`)
-  output = maskInto(output, styleMatcher, styleBlocks, n => `<!--__STX_STYLE_${n}__-->`)
+  // After {{{ }}} / {!! !!} replacement, newly injected content may contain
+  // <script> or <style> blocks (e.g. {!! content !!} injects the signals
+  // runtime, whose regex patterns like /^{{\s*|\s*}}$/g look like template
+  // expressions). Only re-scan when raw substitution actually changed output.
+  if (output !== maskedBeforeEval) {
+    output = maskProtected(output)
+  }
 
   // Replace {{ expr }} with escaped expressions
-  const loopScopes = hasSignals ? clientLoopScopes(output) : []
-  const slotScopes = collectSlotScopes(output).map(scope => ({
-    ...scope,
-    names: new Set(loopBoundNames(`${scope.binding} in __slot`)),
-  }))
-  // The variables of a client loop this markup was cut out of (a component's
-  // slot, rendered away from the `:for` on its tag). They shadow the server's
-  // names exactly as a loop found in `output` does.
-  const enclosingLoopNames = new Set(inheritedClientLoopNames(context))
-  output = yield* replaceInterpolationsPass(output, (match, expr, offset) => {
+  if (output.includes('{{')) {
+    const loopScopes = hasSignals ? clientLoopScopes(output) : []
+    const slotScopes = collectSlotScopes(output).map(scope => ({
+      ...scope,
+      names: new Set(loopBoundNames(`${scope.binding} in __slot`)),
+    }))
+    // The variables of a client loop this markup was cut out of (a component's
+    // slot, rendered away from the `:for` on its tag). They shadow the server's
+    // names exactly as a loop found in `output` does.
+    const enclosingLoopNames = new Set(inheritedClientLoopNames(context))
+    output = yield* replaceInterpolationsPass(output, (match, expr, offset) => {
     const trimmedExpr = expr.trim()
 
     // Braces written inside a binding's string literal are the author's text.
@@ -1803,26 +1844,23 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
         match,
       )
     }
-  }, 2, yieldAfterMs)
+    }, 2, yieldAfterMs)
+  }
 
-  // Restore the protected <script> and <style> blocks, one pass each.
-  //
-  // This was a loop with one whole-document replace PER block, so N masked
-  // blocks meant N rebuilds of the page and only the last one was doing work
-  // that had to happen: 3.6MB per render on a component-dense page, where 74
-  // blocks survive to here (#1945). A global replace restores all of them in
-  // one rebuild.
+  // If no expression modified the masked document, restoring every masked
+  // block would reproduce `template` byte-for-byte — skip the rebuild (#1945).
+  if (output === maskedBeforeEval)
+    return template
+
+  // Restore all protected <script> and <style> blocks in a single pass.
   //
   // The FUNCTION form of the replacement is not optional -- a string
   // replacement would reinterpret $& / $` / $' inside a script body, the bug
   // fixed in 8ebb172b2a. `?? match` keeps an out-of-range index as the literal
   // placeholder, which is what the old loop left behind; returning '' instead
   // would silently delete content.
-  if (scriptBlocks.length > 0)
-    output = output.replace(/<!--__STX_SCRIPT_EXPR_(\d+)__-->/g, (match, i) => scriptBlocks[Number(i)] ?? match)
-
-  if (styleBlocks.length > 0)
-    output = output.replace(/<!--__STX_STYLE_(\d+)__-->/g, (match, i) => styleBlocks[Number(i)] ?? match)
+  if (protectedBlocks.length > 0)
+    output = output.replace(/<!--__STX_EXPR_BLK_(\d+)__-->/g, (match, i) => protectedBlocks[Number(i)] ?? match)
 
   return output
 }
