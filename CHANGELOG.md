@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1022...v0.2.1023)
+
+## 🐛 Bug Fixes
+
+- **story,test**: persist source mtime in story search index, test web/native cache key, and stabilize useInterval test (#2317) ([7725fc3](https://github.com/stacksjs/stx/commit/7725fc3)) _(by glennmichael123)_ ([#2317](https://github.com/stacksjs/stx/issues/2317))
+
+## ⚡ Performance Improvements
+
+- **stx**: single-pass expression masking, tag-filtered scan fast path, and zero-slice @scope check (#1945) ([73d3270](https://github.com/stacksjs/stx/commit/73d3270)) _(by glennmichael123)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## Contributors
+
+- _Chris Breuer_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1021...v0.2.1022)
 
 ## ✨ Features
