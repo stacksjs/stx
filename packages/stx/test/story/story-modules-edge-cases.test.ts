@@ -859,10 +859,10 @@ describe('Search Index Persistence (search-index.ts)', () => {
     expect(await loadSearchIndex(ctx)).toBeNull()
 
     const files: ServerStoryFile[] = [
-      makeStoryFile({ id: '1', fileName: 'Button', relativePath: 'components/Button.story.stx' }),
-      makeStoryFile({ id: '2', fileName: 'ButtonGroup', relativePath: 'components/Button.story.stx' }),
-      makeStoryFile({ id: '3', fileName: 'IconButton', relativePath: 'components/Button.story.stx' }),
-      makeStoryFile({ id: '4', fileName: 'Card', relativePath: 'components/Button.story.stx' }),
+      makeStoryFile({ id: '1', path: compFile, fileName: 'Button', relativePath: 'components/Button.story.stx' }),
+      makeStoryFile({ id: '2', path: compFile, fileName: 'ButtonGroup', relativePath: 'components/Button.story.stx' }),
+      makeStoryFile({ id: '3', path: compFile, fileName: 'IconButton', relativePath: 'components/Button.story.stx' }),
+      makeStoryFile({ id: '4', path: compFile, fileName: 'Card', relativePath: 'components/Button.story.stx' }),
     ]
 
     const components = new Map<string, AnalyzedComponent>([
@@ -870,8 +870,10 @@ describe('Search Index Persistence (search-index.ts)', () => {
       ['Card', makeAnalyzedComponent({ name: 'Card', description: 'Surface container with button action', props: [{ name: 'elevated', type: 'boolean', required: false }], slots: [{ name: 'footer' }], dependencies: ['Badge'], directives: [] })],
     ])
 
+    const sourceStat = await fs.promises.stat(compFile)
     const entries = buildPersistedSearchIndex(files, components)
     expect(entries.length).toBe(4)
+    expect(entries[0].mtime).toBe(sourceStat.mtimeMs)
     expect(entries[0].props).toContain('label')
     expect(entries[0].tags).toContain('slot:default')
     expect(entries[0].tags).toContain('directive:if')
@@ -897,13 +899,28 @@ describe('Search Index Persistence (search-index.ts)', () => {
     expect(searchIndex(loaded!, 'slot:footer')[0].name).toBe('Card')
     expect(searchIndex(loaded!, 'nonexistent-xyz')).toEqual([])
 
-    // Fresh index is not stale
+    // Fresh index is not stale (even when file has fractional mtime)
     expect(await isIndexStale(ctx, loaded!)).toBe(false)
 
     // Touching file into the future makes index stale
     const future = new Date(Date.now() + 60_000)
     await fs.promises.utimes(compFile, future, future)
     expect(await isIndexStale(ctx, loaded!)).toBe(true)
+
+    // Restoring file to an older timestamp also invalidates the persisted index (#2317)
+    const restoredOlder = new Date(sourceStat.mtimeMs - 60_000)
+    await fs.promises.utimes(compFile, restoredOlder, restoredOlder)
+    expect(await isIndexStale(ctx, loaded!)).toBe(true)
+
+    // Rebuilding via ctx.root picks up the restored source mtime even without an absolute file.path
+    const relativeOnlyFiles: ServerStoryFile[] = [
+      makeStoryFile({ id: '1', path: '/nonexistent/Button.story.stx', fileName: 'Button', relativePath: 'components/Button.story.stx' }),
+    ]
+    const rebuiltFromRoot = buildPersistedSearchIndex(relativeOnlyFiles, components, ctx.root)
+    expect(rebuiltFromRoot[0].mtime).toBe((await fs.promises.stat(compFile)).mtimeMs)
+    await saveSearchIndex(ctx, rebuiltFromRoot)
+    const reloaded = await loadSearchIndex(ctx)
+    expect(await isIndexStale(ctx, reloaded!)).toBe(false)
 
     // Missing file makes index stale
     const staleMissing = {

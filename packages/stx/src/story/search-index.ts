@@ -97,11 +97,36 @@ export async function saveSearchIndex(
 }
 
 /**
+ * Read the source file's mtime in milliseconds for staleness comparison.
+ */
+function readSourceMtime(file: ServerStoryFile, root?: string): number {
+  const candidates = [file.path]
+  if (root) {
+    candidates.push(path.join(root, file.relativePath))
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue
+    }
+    try {
+      return fs.statSync(candidate).mtimeMs
+    }
+    catch {
+      // Try next path candidate
+    }
+  }
+
+  return Date.now()
+}
+
+/**
  * Build persisted search index from story files
  */
 export function buildPersistedSearchIndex(
   storyFiles: ServerStoryFile[],
   components: Map<string, AnalyzedComponent>,
+  root?: string,
 ): SearchIndexEntry[] {
   const entries: SearchIndexEntry[] = []
 
@@ -155,7 +180,7 @@ export function buildPersistedSearchIndex(
       searchText: searchParts.join(' '),
       props,
       tags,
-      mtime: Date.now(), // Would need actual file mtime
+      mtime: readSourceMtime(file, root),
     })
   }
 
@@ -174,7 +199,7 @@ export async function isIndexStale(
       const fullPath = path.join(ctx.root, entry.path)
       const stat = await fs.promises.stat(fullPath)
 
-      if (Math.floor(stat.mtimeMs) > entry.mtime) {
+      if (stat.mtimeMs !== entry.mtime) {
         return true
       }
     }
@@ -260,7 +285,7 @@ export async function getOrBuildSearchIndex(
   }
 
   // Build new index
-  const entries = buildPersistedSearchIndex(storyFiles, components)
+  const entries = buildPersistedSearchIndex(storyFiles, components, ctx.root)
 
   // Save to disk (don't await, do in background)
   saveSearchIndex(ctx, entries).catch(() => {

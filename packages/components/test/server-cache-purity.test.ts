@@ -26,6 +26,9 @@
 import { describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { defaultConfig } from '../../stx/src/config'
+import { processDirectives } from '../../stx/src/process'
+import { clearComponentCache } from '../../stx/src/utils'
 import { STX_ENGINE_BINDING_NAMES } from '../../stx/src/variable-extractor'
 
 const UI_DIR = path.resolve(__dirname, '../src/ui')
@@ -126,5 +129,42 @@ describe('components that declare <script server cache>', () => {
     // If the glob or the attribute test broke, the assertion above would pass
     // over an empty list and pin nothing.
     expect(optedInComponents().length).toBeGreaterThanOrEqual(10)
+  })
+
+  it('keys cached component renders by web versus native mode (#2317)', async () => {
+    clearComponentCache()
+    const skeletonDir = path.join(UI_DIR, 'skeleton')
+    const template = '<Skeleton variant="text" />'
+    const pageFile = path.join(skeletonDir, 'cache-key-mode.stx')
+    const render = (native: boolean) => processDirectives(
+      template,
+      {},
+      pageFile,
+      {
+        ...defaultConfig,
+        root: skeletonDir,
+        componentsDir: skeletonDir,
+        cache: true,
+        debug: false,
+        _nativeHostAttrs: native,
+      } as any,
+      new Set(),
+    )
+
+    const webFirst = await render(false)
+    const nativeFirst = await render(true)
+    const webSecond = await render(false)
+    const nativeSecond = await render(true)
+
+    expect(webFirst).toContain('motion-safe:animate-pulse')
+    expect(webFirst).toContain('aria-busy="true"')
+    expect(webFirst).not.toContain('data-native="View"')
+
+    expect(nativeFirst).toContain('data-native="View"')
+    expect(nativeFirst).toContain('pulse="true"')
+    expect(nativeFirst).not.toContain('motion-safe:animate-pulse')
+
+    expect(webSecond).toBe(webFirst)
+    expect(nativeSecond).toBe(nativeFirst)
   })
 })

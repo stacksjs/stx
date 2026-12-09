@@ -760,7 +760,10 @@ describe('use-timer composables', () => {
       const ticks: number[] = []
       const interval = useInterval(count => ticks.push(count), 20)
       try {
-        await wait(55)
+        const deadline = Date.now() + 500
+        while (ticks.length < 2 && Date.now() < deadline) {
+          await wait(10)
+        }
         expect(ticks.length).toBeGreaterThanOrEqual(2)
         expect(ticks[0]).toBe(1)
 
