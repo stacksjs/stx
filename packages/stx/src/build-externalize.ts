@@ -32,7 +32,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { analyzeBuiltSiteFeatures } from './build-features'
 import { deferScripts } from './build-defer-scripts'
-import { generateSignalsRuntime } from './signals'
+import {
+  generateSignalsRuntime,
+  generateSignalsRuntimeExtension,
+  hasRuntimeExtensionFeatures,
+  withoutOptionalRuntimeExtensions,
+  type SignalsRuntimeExtensionKind,
+} from './signals'
 import { getRouterScript } from 'stx-router'
 
 /** Where externalized assets are written, relative to the output directory. */
@@ -146,10 +152,18 @@ export interface ExternalizeSharedAssetsOptions {
   routerConfig?: Record<string, any>
 }
 
+export interface RuntimeExtensionTag {
+  kind: SignalsRuntimeExtensionKind
+  asset: ExternalizedAsset
+  tag: string
+}
+
 export interface ExternalizeHtmlOptions {
   scriptIntegrity?: boolean
   runtimeOverride?: string
   routerOverride?: string
+  /** Optional split runtime extension scripts to inject right after the base runtime tag (#2316). */
+  runtimeExtensions?: readonly RuntimeExtensionTag[]
 }
 
 function isRealProdSignalsRuntime(body: string): boolean {
@@ -167,7 +181,7 @@ function isRealProdRouterScript(body: string): boolean {
 export function externalizeHtml(
   html: string,
   basePath: string = `/${EXTERNALIZED_ASSET_DIR}`,
-  { scriptIntegrity = false, runtimeOverride, routerOverride }: ExternalizeHtmlOptions = {},
+  { scriptIntegrity = false, runtimeOverride, routerOverride, runtimeExtensions }: ExternalizeHtmlOptions = {},
 ): ExternalizeHtmlResult {
   const assets: ExternalizedAsset[] = []
   const seen = new Set<string>()
@@ -195,7 +209,19 @@ export function externalizeHtml(
       const integrityAttributes = scriptIntegrity && kind.extension === 'js'
         ? ` data-stx-externalized integrity="sha256-${createHash('sha256').update(finalBody).digest('base64')}"`
         : ''
-      return kind.replace(`${basePath}/${filename}`, integrityAttributes)
+      let replacement = kind.replace(`${basePath}/${filename}`, integrityAttributes)
+      if (kind.prefix === 'runtime' && runtimeExtensions?.length) {
+        const extTags: string[] = []
+        for (const ext of runtimeExtensions) {
+          if (!seen.has(ext.asset.filename)) {
+            seen.add(ext.asset.filename)
+            assets.push(ext.asset)
+          }
+          extTags.push(ext.tag)
+        }
+        replacement += `\n${extTags.join('\n')}`
+      }
+      return replacement
     })
   }
 
@@ -218,23 +244,30 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
 
   let runtimeOverride: string | undefined
   let routerOverride: string | undefined
+  const extensionSpecs = new Map<SignalsRuntimeExtensionKind, RuntimeExtensionTag>()
+  const pageExtensionKinds = new Map<string, SignalsRuntimeExtensionKind[]>()
 
   if (options.treeShake !== false) {
     let hasProdRuntime = false
     let hasProdRouter = false
+    const runtimeFiles: Array<{ file: string, html: string }> = []
     for (const file of files) {
       const html = fs.readFileSync(file, 'utf8')
-      if (!hasProdRuntime) {
-        for (const m of html.matchAll(/<script\b[^>]*\bdata-stx-runtime\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-          if (m[1] && isRealProdSignalsRuntime(m[1])) { hasProdRuntime = true; break }
+      let pageHasRuntime = false
+      for (const m of html.matchAll(/<script\b[^>]*\bdata-stx-runtime\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+        if (m[1] && isRealProdSignalsRuntime(m[1])) {
+          hasProdRuntime = true
+          pageHasRuntime = true
+          break
         }
       }
+      if (pageHasRuntime)
+        runtimeFiles.push({ file, html })
       if (!hasProdRouter) {
         for (const m of html.matchAll(/<script\b[^>]*\bdata-stx-router\b[^>]*>([\s\S]*?)<\/script>/gi)) {
           if (m[1] && isRealProdRouterScript(m[1])) { hasProdRouter = true; break }
         }
       }
-      if (hasProdRuntime && hasProdRouter) break
     }
 
     if (hasProdRuntime || hasProdRouter) {
@@ -244,8 +277,74 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
         publicDir: options.publicDir,
         routerConfig: options.routerConfig,
       })
-      if (hasProdRuntime)
-        runtimeOverride = generateSignalsRuntime({ features: analyzed.signals })
+      if (hasProdRuntime) {
+        const candidateKinds: SignalsRuntimeExtensionKind[] = []
+        if (analyzed.confident) {
+          if (hasRuntimeExtensionFeatures(analyzed.signals, 'data'))
+            candidateKinds.push('data')
+          if (hasRuntimeExtensionFeatures(analyzed.signals, 'overlays'))
+            candidateKinds.push('overlays')
+        }
+
+        const splitKinds: SignalsRuntimeExtensionKind[] = []
+        if (candidateKinds.length > 0 && runtimeFiles.length > 0) {
+          const neededByFile = new Map<string, Set<SignalsRuntimeExtensionKind>>()
+          const countByKind = new Map<SignalsRuntimeExtensionKind, number>()
+          for (const { file, html } of runtimeFiles) {
+            const pageAnalysis = analyzeBuiltSiteFeatures({
+              outDir,
+              scanOutDir: false,
+              htmlContents: [html],
+              projectRoot: options.projectRoot,
+              publicDir: options.publicDir,
+              routerConfig: options.routerConfig,
+            })
+            const needed = new Set<SignalsRuntimeExtensionKind>()
+            for (const kind of candidateKinds) {
+              if (!pageAnalysis.confident || hasRuntimeExtensionFeatures(pageAnalysis.signals, kind)) {
+                needed.add(kind)
+                countByKind.set(kind, (countByKind.get(kind) ?? 0) + 1)
+              }
+            }
+            neededByFile.set(file, needed)
+          }
+
+          // Split an optional extension out of the base runtime whenever at
+          // least one runtime-bearing page does not need it on initial load
+          // (for example, a workspace landing page whose overlays or queries
+          // live in a deferred fragment or another SPA route, #2316).
+          for (const kind of candidateKinds) {
+            if ((countByKind.get(kind) ?? 0) < runtimeFiles.length)
+              splitKinds.push(kind)
+          }
+
+          if (splitKinds.length > 0) {
+            for (const kind of splitKinds) {
+              const extCode = generateSignalsRuntimeExtension(kind, { features: analyzed.signals })
+              if (!extCode) continue
+              const filename = `runtime-${kind}.${contentHash(extCode)}.js`
+              const integrityAttrs = options.deferScripts
+                ? ` data-stx-externalized integrity="sha256-${createHash('sha256').update(extCode).digest('base64')}"`
+                : ''
+              extensionSpecs.set(kind, {
+                kind,
+                asset: { filename, contents: extCode, contentType: 'text/javascript; charset=utf-8' },
+                tag: `<script data-stx-runtime-ext="${kind}" src="/${EXTERNALIZED_ASSET_DIR}/${filename}"${integrityAttrs}></script>`,
+              })
+            }
+            for (const [file, needed] of neededByFile) {
+              const active = splitKinds.filter(kind => needed.has(kind) && extensionSpecs.has(kind))
+              if (active.length > 0)
+                pageExtensionKinds.set(file, active)
+            }
+          }
+        }
+
+        const baseSignals = splitKinds.length > 0
+          ? withoutOptionalRuntimeExtensions(analyzed.signals, splitKinds)
+          : analyzed.signals
+        runtimeOverride = generateSignalsRuntime({ features: baseSignals })
+      }
       if (hasProdRouter)
         routerOverride = getRouterScript({ features: analyzed.router })
     }
@@ -253,10 +352,14 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
 
   for (const file of files) {
     const original = fs.readFileSync(file, 'utf8')
+    const pageExts = (pageExtensionKinds.get(file) ?? [])
+      .map(kind => extensionSpecs.get(kind))
+      .filter((spec): spec is RuntimeExtensionTag => spec !== undefined)
     const shared = externalizeHtml(original, undefined, {
       scriptIntegrity: options.deferScripts,
       runtimeOverride,
       routerOverride,
+      runtimeExtensions: pageExts.length > 0 ? pageExts : undefined,
     })
     const deferred = options.deferScripts ? deferScripts(shared.html) : undefined
     const html = deferred?.html ?? shared.html
@@ -278,6 +381,48 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
     fs.writeFileSync(file, html)
     result.bytesInlined += shared.bytesInlined + (deferred?.bytesInlined ?? 0)
     result.pages++
+  }
+
+  // Attach any split runtime extension tags needed by deferred static
+  // fragments so `hydrateSubtree` loads them before hydrating fragment scopes
+  // and `finalizeStaticCsp` includes their SRI hashes (#2316).
+  if (extensionSpecs.size > 0) {
+    const fragmentsDir = path.join(outDir, '_stx-fragments')
+    if (fs.existsSync(fragmentsDir)) {
+      for (const entry of fs.readdirSync(fragmentsDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+        const fragmentFile = path.join(fragmentsDir, entry.name)
+        let parsed: { html?: unknown }
+        try { parsed = JSON.parse(fs.readFileSync(fragmentFile, 'utf8')) }
+        catch { continue }
+        if (typeof parsed?.html !== 'string' || !parsed.html.trim()) continue
+        const fragAnalysis = analyzeBuiltSiteFeatures({
+          outDir,
+          scanOutDir: false,
+          htmlContents: [parsed.html],
+          projectRoot: options.projectRoot,
+          publicDir: options.publicDir,
+          routerConfig: options.routerConfig,
+        })
+        const tags: string[] = []
+        for (const [kind, spec] of extensionSpecs) {
+          if (parsed.html.includes(`data-stx-runtime-ext="${kind}"`)) continue
+          if (!fragAnalysis.confident || hasRuntimeExtensionFeatures(fragAnalysis.signals, kind)) {
+            tags.push(spec.tag)
+            if (!written.has(spec.asset.filename)) {
+              written.add(spec.asset.filename)
+              fs.mkdirSync(assetDir, { recursive: true })
+              fs.writeFileSync(path.join(assetDir, spec.asset.filename), spec.asset.contents)
+              result.assets++
+            }
+          }
+        }
+        if (tags.length > 0) {
+          parsed.html = `${tags.join('\n')}\n${parsed.html}`
+          fs.writeFileSync(fragmentFile, JSON.stringify(parsed))
+        }
+      }
+    }
   }
 
   return result

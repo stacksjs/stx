@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { RouterScriptFeatures } from 'stx-router'
 import { resolveConventionalAssetRoot } from './asset-roots'
+import { getServeModuleBundle } from './caching'
 import { tagAttributes } from './document-tags'
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import type { SignalsRuntimeFeatures } from './signals'
@@ -43,7 +44,8 @@ const HELPER_CALL_NAMES = [
 
 const SCRIPT_EXTENSIONS = ['', '.js', '.mjs', '.ts', '.mts', '/index.js', '/index.ts']
 const EXTERNAL_URL_RE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
-const RUNTIME_OR_ROUTER_FILE_RE = /(?:^|\/)(?:runtime|router)\.[a-f\d]+\.js$/i
+const RUNTIME_OR_ROUTER_FILE_RE = /(?:^|\/)(?:runtime(?:-(?:data|overlays))?|router)\.[a-f\d]+\.js$/i
+const SERVE_MODULE_BUNDLE_RE = /^\/_stx\/modules\.([0-9a-f]{16})\.js$/i
 const RELATIVE_IMPORT_RE = /\b(?:import|export)\s+(?:[^'"]*?\bfrom\s+)?['"](\.[^'"]+)['"]|\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g
 const PIPE_OPERATOR_RE = /(?:^|[^|])\|(?![|=])/
 const HTML_TEMPLATE_BLOCK_RE = /<template\b[^>]*>([\s\S]*?)<\/template>/gi
@@ -60,6 +62,12 @@ export interface AnalyzedSiteFeatures {
 export interface AnalyzeBuiltSiteOptions {
   /** Built output directory containing `.html`, `_stx/`, and `_stx-fragments/`. */
   outDir?: string
+  /**
+   * Whether to walk `.html`, `_stx/`, and `_stx-fragments/` inside `outDir` (default: true).
+   * Set to `false` when analyzing a single page or fragment via `htmlContents` while still
+   * resolving its referenced `/_stx/...` scripts against `outDir`.
+   */
+  scanOutDir?: boolean
   /** In-memory HTML documents to include alongside any files in `outDir`. */
   htmlContents?: readonly string[]
   /** Extra client script files or directories to scan. */
@@ -387,7 +395,7 @@ function scanHtmlIntoCorpus(html: string, acc: SiteCorpus): void {
           acc.hasStyleDirective = true
       }
 
-      if (name === 'script' && lower === 'src' && attrVal && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal))
+      if (name === 'script' && (lower === 'src' || lower === 'data-stx-src') && attrVal && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal))
         acc.externalScriptRefs.add(attrVal)
       if (name === 'link' && lower === 'href' && attrVal && attrs.rel === 'modulepreload' && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal))
         acc.externalScriptRefs.add(attrVal)
@@ -585,7 +593,7 @@ export function analyzeBuiltSiteFeatures(options: AnalyzeBuiltSiteOptions): Anal
   }
 
   const scannedScripts = new Set<string>()
-  if (options.outDir && fs.existsSync(options.outDir)) {
+  if (options.outDir && options.scanOutDir !== false && fs.existsSync(options.outDir)) {
     for (const htmlFile of listFilesByExt(options.outDir, ['.html']))
       scanHtmlIntoCorpus(fs.readFileSync(htmlFile, 'utf8'), acc)
 
@@ -616,6 +624,12 @@ export function analyzeBuiltSiteFeatures(options: AnalyzeBuiltSiteOptions): Anal
       continue
     const resolvedFiles = resolveLocalScriptRef(ref, roots)
     if (!resolvedFiles.length) {
+      const serveBundle = SERVE_MODULE_BUNDLE_RE.exec(cleanRef)
+      const servedCode = serveBundle ? getServeModuleBundle(serveBundle[1]!) : undefined
+      if (servedCode !== undefined) {
+        scanCodeSnippet(servedCode, acc)
+        continue
+      }
       if (!fallbackReasons.includes(`unresolved-script:${ref}`))
         fallbackReasons.push(`unresolved-script:${ref}`)
       continue

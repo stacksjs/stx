@@ -1379,13 +1379,13 @@ ${progressBlock}
     var el=source;
     if(typeof source==='string')el=new DOMParser().parseFromString('<scr'+'ipt '+source+'></scr'+'ipt>','text/html').querySelector('script');
     var attrs={};
-    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group'].forEach(function(name){
+    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group','data-stx-runtime-ext','data-stx-scoped','data-stx-modules','data-stx-messages','data-stx-stores','data-stx-composables','data-stx-framework-composables'].forEach(function(name){
       if(hasAttr(el,name))attrs[name]=name==='nonce'?(el.nonce||readAttr(el,name)||''):(readAttr(el,name)||'');
     });
     return attrs;
   }
   function isRoutedSetupScript(attrs){
-    return attrs&&('data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always'));
+    return attrs&&('data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always')||('data-stx-scoped' in attrs&&!('data-stx-modules' in attrs||'data-stx-messages' in attrs||'data-stx-stores' in attrs||'data-stx-composables' in attrs||'data-stx-framework-composables' in attrs)));
   }
   function loadExternalScript(src,base,attrs){
     var key=externalScriptKey(src,base);
@@ -2878,7 +2878,7 @@ else {
       // A factory group can start in the layout and include incoming scopes.
       // Its per-owner check still leaves the retained roots alone.
       var outsideExternalScripts=[];
-      doc.querySelectorAll('head script[src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
+      doc.querySelectorAll('head script[src],body script[data-stx-runtime-ext][src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
         if(hasAttr(s,'data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
@@ -4329,7 +4329,7 @@ ${prefetchVisibleBlock}
       var srcMatch=attrs.match(/\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
       var src=srcMatch&&(srcMatch[1]||srcMatch[2]||srcMatch[3]);
       if(!src)return m;
-      if(!/(?:^|\\s)data-stx-modules(?:[\\s=]|$)/i.test(attrs)&&!isModuleBundle(src))return m;
+      if(!/(?:^|\\s)data-stx-(?:modules|runtime-ext)(?:[\\s=]|$)/i.test(attrs)&&!isModuleBundle(src))return m;
       var assetAttrs=externalScriptAttributes(attrs);
       if(isSharedClientScriptAttrs(attrs)||isRoutedSetupScript(assetAttrs))return m;
       var pending=loadExternalScript(assetAttrs.src||src,base,assetAttrs);
