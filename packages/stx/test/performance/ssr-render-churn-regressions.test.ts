@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { generateCss } from '../../src/dev-server/ts-css'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache } from '../../src/runtime-globals'
+import { renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 
 describe('SSR render churn and allocation regressions (#1945)', () => {
@@ -99,5 +103,63 @@ describe('SSR render churn and allocation regressions (#1945)', () => {
     ].join('\n')
 
     expect(referencedFrameworkComposables(html)).toEqual(['useClipboard'])
+  })
+
+  it('reuses cached component outputs on fast path while preserving prop metadata and strict validation', async () => {
+    clearRenderMemos()
+    const dir = mkdtempSync(path.join(tmpdir(), 'stx-1945-comp-fast-'))
+    try {
+      const compPath = path.join(dir, 'StatusPill.stx')
+      writeFileSync(compPath, `<script server cache>
+export const tone = $props.tone || 'neutral'
+</script>
+<span class="pill" data-tone="{{ tone }}"><slot /></span>`)
+
+      const meta1 = { declaredProps: new Set<string>(), consumedProps: new Set<string>() }
+      const meta2 = { declaredProps: new Set<string>(), consumedProps: new Set<string>() }
+      const pageFile = path.join(dir, 'page.stx')
+      const opts = { componentsDir: dir } as any
+      const deps1 = new Set<string>()
+      const deps2 = new Set<string>()
+
+      const first = await renderComponentWithSlot(
+        'StatusPill',
+        { tone: 'ok' },
+        'Online',
+        dir,
+        { __filename: pageFile, unrelated: 'render-1' },
+        pageFile,
+        opts,
+        new Set(),
+        deps1,
+        [],
+        meta1,
+      )
+      const second = await renderComponentWithSlot(
+        'StatusPill',
+        { tone: 'ok' },
+        'Online',
+        dir,
+        { __filename: pageFile, unrelated: 'render-2' },
+        pageFile,
+        opts,
+        new Set(),
+        deps2,
+        [],
+        meta2,
+      )
+
+      expect(second).toBe(first)
+      expect(first).toContain('data-tone="ok"')
+      expect(first).toContain('Online')
+      expect(meta1.declaredProps.has('tone')).toBe(true)
+      expect(meta1.consumedProps.has('tone')).toBe(true)
+      expect(meta2.declaredProps.has('tone')).toBe(true)
+      expect(meta2.consumedProps.has('tone')).toBe(true)
+      expect(deps2.has(compPath)).toBe(true)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

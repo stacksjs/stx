@@ -95,6 +95,77 @@ function fileStamp(filePath: string): string {
 // Resolving a nested component can walk every configured component tree.
 // Keep successful resolutions for the dev-server lifetime; clearDevCaches()
 // invalidates this alongside component contents on every watched source edit.
+interface ComponentSourceMeta {
+  contentHash: string
+  cacheableServerComponent: boolean
+  hasImports: boolean
+  usesSignals: boolean
+  scriptMatches: Array<{ attrs: string, content: string }>
+  propChecks: Map<string, { declared: boolean, consumed: boolean }>
+}
+
+const COMPONENT_INTERNAL_KEYS_TO_PRESERVE = new Set([
+  '__originalFilePath',
+  '__importedComponents',
+  COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY,
+  '__stx_client_signal_names',
+  '__stx_client_declared_names',
+  '__stx_runtime_config',
+  '__stxServeContext',
+  '__stx_scope_seq',
+])
+
+const componentSourceMetaCache = renderMemo<ComponentSourceMeta>(256)
+const validatedComponentScripts = renderMemo<true>(512)
+
+function getComponentSourceMeta(componentContent: string): ComponentSourceMeta {
+  const hash = contentKey(componentContent)
+  const hit = componentSourceMetaCache.get(hash)
+  if (hit)
+    return hit
+  const scriptMatches: Array<{ attrs: string, content: string }> = []
+  let cacheableServerComponent = false
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+  let match = scriptRegex.exec(componentContent)
+  while (match !== null) {
+    const attrs = match[1] || ''
+    const content = match[2] || ''
+    scriptMatches.push({ attrs, content })
+    if (!cacheableServerComponent) {
+      const parsed = scriptAttributes(attrs)
+      if (parsed.has('server') && parsed.has('cache'))
+        cacheableServerComponent = true
+    }
+    match = scriptRegex.exec(componentContent)
+  }
+  const meta: ComponentSourceMeta = {
+    contentHash: hash,
+    cacheableServerComponent,
+    hasImports: /import\s/.test(componentContent),
+    usesSignals: usesSignalsInScript(componentContent),
+    scriptMatches,
+    propChecks: new Map(),
+  }
+  componentSourceMetaCache.set(hash, meta)
+  return meta
+}
+
+function validateComponentClientScripts(
+  meta: ComponentSourceMeta,
+  componentFilePath: string,
+  strict?: StxOptions['strict'],
+): void {
+  const strictKey = typeof strict === 'object' && strict !== null ? JSON.stringify(strict) : (strict ? '1' : '0')
+  const validationKey = `${meta.contentHash}\0${componentFilePath}\0${strictKey}`
+  if (validatedComponentScripts.get(validationKey))
+    return
+  for (const { attrs, content } of meta.scriptMatches) {
+    if (!/\bserver\b|\bsrc\s*=|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/i.test(attrs))
+      validateClientScript(content, componentFilePath, strict)
+  }
+  validatedComponentScripts.set(validationKey, true)
+}
+
 const componentResolutionCache = new LRUCache<string, string>(1000)
 /** Whether an app names a converged component itself; see renderComponentWithSlot. */
 const convergedOverrideCache = new Map<string, boolean>()
@@ -1293,6 +1364,7 @@ export async function renderComponentWithSlot(
 
     // Find the component file
     let componentFilePath: string | null = null
+    let verifiedFileStamp: string | null = null
 
     // First, check if this component was explicitly imported via @import
     const importedComponents = parentContext.__importedComponents as Map<string, string> | undefined
@@ -1625,10 +1697,14 @@ export async function renderComponentWithSlot(
       const resolutionCacheKey = `${baseName}\0${parentFilePath}\0${normalizedSearchDirs.join('\0')}`
       const cachedResolution = componentResolutionCache.get(resolutionCacheKey)
       if (cachedResolution) {
-        if (await fileExists(cachedResolution))
+        const stamp = fileStamp(cachedResolution)
+        if (stamp) {
           componentFilePath = cachedResolution
-        else
+          verifiedFileStamp = stamp
+        }
+        else {
           componentResolutionCache.delete(resolutionCacheKey)
+        }
       }
 
       // If path starts with ./ or ../, resolve from current template directory
@@ -1706,8 +1782,8 @@ export async function renderComponentWithSlot(
         componentResolutionCache.set(resolutionCacheKey, componentFilePath)
     }
 
-    // Check if component exists
-    if (!componentFilePath || !await fileExists(componentFilePath)) {
+    // Check if component exists (skip redundant stat when resolution cache already verified stamp)
+    if (!componentFilePath || (!verifiedFileStamp && !await fileExists(componentFilePath))) {
       reportUnresolvedComponent(componentPath, parentFilePath, triedPaths)
       return unresolvedComponentMarkup(componentPath)
     }
@@ -1717,13 +1793,14 @@ export async function renderComponentWithSlot(
 
     // Check if the component is cached
     let componentContent: string
+    const currentStamp = verifiedFileStamp ?? fileStamp(componentFilePath)
     // A cached component is trusted only while the file still has the size and
     // mtime it was read with. The dev watcher clears these caches on a change,
     // but a file written twice in quick succession (a stub, then the real
     // component) can be read between the two events, and then nothing was left
     // to say it had changed: the page kept rendering the stub until the file
     // was touched again.
-    if (componentsCache.has(componentFilePath) && componentStamps.get(componentFilePath) === fileStamp(componentFilePath)) {
+    if (componentsCache.has(componentFilePath) && componentStamps.get(componentFilePath) === currentStamp) {
       componentContent = componentsCache.get(componentFilePath)!
     }
     else {
@@ -1731,7 +1808,7 @@ export async function renderComponentWithSlot(
       try {
         // Stamped BEFORE the read: a write that lands in between leaves a stale
         // stamp, so the next request reads again rather than trusting the content.
-        const stamp = fileStamp(componentFilePath)
+        const stamp = currentStamp || fileStamp(componentFilePath)
         componentContent = normalizeVueSetupScripts(await Bun.file(componentFilePath).text(), componentFilePath)
         // Cache for future use
         componentsCache.set(componentFilePath, componentContent)
@@ -1744,6 +1821,8 @@ export async function renderComponentWithSlot(
       }
     }
 
+    const sourceMeta = getComponentSourceMeta(componentContent)
+
     // Keep the caller-side renderer aware of which attributes are the
     // component's API. This lets unknown DOM/data/ARIA attrs fall through
     // without leaking props such as `variant` onto the root element.
@@ -1752,11 +1831,19 @@ export async function renderComponentWithSlot(
         const normalized = propName.toLowerCase()
         if (normalized.startsWith('aria-') || normalized.startsWith('data-'))
           continue
-        const escaped = propName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        if (new RegExp(`\\b${escaped}\\b`).test(componentContent))
+        let check = sourceMeta.propChecks.get(propName)
+        if (!check) {
+          const escaped = propName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          check = {
+            declared: new RegExp(`\\b${escaped}\\b`).test(componentContent),
+            consumed: new RegExp(`\\$props\\s*(?:\\.\\s*${escaped}\\b|\\[\\s*['"]${escaped}['"]\\s*\\])`).test(componentContent)
+              || new RegExp(`\\buseReactiveProp\\s*\\(\\s*['"]${escaped}['"]`).test(componentContent),
+          }
+          sourceMeta.propChecks.set(propName, check)
+        }
+        if (check.declared)
           renderMetadata.declaredProps.add(propName)
-        if (new RegExp(`\\$props\\s*(?:\\.\\s*${escaped}\\b|\\[\\s*['"]${escaped}['"]\\s*\\])`).test(componentContent)
-          || new RegExp(`\\buseReactiveProp\\s*\\(\\s*['"]${escaped}['"]`).test(componentContent))
+        if (check.consumed)
           renderMetadata.consumedProps?.add(propName)
       }
     }
@@ -1776,63 +1863,20 @@ export async function renderComponentWithSlot(
       }
     }
 
-    // Create a new context with component props and slot content
-    // Include both individual props and a `props` object for Vue-style access
-    // Filter internal variables from parent context to prevent leaking into child components,
-    // but preserve specific internal vars needed for component resolution
-    const internalKeysToPreserve = new Set([
-      '__originalFilePath',
-      '__importedComponents',
-      COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY,
-      // Slot content belongs to the caller. Carry its signal-name knowledge
-      // through nested component renders so a static prop with the same name
-      // cannot make `{{ signalName() }}` look server-evaluable and erase it.
-      '__stx_client_signal_names',
-      // The same for every name the caller's client script declares, so a
-      // global of that name does not claim a slot's bound prop for the server.
-      '__stx_client_declared_names',
-      // A shared component belongs to the host render, not the layer whose
-      // source directory happens to contain its server script.
-      '__stx_runtime_config',
-      /*
-       * The request, which a component is part of serving.
-       *
-       * Dropping this was the default rather than a decision - every `__` key
-       * is filtered here to stop internals leaking downward, and this one is
-       * not an internal, it is the request. A component that asked which path
-       * it was rendering for got `undefined`, and so did `useRoute()`, which
-       * reads the same key: `path`, `search`, `params` and `method` were all
-       * empty inside a component while the page around it had them.
-       *
-       * The failure is quiet in the way this codebase keeps finding: reading
-       * `__stxServeContext.path` yields '' rather than throwing, so a
-       * component that builds a URL from it builds a wrong one and nothing
-       * reports anything. A repository browser deciding where a moved handle
-       * should redirect to sent every deep link to the repository root,
-       * because the only path it could see was the one it reconstructed from
-       * its own props.
-       *
-       * Safe to carry: it is the same request for the whole render, so a
-       * component cannot see a different one from its parent, and it is read
-       * rather than written.
-       */
-      '__stxServeContext',
-      /*
-       * The per-render scope-id sequence (stacksjs/stx#1945).
-       *
-       * A mutable object shared by reference down the whole component tree, so
-       * every component in ONE render draws from one counter and no two get the
-       * same id. Carried rather than rebuilt per subtree for exactly that
-       * reason: a fresh counter would restart at 1 and collide with its own
-       * siblings.
-       */
-      '__stx_scope_seq',
-    ])
-    const filteredParentContext: Record<string, unknown> = {}
-    for (const [key, val] of Object.entries(parentContext)) {
-      if (!key.startsWith('__') || internalKeysToPreserve.has(key)) {
-        filteredParentContext[key] = val
+    // Lazily filter internal variables from parent context so static-slot
+    // `componentRenderCache` hits avoid cloning the entire caller context (#1945).
+    let filteredParentContextCache: Record<string, unknown> | null = null
+    const getFilteredParentContext = (): Record<string, unknown> => {
+      if (filteredParentContextCache)
+        return filteredParentContextCache
+      const filtered: Record<string, unknown> = {}
+      for (const [key, val] of Object.entries(parentContext)) {
+        if (!key.startsWith('__') || COMPONENT_INTERNAL_KEYS_TO_PRESERVE.has(key)) {
+          filtered[key] = val
+        }
       }
+      filteredParentContextCache = filtered
+      return filtered
     }
     /*
      * The caller's loop variables, for every caller-side pass below.
@@ -2022,268 +2066,79 @@ export async function renderComponentWithSlot(
       }
     }
 
-    const stashedCallerScripts = stashScriptElements(callerSlotContent)
     const callerClientScripts: string[] = []
-    const componentSlotContent = stashedCallerScripts.output.replace(
-      /\x00STX_SCRIPT_(\d+)\x00/g,
-      (_match, index: string) => {
-        const script = stashedCallerScripts.scripts[Number(index)] || ''
-        const attrs = script.match(/^<script\b([^>]*)>/i)?.[1] || ''
-        const type = attrs.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase()
-        const executable = !type || ['module', 'text/javascript', 'application/javascript'].includes(type)
-        /*
-         * A component expanded in the slot above emits its own setup script,
-         * stamped data-stx-owner (or data-stx-instance), right after its root.
-         * That one is compiled already and binds its root by id, so it is not
-         * the caller's to hoist, and it must stay where it is: inside a `:for`
-         * row it is cloned with the row, and the runtime runs it for each
-         * clone. Hoisted, it ended up after the slot host, every clone came up
-         * with no setup, and a component in a loop inside a slot rendered its
-         * raw `:class` and `{{ }}` once an `:if` mounted the host.
-         */
-        const instance = /\sdata-stx-(?:owner|instance)(?=[\s=/>])/i.test(` ${attrs}`)
-        if (!scriptAttributes(attrs).has('server') && executable && !instance) {
-          callerClientScripts.push(script)
-          return ''
-        }
-        return script
-      },
-    )
-    // Parse slot content once — `$slots` lets component templates branch on
-    // what the caller provided (e.g. `@if($slots.header)`), mirroring Vue.
-    const { extractSlotContent } = await importOnce('stx/slots', () => import('./slots'))
-    const parsedSlotContent = extractSlotContent(componentSlotContent)
-    const $slots: Record<string, string> = {}
-    if (parsedSlotContent.defaultSlot?.trim())
-      $slots.default = parsedSlotContent.defaultSlot
-    for (const [slotName, slotDef] of parsedSlotContent.namedSlots)
-      $slots[slotName] = slotDef.content
+    let componentSlotContent = callerSlotContent
+    if (callerSlotContent.includes('<script') || callerSlotContent.includes('<SCRIPT') || /<script\b/i.test(callerSlotContent)) {
+      const stashedCallerScripts = stashScriptElements(callerSlotContent)
+      componentSlotContent = stashedCallerScripts.output.replace(
+        /\x00STX_SCRIPT_(\d+)\x00/g,
+        (_match, index: string) => {
+          const script = stashedCallerScripts.scripts[Number(index)] || ''
+          const attrs = script.match(/^<script\b([^>]*)>/i)?.[1] || ''
+          const type = attrs.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase()
+          const executable = !type || ['module', 'text/javascript', 'application/javascript'].includes(type)
+          /*
+           * A component expanded in the slot above emits its own setup script,
+           * stamped data-stx-owner (or data-stx-instance), right after its root.
+           * That one is compiled already and binds its root by id, so it is not
+           * the caller's to hoist, and it must stay where it is: inside a `:for`
+           * row it is cloned with the row, and the runtime runs it for each
+           * clone. Hoisted, it ended up after the slot host, every clone came up
+           * with no setup, and a component in a loop inside a slot rendered its
+           * raw `:class` and `{{ }}` once an `:if` mounted the host.
+           */
+          const instance = /\sdata-stx-(?:owner|instance)(?=[\s=/>])/i.test(` ${attrs}`)
+          if (!scriptAttributes(attrs).has('server') && executable && !instance) {
+            callerClientScripts.push(script)
+            return ''
+          }
+          return script
+        },
+      )
+    }
 
-    /*
-     * The component's own id, deterministic across renders (#1945).
-     *
-     * Eleven shipped components stamped `Math.random()` into their markup to
-     * get an id unique to the instance. That is the same problem cbe08f0b4b
-     * removed from scope ids, reached from the component side: a page holding
-     * any of them renders different bytes every time, so a caller cannot tell
-     * two renders are the same answer and the whole point of #1945 is lost for
-     * that page. Measured on a page with one <Sidebar>: byte-identical false,
-     * differing only in `id="stx-sidebar-XXXXXX"`.
-     *
-     * It draws from the same per-render sequence the scope id below uses, so
-     * it has the properties that id was designed for — unique within a
-     * document, distinct between documents, identical between renders of one —
-     * and it is allocated HERE, before the component's `<script server>` runs,
-     * because that is where a component needs to read it.
-     *
-     * Allocated for every component, not only the ones that end up with a
-     * scope: which components carry client scripts is not knowable this early,
-     * and a sequence that skips is still a sequence.
-     */
     const scopeSeq = (parentContext.__stx_scope_seq ??= {
       n: 0,
       key: scopeSequenceKey(String(parentContext.__filename ?? parentFilePath)),
     }) as { n: number, key: string }
-    // Key last, so the id keeps the `stx_<name>_<n>_<suffix>` shape the random
-    // one had. Nothing that matched the old ids has to change, and the name
-    // stays at the front where it is readable in a DOM inspector.
-    // Relative, for the same reason as the key: an absolute path here put the
-    // release directory into every id.
     const componentName = projectRelative(componentPath, process.cwd())
     const identity = componentName.endsWith('.stx') ? componentName.slice(0, -4) : componentName
     const componentUid = `stx_${identity.replace(/[^a-zA-Z0-9]/g, '_')}_${++scopeSeq.n}_${scopeSeq.key}`
 
-    const componentContext: Record<string, unknown> = {
-      ...filteredParentContext,
-      // Readable from the component's own `<script server>` and template.
-      $uid: componentUid,
-      /*
-       * Whether this render is for a native host (Craft on iOS/Android), where
-       * the markup is translated to the platform's own views rather than
-       * shown in a browser. A shared component draws the platform's controls
-       * there (a native switch, a picker with items, an iOS grouped field)
-       * and keeps its web markup byte for byte everywhere else. Always
-       * declared, so `@if($native)` on the web reads false rather than
-       * throwing on an undeclared name.
-       */
-      $native: options._nativeHostAttrs === true,
-      /*
-       * The props the caller binds to its client state (`:data="rows()"`),
-       * which the server has no value for. They reach the browser as bindings
-       * on the root instead, so a component that can follow one there draws
-       * the markup its client script fills: `$bound.includes('data')`. Always
-       * declared, as an empty list when nothing is bound.
-       */
-      $bound: [...new Set(renderMetadata?.reactiveProps ?? [])]
-        .filter(name => !['if', 'for', 'key', 'ref'].includes(name))
-        .sort(),
-      ...props,
-      props, // Allow `props.foo` syntax in addition to just `foo`
-      slot: componentSlotContent,
-      $slots,
-      __processedComponents: branchComponents,
-      // Clear __sections so {{ slot }} in the component template is resolved as an
-      // expression (using the `slot` variable above) rather than being replaced by
-      // the parent page's @section('content') content
-      __sections: {},
-      // Slot content is authored by the CALLER, so any {{ }} in it refers to
-      // the caller's scope - reactive state the component's own script has
-      // never heard of. Without this flag the expression pipeline judged them
-      // by the component's script alone, found no signals, and evaluated them
-      // server-side against a context that never had them: they rendered as
-      // empty. `<Alert>{{ error }}</Alert>` produced a styled, empty box, and
-      // the only clue was that the box appeared at all. Flagging the component
-      // as signal-bearing lets the existing "unresolvable here, preserve for
-      // the client" rule do its job.
-      // #1800: one gate for this component render unit, computed on the FULL
-      // pre-strip source PLUS the caller's slot markup — whose {{ }} name the
-      // CALLER's signals, which this component's own script cannot see.
-      __stx_signals_gate: usesSignalsInScript(componentContent) || slotContentHasExpressions(slotContent),
-      // The caller's own signals, already resolved against the caller's scope
-      // above and left for the runtime (stacksjs/stx#2046).
-      __stx_preserved_client_expressions: [
-        ...(Array.isArray(parentContext.__stx_preserved_client_expressions)
-          ? parentContext.__stx_preserved_client_expressions as string[]
-          : []),
-        ...callerPreservedExpressions,
-      ],
-      // The caller's bound component props that read its client names (above).
-      __stx_caller_client_bindings: [
-        ...(Array.isArray(parentContext.__stx_caller_client_bindings)
-          ? parentContext.__stx_caller_client_bindings as string[]
-          : []),
-        ...callerClientBindings,
-      ],
-    }
+    // Check authored client code once per component source before a cache hit
+    // can bypass the page-level validator.
+    validateComponentClientScripts(sourceMeta, componentFilePath, options.strict)
 
-    // Component scripts are stripped below, before their child tags are
-    // processed. Register explicit component imports while the scripts are
-    // still present, just as the page renderer does. Keep aliases local to
-    // this component so an import cannot change a sibling's resolution.
-    if (/import\s/.test(componentContent)) {
-      componentContext.__importedComponents = new Map(componentContext.__importedComponents as Map<string, string> | undefined)
-      const { processESImports } = await importOnce('stx/component-renderer', () => import('./component-renderer'))
-      componentContent = await processESImports(componentContent, componentContext, componentFilePath, options, dependencies)
-    }
-
-    // The public macro supplies SSR data without running the browser script.
-    // Read the instance's props, never inherited names from its caller's scope.
-    applyPublicProps(componentContent, componentContext, props)
-
-    // SFC Support: Extract <template>, <script>, and <style> sections
-    let workingContent = componentContent
-
-    // Extract the explicit Vue-style SFC wrapper, while preserving runtime
-    // <template :for>, <template @if>, slot, and keyed template elements.
-    const templateBlock = findSfcTemplateBlock(workingContent)
-    if (templateBlock)
-      workingContent = templateBlock.content.trim()
-
-    // Extract all script content from the component (SFC support)
-    // Look in original content since template section won't have scripts
-    const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
-    const scriptMatches = [...componentContent.matchAll(scriptRegex)]
-    // Check authored code before scope wrapping or a rendered-fragment cache
-    // hit hides it from the page-level validator.
-    for (const [, attrs, content] of scriptMatches) {
-      if (!/\bserver\b|\bsrc\s*=|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/i.test(attrs))
-        validateClientScript(content, componentFilePath, options.strict)
-    }
-    const clientScripts: string[] = []
-    /*
-     * The same scripts with their `{{ }}` values lifted out (#2219), by index
-     * into `clientScripts`. The factory path builds from these, so every
-     * instance of a component shares one factory body and passes its own
-     * values; everything else keeps reading the scripts above, values written
-     * in, as before.
-     */
-    const liftedClientScripts: Array<{ content: string, values: unknown[] }> = []
-    /** Set when this component's own `<script server>` failed to extract. */
-    let serverScriptFailure: string | null = null
-    /*
-     * `<script server cache>` is the author's promise that this fragment is a
-     * pure function of its props and slots. It stays an opt-in: an ordinary
-     * `<script server>` may read a clock, a request or a database, and a
-     * component that did would be served its first answer forever.
-     *
-     * What lifts here (stacksjs/stx#1945) is the second half of the old gate,
-     * which also required EVERY script in the file to be a server script. That
-     * ruled out the components the cost actually sits in -- anything with a
-     * `<script client>` could not opt in however pure its author knew it to be,
-     * and those are precisely the ones that carry an expensive island. The
-     * restriction stood because returning a cached string skips the
-     * REGISTRATION a client script performs as well as the render, and the
-     * document's bytes depend on it; the entry now carries those effects and
-     * replays them, so the restriction has nothing left to protect.
-     */
-    const cacheableServerComponent = scriptMatches.some((match) => {
-      const attributes = scriptAttributes(match[1] || '')
-      return attributes.has('server') && attributes.has('cache')
-    })
+    const cacheableServerComponent = sourceMeta.cacheableServerComponent
     let componentRenderCacheKey: string | null = null
     let dependencyBaseline: Set<string> | null = null
     let clientFactoryBaseline: Map<string, number> | null = null
     let uidBaseline = 0
     let preservedExpressionBaseline: Set<string> | null = null
 
-    // `<script server cache>` is an author's promise that the fragment is a pure
-    // function of props and slots. A slot is caller-authored, though, and its
-    // expressions, conditionals, loops and includes read the caller's scope.
-    // Key that scope whenever content was projected; if it cannot be serialized,
-    // the cache is skipped. This is deliberately conservative: serving a stale
-    // account panel is never an acceptable price for a fragment-cache hit.
     applyComponentRenderCacheBudget(options)
-    // A 0 budget is a host saying it would rather spend the time than the
-    // memory. The budget alone would already deliver that -- every value is
-    // larger than 0 bytes, so every one is declined -- but it would serialise
-    // the props and hash them first, on every render, to build a key nothing
-    // will ever store or read. Skipping that is the only thing this condition
-    // does; correctness sits in the budget either way.
     if (cacheableServerComponent && appliedComponentRenderCacheBytes > 0) {
       const serializedInput = serializeComponentRenderInput({
         props,
-        // The expanded slot catches caller expressions and includes that have
-        // already resolved; its context catches directives still waiting for
-        // the component's nested pipeline (#2055).
         slot: callerSlotContent,
         slotContext: slotCanObserveCallerContext(componentSlotContent)
-          ? componentSlotCacheContext(filteredParentContext)
+          ? componentSlotCacheContext(getFilteredParentContext())
           : undefined,
         buildMode: options.buildMode ?? '',
         skipEventDirectives: options.skipEventDirectives === true,
-        // `$native` picks the markup, so a web and a native render of one
-        // component never share an entry.
         native: options._nativeHostAttrs === true,
-        // `$bound` picks the markup too: a prop bound to client state draws
-        // the containers the client fills, the same prop given a value does not.
         bound: [...new Set(renderMetadata?.reactiveProps ?? [])].sort(),
-        // The same slot renders differently inside a client loop, where its
-        // loop variables stay bindings instead of resolving on the server.
         clientLoopNames: [...clientLoopNames].sort(),
-        // One shared source can resolve different named children in each app.
-        // Props/slots alone cannot distinguish those resource namespaces.
         layers: options._layerGraph?.layers.map(layer => layer.configFile),
-        // The scope id is stamped through the output and drawn from a sequence,
-        // so two instances of one component on a page render different bytes
-        // and must not share an entry. Between renders of the same page the
-        // sequence repeats, which is what makes the entry reusable at all.
         uid: componentUid,
       })
       if (serializedInput !== null) {
-        // Hash the serialized input instead of pinning the raw JSON context
-        // and slot HTML directly in the LRU's Map keys (#1945). Unhashed keys
-        // were not counted by `maxBytes` and could retain hundreds of MB of
-        // caller state across small cached components.
         const inputHash = new Bun.CryptoHasher('sha256').update(serializedInput).digest('hex')
-        componentRenderCacheKey = `${componentFilePath}\0${contentKey(componentContent)}\0${inputHash}:${serializedInput.length}`
+        componentRenderCacheKey = `${componentFilePath}\0${sourceMeta.contentHash}\0${inputHash}:${serializedInput.length}`
         const cachedRender = componentRenderCache.get(componentRenderCacheKey)
         if (cachedRender) {
           for (const dependency of cachedRender.dependencies)
             dependencies.add(dependency)
-          // Everything below is work the full render would have done besides
-          // returning a string. Skipping any of it makes the cached page differ
-          // from the uncached one, which is the failure this cache exists to
-          // avoid rather than cause.
           replayComponentClientFactories(parentContext, cachedRender.clientFactories)
           scopeSeq.n += cachedRender.uidsConsumed
           if (cachedRender.preservedClientExpressions.length > 0) {
@@ -2308,6 +2163,77 @@ export async function renderComponentWithSlot(
         )
       }
     }
+
+    // Parse slot content once — `$slots` lets component templates branch on
+    // what the caller provided (e.g. `@if($slots.header)`), mirroring Vue.
+    const { extractSlotContent } = await importOnce('stx/slots', () => import('./slots'))
+    const parsedSlotContent = extractSlotContent(componentSlotContent)
+    const $slots: Record<string, string> = {}
+    if (parsedSlotContent.defaultSlot?.trim())
+      $slots.default = parsedSlotContent.defaultSlot
+    for (const [slotName, slotDef] of parsedSlotContent.namedSlots)
+      $slots[slotName] = slotDef.content
+
+    const componentContext: Record<string, unknown> = {
+      ...getFilteredParentContext(),
+      // Readable from the component's own `<script server>` and template.
+      $uid: componentUid,
+      $native: options._nativeHostAttrs === true,
+      $bound: [...new Set(renderMetadata?.reactiveProps ?? [])]
+        .filter(name => !['if', 'for', 'key', 'ref'].includes(name))
+        .sort(),
+      ...props,
+      props, // Allow `props.foo` syntax in addition to just `foo`
+      slot: componentSlotContent,
+      $slots,
+      __processedComponents: branchComponents,
+      __sections: {},
+      __stx_signals_gate: sourceMeta.usesSignals || slotContentHasExpressions(slotContent),
+      __stx_preserved_client_expressions: [
+        ...(Array.isArray(parentContext.__stx_preserved_client_expressions)
+          ? parentContext.__stx_preserved_client_expressions as string[]
+          : []),
+        ...callerPreservedExpressions,
+      ],
+      __stx_caller_client_bindings: [
+        ...(Array.isArray(parentContext.__stx_caller_client_bindings)
+          ? parentContext.__stx_caller_client_bindings as string[]
+          : []),
+        ...callerClientBindings,
+      ],
+    }
+
+    // Component scripts are stripped below, before their child tags are
+    // processed. Register explicit component imports while the scripts are
+    // still present, just as the page renderer does. Keep aliases local to
+    // this component so an import cannot change a sibling's resolution.
+    if (sourceMeta.hasImports) {
+      componentContext.__importedComponents = new Map(componentContext.__importedComponents as Map<string, string> | undefined)
+      const { processESImports } = await importOnce('stx/component-renderer', () => import('./component-renderer'))
+      componentContent = await processESImports(componentContent, componentContext, componentFilePath, options, dependencies)
+    }
+
+    // The public macro supplies SSR data without running the browser script.
+    // Read the instance's props, never inherited names from its caller's scope.
+    applyPublicProps(componentContent, componentContext, props)
+
+    // SFC Support: Extract <template>, <script>, and <style> sections
+    let workingContent = componentContent
+
+    // Extract the explicit Vue-style SFC wrapper, while preserving runtime
+    // <template :for>, <template @if>, slot, and keyed template elements.
+    const templateBlock = findSfcTemplateBlock(workingContent)
+    if (templateBlock)
+      workingContent = templateBlock.content.trim()
+
+    // Reuse cached script matches when processESImports left componentContent unchanged.
+    const scriptMatches = componentContent === componentsCache.get(componentFilePath)
+      ? sourceMeta.scriptMatches.map(({ attrs, content }) => ['', attrs, content] as [string, string, string])
+      : [...componentContent.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    const clientScripts: string[] = []
+    const liftedClientScripts: Array<{ content: string, values: unknown[] }> = []
+    /** Set when this component's own `<script server>` failed to extract. */
+    let serverScriptFailure: string | null = null
 
     // Names this component's own `<script server>` declares; see the client
     // signal names below.

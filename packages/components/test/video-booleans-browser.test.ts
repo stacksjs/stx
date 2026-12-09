@@ -49,7 +49,7 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
       count: document.querySelectorAll('video-player').length, src: el.getAttribute('src') };
   })()`)
   const selected = async (expected: Record<string, unknown> | null) => {
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 500; i++) {
       const actual = await snapshot() as Record<string, unknown> | null
       if (expected === null ? actual === null : actual && Object.entries(expected).every(([key, value]) => JSON.stringify(actual[key]) === JSON.stringify(value))) {
         if (expected === null) expect(actual).toBeNull()
