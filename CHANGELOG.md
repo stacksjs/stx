@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1023...v0.2.1024)
+
+## 🐛 Bug Fixes
+
+- **serve,layouts**: honor cache: false in serve(), inherit @push stacks and expand @parent in nested layouts (#2106, #2105, #2103) ([0622597](https://github.com/stacksjs/stx/commit/0622597)) _(by glennmichael123)_ ([#2106](https://github.com/stacksjs/stx/issues/2106), [#2105](https://github.com/stacksjs/stx/issues/2105), [#2103](https://github.com/stacksjs/stx/issues/2103))
+
+## ⚡ Performance Improvements
+
+- **stx**: fast-path reactive/runtime detection, lazy-slice module order scripts, and widen video browser poll (#1945) ([aef75aa](https://github.com/stacksjs/stx/commit/aef75aa)) _(by glennmichael123)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## Contributors
+
+- _Chris Breuer_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1022...v0.2.1023)
 
 ## 🐛 Bug Fixes
