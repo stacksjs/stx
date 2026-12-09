@@ -33,6 +33,7 @@
 
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { scanHtmlScriptElements } from './html-masking'
 import { resolveInstalledEntry } from './installed-entry'
 import { getPublicEnvDefine } from './public-env'
 import { SERVER_ONLY_COMPOSABLES } from './unresolved-identifiers'
@@ -126,6 +127,19 @@ function declaresLocally(source: string, name: string): boolean {
   return new RegExp(`(?:^|[^\\w$.])(?:const|let|var|function|class)\\s+${escaped}\\b`).test(source)
 }
 
+const OWNED_SCRIPT_ATTR = /\bdata-stx-(?:runtime|framework-composables|stores|composables)\b/i
+
+function isAsciiWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13)
+}
+
+function isWordCharCode(code: number): boolean {
+  return code === 36 || code === 95
+    || (code >= 48 && code <= 57)
+    || (code >= 65 && code <= 90)
+    || (code >= 97 && code <= 122)
+}
+
 /**
  * Which framework composables does this source actually call?
  *
@@ -142,31 +156,53 @@ export function referencedFrameworkComposables(source: string): string[] {
   if (remembered)
     return remembered.slice()
 
-  // Strip stx-owned script blocks first. The scan otherwise runs over the
-  // injected runtime, whose own ~150KB of source mentions plenty of these names
-  // followed by a paren — so every page looked like it needed the bundle.
-  const authored = source
-    .replace(/<script\b[^>]*\bdata-stx-runtime\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<script\b[^>]*\bdata-stx-framework-composables\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<script\b[^>]*\bdata-stx-stores\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<script\b[^>]*\bdata-stx-composables\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // Skip stx-owned script blocks by index range instead of rebuilding the
+  // entire rendered document four times with regex `.replace()` (#1945). The
+  // injected runtime (~197 KB) mentions plenty of these names followed by a
+  // paren, so scanning it made every page look like it needed the bundle.
+  const skipRanges: Array<{ start: number, end: number }> = []
+  if (source.includes('data-stx-')) {
+    for (const script of scanHtmlScriptElements(source)) {
+      if (OWNED_SCRIPT_ATTR.test(script.attrs))
+        skipRanges.push({ start: script.start, end: script.end })
+    }
+  }
 
   const found = new Set<string>()
+  let skipIndex = 0
+  let pos = 0
   // Seek call sites once. The preceding identifier and its boundary preserve
   // the existing bare-call convention without scanning again for each name.
-  for (let open = authored.indexOf('('); open !== -1; open = authored.indexOf('(', open + 1)) {
-    let end = open
-    while (end > 0 && /\s/.test(authored[end - 1]!))
-      end--
-    let start = end
-    while (start > 0 && /[\w$]/.test(authored[start - 1]!))
-      start--
-    if (start === end || authored[start - 1] === '.')
+  while (pos < source.length) {
+    const open = source.indexOf('(', pos)
+    if (open === -1)
+      break
+    while (skipIndex < skipRanges.length && skipRanges[skipIndex]!.end <= open)
+      skipIndex++
+    const currentSkip = skipRanges[skipIndex]
+    if (currentSkip && open >= currentSkip.start) {
+      pos = currentSkip.end
       continue
+    }
 
-    const name = SERVER_ONLY.get(authored.slice(start, end))
-    if (name && !RUNTIME_OWNED.has(name))
-      found.add(name)
+    const floor = skipIndex > 0 ? skipRanges[skipIndex - 1]!.end : 0
+    let end = open
+    while (end > floor) {
+      const ch = source.charCodeAt(end - 1)
+      if (isAsciiWhitespace(ch) || (ch > 127 && /\s/.test(source[end - 1]!)))
+        end--
+      else
+        break
+    }
+    let start = end
+    while (start > floor && isWordCharCode(source.charCodeAt(start - 1)))
+      start--
+    if (start < end && (start === floor || source.charCodeAt(start - 1) !== 46)) {
+      const name = SERVER_ONLY.get(source.slice(start, end))
+      if (name && !RUNTIME_OWNED.has(name))
+        found.add(name)
+    }
+    pos = open + 1
   }
 
   const sorted = [...found].sort()

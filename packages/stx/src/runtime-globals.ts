@@ -508,7 +508,8 @@ export function blankInertHtmlRegions(html: string): string {
   }
 
   const blankText = (segment: string): string =>
-    segment.replace(/(<[^>]*>)|([^<]+)/g, (_match, tag: string, text: string) => tag ?? ' '.repeat(text.length))
+    segment.replace(/(<!--[\s\S]*?-->)|(<[^>]*>)|([^<]+)/g, (_match, comment: string | undefined, tag: string | undefined, text: string | undefined) =>
+      comment !== undefined ? ' '.repeat(comment.length) : tag ?? ' '.repeat(text!.length))
 
   // Server APIs such as useHead are also available in the browser. Only calls
   // from a client script should influence whether the page loads the runtime.
@@ -524,10 +525,29 @@ export function blankInertHtmlRegions(html: string): string {
     if (cursor > 0) clientHtml = result + html.slice(cursor)
   }
 
-  const blanked = clientHtml
-    .replace(/(<pre\b[^>]*>)([\s\S]*?)(<\/pre>)/gi, (_m, open: string, body: string, close: string) => open + blankText(body) + close)
-    .replace(/(<code\b[^>]*>)([\s\S]*?)(<\/code>)/gi, (_m, open: string, body: string, close: string) => open + blankText(body) + close)
-    .replace(/<!--[\s\S]*?-->/g, match => ' '.repeat(match.length))
+  // Blank comments, <pre>, and <code> in a single pass instead of three
+  // consecutive full-document `.replace()` rebuilds (#1945).
+  const blanked = (clientHtml.includes('<!--') || /<(?:pre|code)\b/i.test(clientHtml))
+    ? clientHtml.replace(
+        /(<!--[\s\S]*?-->)|(<pre\b[^>]*>)([\s\S]*?)(<\/pre>)|(<code\b[^>]*>)([\s\S]*?)(<\/code>)/gi,
+        (
+          match,
+          comment?: string,
+          preOpen?: string,
+          preBody?: string,
+          preClose?: string,
+          codeOpen?: string,
+          codeBody?: string,
+          codeClose?: string,
+        ) => {
+          if (comment !== undefined)
+            return ' '.repeat(match.length)
+          if (preOpen !== undefined)
+            return preOpen + blankText(preBody!) + preClose!
+          return codeOpen! + blankText(codeBody!) + codeClose!
+        },
+      )
+    : clientHtml
 
   if (cacheable) {
     // Oldest out, not everything out: a wholesale clear evicts the entry about

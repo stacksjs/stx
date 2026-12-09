@@ -86,7 +86,21 @@ import { hasCompleteJavaScriptDelimiters } from './strip-literals'
  * Transpiled server scripts by source and public env. Only the EXECUTION of a
  * server script depends on the props; transpiling it was done per render (#1945).
  */
-const transpiledServerScripts = renderMemo<string>(128)
+const transpiledServerScripts = renderMemo<string>(128, {
+  maxBytes: 4 * 1024 * 1024,
+  sizeOf: code => code.length * 2,
+})
+
+/**
+ * CommonJS-converted server scripts by transpiled source, template directory,
+ * and project root (#1945). Converting a large server script with multiline
+ * array/object initializers re-ran line scanning and delimiter checks on every
+ * render even when the script bytes had not changed.
+ */
+const convertedServerScripts = renderMemo<string>(128, {
+  maxBytes: 4 * 1024 * 1024,
+  sizeOf: code => code.length * 2,
+})
 
 /**
  * A server script's compiled code depends on its converted source and the
@@ -1467,6 +1481,12 @@ const UNINITIALIZED_DECLARATION
 export function convertToCommonJS(scriptContent: string, filePath?: string): string {
   const templateDir = filePath ? path.dirname(filePath) : process.cwd()
   const projectRoot = process.cwd()
+  const memoKey = contentKey(scriptContent, templateDir, projectRoot)
+  const remembered = convertedServerScripts.get(memoKey)
+  if (remembered !== undefined)
+    return remembered
+
+  let hasUnresolvedBareImport = false
   const lines = scriptContent.split('\n')
   const convertedLines: string[] = []
 
@@ -1592,7 +1612,10 @@ export function convertToCommonJS(scriptContent: string, filePath?: string): str
         // engine would pick a nested transitive dependency instead of the
         // package the application installed (including package subpaths).
         try { return Bun.resolveSync(source, templateDir) }
-        catch { return source }
+        catch {
+          hasUnresolvedBareImport = true
+          return source
+        }
       }
 
       if (defaultImportMatch) {
@@ -1812,7 +1835,10 @@ export function convertToCommonJS(scriptContent: string, filePath?: string): str
     }
   }
 
-  return resolveDynamicImports(convertedLines.join('\n'), templateDir, projectRoot)
+  const converted = resolveDynamicImports(convertedLines.join('\n'), templateDir, projectRoot)
+  if (!hasUnresolvedBareImport)
+    convertedServerScripts.set(memoKey, converted)
+  return converted
 }
 
 /**
@@ -2381,21 +2407,31 @@ function readMultilineValue(lines: string[], startIndex: number, initialValue: s
   value: string
   nextIndex: number
 } {
-  let value = initialValue
+  const parts = [initialValue]
   let i = startIndex + 1
+  let closed = hasCompleteJavaScriptDelimiters(initialValue)
+  let prevEndedWithBackslash = initialValue.endsWith('\\')
 
   // A closed leading literal does not finish ['a'].map(x => ({ ... })).
   // Every appended chain can open another multiline callback, so check the
   // whole expression again before publishing its variable (#2331).
+  // Once unclosed, an expression can only close on a line that introduces a
+  // closing delimiter (`)`, `]`, `}`, `` ` ``, or `*/`) or continues a
+  // backslash-escaped string — skipping plain interior lines avoids O(n^2)
+  // rescans across large multiline object/array literals (#1945).
   while (i < lines.length) {
-    const nextLine = lines[i].trim()
-    if (hasCompleteJavaScriptDelimiters(value) && !nextLine.startsWith('.') && !nextLine.startsWith('?.'))
+    const rawLine = lines[i]
+    const nextLine = rawLine.trim()
+    if (closed && !nextLine.startsWith('.') && !nextLine.startsWith('?.'))
       break
-    value += `\n${lines[i]}`
+    parts.push(rawLine)
     i++
+    if (closed || prevEndedWithBackslash || /[)\]}\`]|\*\//.test(rawLine))
+      closed = hasCompleteJavaScriptDelimiters(parts.join('\n'))
+    prevEndedWithBackslash = rawLine.endsWith('\\')
   }
 
-  return { value, nextIndex: i }
+  return { value: parts.length === 1 ? initialValue : parts.join('\n'), nextIndex: i }
 }
 
 /**

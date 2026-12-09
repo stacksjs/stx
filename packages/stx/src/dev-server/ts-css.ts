@@ -5,6 +5,7 @@
  */
 
 import { headCloseIndex, insertBeforeHeadClose } from '../document-tags'
+import { scanHtmlScriptElements } from '../html-masking'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasLocalConfig } from 'bunfig'
@@ -702,7 +703,10 @@ export function extractClassNames(htmlContent: string): Set<string> {
  * key, on every render (#1945). An unchanged page is answered before any of
  * that. Cleared with the other caches.
  */
-const cssByPage = renderMemo<string>(64)
+const cssByPage = renderMemo<string>(64, {
+  maxBytes: 4 * 1024 * 1024,
+  sizeOf: css => css.length * 2,
+})
 const cssClassesByBundle = new LRUCache<string, ReadonlySet<string>>(64, {
   maxBytes: 2 * 1024 * 1024,
   sizeOf: (names) => {
@@ -763,6 +767,63 @@ export function withLinkedModuleBundles(htmlContent: string): string {
   return [htmlContent, ...Array.from(linkedCssBundles(htmlContent), bundle => bundle.code)].join('\n')
 }
 
+const INERT_FRAMEWORK_SCRIPT_ATTR = /\bdata-stx-(?:runtime|router|framework-composables)\b/i
+const INERT_GENERATED_STYLE_RE = /<style\b[^>]*(?:\bdata-css=(?:"generated"|'generated')|\bdata-stx-cloak\b)[^>]*>[\s\S]*?<\/style>/gi
+
+/**
+ * Extract utility classes from rendered HTML while skipping STX's own inert
+ * runtime/router/framework scripts and generated/cloak `<style>` blocks (#1945).
+ *
+ * The signals runtime (~197 KB) and router (~84 KB) carry no Tailwind utility
+ * classes, yet scanning them on every dynamic render burned ~50% of class
+ * extraction time and produced bogus arbitrary-property rules from log
+ * prefixes such as `[stx:csp]`. User `<script>` blocks, stores, composables,
+ * and module registries stay in the scan so runtime-computed classes keep
+ * their CSS.
+ */
+function extractHtmlUtilityClasses(
+  htmlContent: string,
+  extract: (source: string) => Set<string>,
+): Set<string> {
+  const skipRanges: Array<{ start: number, end: number }> = []
+  if (htmlContent.includes('data-stx-')) {
+    for (const script of scanHtmlScriptElements(htmlContent)) {
+      if (INERT_FRAMEWORK_SCRIPT_ATTR.test(script.attrs))
+        skipRanges.push({ start: script.start, end: script.end })
+    }
+  }
+  if (htmlContent.includes('data-css=') || htmlContent.includes('data-stx-cloak')) {
+    INERT_GENERATED_STYLE_RE.lastIndex = 0
+    let match = INERT_GENERATED_STYLE_RE.exec(htmlContent)
+    while (match !== null) {
+      skipRanges.push({ start: match.index, end: match.index + match[0].length })
+      match = INERT_GENERATED_STYLE_RE.exec(htmlContent)
+    }
+  }
+
+  if (skipRanges.length === 0)
+    return new Set(extract(htmlContent))
+
+  if (skipRanges.length > 1)
+    skipRanges.sort((a, b) => a.start - b.start)
+
+  const classes = new Set<string>()
+  let cursor = 0
+  for (const range of skipRanges) {
+    if (range.start > cursor) {
+      for (const className of extract(htmlContent.slice(cursor, range.start)))
+        classes.add(className)
+    }
+    if (range.end > cursor)
+      cursor = range.end
+  }
+  if (cursor < htmlContent.length) {
+    for (const className of extract(htmlContent.slice(cursor)))
+      classes.add(className)
+  }
+  return classes
+}
+
 async function generateCssUncached(htmlContent: string, appDir?: string): Promise<string> {
   try {
     // Load css module
@@ -779,7 +840,7 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
     const extract = (source: string) => typeof hw.extractClasses === 'function'
       ? hw.extractClasses(source)
       : extractClassNames(source)
-    const classes = new Set(extract(htmlContent))
+    const classes = extractHtmlUtilityClasses(htmlContent, extract)
     for (const { hash, code } of linkedCssBundles(htmlContent)) {
       // Its content-addressed URL is stable across pages, even when those
       // pages' rendered markup and class sets differ.

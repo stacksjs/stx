@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'bun:test'
+import { generateCss } from '../../src/dev-server/ts-css'
+import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
+import { clearRenderMemos } from '../../src/render-memo'
+import { blankInertHtmlRegions, clearBlankCache } from '../../src/runtime-globals'
+import { convertToCommonJS } from '../../src/variable-extractor'
+
+describe('SSR render churn and allocation regressions (#1945)', () => {
+  it('memoizes convertToCommonJS and handles large multiline initializers cleanly', () => {
+    clearRenderMemos()
+    const items = Array.from({ length: 120 }, (_, i) => `  { id: ${i}, name: 'item-${i}', active: ${i % 2 === 0} },`).join('\n')
+    const script = [
+      'const spaces = [',
+      items,
+      ']',
+      "const sections = ['a'].map(section => ({",
+      '  title: section,',
+      '  body: section,',
+      '}))',
+      "const chained = ['x']",
+      '  .map(v => ({',
+      '    value: v,',
+      '  }))',
+    ].join('\n')
+
+    const first = convertToCommonJS(script, '/virtual/dashboard.stx')
+    const second = convertToCommonJS(script, '/virtual/dashboard.stx')
+    expect(second).toBe(first)
+    expect(first).toContain('module.exports.spaces = spaces;')
+    expect(first).toContain('module.exports.sections = sections;')
+    expect(first).toContain('module.exports.chained = chained;')
+    // Verify the multiline initializers stay intact and execute cleanly.
+    const mod = { exports: {} as Record<string, unknown> }
+    // eslint-disable-next-line no-new-func
+    new Function('module', 'exports', first)(mod, mod.exports)
+    expect((mod.exports.spaces as unknown[]).length).toBe(120)
+    expect(mod.exports.sections).toEqual([{ title: 'a', body: 'a' }])
+    expect(mod.exports.chained).toEqual([{ value: 'x' }])
+
+    // Cache clears with other render memos.
+    clearRenderMemos()
+    expect(convertToCommonJS(script, '/virtual/dashboard.stx')).toBe(first)
+  })
+
+  it('skips inert STX framework scripts and generated styles during CSS extraction', async () => {
+    clearRenderMemos()
+    const html = [
+      '<!doctype html><html><head>',
+      '<style data-stx-cloak>[x-cloak]{display:none}</style>',
+      '<script data-stx-runtime>console.warn("[stx:csp] blocked [stx:toast] [stx:load]");</script>',
+      '<script data-stx-router>const t = "opacity 150ms ease-out";</script>',
+      '</head><body>',
+      '<div class="p-4 text-sm">Hello</div>',
+      '<script client>const dynamicClass = "bg-blue-500";</script>',
+      '</body></html>',
+    ].join('\n')
+
+    const css = await generateCss(html)
+    expect(css).toContain('.p-4')
+    expect(css).toContain('.text-sm')
+    expect(css).toContain('.bg-blue-500')
+    expect(css).not.toContain('stx: csp')
+    expect(css).not.toContain('stx: toast')
+    expect(css).not.toContain('stx: load')
+    expect(css).not.toContain('.ease-out')
+  })
+
+  it('blanks comments, <pre>, <code>, and <script server> in a single pass', () => {
+    clearBlankCache()
+    const input = [
+      '<script server>const s = state(1)</script>',
+      '<pre class="x"><code>const a = state(2)</code><!-- state(3) -->tail</pre>',
+      '<code>useHead({ title: "doc" })</code>',
+      '<!-- <pre>derived(() => 1)</pre> -->',
+      '<script client>const live = state(0)</script>',
+    ].join('\n')
+
+    const blanked = blankInertHtmlRegions(input)
+    expect(blanked.length).toBe(input.length)
+    expect(blanked).not.toContain('state(1)')
+    expect(blanked).not.toContain('state(2)')
+    expect(blanked).not.toContain('state(3)')
+    expect(blanked).not.toContain('useHead')
+    expect(blanked).not.toContain('derived(')
+    expect(blanked).toContain('<pre class="x"><code>')
+    expect(blanked).toContain('</code>')
+    expect(blanked).toContain('</pre>')
+    expect(blanked).toContain('<script client>const live = state(0)</script>')
+  })
+
+  it('scans framework composables without copying STX-owned script blocks', () => {
+    clearFrameworkComposableCache()
+    const html = [
+      '<script data-stx-runtime>function internal(){ useClipboard(); useGeolocation(); }</script>',
+      '<script data-stx-framework-composables>useBattery();</script>',
+      '<script data-stx-stores>useFullscreen();</script>',
+      '<script data-stx-composables>useIdle();</script>',
+      '<script client>const clip = useClipboard(); helper.useBattery();</script>',
+    ].join('\n')
+
+    expect(referencedFrameworkComposables(html)).toEqual(['useClipboard'])
+  })
+})
