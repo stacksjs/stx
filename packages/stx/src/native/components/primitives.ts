@@ -414,6 +414,13 @@ export interface PickerProps extends BaseProps {
   onValueChange?: (value: string | number, index: number) => void
   /** DOM-compatible change alias accepted by native hosts. */
   onChange?: (value: string | number, index: number) => void
+  /**
+   * `menu` (the default) shows a button that opens a pop-up list; `wheels`
+   * shows the platform's scroll wheel in place (a single-component
+   * UIPickerView on iOS). Two-part values (a 4:15 pace) are two Pickers side
+   * by side, one wheel each. The web draws a plain select either way.
+   */
+  display?: 'menu' | 'wheels'
   /** Disable user interaction */
   disabled?: boolean
 }
