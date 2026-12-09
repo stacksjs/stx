@@ -1,17 +1,20 @@
 <script server>
 import { buildApiReference, loadOpenApi } from './openapi'
+import { renderApiReferenceHtml } from './render'
 
 /*
- * <ApiReference> (stacksjs/stx#2324): a whole API reference from an OpenAPI
- * 3.0 or 3.1 document, read at build time.
+ * <ApiReference> (stacksjs/stx#2324, #2336): a whole API reference from an
+ * OpenAPI 3.0 or 3.1 document, read at build time.
  *
  *   <ApiReference spec="./openapi.json" />
  *
  * `spec` is a path (JSON or YAML), a URL, or the parsed document. Everything
- * is rendered on the server: a table of contents, the authentication
- * schemes, each tag's operations (<ApiOperation>) and every named schema
- * (<ApiSchema>), each with a stable anchor. No script is needed to read it;
- * the examples' language tabs are a CodeGroup.
+ * is rendered on the server: a table of contents, the authentication schemes,
+ * each tag's operations and every named schema, each with a stable anchor.
+ * Operations, schemas, code groups and highlighted code blocks are rendered
+ * through a shared pass with one stylesheet and one delegated client script,
+ * so ~100-operation specifications render well under a second without
+ * multiplying per-operation scripts or stylesheets.
  *
  * A document that does not validate throws an OpenApiError naming the
  * offending path. It is a declared build failure (`stxBuildFailure`), so a
@@ -25,68 +28,410 @@ export const showToc = $bool($props.toc, true)
 export const className = $props.className || ''
 /* The search index entries, for a docs site's search to read off the page (escaped as an attribute). */
 export const searchJson = JSON.stringify(reference.search)
+export const referenceHtml = await renderApiReferenceHtml(reference, { syncKey, showToc, className })
+</script>
+
+<script client>
+const EVENT = 'stx:code-group-select'
+const BOUND_ATTR = 'data-stx-api-ref-bound'
+const cleanups = []
+
+function tabButtons(group) {
+  return Array.from(group.querySelectorAll('[data-stx-code-tab]'))
+}
+
+function groupPanels(group) {
+  const container = group.querySelector('[data-stx-code-panels]')
+  return container ? Array.from(container.querySelectorAll('[data-stx-code-block]')).filter(el => el.closest('[data-stx-code-panels]') === container) : []
+}
+
+function selectInGroup(group, index, { focus = false, store = false } = {}) {
+  const buttons = tabButtons(group)
+  const panels = groupPanels(group)
+  if (index < 0 || index >= buttons.length) return
+  group.setAttribute('data-active', String(index))
+  buttons.forEach((button, i) => {
+    const on = i === index
+    button.setAttribute('aria-selected', on ? 'true' : 'false')
+    button.setAttribute('tabindex', on ? '0' : '-1')
+    button.setAttribute('data-selected', on ? 'true' : 'false')
+  })
+  panels.forEach((panel, i) => {
+    panel.hidden = i !== index
+  })
+  if (focus) buttons[index].focus()
+  if (!store) return
+  const key = group.getAttribute('data-sync-key') || 'code-language'
+  const language = buttons[index].getAttribute('data-language') || ''
+  try { window.localStorage?.setItem(key, language) } catch {}
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { key, language, source: group.id || '' } }))
+}
+
+function selectLanguageInGroup(group, language) {
+  const index = tabButtons(group).findIndex(b => b.getAttribute('data-language') === language)
+  if (index >= 0) selectInGroup(group, index)
+}
+
+function syncRootByKey(root, key, language, sourceId) {
+  const groups = root.querySelectorAll('[data-stx-code-group]')
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i]
+    if ((group.getAttribute('data-sync-key') || 'code-language') !== key) continue
+    if (sourceId && group.id === sourceId) continue
+    selectLanguageInGroup(group, language)
+  }
+}
+
+function copyBlock(button) {
+  const block = button.closest('[data-stx-code-block]')
+  const codeEl = block ? block.querySelector('pre code') : null
+  const text = codeEl ? (codeEl.textContent || '') : ''
+  const doneEl = button.querySelector('[data-stx-copy-done]')
+  const idleEl = button.querySelector('[data-stx-copy-idle]')
+  const markCopied = () => {
+    if (doneEl) doneEl.hidden = false
+    if (idleEl) idleEl.hidden = true
+    if (button._stxCopyTimer) clearTimeout(button._stxCopyTimer)
+    button._stxCopyTimer = setTimeout(() => {
+      if (doneEl) doneEl.hidden = true
+      if (idleEl) idleEl.hidden = false
+      button._stxCopyTimer = 0
+    }, 2000)
+  }
+  const clip = (typeof window !== 'undefined' && window.navigator && window.navigator.clipboard)
+    || (typeof navigator !== 'undefined' ? navigator.clipboard : null)
+  if (clip && typeof clip.writeText === 'function') {
+    Promise.resolve(clip.writeText(text)).then(markCopied).catch(markCopied)
+  }
+  else {
+    markCopied()
+  }
+}
+
+onMount(() => {
+  const roots = document.querySelectorAll(`[data-stx-api-reference]:not([${BOUND_ATTR}])`)
+  roots.forEach((root) => {
+    root.setAttribute(BOUND_ATTR, '1')
+
+    // Restore stored language once per unique syncKey.
+    const storedByKey = new Map()
+    const groups = root.querySelectorAll('[data-stx-code-group]')
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i]
+      const key = group.getAttribute('data-sync-key') || 'code-language'
+      if (!storedByKey.has(key)) {
+        let val = null
+        try { val = window.localStorage?.getItem(key) ?? null } catch {}
+        storedByKey.set(key, val)
+      }
+      const stored = storedByKey.get(key)
+      if (stored) selectLanguageInGroup(group, stored)
+    }
+
+    const onClick = (event) => {
+      const target = event.target
+      if (!target || typeof target.closest !== 'function') return
+      const copyBtn = target.closest('[data-stx-copy-code]')
+      if (copyBtn && root.contains(copyBtn)) {
+        copyBlock(copyBtn)
+        return
+      }
+      const tab = target.closest('[data-stx-code-tab]')
+      if (!tab || !root.contains(tab)) return
+      const group = tab.closest('[data-stx-code-group]')
+      if (!group) return
+      const index = tabButtons(group).indexOf(tab)
+      if (index >= 0) selectInGroup(group, index, { store: true })
+    }
+
+    const onKeyDown = (event) => {
+      const target = event.target
+      if (!target || typeof target.closest !== 'function') return
+      const tab = target.closest('[data-stx-code-tab]')
+      if (!tab || !root.contains(tab)) return
+      const group = tab.closest('[data-stx-code-group]')
+      if (!group) return
+      const buttons = tabButtons(group)
+      const current = buttons.indexOf(tab)
+      if (current < 0) return
+      let next = -1
+      if (event.key === 'ArrowRight') next = (current + 1) % buttons.length
+      else if (event.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length
+      else if (event.key === 'Home') next = 0
+      else if (event.key === 'End') next = buttons.length - 1
+      if (next < 0) return
+      event.preventDefault()
+      selectInGroup(group, next, { focus: true, store: true })
+    }
+
+    const onSync = (event) => {
+      const detail = event.detail || {}
+      if (detail.key && detail.language)
+        syncRootByKey(root, detail.key, detail.language, detail.source || '')
+    }
+
+    const onStorage = (event) => {
+      if (event.key && event.newValue)
+        syncRootByKey(root, event.key, event.newValue, '')
+    }
+
+    root.addEventListener('click', onClick)
+    root.addEventListener('keydown', onKeyDown)
+    window.addEventListener(EVENT, onSync)
+    window.addEventListener('storage', onStorage)
+
+    cleanups.push(() => {
+      root.removeAttribute(BOUND_ATTR)
+      root.removeEventListener('click', onClick)
+      root.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener(EVENT, onSync)
+      window.removeEventListener('storage', onStorage)
+    })
+  })
+})
+
+onDestroy(() => {
+  while (cleanups.length) {
+    const fn = cleanups.pop()
+    if (fn) fn()
+  }
+})
 </script>
 
 @if(reference)
-<div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-10 {{ className }}" data-stx-api-reference data-search-index="{{ searchJson }}">
-  @if(showToc)
-  <nav class="mb-8 text-sm lg:sticky lg:top-6 lg:mb-0 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto" aria-label="API reference">
-    <ul class="space-y-4" role="list">
-      @foreach(reference.toc as section)
-      <li>
-        <a href="#{{ section.anchor }}" class="font-semibold text-fg hover:underline">{{ section.text }}</a>
-        <ul class="mt-2 space-y-1 border-l border-line pl-3" role="list">
-          @foreach(section.children as item)
-          <li><a href="#{{ item.anchor }}" class="flex items-baseline gap-2 text-fg-muted hover:text-fg">@if(item.method)<span class="w-12 shrink-0 font-mono text-[10px] font-semibold text-fg-soft">{{ item.method }}</span>@endif<span>{{ item.text }}</span></a></li>
-          @endforeach
-        </ul>
-      </li>
-      @endforeach
-    </ul>
-  </nav>
-  @endif
-
-  <div class="min-w-0">
-    <header>
-      <h1 class="text-3xl font-semibold tracking-tight text-fg">{{ reference.title }}@if(reference.version) <span class="align-middle text-sm font-normal text-fg-soft">v{{ reference.version }}</span>@endif</h1>
-      @if(reference.description)<p class="mt-2 text-fg-muted">{{ reference.description }}</p>@endif
-      <p class="mt-2 text-sm text-fg-soft">Base URL <code class="font-mono text-fg">{{ reference.baseUrl }}</code></p>
-    </header>
-
-    @if(reference.securitySchemes.length)
-    <section id="authentication" class="scroll-mt-20 mt-10" aria-labelledby="authentication-title">
-      <h2 id="authentication-title" class="text-2xl font-semibold text-fg"><a href="#authentication" class="hover:underline">Authentication</a></h2>
-      <dl class="mt-4 space-y-3">
-        @foreach(reference.securitySchemes as scheme)
-        <div id="{{ scheme.anchor }}" class="scroll-mt-20" data-stx-api-security-scheme="{{ scheme.name }}">
-          <dt class="font-mono text-sm font-semibold text-fg">{{ scheme.name }}</dt>
-          <dd class="text-sm text-fg-muted">{{ scheme.summary }}@if(scheme.description). {{ scheme.description }}@endif</dd>
-        </div>
-        @endforeach
-      </dl>
-    </section>
-    @endif
-
-    @foreach(reference.tags as tag)
-    <section id="{{ tag.anchor }}" class="scroll-mt-20 mt-12" aria-labelledby="{{ tag.anchor }}-title" data-stx-api-tag="{{ tag.name }}">
-      <h2 id="{{ tag.anchor }}-title" class="text-2xl font-semibold text-fg"><a href="#{{ tag.anchor }}" class="hover:underline">{{ tag.name }}</a></h2>
-      @if(tag.description)<p class="mt-2 text-fg-muted">{{ tag.description }}</p>@endif
-      @foreach(tag.operations as operation)
-      <ApiOperation :operation="operation" :syncKey="syncKey" />
-      @endforeach
-    </section>
-    @endforeach
-
-    @if(reference.schemas.length)
-    <section id="schemas" class="scroll-mt-20 mt-12 space-y-10" aria-labelledby="schemas-title">
-      <h2 id="schemas-title" class="text-2xl font-semibold text-fg"><a href="#schemas" class="hover:underline">Schemas</a></h2>
-      @foreach(reference.schemas as schema)
-      <ApiSchema :schema="schema" />
-      @endforeach
-    </section>
-    @endif
-  </div>
-</div>
+{!! referenceHtml !!}
 @else
 <div role="alert" class="rounded-panel border border-danger-line bg-danger-soft p-4 text-sm text-danger-soft-ink {{ className }}" data-stx-api-reference-error>The API reference could not be rendered: its OpenAPI document is invalid. The build log names the offending path.</div>
 @endif
+
+<style>
+[data-stx-api-reference] .stx-api-toc { margin-bottom: 2rem; font-size: 0.875rem; line-height: 1.25rem; }
+@media (min-width: 1024px) {
+  [data-stx-api-reference] .stx-api-toc { position: sticky; top: 1.5rem; margin-bottom: 0; max-height: calc(100vh - 3rem); align-self: flex-start; overflow-y: auto; }
+}
+[data-stx-api-reference] .stx-api-toc > ul { display: flex; flex-direction: column; gap: 1rem; }
+[data-stx-api-reference] .stx-api-toc-h { font-weight: 600; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-toc-h:hover, [data-stx-api-reference] .stx-api-h2 a:hover, [data-stx-api-reference] .stx-api-op-h a:hover, [data-stx-api-reference] .stx-api-schema-h a:hover { text-decoration: underline; }
+[data-stx-api-reference] .stx-api-toc ul ul { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.25rem; border-left: 1px solid var(--stx-line, oklch(92.2% 0 0)); padding-left: 0.75rem; }
+[data-stx-api-reference] .stx-api-toc-i { display: flex; align-items: baseline; gap: 0.5rem; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-toc-i:hover { color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-toc-m { width: 3rem; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10px; font-weight: 600; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-h1 { font-size: 1.875rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.025em; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-ver { vertical-align: middle; font-size: 0.875rem; font-weight: 400; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-lead { margin-top: 0.5rem; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-base { margin-top: 0.5rem; font-size: 0.875rem; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-base code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-auth { scroll-margin-top: 5rem; margin-top: 2.5rem; }
+[data-stx-api-reference] .stx-api-auth dl { margin-top: 1rem; display: flex; flex-direction: column; gap: 0.75rem; }
+[data-stx-api-reference] .stx-api-auth dt { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.875rem; font-weight: 600; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-auth dd { font-size: 0.875rem; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-tag { scroll-margin-top: 5rem; margin-top: 3rem; }
+[data-stx-api-reference] .stx-api-schemas { scroll-margin-top: 5rem; margin-top: 3rem; display: flex; flex-direction: column; gap: 2.5rem; }
+[data-stx-api-reference] .stx-api-anchor { scroll-margin-top: 5rem; }
+[data-stx-api-reference] .stx-api-h2 { font-size: 1.5rem; line-height: 2rem; font-weight: 600; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-op { scroll-margin-top: 5rem; border-top: 1px solid var(--stx-line, oklch(92.2% 0 0)); padding: 2.5rem 0; }
+[data-stx-api-reference] .stx-api-op-h { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 1.25rem; line-height: 1.75rem; font-weight: 600; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-schema-h { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-schema-t { margin-left: 0.25rem; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.875rem; font-weight: 400; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-badge-info { border-radius: 0.25rem; background: var(--stx-info-soft, oklch(95% 0.03 240)); color: var(--stx-info-soft-ink, oklch(38% 0.14 250)); padding: 0.125rem 0.5rem; font-size: 0.75rem; font-weight: 500; }
+[data-stx-api-reference] .stx-api-badge-warn { border-radius: 0.25rem; background: var(--stx-warning-soft, oklch(96% 0.05 85)); color: var(--stx-warning-soft-ink, oklch(42% 0.13 70)); padding: 0.125rem 0.5rem; font-size: 0.75rem; font-weight: 500; }
+[data-stx-api-reference] .stx-api-endpoint { margin-top: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+[data-stx-api-reference] .stx-api-endpoint code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.875rem; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-m { display: inline-flex; align-items: center; border-radius: 0.25rem; padding: 0.125rem 0.5rem; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.75rem; font-weight: 600; }
+[data-stx-api-reference] .stx-api-m-get { background: var(--stx-info-soft, oklch(95% 0.03 240)); color: var(--stx-info-soft-ink, oklch(38% 0.14 250)); }
+[data-stx-api-reference] .stx-api-m-post { background: var(--stx-success-soft, oklch(95% 0.04 155)); color: var(--stx-success-soft-ink, oklch(38% 0.12 150)); }
+[data-stx-api-reference] .stx-api-m-put { background: var(--stx-warning-soft, oklch(96% 0.05 85)); color: var(--stx-warning-soft-ink, oklch(42% 0.13 70)); }
+[data-stx-api-reference] .stx-api-m-del { background: var(--stx-danger-soft, oklch(95% 0.03 20)); color: var(--stx-danger-soft-ink, oklch(42% 0.16 25)); }
+[data-stx-api-reference] .stx-api-m-other { background: var(--stx-surface-sunken, oklch(97% 0 0)); color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-desc { margin-top: 0.75rem; font-size: 0.875rem; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-subdesc { margin-top: 0.25rem; font-size: 0.875rem; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-h4 { margin-top: 1.5rem; font-size: 0.875rem; font-weight: 600; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] .stx-api-media { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.75rem; font-weight: 400; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-req { margin-left: 0.25rem; color: var(--stx-danger, oklch(57.7% 0.245 27.325)); }
+[data-stx-api-reference] .stx-api-req-lbl { margin-left: 0.25rem; font-size: 0.75rem; font-weight: 400; color: var(--stx-danger, oklch(57.7% 0.245 27.325)); }
+[data-stx-api-reference] .stx-api-note { margin-left: 0.25rem; display: inline-block; border-radius: 0.25rem; background: var(--stx-surface-sunken, oklch(97% 0 0)); padding: 0.125rem 0.375rem; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.75rem; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-table-wrap { margin-top: 0.75rem; overflow-x: auto; }
+[data-stx-api-reference] table { margin-top: 0.5rem; width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem; }
+[data-stx-api-reference] .stx-api-table-wrap table { margin-top: 0; }
+[data-stx-api-reference] thead tr { border-bottom: 1px solid var(--stx-line, oklch(92.2% 0 0)); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.025em; color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] thead th { padding: 0.5rem 1rem 0.5rem 0; font-weight: 500; }
+[data-stx-api-reference] thead th:last-child { padding-right: 0; }
+[data-stx-api-reference] tbody tr { border-bottom: 1px solid var(--stx-line, oklch(92.2% 0 0)); vertical-align: top; }
+[data-stx-api-reference] tbody th { padding: 0.5rem 1rem 0.5rem 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; font-weight: 400; color: var(--stx-fg, oklch(20.5% 0 0)); }
+[data-stx-api-reference] tbody td { padding: 0.5rem 1rem 0.5rem 0; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] tbody td:first-of-type { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; }
+[data-stx-api-reference] tbody td:last-child { padding-right: 0; }
+[data-stx-api-reference] .stx-api-resps { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 1rem; }
+[data-stx-api-reference] .stx-api-resp-dt { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+[data-stx-api-reference] .stx-api-status { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; }
+[data-stx-api-reference] .stx-api-s-ok { color: var(--stx-success, oklch(52.7% 0.154 150.069)); }
+[data-stx-api-reference] .stx-api-s-err { color: var(--stx-danger, oklch(57.7% 0.245 27.325)); }
+[data-stx-api-reference] .stx-api-s-other { color: var(--stx-fg-soft, oklch(55.6% 0 0)); }
+[data-stx-api-reference] .stx-api-muted { color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-dd { margin-top: 0.5rem; }
+[data-stx-api-reference] .stx-api-details { margin-top: 0.5rem; }
+[data-stx-api-reference] .stx-api-details > summary { cursor: pointer; font-size: 0.875rem; color: var(--stx-fg-muted, oklch(43.9% 0 0)); }
+[data-stx-api-reference] .stx-api-code-gap { margin-top: 0.5rem; }
+[data-stx-api-reference] [data-stx-code-group] { border-radius: var(--stx-radius-panel, 0.5rem); }
+[data-stx-api-reference] [data-stx-code-group] [role="tablist"] { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--stx-line, oklch(92.2% 0 0)); padding: 0 0.25rem; }
+[data-stx-api-reference] [data-stx-code-panels] { margin-top: 0.5rem; }
+[data-stx-api-reference] [data-stx-code-block] { position: relative; }
+[data-stx-api-reference] [data-stx-code-content] { border-radius: 0.375rem; overflow: auto; font-size: 0.875rem; line-height: 1.625; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+[data-stx-api-reference] [data-stx-copy-code] { position: absolute; top: 0.5rem; right: 0.5rem; opacity: 0.6; transition: opacity 200ms; padding: 0.375rem 0.75rem; background: #262626; color: #fff; font-size: 0.75rem; line-height: 1rem; border-radius: var(--stx-radius-panel, 0.5rem); font-weight: 500; border: 0; cursor: pointer; }
+[data-stx-api-reference] [data-stx-code-block]:hover [data-stx-copy-code], [data-stx-api-reference] [data-stx-copy-code]:focus-visible { opacity: 1; }
+[data-stx-api-reference] [data-stx-copy-code]:hover { background: #404040; }
+[data-stx-api-reference] [data-stx-copy-code] > span { display: inline-flex; align-items: center; gap: 0.375rem; }
+[data-stx-api-reference] [data-stx-copy-code] svg { width: 1rem; height: 1rem; }
+[data-stx-code-group][data-active="0"] [data-stx-code-panels] > div:not(:nth-of-type(1)),
+[data-stx-code-group][data-active="1"] [data-stx-code-panels] > div:not(:nth-of-type(2)),
+[data-stx-code-group][data-active="2"] [data-stx-code-panels] > div:not(:nth-of-type(3)),
+[data-stx-code-group][data-active="3"] [data-stx-code-panels] > div:not(:nth-of-type(4)),
+[data-stx-code-group][data-active="4"] [data-stx-code-panels] > div:not(:nth-of-type(5)),
+[data-stx-code-group][data-active="5"] [data-stx-code-panels] > div:not(:nth-of-type(6)) {
+  display: none;
+}
+[data-stx-code-panels] [data-stx-code-block][hidden],
+[data-stx-copy-code] [hidden] {
+  display: none;
+}
+[data-stx-code-tab] {
+  position: relative;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  border-top-left-radius: var(--stx-radius-control, 0.375rem);
+  border-top-right-radius: var(--stx-radius-control, 0.375rem);
+  background: transparent;
+  cursor: pointer;
+  color: var(--stx-fg-soft, oklch(55.6% 0 0));
+}
+[data-stx-code-tab]:hover {
+  color: var(--stx-fg, oklch(20.5% 0 0));
+}
+[data-stx-code-tab][aria-selected="true"] {
+  border-color: var(--stx-accent, oklch(54.6% 0.245 262.881));
+  color: var(--stx-fg, oklch(20.5% 0 0));
+}
+:where(:root) {
+  --stx-syntax-background: #ffffff;
+  --stx-syntax-foreground: #24292f;
+  --stx-syntax-keyword: #cf222e;
+  --stx-syntax-string: #0a3069;
+  --stx-syntax-comment: #6e7781;
+  --stx-syntax-numeric: #0550ae;
+  --stx-syntax-constant: #0550ae;
+  --stx-syntax-function: #8250df;
+  --stx-syntax-operator: #cf222e;
+  --stx-syntax-punctuation: #24292f;
+  --stx-syntax-type: #953800;
+  --stx-syntax-variable: #953800;
+  --stx-syntax-tag: #116329;
+  --stx-syntax-attribute: #0550ae;
+}
+@media (prefers-color-scheme: dark) {
+:where(:root:not(.light)) {
+  --stx-syntax-background: #0d1117;
+  --stx-syntax-foreground: #c9d1d9;
+  --stx-syntax-keyword: #ff7b72;
+  --stx-syntax-string: #a5d6ff;
+  --stx-syntax-comment: #8b949e;
+  --stx-syntax-numeric: #79c0ff;
+  --stx-syntax-constant: #79c0ff;
+  --stx-syntax-function: #d2a8ff;
+  --stx-syntax-operator: #ff7b72;
+  --stx-syntax-punctuation: #c9d1d9;
+  --stx-syntax-type: #ffa657;
+  --stx-syntax-variable: #ffa657;
+  --stx-syntax-tag: #7ee787;
+  --stx-syntax-attribute: #79c0ff;
+}
+}
+:where(.dark) {
+  --stx-syntax-background: #0d1117;
+  --stx-syntax-foreground: #c9d1d9;
+  --stx-syntax-keyword: #ff7b72;
+  --stx-syntax-string: #a5d6ff;
+  --stx-syntax-comment: #8b949e;
+  --stx-syntax-numeric: #79c0ff;
+  --stx-syntax-constant: #79c0ff;
+  --stx-syntax-function: #d2a8ff;
+  --stx-syntax-operator: #ff7b72;
+  --stx-syntax-punctuation: #c9d1d9;
+  --stx-syntax-type: #ffa657;
+  --stx-syntax-variable: #ffa657;
+  --stx-syntax-tag: #7ee787;
+  --stx-syntax-attribute: #79c0ff;
+}
+:where([data-syntax-theme="light"]) {
+  --stx-syntax-background: #ffffff;
+  --stx-syntax-foreground: #24292f;
+  --stx-syntax-keyword: #cf222e;
+  --stx-syntax-string: #0a3069;
+  --stx-syntax-comment: #6e7781;
+  --stx-syntax-numeric: #0550ae;
+  --stx-syntax-constant: #0550ae;
+  --stx-syntax-function: #8250df;
+  --stx-syntax-operator: #cf222e;
+  --stx-syntax-punctuation: #24292f;
+  --stx-syntax-type: #953800;
+  --stx-syntax-variable: #953800;
+  --stx-syntax-tag: #116329;
+  --stx-syntax-attribute: #0550ae;
+}
+:where([data-syntax-theme="dark"]) {
+  --stx-syntax-background: #0d1117;
+  --stx-syntax-foreground: #c9d1d9;
+  --stx-syntax-keyword: #ff7b72;
+  --stx-syntax-string: #a5d6ff;
+  --stx-syntax-comment: #8b949e;
+  --stx-syntax-numeric: #79c0ff;
+  --stx-syntax-constant: #79c0ff;
+  --stx-syntax-function: #d2a8ff;
+  --stx-syntax-operator: #ff7b72;
+  --stx-syntax-punctuation: #c9d1d9;
+  --stx-syntax-type: #ffa657;
+  --stx-syntax-variable: #ffa657;
+  --stx-syntax-tag: #7ee787;
+  --stx-syntax-attribute: #79c0ff;
+}
+.tok-keyword { color: var(--stx-syntax-keyword); }
+.tok-string { color: var(--stx-syntax-string); }
+.tok-comment { color: var(--stx-syntax-comment); }
+.tok-numeric { color: var(--stx-syntax-numeric); }
+.tok-constant { color: var(--stx-syntax-constant); }
+.tok-function { color: var(--stx-syntax-function); }
+.tok-operator { color: var(--stx-syntax-operator); }
+.tok-punctuation { color: var(--stx-syntax-punctuation); }
+.tok-type { color: var(--stx-syntax-type); }
+.tok-variable { color: var(--stx-syntax-variable); }
+.tok-tag { color: var(--stx-syntax-tag); }
+.tok-attribute { color: var(--stx-syntax-attribute); }
+.tok-comment { font-style: italic; }
+.syntax {
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  border-radius: 0.375rem;
+  background-color: var(--stx-syntax-background);
+  color: var(--stx-syntax-foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  tab-size: 2;
+}
+.syntax code { display: block; font-family: inherit; }
+.syntax[data-line-numbers] { counter-reset: stx-syntax-line; }
+.syntax[data-line-numbers] .line::before {
+  counter-increment: stx-syntax-line;
+  content: counter(stx-syntax-line);
+  display: inline-block;
+  width: 2.5em;
+  margin-right: 1em;
+  text-align: right;
+  opacity: 0.5;
+  user-select: none;
+}
+</style>

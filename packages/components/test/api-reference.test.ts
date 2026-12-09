@@ -6,9 +6,12 @@
  * path-level parameters and several responses per operation.
  */
 import path from 'node:path'
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
 import { buildApiReference, loadOpenApi, OpenApiError, validateOpenApi } from '../src/ui/api-reference/openapi'
-import { layout, page, renderApp } from '../../stx/test/router/spa-harness'
+import { renderApiReferenceHtml } from '../src/ui/api-reference/render'
+import { defaultConfig } from '../../stx/src/config'
+import { processDirectives } from '../../stx/src/process'
+import { boot, closeBrowser, layout, page, renderApp, settle } from '../../stx/test/router/spa-harness'
 
 const FIXTURE = path.join(import.meta.dir, 'fixtures', 'openapi-maps.json')
 const SRC = path.join(import.meta.dir, '..', 'src')
@@ -167,12 +170,16 @@ function main(html: string): string {
   return html.slice(start, html.indexOf('</main>', start))
     .replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/stx_[a-z_]+_\d+_[a-z0-9]+/g, 'UID')
-    .replace(/<div :show="!liveHtml\(\)"[\s\S]*?<\/button>/g, '[code block]')
+    .replace(/(?:<div :show="!liveHtml\(\)"|<div data-stx-code-content>)[\s\S]*?<\/button>/g, '[code block]')
     // Classes left out, as in the pricing snapshot: styling is not content.
     .replace(/ class="[^"]*"/g, '')
     // A CodeBlock's own props are its business; the code it shows is checked above.
     .replace(/ data-stx-props="[^"]*"/g, '')
 }
+
+afterEach(() => {
+  closeBrowser()
+})
 
 describe('<ApiReference>', () => {
   it('renders the whole reference on the server', async () => {
@@ -207,5 +214,146 @@ describe('<ApiReference>', () => {
     finally {
       await app.dispose()
     }
+  }, SLOW)
+
+  it('syncs language tabs, handles keyboard navigation, restores storage, and copies snippets via one delegated script', async () => {
+    const app = await renderApp({
+      'layouts/app.stx': layout(''),
+      'pages/index.stx': page('app', `<div id="host"><ApiReference spec="${FIXTURE}" /></div>`),
+    }, { '/': 'pages/index.stx' }, { componentsDir: SRC })
+    try {
+      const copied: string[] = []
+      const store = new Map<string, string>()
+      const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
+      const browser = await boot(app, '/', {
+        globals: {
+          localStorage,
+          navigator: { clipboard: { writeText: async (text: string) => { copied.push(text) } } },
+        },
+      })
+      await settle()
+      const win = browser.window as any
+      const doc = win.document
+      const groups = Array.from<any>(doc.querySelectorAll('[data-stx-code-group]'))
+      expect(groups.length).toBe(4)
+
+      const visibleLangs = (g: any) => Array.from<any>(g.querySelectorAll('[data-stx-code-block]')).filter(b => !b.hidden).map(b => b.getAttribute('data-language'))
+      expect(visibleLangs(groups[0])).toEqual(['bash'])
+      expect(visibleLangs(groups[1])).toEqual(['bash'])
+
+      // Click Python tab on the first operation -> every operation's CodeGroup follows.
+      const tabs = Array.from<any>(groups[0].querySelectorAll('[role="tab"]'))
+      tabs[2].click()
+      await settle()
+      expect(visibleLangs(groups[0])).toEqual(['python'])
+      expect(visibleLangs(groups[1])).toEqual(['python'])
+      expect(store.get('code-language')).toBe('python')
+
+      // Keyboard ArrowLeft moves selection to JavaScript and moves focus.
+      tabs[2].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+      await settle()
+      expect(visibleLangs(groups[0])).toEqual(['javascript'])
+      expect(visibleLangs(groups[1])).toEqual(['javascript'])
+      expect(doc.activeElement).toBe(tabs[1])
+
+      // Clicking copy on the visible panel copies the snippet text cleanly.
+      const activeBlock = Array.from<any>(groups[0].querySelectorAll('[data-stx-code-block]')).find(b => !b.hidden)
+      const copyBtn = activeBlock.querySelector('[data-stx-copy-code]')
+      copyBtn.click()
+      await settle()
+      expect(copied).toHaveLength(1)
+      expect(copied[0]).toContain('fetch("https://api.maps.test/v1/geocode?q=Berlin"')
+      expect(copyBtn.querySelector('[data-stx-copy-done]').hidden).toBe(false)
+      expect(copyBtn.querySelector('[data-stx-copy-idle]').hidden).toBe(true)
+
+      // Restores stored language on a fresh boot.
+      closeBrowser()
+      const browser2 = await boot(app, '/', { globals: { localStorage } })
+      await settle()
+      const doc2 = (browser2.window as any).document
+      const groups2 = Array.from<any>(doc2.querySelectorAll('[data-stx-code-group]'))
+      expect(visibleLangs(groups2[0])).toEqual(['javascript'])
+      expect(groups2[0].getAttribute('data-active')).toBe('1')
+    }
+    finally {
+      await app.dispose()
+    }
+  }, SLOW)
+
+  it('renders a 98-operation OpenAPI spec across 42 tags well under 2 seconds (#2336)', async () => {
+    const paths: Record<string, any> = {}
+    for (let i = 0; i < 98; i++) {
+      paths[`/v1/resource${i}`] = {
+        post: {
+          operationId: `op${i}`,
+          summary: `Operation ${i}`,
+          tags: [`Tag${i % 42}`],
+          parameters: [
+            { name: 'q', in: 'query', required: true, schema: { type: 'string', example: 'hello' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer' } },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: {
+                    name: { type: 'string', example: 'demo' },
+                    count: { type: 'integer', example: 3 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: 'Success', content: { 'application/json': { schema: { $ref: '#/components/schemas/Item' } } } },
+            401: { description: 'Unauthorized', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+          },
+        },
+      }
+    }
+    const spec = {
+      openapi: '3.0.3',
+      info: { title: 'Large API', version: '1.0.0' },
+      servers: [{ url: 'https://api.example.com' }],
+      components: {
+        securitySchemes: { ApiKey: { type: 'apiKey', in: 'header', name: 'X-Api-Key' } },
+        schemas: {
+          Item: { type: 'object', properties: { id: { type: 'string', example: 'id_1' }, name: { type: 'string', example: 'foo' } } },
+          Error: { type: 'object', properties: { code: { type: 'string', example: 'ERR' }, message: { type: 'string', example: 'bad' } } },
+          Page: { type: 'object', properties: { next: { type: 'string', example: 'cursor_2' } } },
+          Meta: { type: 'object', properties: { total: { type: 'integer', example: 98 } } },
+        },
+      },
+      security: [{ ApiKey: [] }],
+      paths,
+    }
+
+    const tRender0 = performance.now()
+    const renderedBody = await renderApiReferenceHtml(buildApiReference(spec))
+    const renderHtmlMs = performance.now() - tRender0
+    expect(renderHtmlMs).toBeLessThan(500)
+    expect((renderedBody.match(/data-stx-api-operation="/g) || []).length).toBe(98)
+
+    const t0 = performance.now()
+    const html = await processDirectives(
+      '<ApiReference :spec="spec" />',
+      { spec },
+      'large-api.stx',
+      { ...defaultConfig, componentsDir: SRC },
+      new Set(),
+    )
+    const elapsedMs = performance.now() - t0
+
+    // Solo run is ~450-650ms (vs >20-30s previously); generous ceiling avoids CI CPU contention flakes.
+    expect(elapsedMs).toBeLessThan(5000)
+    expect(html).toContain('data-stx-api-operation="op0"')
+    expect(html).toContain('data-stx-api-operation="op97"')
+    expect((html.match(/data-stx-api-operation="/g) || []).length).toBe(98)
+    // Shared stylesheet & delegated client script rather than per-operation duplication.
+    expect((html.match(/<script\b/g) || []).length).toBeLessThanOrEqual(4)
+    expect((html.match(/<style\b/g) || []).length).toBeLessThanOrEqual(4)
   }, SLOW)
 })

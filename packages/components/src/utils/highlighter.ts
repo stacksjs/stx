@@ -2,6 +2,12 @@ import type { Highlighter as TSHighlighter } from 'ts-syntax-highlighter'
 import { codeBlockCss, SYNTAX_DARK, SYNTAX_LIGHT, syntaxPanelCss, syntaxTokenRules, syntaxVariables } from './syntax-theme'
 
 type BrowserEntry = typeof import('ts-syntax-highlighter/browser')
+type BrowserTokenizer = InstanceType<BrowserEntry['Tokenizer']>
+
+// Tokenizers precompile grammar regexes and dispatch tables on construction,
+// and `tokenizeLinesFrom(lines)` resets `scopeStack` per call when no state is
+// passed — so one instance per resolved grammar object is safe to reuse.
+const tokenizerCache = new WeakMap<object, BrowserTokenizer>()
 
 /*
  * The highlighter, through its browser entry.
@@ -111,7 +117,12 @@ export async function highlightToHtml(
     if (!grammar)
       return null
 
-    lines = new highlighter.Tokenizer(grammar).tokenizeLinesFrom(code.replace(/\r\n?/g, '\n').split('\n')).lines
+    let tokenizer = tokenizerCache.get(grammar)
+    if (!tokenizer) {
+      tokenizer = new highlighter.Tokenizer(grammar)
+      tokenizerCache.set(grammar, tokenizer)
+    }
+    lines = tokenizer.tokenizeLinesFrom(code.replace(/\r\n?/g, '\n').split('\n')).lines
   }
   catch {
     return null
