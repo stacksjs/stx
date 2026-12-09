@@ -8,6 +8,45 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
   // signals works too), (4) flushes onMount. Idempotent via the usual guards.
   async function hydrateSubtree(container) {
     if (!container || !container.querySelectorAll) return;
+    // 0. Load any split optional runtime extensions (data / overlays) needed by
+    // this fragment before executing its scoped scripts or hydrating scopes (#2316).
+    var extScripts = container.querySelectorAll('script[data-stx-runtime-ext][src]');
+    if (extScripts.length) {
+      var loaded = (window.stx && window.stx._extLoaded) || (window.stx && (window.stx._extLoaded = {})) || {};
+      var extPending = (window.stx && window.stx._extPending) || (window.stx && (window.stx._extPending = {})) || {};
+      for (var eIdx = 0; eIdx < extScripts.length; eIdx++) {
+        var extOld = extScripts[eIdx];
+        var extKind = extOld.getAttribute('data-stx-runtime-ext') || '';
+        var extSrc = extOld.getAttribute('src') || '';
+        if (extKind && loaded[extKind]) {
+          if (extOld.parentNode) extOld.parentNode.removeChild(extOld);
+          continue;
+        }
+        var extKey = extKind || extSrc;
+        var extPromise = extPending[extKey];
+        if (!extPromise) {
+          var extFresh = document.createElement('script');
+          for (var ea = 0; ea < extOld.attributes.length; ea++) extFresh.setAttribute(extOld.attributes[ea].name, extOld.attributes[ea].value);
+          extFresh.removeAttribute('defer');
+          if (window.__STX_CSP__) {
+            var extNonce = document.querySelector('script[nonce]');
+            if (extNonce) extFresh.nonce = extNonce.nonce;
+          }
+          extPromise = new Promise(function(resolve, reject) {
+            extFresh.addEventListener('load', resolve, { once: true });
+            extFresh.addEventListener('error', function() {
+              delete extPending[extKey];
+              reject(new Error('STX runtime extension could not load: ' + extFresh.src));
+            }, { once: true });
+          });
+          extPending[extKey] = extPromise;
+          (document.head || document.documentElement).appendChild(extFresh);
+        }
+        if (extOld.parentNode) extOld.parentNode.removeChild(extOld);
+        await extPromise;
+        if (!container.isConnected) return;
+      }
+    }
     // 1. Run scoped setup scripts so their scopes register.
     var scoped = container.querySelectorAll('script[data-stx-scoped]:not([type="stx/island"])');
     var hasPendingSetup = false;

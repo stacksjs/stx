@@ -50,6 +50,8 @@ ${componentApiRuntime}
     _flushLoad: flushStxLoad,
     _beginSwap: beginSwap,
     _beginEffects: beginEffects,  // A component setup collects its effects (utils.ts)
+    _ext: { currentScope: currentLifecycleScope, registerSuspense: registerSuspense, trackAsyncDataRead: trackAsyncDataRead },
+    _extLoaded: {${has('useQuery') || has('useFetch') ? ' data: true,' : ''}${has('overlays') || has('toast') ? ' overlays: true,' : ''} },
 ${has('suspense') ? '    _registerSuspense: registerSuspense,  // <Suspense> query registration (#1742)\n' : ''}${has('transitionGroup') ? '    _tg: { enter: tgEnter, leave: tgLeave, flip: tgFlip, snapshot: tgSnapshot },  // <TransitionGroup> helpers (#1742)\n' : ''}    _scopeForBinding: findElementBindingScope,  // Named binding ownership for the reactive bridge
     _scopes: {},  // Component-level scopes
     _scopeCounter: 0,  // Counter for generating unique scope IDs during SPA navigation

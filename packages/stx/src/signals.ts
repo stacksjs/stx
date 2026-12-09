@@ -383,7 +383,7 @@ function buildSignalsRuntime(options: SignalsRuntimeOptions, development: boolea
     : (hasQuery ? '  var readHydratedData = ' + readHydratedData.toString() + ';' : '')
   const suspenseBlock = hasSuspense
     ? SIGNALS_SUSPENSE_RUNTIME
-    : (hasFetch ? '  function trackAsyncDataRead(s) { return s; }\n' : '') + '  function registerSuspense() {}\n  function bindUnclaimedSuspense() {}'
+    : '  function trackAsyncDataRead(s) { return s; }\n  function registerSuspense() {}\n  function bindUnclaimedSuspense() {}'
   const broadcastBlock = hasBroadcast
     ? 'var useBroadcastStream = ' + useBroadcastStream.toString() + ';'
     : ''
@@ -487,6 +487,251 @@ ${hasXData ? SIGNALS_SPA_LOAD_RUNTIME : signalsSpaLoadRuntime({ xdata: false })}
 ${SIGNALS_SCOPE_TRAVERSAL_RUNTIME}
 })();
 `
+}
+
+export type SignalsRuntimeExtensionKind = 'data' | 'overlays'
+
+/**
+ * Whether `features` enables any API belonging to the optional `data` or
+ * `overlays` runtime extension group (#2316).
+ */
+export function hasRuntimeExtensionFeatures(
+  features: SignalsRuntimeFeatures | undefined,
+  kind: SignalsRuntimeExtensionKind,
+): boolean {
+  if (!features) return true
+  if (kind === 'overlays') {
+    const overlayCfg = features.overlays
+    const dialogCfg = features.dialog
+    const hasOverlays = overlayCfg === undefined || overlayCfg === true
+      ? true
+      : (overlayCfg === false ? false : Boolean(overlayCfg.stack || overlayCfg.modal))
+    const hasDialog = dialogCfg === undefined || dialogCfg === true
+      ? true
+      : (dialogCfg === false ? false : Boolean(dialogCfg.alert || dialogCfg.confirm))
+    return Boolean(
+      (features.toast ?? true)
+      || (features.drawer ?? true)
+      || (features.tooltip ?? true)
+      || hasOverlays
+      || hasDialog,
+    )
+  }
+  return Boolean(
+    (features.query ?? true)
+    || (features.fetch ?? true)
+    || (features.fetchTransport ?? true)
+    || (features.stream ?? true)
+    || (features.broadcast ?? true)
+    || (features.websocket ?? true)
+    || (features.optimistic ?? true)
+    || (features.kept ?? true)
+    || (features.cachedQuery ?? true)
+    || (features.outbox ?? true),
+  )
+}
+
+/**
+ * Return a copy of `features` with the specified optional extension groups
+ * disabled so they are omitted from the initial base runtime bundle (#2316).
+ */
+export function withoutOptionalRuntimeExtensions(
+  features: SignalsRuntimeFeatures,
+  splitKinds: readonly SignalsRuntimeExtensionKind[],
+): SignalsRuntimeFeatures {
+  const next: SignalsRuntimeFeatures = { ...features }
+  if (splitKinds.includes('data')) {
+    next.query = false
+    next.fetch = false
+    next.fetchTransport = false
+    next.stream = false
+    next.broadcast = false
+    next.websocket = false
+    next.optimistic = false
+    next.kept = false
+    next.cachedQuery = false
+    next.outbox = false
+  }
+  if (splitKinds.includes('overlays')) {
+    next.toast = false
+    next.overlays = false
+    next.dialog = false
+    next.drawer = false
+    next.tooltip = false
+  }
+  return next
+}
+
+function minifyRuntimeScript(source: string, native = false): string {
+  const stripped = stripConsoleLog(source)
+  try {
+    const transpiler = new Bun.Transpiler(native
+      ? { loader: 'js', minifyWhitespace: true }
+      : { loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0])
+    let minified = transpiler.transformSync(stripped)
+    minified = minified.replace(/\}(var |let |const |function )/g, '};$1')
+    return escapeScriptBody(minified)
+  }
+  catch {
+    return stripped
+  }
+}
+
+/**
+ * Generate a standalone, idempotent extension script for optional `data` or
+ * `overlays` runtime APIs (#2316).
+ *
+ * When executed after the core signals runtime, the extension attaches the
+ * exact same synchronous browser APIs onto `window.stx` and `window` without
+ * re-evaluating the core runtime. Loading the same extension more than once is
+ * a no-op via `window.stx._extLoaded`.
+ */
+export function generateSignalsRuntimeExtension(
+  kind: SignalsRuntimeExtensionKind,
+  options: SignalsRuntimeOptions = {},
+): string {
+  const f = options.features
+  if (!hasRuntimeExtensionFeatures(f, kind))
+    return ''
+
+  if (kind === 'overlays') {
+    const hasToast = f?.toast ?? true
+    const hasDrawer = f?.drawer ?? true
+    const dialogCfg = f?.dialog
+    const hasAlert = dialogCfg === undefined || dialogCfg === true ? true : (dialogCfg === false ? false : (dialogCfg.alert ?? true))
+    const hasConfirm = dialogCfg === undefined || dialogCfg === true ? true : (dialogCfg === false ? false : (dialogCfg.confirm ?? true))
+    const overlayCfg = f?.overlays
+    const hasModal = overlayCfg === undefined || overlayCfg === true ? true : (overlayCfg === false ? false : (overlayCfg.modal ?? true))
+    const hasOverlays = (overlayCfg === undefined || overlayCfg === true ? true : (overlayCfg === false ? false : (overlayCfg.stack ?? true))) || hasModal || hasDrawer || hasAlert || hasConfirm
+    const hasTooltip = f?.tooltip ?? true
+    const toastOrResolveDarkBlock = hasToast
+      ? SIGNALS_TOAST_RUNTIME
+      : (hasAlert || hasConfirm ? SIGNALS_RESOLVE_DARK_RUNTIME : '')
+
+    const attachStx: string[] = []
+    const attachWin: string[] = []
+    if (hasToast) {
+      attachStx.push('toast: toast', 'useToast: useToast')
+      attachWin.push('window.toast = toast;', 'window.useToast = useToast;')
+    }
+    if (hasOverlays) {
+      attachStx.push('overlays: overlays')
+      attachWin.push('window.overlays = overlays;')
+    }
+    if (hasModal) {
+      attachStx.push('modal: modal')
+      attachWin.push('window.modal = modal;')
+    }
+    if (hasDrawer) {
+      attachStx.push('drawer: drawer')
+      attachWin.push('window.drawer = drawer;')
+    }
+    if (hasAlert) {
+      attachStx.push('alert: stxAlert')
+      attachWin.push('window.stxAlert = stxAlert;')
+    }
+    if (hasConfirm) {
+      attachStx.push('confirm: stxConfirm')
+      attachWin.push('window.stxConfirm = stxConfirm;')
+    }
+
+    const raw = `(function() {
+  var stx = window.stx;
+  if (!stx) return;
+  stx._extLoaded = stx._extLoaded || {};
+  if (stx._extLoaded.overlays) return;
+  stx._extLoaded.overlays = true;
+  var stxHost = stx._host || { isNative: false };
+${toastOrResolveDarkBlock}
+${hasOverlays ? signalsOverlayRuntime(hasModal, Boolean(options.native)) : ''}
+${signalsDialogRuntime({ alert: hasAlert, confirm: hasConfirm })}
+${hasDrawer ? SIGNALS_DRAWER_RUNTIME : ''}
+${hasTooltip ? SIGNALS_TOOLTIP_RUNTIME : ''}
+${attachStx.length ? `  Object.assign(stx, { ${attachStx.join(', ')} });` : ''}
+${attachWin.map(l => `  ${l}`).join('\n')}
+})();
+`
+    return minifyRuntimeScript(raw, Boolean(options.native))
+  }
+
+  const hasQuery = f?.query ?? true
+  const hasFetch = f?.fetch ?? true
+  const hasStream = f?.stream ?? true
+  const hasFetchTransport = f?.fetchTransport ?? (hasQuery || hasFetch || hasStream)
+  const hasBroadcast = f?.broadcast ?? true
+  const hasWebsocket = f?.websocket ?? true
+  const hasOptimistic = f?.optimistic ?? true
+  const hasKept = f?.kept ?? true
+  const hasCachedQuery = f?.cachedQuery ?? true
+  const hasOutbox = f?.outbox ?? true
+
+  const fetchBlock = hasFetch
+    ? [
+        signalsFetchRuntime(readHydratedData.toString(), clearServerData.toString()),
+        '  var __stxAsyncDataCache = { keyed: new Map(), loaders: new WeakMap() };',
+        '  var createAsyncData = ' + createAsyncData.toString() + ';',
+        '  function useAsyncData(sourceOrFetcher, optionsOrFetcher, options) {',
+        '    var hasSource = typeof optionsOrFetcher === \'function\';',
+        '    var stateful = createAsyncData(',
+        '      hasSource ? optionsOrFetcher : sourceOrFetcher,',
+        '      (hasSource ? options : optionsOrFetcher) || {},',
+        '      state, batch, effect, peek, readHydratedData, __stxAsyncDataCache,',
+        '      hasSource ? sourceOrFetcher : undefined, trackAsyncDataRead',
+        '    );',
+        '    onDestroy(stateful.pause);',
+        '    if (currentLifecycleScope()) onMount(stateful.resume);',
+        '    return stateful.resource;',
+        '  }',
+      ].join('\n')
+    : (hasQuery ? '  var readHydratedData = ' + readHydratedData.toString() + ';' : '')
+  const broadcastBlock = hasBroadcast
+    ? '  var useBroadcastStream = ' + useBroadcastStream.toString() + ';'
+    : ''
+
+  const attachStx: string[] = []
+  const attachWin: string[] = []
+  const addBoth = (name: string) => {
+    attachStx.push(`${name}: ${name}`)
+    attachWin.push(`window.${name} = ${name};`)
+  }
+  if (hasFetchTransport) attachStx.push('configureFetch: configureFetch')
+  if (hasFetch) { addBoth('useFetch'); addBoth('useAsyncData'); addBoth('clearServerData') }
+  if (hasQuery) { addBoth('useQuery'); addBoth('useMutation') }
+  if (hasStream) { addBoth('useStream'); addBoth('useEventSource') }
+  if (hasBroadcast) attachStx.push('useBroadcastStream: useBroadcastStream')
+  if (hasWebsocket) addBoth('useWebSocket')
+  if (hasOptimistic) attachStx.push('useOptimistic: useOptimistic')
+  if (hasKept) { addBoth('keptState'); addBoth('forgetKeptState'); addBoth('setKeptScope'); addBoth('flushKeptState') }
+  if (hasCachedQuery) {
+    addBoth('cachedQuery')
+    addBoth('sharedRequest')
+    if (!hasKept) addBoth('setKeptScope')
+  }
+
+  const raw = `(function() {
+  var stx = window.stx;
+  if (!stx) return;
+  stx._extLoaded = stx._extLoaded || {};
+  if (stx._extLoaded.data) return;
+  stx._extLoaded.data = true;
+  var state = stx.state, derived = stx.derived, effect = stx.effect, batch = stx.batch, peek = stx.peek, onMount = stx.onMount, onDestroy = stx.onDestroy;
+  var _ext = stx._ext || {};
+  var currentLifecycleScope = _ext.currentScope || function() { return null; };
+  var registerSuspense = _ext.registerSuspense || function() {};
+  var trackAsyncDataRead = _ext.trackAsyncDataRead || function(s) { return s; };
+${hasFetchTransport ? signalsFetchTransportRuntime(false) : ''}
+${hasWebsocket ? SIGNALS_WEBSOCKET_RUNTIME : ''}
+${hasStream ? SIGNALS_STREAM_RUNTIME : ''}
+${fetchBlock}
+${signalsKeptRuntime(createKeptStore.toString(), indexedDbBackend.toString(), createQueryCache.toString(), queryTargetMatches.toString(), sharedRequest.toString(), { kept: hasKept, cachedQuery: hasCachedQuery, canReuse: hasKept || hasCachedQuery || hasQuery, queryCore: hasKept || hasCachedQuery || hasQuery, outbox: hasOutbox })}
+${hasQuery ? SIGNALS_QUERY_RUNTIME : ''}
+${hasOptimistic ? SIGNALS_OPTIMISTIC_RUNTIME : ''}
+${broadcastBlock}
+${attachStx.length ? `  Object.assign(stx, { ${attachStx.join(', ')} });` : ''}
+${attachWin.map(l => `  ${l}`).join('\n')}
+})();
+`
+  return minifyRuntimeScript(raw, Boolean(options.native))
 }
 
 // =============================================================================
