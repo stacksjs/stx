@@ -35,7 +35,10 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
     expect(new RegExp(`\\s${name}(?=\\s|=|>)`).test(fallbackTag)).toBe(defaults[names.indexOf(name)])
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => new URL(request.url).pathname === '/'
     ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 }) })
-  const view = new WebView({ headless: true, backend: process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined })
+  const view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+  })
   const snapshot = () => view.evaluate(`(() => {
     const el = document.querySelector('video-player');
     if (!window.probe || !el?.player) return null;

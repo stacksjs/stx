@@ -22,7 +22,10 @@ window.probe = { url, enabled, plays: 0 }
       ? new Response(html, { headers: { 'Content-Type': 'text/html' } })
       : new Response('', { status: 404 }),
   })
-  const view = new WebView({ headless: true })
+  const view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+  })
   const ready = `!!window.probe && !!customElements.get('video-player') && !!document.querySelector('video-player').player`
   try {
     await view.navigate(server.url.href)
