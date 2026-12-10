@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1026...v0.2.1027)
+
+## 🐛 Bug Fixes
+
+- **desktop**: default allowUnsignedUpdates when createGitHubUpdater has no PEM key ([7246941](https://github.com/stacksjs/stx/commit/7246941)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1027 ([d03a262](https://github.com/stacksjs/stx/commit/d03a262)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1025...v0.2.1026)
 
 ## ✨ Features
