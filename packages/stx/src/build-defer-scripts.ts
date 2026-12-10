@@ -9,14 +9,62 @@ const factoryCall = /^window\.__stxComponentFactories\["[a-f\d]{16}"\]\("([\w-]+
 const factoryAttributes = new Set(['client', 'data-stx-csp-script', 'data-stx-scoped', 'data-stx-run', 'data-stx-owner'])
 const templateTags = new Set(['template'])
 
-/** Combine consecutive eager calls while leaving authored code and fragment boundaries in place. */
-function groupFactoryCalls(
+/** The shared form, `window.__stxComponentFactories["…"]("owner", values)`. */
+function isFactoryCall(source: string, owner: string): boolean {
+  const match = factoryCall.exec(source)
+  if (!match || match[1] !== owner) return false
+  if (!match[2]) return true
+  // The minifier removes the values marker and can emit object keys
+  // without quotes. Require one complete array expression in either form.
+  try {
+    const values = parseExpressionAt(match[2], 0, { ecmaVersion: 'latest' })
+    return values.type === 'ArrayExpression' && values.end === match[2].length
+  }
+  catch { return false }
+}
+
+const inlineSetupVerdicts = new Map<string, boolean>()
+
+/**
+ * The form of a component used once, `(function (scope) { … })("owner", values)`.
+ * Only a body that is that one call, and nothing else, can join a group: a
+ * group runs it inside a function, where a top-level declaration would stop
+ * being global. One that reads `document.currentScript` keeps its own tag.
+ * Pages repeat their components on every request, so verdicts are kept.
+ */
+function isInlineSetupCall(source: string, owner: string): boolean {
+  if (!source.startsWith('(') || !source.includes(owner) || source.includes('currentScript')) return false
+  const known = inlineSetupVerdicts.get(source)
+  if (known !== undefined) return known
+  let verdict = false
+  try {
+    const call = parseExpressionAt(source, 0, { ecmaVersion: 'latest' })
+    const rest = source.slice(call.end).trim()
+    if ((rest === '' || rest === ';') && call.type === 'CallExpression') {
+      const first = call.arguments[0]
+      verdict = (call.callee.type === 'FunctionExpression' || call.callee.type === 'ArrowFunctionExpression')
+        && first?.type === 'Literal' && first.value === owner
+    }
+  }
+  catch {}
+  if (inlineSetupVerdicts.size >= 512) inlineSetupVerdicts.delete(inlineSetupVerdicts.keys().next().value!)
+  inlineSetupVerdicts.set(source, verdict)
+  return verdict
+}
+
+/**
+ * Combine consecutive eager component setup calls, in either of the forms the
+ * compiler writes, while leaving authored code and fragment boundaries in place.
+ * Each became a file of its own otherwise: 34 on a dashboard page, which
+ * compressed apart came to half as much again as the same code in one.
+ */
+function groupComponentSetupCalls(
   html: string,
   scripts: ReturnType<typeof scanHtmlScriptElements>,
   isInTemplate: (index: number) => boolean,
 ): Map<number, { attributes: string, source: string } | null> {
   const grouped = new Map<number, { attributes: string, source: string } | null>()
-  if (!html.includes('window.__stxComponentFactories[')) return grouped
+  if (!html.includes('data-stx-owner')) return grouped
   const fragments = everyStaticFragmentRange(html)
   const pending: Array<{ start: number, scope: string, source: string }> = []
   let region: number | undefined
@@ -53,23 +101,13 @@ ${calls}
     }
     const attrs = tagAttributes(script.attrs)
     const source = html.slice(script.bodyStart, script.bodyEnd).trim()
-    const match = 'data-stx-scoped' in attrs && attrs['data-stx-run'] === 'always'
-      && Object.keys(attrs).every(name => factoryAttributes.has(name)) ? factoryCall.exec(source) : null
-    if (!match || match[1] !== attrs['data-stx-owner']) {
+    const owner = attrs['data-stx-owner']
+    const eligible = typeof owner === 'string' && /^[\w-]+$/.test(owner)
+      && 'data-stx-scoped' in attrs && attrs['data-stx-run'] === 'always'
+      && Object.keys(attrs).every(name => factoryAttributes.has(name))
+    if (!eligible || !(isFactoryCall(source, owner) || isInlineSetupCall(source, owner))) {
       flush()
       continue
-    }
-    if (match[2]) {
-      // The minifier removes the values marker and can emit object keys
-      // without quotes. Require one complete array expression in either form.
-      try {
-        const values = parseExpressionAt(match[2], 0, { ecmaVersion: 'latest' })
-        if (values.type !== 'ArrayExpression' || values.end !== match[2].length) {
-          flush()
-          continue
-        }
-      }
-      catch { flush(); continue }
     }
     // The innermost fragment holding it: a call never joins a group across a nested boundary.
     const nextRegion = fragments.findLast(({ openEnd, closeStart }) => script.start >= openEnd && script.end <= closeStart)?.openEnd
@@ -77,7 +115,7 @@ ${calls}
     if (region !== nextRegion || csp !== nextCsp) flush()
     region = nextRegion
     csp = nextCsp
-    pending.push({ start: script.start, scope: match[1]!, source })
+    pending.push({ start: script.start, scope: owner, source })
   }
   flush()
   return grouped
@@ -115,7 +153,7 @@ export function deferScripts(html: string, basePath = '/_stx', { scopedOnly = fa
   if (depth > 0) templates.push([start, html.length])
   const isInTemplate = (index: number) => templates.some(([start, end]) => index >= start && index < end)
   const scripts = scanHtmlScriptElements(html)
-  const grouped = scopedOnly ? undefined : groupFactoryCalls(html, scripts, isInTemplate)
+  const grouped = scopedOnly ? undefined : groupComponentSetupCalls(html, scripts, isInTemplate)
   let bytesInlined = 0
   function externalize(attrs: string, body: string): string | undefined {
     const digest = createHash('sha256').update(body).digest()

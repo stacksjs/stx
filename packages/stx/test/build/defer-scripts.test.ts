@@ -111,3 +111,47 @@ test('never groups a factory call into one outside the nested fragment holding i
   expect(assets).toHaveLength(2)
   expect(assets.map(asset => [asset.contents.includes('stx_button_outer"]'), asset.contents.includes('stx_button_inner"]')])).toEqual([[true, false], [false, true]])
 })
+
+test('groups the inline setup of components used once with their neighbours', () => {
+  const setup = (owner: string, values = '') => `(function(n){window.mounted.push([n,arguments[1]])})(${JSON.stringify(owner)}${values})`
+  const tag = (owner: string, body: string) => `<div data-stx-scope="${owner}"></div><script data-stx-csp-script data-stx-scoped data-stx-run="always" data-stx-owner="${owner}" client>${body}</script>`
+  const input = `<main>${tag('stx_header_1', setup('stx_header_1'))}
+    ${tag('stx_drawer_2', `${setup('stx_drawer_2', ', /*stx-values*/["Menu"]')};`)}
+    ${tag('stx_button_3', 'window.__stxComponentFactories["435878c55a1da733"]("stx_button_3",["Go"]);')}</main>`
+  const result = deferScripts(input)
+
+  expect(result.assets).toHaveLength(1)
+  expect(result.html.match(/data-stx-externalized/g)).toHaveLength(1)
+  expect(result.html).toContain('data-stx-factory-group data-stx-csp-script defer src="/_stx/modules.')
+  const asset = result.assets[0]!.contents
+  expect(asset.indexOf('stx_header_1')).toBeLessThan(asset.indexOf('stx_drawer_2'))
+  expect(asset.indexOf('stx_drawer_2')).toBeLessThan(asset.indexOf('stx_button_3'))
+
+  // Each call keeps its owner check: a root already bound is left alone.
+  const mounted: unknown[] = []
+  const roots: Record<string, object> = { stx_header_1: {}, stx_drawer_2: { __stx_disposers: () => {} }, stx_button_3: {} }
+  new Function('window', 'document', asset)(
+    { mounted, __stxComponentFactories: { '435878c55a1da733': (owner: string, values: string[]) => mounted.push([owner, values]) } },
+    { querySelector: (selector: string) => roots[/"([^"]+)"/.exec(selector)![1]!] },
+  )
+  expect(mounted).toEqual([['stx_header_1', undefined], ['stx_button_3', ['Go']]])
+})
+
+test('leaves an inline setup alone unless it is one call for its own root', () => {
+  const tag = (owner: string, body: string) => `<script data-stx-scoped data-stx-run="always" data-stx-owner="${owner}" client>${body}</script>`
+  const call = (owner: string) => `(function(n){window.mounted.push(n)})("${owner}")`
+  for (const body of [
+    // A declaration after the call is global as written, and would not be inside a group.
+    `${call('stx_a_1')};function helper(){}`,
+    // It reads its own tag.
+    `(function(n){window.mounted.push(document.currentScript)})("stx_a_1")`,
+    // It sets up a different root.
+    call('stx_other_9'),
+    // Not a function call at all.
+    `("stx_a_1")`,
+  ]) {
+    const result = deferScripts(tag('stx_a_1', body) + tag('stx_b_2', call('stx_b_2')))
+    expect(result.html).not.toContain('data-stx-factory-group')
+    expect(result.assets).toHaveLength(2)
+  }
+})
