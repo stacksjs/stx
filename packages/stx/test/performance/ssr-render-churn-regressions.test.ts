@@ -11,6 +11,8 @@ import { scanHtmlTags } from '../../src/html-masking'
 import { orderPageModules } from '../../src/page-module-order'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
+import { injectSignalsRuntime } from '../../src/runtime-injection'
+import { getStoreScriptFor } from '../../src/store-loader'
 import { renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 
@@ -249,5 +251,44 @@ export const tone = $props.tone || 'neutral'
     expect(rendered).toContain('<span>yes</span>')
     expect(rendered).toContain('<i>set</i>')
     expect(rendered).not.toContain('<b>skip</b>')
+  })
+
+  it('fuses runtime and setup insertion in one rebuild and skips lazy store source stripping when no stores exist', async () => {
+    const doc = '<!doctype html><html><head><meta charset="utf-8"><title>Demo</title></head><body><div data-stx="s1"></div></body></html>'
+    const headClose = doc.indexOf('</head>')
+    const setupTag = '<script data-stx-scoped data-stx-page-setup>function s1(){}</script>\n'
+    const withRuntime = await injectSignalsRuntime(doc, { buildMode: 'compile' } as any, { at: headClose, text: setupTag })
+
+    const charsetIdx = withRuntime.indexOf('<meta charset="utf-8">')
+    const runtimeIdx = withRuntime.indexOf('data-stx-runtime')
+    const setupIdx = withRuntime.indexOf('data-stx-page-setup')
+    const headCloseIdx = withRuntime.indexOf('</head>')
+    expect(charsetIdx).toBeLessThan(runtimeIdx)
+    expect(runtimeIdx).toBeLessThan(setupIdx)
+    expect(setupIdx).toBeLessThan(headCloseIdx)
+
+    // Already-present runtime still splices the extra setup fragment
+    const existing = await injectSignalsRuntime(
+      '<html><head><script data-stx-runtime></script></head><body></body></html>',
+      { buildMode: 'compile' } as any,
+      { at: '<html><head><script data-stx-runtime></script>'.length, text: '<script data-stx-page-setup></script>' },
+    )
+    expect(existing.match(/data-stx-runtime/g)).toHaveLength(1)
+    expect(existing).toContain('data-stx-page-setup')
+
+    // Lazy usedBy callback is not called when storesDir has no store files
+    const emptyStoresDir = mkdtempSync(path.join(tmpdir(), 'stx-1945-no-stores-'))
+    try {
+      let called = false
+      const result = await getStoreScriptFor(emptyStoresDir, () => {
+        called = true
+        return ['useStore("x")']
+      })
+      expect(result).toBeNull()
+      expect(called).toBe(false)
+    }
+    finally {
+      rmSync(emptyStoresDir, { recursive: true, force: true })
+    }
   })
 })

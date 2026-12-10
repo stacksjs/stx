@@ -481,7 +481,7 @@ export function pageStoresAll(env: Record<string, string | undefined> = process.
  */
 export async function getStoreScriptFor(
   storesDir: string | undefined,
-  usedBy: Array<string | null | undefined>,
+  usedBy: Array<string | null | undefined> | (() => Array<string | null | undefined>),
   options: {
     sharedModules?: boolean
     /** Stores read elsewhere (`storesReadInFiles`), on top of what `usedBy` reads. */
@@ -500,7 +500,8 @@ export async function getStoreScriptFor(
   const built = await loadStoreChunks(storesDir, options.sharedModules)
   if (!built) return null
   const { chunks } = built
-  const wanted = storesRead(...usedBy)
+  const sources = typeof usedBy === 'function' ? usedBy() : usedBy
+  const wanted = storesRead(...sources)
   if (options.reads) {
     if (options.reads.all) wanted.all = true
     for (const name of options.reads.names) wanted.names.add(name)

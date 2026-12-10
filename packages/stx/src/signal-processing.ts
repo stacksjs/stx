@@ -1892,36 +1892,29 @@ export async function processSignals(
     }
   }
 
-  // Inject the signals runtime
-  output = await injectSignalsRuntime(output, options)
-
-  // Inject setup code after runtime.
-  //
-  // The anchor must be a REAL markup landmark, not the first textual match:
-  // by this point `output` already carries the signals runtime as a ~200KB
-  // inline script, and that runtime's own source mentions `</head>` and
-  // `<body>` in comments and strings (e.g. "script is appended to <body>").
-  // A plain `String.replace` splices the setup script into the middle of the
-  // runtime, and the setup's `</script>` then terminates the runtime tag
-  // early — the rest of the runtime spills into the document as text, the
-  // script never parses, `window.stx` is never defined, and every `{{ }}` /
-  // `:for` on the page stays raw. See the equivalent skip logic below.
+  // Locate the setup insertion landmark BEFORE inlining the ~200KB signals
+  // runtime, then splice runtime and setup in a single pass (#1945).
+  // Scanning before runtime injection also avoids walking the runtime's own
+  // comments/strings that mention `</head>` and `<body>`.
+  let setupInsertion: { at: number, text: string } | null = null
   if (setupCode) {
     const headIdx = findMarkupIndexOutsideScripts(output, /<\/head>/i)
     const bodyIdx = headIdx === -1 ? findMarkupIndexOutsideScripts(output, /<body[^>]*>/i) : -1
 
     if (headIdx !== -1) {
-      output = `${output.slice(0, headIdx)}${setupCode}\n${output.slice(headIdx)}`
+      setupInsertion = { at: headIdx, text: `${setupCode}\n` }
     }
     else if (bodyIdx !== -1) {
       const bodyTag = /<body[^>]*>/i.exec(output.slice(bodyIdx))![0]
-      const insertAt = bodyIdx + bodyTag.length
-      output = `${output.slice(0, insertAt)}\n${setupCode}${output.slice(insertAt)}`
+      setupInsertion = { at: bodyIdx + bodyTag.length, text: `\n${setupCode}` }
     }
     else {
-      output = `${output}\n${setupCode}`
+      setupInsertion = { at: output.length, text: `\n${setupCode}` }
     }
   }
+
+  // Inject the signals runtime (and setup code in the same rebuild when present)
+  output = await injectSignalsRuntime(output, options, setupInsertion)
 
   return output
 }

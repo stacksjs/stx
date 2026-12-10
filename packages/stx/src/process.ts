@@ -734,7 +734,14 @@ async function buildPageBundles(
 
   // What the page's own code reads: stx's runtime and router, when inlined
   // (a static build, a test), are the store registry's code, not a reader.
-  const authored = everyStore ? '' : result.replace(/<script\b[^>]*\bdata-stx-(?:runtime|router|hmr)\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // Stripping them is computed lazily so apps without stores never copy the
+  // full rendered HTML document (#1945).
+  let authoredCache: string | null = null
+  const getAuthoredSources = (): string[] => {
+    if (authoredCache === null)
+      authoredCache = result.replace(/<script\b[^>]*\bdata-stx-(?:runtime|router|hmr)\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    return sharedSetup ? [authoredCache, sharedSetup] : [authoredCache]
+  }
   let registryInputs: string[] = []
   let composableInputs: string[] = []
   let shipped: string | null = null
@@ -749,7 +756,7 @@ async function buildPageBundles(
       if (storeLoader) {
         const stores = everyStore
           ? await storeLoader.getStoreScript(storesDir).then(code => code ? { code, stores: ['*'], functions: null } : null)
-          : await storeLoader.getStoreScriptFor(storesDir, sharedSetup ? [authored, sharedSetup] : [authored], {
+          : await storeLoader.getStoreScriptFor(storesDir, getAuthoredSources, {
               reads: storeLoader.storesReadInFiles([...registryInputs, ...deferredInputs, ...islandInputs, ...lazyInputs, ...composableInputs]),
               runOnce: true,
             })
