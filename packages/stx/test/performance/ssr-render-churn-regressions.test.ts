@@ -2,13 +2,15 @@ import { describe, expect, it } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { findComponentTags } from '../../src/component-processing'
+import { processComponents } from '../../src/component-renderer'
 import { processConditionals } from '../../src/conditionals'
 import { generateCss, injectCss } from '../../src/dev-server/ts-css'
 import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
 import { processExpressions } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
-import { scanHtmlTags } from '../../src/html-masking'
+import { scanHtmlScriptElements, scanHtmlTags } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
@@ -448,5 +450,51 @@ export const tone = $props.tone || 'neutral'
     expect(rendered).toContain('<a href="/ok">Hello {{ count() }}</a>')
     expect(rendered).toContain('const raw = "{{ doNotEval }}"')
     expect(rendered).not.toContain('LEAKED')
+  })
+
+  it('skips script ranges directly in findComponentTags, handles slot scripts cleanly, and excludes plain style blocks from CSS extraction', async () => {
+    const markup = [
+      '<script>const fake = "<Card><v:shape /></Card>";</script>',
+      '<Card title="real"><script>const inner = "</Card><Card>";</script><span>Body</span></Card>',
+      '<script client>const tail = "<Badge />";</script>',
+    ].join('')
+    const scripts = scanHtmlScriptElements(markup)
+    const found = findComponentTags(markup, /[A-Z][a-zA-Z0-9]*/, undefined, scripts)
+    expect(found).toHaveLength(1)
+    expect(found[0].tagName).toBe('Card')
+    expect(found[0].content).toContain('const inner = "</Card><Card>";')
+    expect(found[0].content).toContain('<span>Body</span>')
+
+    // End-to-end component expansion preserves both disjoint scripts and slot-embedded scripts
+    const dir = mkdtempSync(path.join(tmpdir(), 'stx-1945-slot-script-'))
+    try {
+      writeFileSync(path.join(dir, 'Box.stx'), '<div class="box"><slot /></div>')
+      const page = '<script>const a = "<Box>fake</Box>";</script><Box><p>Hi</p></Box><Box><script>const b = 1;</script><p>Slot</p></Box>'
+      const expanded = await processComponents(page, {}, path.join(dir, 'page.stx'), { componentsDir: dir } as any, new Set())
+      expect(expanded).toContain('const a = "<Box>fake</Box>";')
+      expect(expanded).toContain('const b = 1;')
+      expect(expanded).toContain('<p>Hi</p>')
+      expect(expanded).toContain('<p>Slot</p>')
+      expect(expanded.match(/class="box"/g)).toHaveLength(2)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+
+    // Plain component <style> blocks are excluded from CSS class extraction
+    const htmlWithStyles = [
+      '<!doctype html><html><head>',
+      '<style>.card { content: "bg-red-500 p-8"; }</style>',
+      '</head><body>',
+      '<div class="p-4">Live</div>',
+      '<style data-stx-scoped>.row { content: "mt-12"; }</style>',
+      '<script client>const cls = "text-sm";</script>',
+      '</body></html>',
+    ].join('')
+    const css = await generateCss(htmlWithStyles)
+    expect(css).toContain('.p-4')
+    expect(css).toContain('.text-sm')
+    expect(css).not.toContain('.bg-red-500')
+    expect(css).not.toContain('.mt-12')
   })
 })

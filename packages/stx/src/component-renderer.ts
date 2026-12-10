@@ -27,7 +27,7 @@ import { registerBuiltins } from './builtins'
 import { forwardResolvedAttrs, forwardStaticAttrs, isFallthroughAttribute } from './builtins/attrs'
 import { escapeAttr } from './builtins/escape'
 import { decodeAttributeEntities, decodeStxProp, findComponentTags, parseMultilineAttributes, pascalToKebab, readBracedValue, restoreStashedScripts, stashScriptElements, unwrapBracedExpression, uppercaseHtmlTagSkip } from './component-processing'
-import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement } from './html-masking'
+import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement, scanHtmlScriptElements } from './html-masking'
 import { renderComponentWithSlot, userComponentFileExists } from './utils'
 import { createSafeFunction, isExpressionSafe, safeEvaluateObject, freeIdentifiers } from './safe-evaluator'
 import { BOOLEAN_ATTRIBUTE_SENTINEL } from './prop-sentinels'
@@ -1109,8 +1109,12 @@ async function processCustomElementTags(
     const inherited = Array.isArray(context.__stx_client_declared_names) ? context.__stx_client_declared_names as string[] : []
     context.__stx_client_declared_names = [...new Set([...inherited, ...declaredOnClient])]
   }
-  const stashed = stashScriptElements(output)
-  output = stashed.output
+  // Skip `<script>` ranges directly inside `findComponentTags` rather than
+  // rebuilding the whole document to stash/restore scripts on every pass (#1945).
+  // Only fall back to stashing when a matched component tag actually encloses a
+  // `<script>` inside its slot content.
+  let scriptRangesSource: string | undefined
+  let scriptRanges: ReturnType<typeof scanHtmlScriptElements> = []
   // Client loop variables this markup inherits from a loop it was cut out of
   // (it is a component's slot; see renderComponentWithSlot).
   const inheritedLoopNames = inheritedClientLoopNames(context)
@@ -1130,10 +1134,6 @@ async function processCustomElementTags(
   const lowercasePattern = /[a-z][a-z0-9]*/
   output = await processTagsWithParser(output, lowercasePattern, false, htmlTags)
 
-  // Restore the stashed <script> blocks. A pass that resolved no component
-  // tags gets the original document back without rebuilding it.
-  output = stashed.restore(output)
-
   return output
 
   /**
@@ -1148,9 +1148,34 @@ async function processCustomElementTags(
     if (!html) return html
     let result = html
 
-    // Find all matching component tags
-    const tags = findComponentTags(result, tagPattern, skipTags)
+    if (scriptRangesSource !== result) {
+      scriptRangesSource = result
+      scriptRanges = scanHtmlScriptElements(result)
+    }
+
+    // Find all matching component tags outside `<script>` elements
+    let tags = findComponentTags(result, tagPattern, skipTags, scriptRanges)
     if (tags.length === 0) return result
+
+    // If a matched component tag wraps a `<script>` inside its slot, stash
+    // scripts for this pass so slot rendering sees the same NUL sentinels.
+    let stashed: ReturnType<typeof stashScriptElements> | null = null
+    if (scriptRanges.length > 0) {
+      let si = 0
+      for (let ti = 0; ti < tags.length; ti++) {
+        const tag = tags[ti]
+        while (si < scriptRanges.length && scriptRanges[si].end <= tag.startIndex)
+          si++
+        if (si < scriptRanges.length && scriptRanges[si].start < tag.endIndex) {
+          stashed = stashScriptElements(result)
+          result = stashed.output
+          tags = findComponentTags(result, tagPattern, skipTags)
+          if (tags.length === 0)
+            return stashed.restore(result)
+          break
+        }
+      }
+    }
     // Scanned per pass, over the string the tag offsets index into: an earlier
     // pass has already replaced tags and moved everything after them.
     if (loopScopeSource !== result) {
@@ -1290,7 +1315,7 @@ async function processCustomElementTags(
         // caller-owned slot before rendering the component; otherwise the
         // slot pipeline never sees the script and cannot hoist it back into
         // the caller's page scope.
-        stashed.restore(tag.content),
+        stashed ? stashed.restore(tag.content) : tag.content,
         componentsDir,
         context,
         filePath,
@@ -1376,23 +1401,26 @@ async function processCustomElementTags(
     }
 
     if (replacements.size === 0)
-      return result
+      return stashed ? stashed.restore(result) : result
 
     // The one rebuild. Forward this time, because the offsets index into the
     // string the scan ran over and nothing in the loop above modified it.
-    let assembled = ''
+    const chunks: string[] = []
     let cursor = 0
     for (let i = 0; i < tags.length; i++) {
       const replacement = replacements.get(i)
       if (replacement === undefined)
         continue
-      assembled += result.slice(cursor, tags[i].startIndex)
-      assembled += replacement
+      if (tags[i].startIndex > cursor)
+        chunks.push(result.slice(cursor, tags[i].startIndex))
+      chunks.push(replacement)
       cursor = tags[i].endIndex
     }
-    assembled += result.slice(cursor)
+    if (cursor < result.length)
+      chunks.push(result.slice(cursor))
 
-    return assembled
+    const assembled = chunks.join('')
+    return stashed ? stashed.restore(assembled) : assembled
   }
 }
 

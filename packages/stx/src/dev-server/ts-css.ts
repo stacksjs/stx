@@ -5,7 +5,7 @@
  */
 
 import { headCloseIndex, insertBeforeHeadClose } from '../document-tags'
-import { scanHtmlScriptElements } from '../html-masking'
+import { scanHtmlTags } from '../html-masking'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasLocalConfig } from 'bunfig'
@@ -769,44 +769,43 @@ export function withLinkedModuleBundles(htmlContent: string): string {
 }
 
 const INERT_FRAMEWORK_SCRIPT_ATTR = /\bdata-stx-(?:runtime|router|framework-composables)\b/i
-const INERT_GENERATED_STYLE_RE = /<style\b[^>]*(?:\bdata-css=(?:"generated"|'generated')|\bdata-stx-cloak\b)[^>]*>[\s\S]*?<\/style>/gi
+const CSS_EXTRACT_SKIP_TAGS = new Set(['script', 'style'])
 
 /**
  * Extract utility classes from rendered HTML while skipping STX's own inert
- * runtime/router/framework scripts and generated/cloak `<style>` blocks (#1945).
+ * runtime/router/framework scripts and all `<style>` blocks (#1945).
  *
- * The signals runtime (~197 KB) and router (~84 KB) carry no Tailwind utility
- * classes, yet scanning them on every dynamic render burned ~50% of class
- * extraction time and produced bogus arbitrary-property rules from log
- * prefixes such as `[stx:csp]`. User `<script>` blocks, stores, composables,
- * and module registries stay in the scan so runtime-computed classes keep
- * their CSS.
+ * The signals runtime (~197 KB), router (~84 KB), and component `<style>`
+ * blocks (~250 KB on component-dense pages) carry no Tailwind utility classes,
+ * yet scanning them on every dynamic render burned class extraction time,
+ * sliced hundreds of kilobytes of CSS, and produced bogus arbitrary-property
+ * rules from log prefixes such as `[stx:csp]`. User `<script>` blocks, stores,
+ * composables, and module registries stay in the scan so runtime-computed
+ * classes keep their CSS.
  */
 function extractHtmlUtilityClasses(
   htmlContent: string,
   extract: (source: string) => Set<string>,
 ): Set<string> {
   const skipRanges: Array<{ start: number, end: number }> = []
-  if (htmlContent.includes('data-stx-')) {
-    for (const script of scanHtmlScriptElements(htmlContent)) {
-      if (INERT_FRAMEWORK_SCRIPT_ATTR.test(script.attrs))
-        skipRanges.push({ start: script.start, end: script.end })
-    }
-  }
-  if (htmlContent.includes('data-css=') || htmlContent.includes('data-stx-cloak')) {
-    INERT_GENERATED_STYLE_RE.lastIndex = 0
-    let match = INERT_GENERATED_STYLE_RE.exec(htmlContent)
-    while (match !== null) {
-      skipRanges.push({ start: match.index, end: match.index + match[0].length })
-      match = INERT_GENERATED_STYLE_RE.exec(htmlContent)
+  if (htmlContent.includes('data-stx-') || /<style\b/i.test(htmlContent)) {
+    const tags = scanHtmlTags(htmlContent, CSS_EXTRACT_SKIP_TAGS)
+    for (let i = 0; i < tags.length; i++) {
+      const tag = tags[i]!
+      const close = tags[i + 1]
+      if (tag.closing || !close || !close.closing)
+        continue
+      const name = tag.name.toLowerCase()
+      if (name !== close.name.toLowerCase())
+        continue
+      if (name === 'style' || (name === 'script' && INERT_FRAMEWORK_SCRIPT_ATTR.test(tag.attributes)))
+        skipRanges.push({ start: tag.start, end: close.end })
+      i++
     }
   }
 
   if (skipRanges.length === 0)
     return new Set(extract(htmlContent))
-
-  if (skipRanges.length > 1)
-    skipRanges.sort((a, b) => a.start - b.start)
 
   const classes = new Set<string>()
   let cursor = 0

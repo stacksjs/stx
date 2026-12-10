@@ -193,10 +193,27 @@ function openingTagEnd(html: string, cursor: number): number {
  *   still claiming `<Style>` (see `uppercaseHtmlTagSkip`).
  * @returns Array of found component tags
  */
+function skipRangeEndAt(ranges: readonly { start: number, end: number }[], offset: number): number {
+  let lo = 0
+  let hi = ranges.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    const range = ranges[mid]
+    if (offset < range.start)
+      hi = mid - 1
+    else if (offset >= range.end)
+      lo = mid + 1
+    else
+      return range.end
+  }
+  return -1
+}
+
 export function findComponentTags(
   html: string,
   tagPattern: RegExp,
   skipTags?: Set<string> | ((tagName: string) => boolean),
+  skipRanges?: readonly { start: number, end: number }[],
 ): ComponentTagMatch[] {
   const matches: ComponentTagMatch[] = []
   const matcher = tagNameMatcherFor(tagPattern)
@@ -207,6 +224,7 @@ export function findComponentTags(
     : skipTags
       ? (tagName: string) => skipTags.has(tagName.toLowerCase())
       : undefined
+  const hasSkipRanges = skipRanges !== undefined && skipRanges.length > 0
 
   while (pos < html.length) {
     // Preserve our own cursor when the skip predicate calls this scanner.
@@ -214,6 +232,13 @@ export function findComponentTags(
     const tagNameMatch = matcher.exec(html)
     if (!tagNameMatch) break
     const tagStart = tagNameMatch.index
+    if (hasSkipRanges) {
+      const skippedEnd = skipRangeEndAt(skipRanges!, tagStart)
+      if (skippedEnd !== -1) {
+        pos = skippedEnd
+        continue
+      }
+    }
     const tagName = tagNameMatch[1]
 
     // Skip HTML tags - only advance past the opening tag, not the content
@@ -306,6 +331,13 @@ export function findComponentTags(
         if (nextClose === -1) break
 
         if (nextOpen !== -1 && nextOpen < nextClose) {
+          if (hasSkipRanges) {
+            const openSkip = skipRangeEndAt(skipRanges!, nextOpen)
+            if (openSkip !== -1) {
+              searchPos = openSkip
+              continue
+            }
+          }
           // Check it's a real tag (followed by space, >, or /)
           const charAfter = html[nextOpen + openingTag.length]
           if (charAfter === ' ' || charAfter === '>' || charAfter === '/' || charAfter === '\n' || charAfter === '\t') {
@@ -323,6 +355,13 @@ export function findComponentTags(
           }
         }
         else {
+          if (hasSkipRanges) {
+            const closeSkip = skipRangeEndAt(skipRanges!, nextClose)
+            if (closeSkip !== -1) {
+              searchPos = closeSkip
+              continue
+            }
+          }
           depth--
           if (depth === 0) {
             contentEnd = nextClose

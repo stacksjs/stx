@@ -1,5 +1,5 @@
 import { WebView } from 'bun'
-import { expect, it } from 'bun:test'
+import { afterAll, beforeAll, expect, it } from 'bun:test'
 import { join } from 'node:path'
 import { defaultConfig } from '../../stx/src/config'
 import { processDirectives } from '../../stx/src/process'
@@ -14,6 +14,15 @@ const cases = [
   { label: 'false-like strings', attributes: 'controls="off" autoplay="0" loop="no" muted="FALSE"', defaults: [false, false, false, false] },
   { label: 'mixed', attributes: 'controls="off" autoplay="true" loop="no" muted="yes"', defaults: [false, true, false, true] },
 ]
+
+let view: InstanceType<typeof WebView>
+beforeAll(() => {
+  view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+  })
+})
+afterAll(() => view?.close())
 
 it.each(cases)('normalizes Video flags and restores $label defaults without replacing the browser player', async ({ attributes, defaults }) => {
   const html = await processDirectives(`@import('Video', '${video}')
@@ -35,10 +44,6 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
     expect(new RegExp(`\\s${name}(?=\\s|=|>)`).test(fallbackTag)).toBe(defaults[names.indexOf(name)])
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => new URL(request.url).pathname === '/'
     ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 }) })
-  const view = new WebView({
-    headless: true,
-    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
-  })
   const snapshot = () => view.evaluate(`(() => {
     const el = document.querySelector('video-player');
     if (!window.probe || !el?.player) return null;
@@ -51,7 +56,7 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
       same: el === window.initialElement, samePlayer: el.player === window.initialPlayer, sameFallback: fallback === window.initialFallback,
       count: document.querySelectorAll('video-player').length, src: el.getAttribute('src') };
   })()`)
-  const selected = async (expected: Record<string, unknown> | null) => {
+  const selected = async (expected: Record<string, unknown> | null, retryUrl?: string) => {
     for (let i = 0; i < 500; i++) {
       const actual = await snapshot() as Record<string, unknown> | null
       if (expected === null ? actual === null : actual && Object.entries(expected).every(([key, value]) => JSON.stringify(actual[key]) === JSON.stringify(value))) {
@@ -59,6 +64,8 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
         else expect(actual).toMatchObject(expected)
         return
       }
+      if (retryUrl && i === 100 && actual === null)
+        await view.navigate(retryUrl)
       await Bun.sleep(20)
     }
     if (expected === null) expect(await snapshot()).toBeNull()
@@ -70,7 +77,7 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
   const set = (value: unknown) => view.evaluate(`(() => { for (const name of ['controls', 'autoplay', 'loop', 'muted']) window.probe[name].set(${JSON.stringify(value)}) })()`)
   try {
     await view.navigate(server.url.href)
-    await selected(flags(defaults))
+    await selected(flags(defaults), server.url.href)
     await view.evaluate(`(() => { window.initialElement = document.querySelector('video-player'); window.initialPlayer = window.initialElement.player; window.initialFallback = window.initialElement.querySelector('video[data-native-fallback]') })()`)
     for (const value of [false, 'false', 'off', 'no', '0', ' FALSE ', ' Off ', 0]) {
       await set(value)
@@ -110,5 +117,5 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
     // processing a source/autoplay option earlier in the lifecycle.
     expect(await view.evaluate(`(() => { const before = window.probe.plays; document.querySelector('video-player').dispatchEvent(new CustomEvent('play', { bubbles: true })); return window.probe.plays - before })()`)).toBe(1)
   }
-  finally { view.close(); server.stop(true) }
+  finally { server.stop(true) }
 }, 60_000)
