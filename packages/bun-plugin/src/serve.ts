@@ -963,9 +963,12 @@ export interface ServeOptions extends RenderAdmissionOptions {
   exclude?: string[]
   /** Use a separate router configuration for this server, independent of the project's pages. */
   router?: StxOptions['router']
+  /** Set to zero to let the operating system select the listening port. */
   port?: number
   /** Bind address for the main HTTP listener. Defaults to Bun's listener address. */
   hostname?: string
+  /** Called once with the main Bun listener after its address has been bound. */
+  onListening?: (server: ServeServer) => void
   /** Maximum incoming body size in bytes, including multipart overhead. Keeps Bun's default when omitted. */
   maxRequestBodySize?: number
   /**
@@ -6015,7 +6018,7 @@ function __stxOverlay(errs){
   // requested port is in use, probe `port + 1`, `port + 2`, … and bind to
   // the first free one. Defaults to 10 attempts.
   const portAutoIncrement = options.autoIncrementPort ?? true
-  const maxPortAttempts = portAutoIncrement === false
+  const maxPortAttempts = port === 0 || portAutoIncrement === false
     ? 1
     : (typeof portAutoIncrement === 'number' ? Math.max(1, portAutoIncrement) : 10)
 
@@ -6050,8 +6053,16 @@ function __stxOverlay(errs){
     console.error(`\x1b[2m       set autoIncrementPort to a larger value, or free the port (lsof -nP -i :${port})\x1b[0m`)
     throw lastServeError ?? new Error(`stx serve: no free port in range ${port}..${port + maxPortAttempts - 1}`)
   }
-  if (actualPort !== port && !options.quiet) {
+  actualPort = _server.port ?? actualPort
+  if (port !== 0 && actualPort !== port && !options.quiet) {
     console.warn(`\x1b[33m[stx]\x1b[0m port ${port} in use — using \x1b[1m${actualPort}\x1b[0m instead`)
+  }
+  try {
+    options.onListening?.(_server)
+  }
+  catch (error) {
+    await _server.stop(true)
+    throw error
   }
 
   // In development the pass runs behind the bind, so `stx dev` comes up at
