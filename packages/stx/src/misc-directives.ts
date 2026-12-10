@@ -676,8 +676,35 @@ export function addCloakToConditionalDirectives(html: string): string {
 
     if (tagCloseIdx === -1) continue
 
+    // Skip tags whose attribute span cannot possibly contain `:if`/`:show`/
+    // `:for`/`x-*`/`@if`/`@show`/`@for` without slicing the attributes (#1945).
+    // Requiring preceding whitespace (or start of span) skips Tailwind `dark:`
+    // and inline `style="a: b"` colons in O(attrLen) with zero allocation.
+    const attrStart = tagOpenStart + tagMatch[0].length
+    let hasTrigger = false
+    for (let j = attrStart; j < tagCloseIdx; j++) {
+      if (j > attrStart && html.charCodeAt(j - 1) > 32)
+        continue
+      const code = html.charCodeAt(j)
+      if (code === 58 || code === 64) {
+        const next = j + 1 < tagCloseIdx ? html.charCodeAt(j + 1) : 0
+        if (next === 105 || next === 101 || next === 115 || next === 102) {
+          hasTrigger = true
+          break
+        }
+      }
+      else if (code === 120 && j + 2 < tagCloseIdx && html.charCodeAt(j + 1) === 45) {
+        const next = html.charCodeAt(j + 2)
+        if (next === 105 || next === 101 || next === 115 || next === 102) {
+          hasTrigger = true
+          break
+        }
+      }
+    }
+    if (!hasTrigger) continue
+
     // The attribute span is everything between the tag name and the ">".
-    const attrSpan = html.slice(tagOpenStart + tagMatch[0].length, tagCloseIdx)
+    const attrSpan = html.slice(attrStart, tagCloseIdx)
 
     // Skip if opted out, already cloaked, or no conditional directive present.
     // `x-no-cloak` is honoured here as well as on the mustache pass: an author
@@ -694,6 +721,9 @@ export function addCloakToConditionalDirectives(html: string): string {
     result += `${html.slice(lastIndex, insertAt)} x-cloak${isSelfClosing ? ' ' : ''}`
     lastIndex = insertAt
   }
+
+  if (lastIndex === 0)
+    return html
 
   result += html.slice(lastIndex)
   return result

@@ -12,11 +12,13 @@ import { clearFrameworkComposableCache, referencedFrameworkComposables } from '.
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { scanHtmlScriptElements, scanHtmlTags } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
+import { addCloakToConditionalDirectives } from '../../src/misc-directives'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
+import { processServerBindings } from '../../src/server-bindings'
 import { processSignals } from '../../src/signal-processing'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { renderComponentWithSlot } from '../../src/utils'
@@ -496,5 +498,48 @@ export const tone = $props.tone || 'neutral'
     expect(css).toContain('.text-sm')
     expect(css).not.toContain('.bg-red-500')
     expect(css).not.toContain('.mt-12')
+  })
+
+  it('zero-slices attribute classification, filtered tag scans, server bindings, and conditional cloaking without changing behavior', () => {
+    // classifyHtmlInterpolation fragment mode with and without earlier mustache holes
+    const fragNoHoles = ' class="p-4" title="hello :x=" :href="url"'
+    expect(classifyHtmlInterpolation(fragNoHoles, fragNoHoles.indexOf(':x='), true)).toMatchObject({ kind: 'attribute', name: 'title', quote: '"', valuePrefix: 'hello ' })
+    expect(classifyHtmlInterpolation(fragNoHoles, fragNoHoles.indexOf(':href='), true)).toEqual({ kind: 'tag' })
+
+    const fragWithHoles = ' data-a="{{ a }}" title="pre {{ b }} mid" data-b='
+    expect(classifyHtmlInterpolation(fragWithHoles, fragWithHoles.length, true)).toMatchObject({ kind: 'attribute', name: 'data-b', quote: null, valuePrefix: '' })
+    expect(classifyHtmlInterpolation('<{{ tag }}>', 1, false)).toEqual({ kind: 'tag-name' })
+    expect(classifyHtmlInterpolation('</{{ tag }}>', 2, false)).toEqual({ kind: 'tag-name' })
+
+    // scanHtmlTags with names filter + includeAttributes still skips raw text bodies
+    const rawDoc = '<DIV class="a"><textarea><STYLE>.fake{}</STYLE></textarea><STYLE data-keep>.real{}</STYLE><span class="b">ok</span></DIV>'
+    const styleOnly = scanHtmlTags(rawDoc, new Set(['style']), (h, s, e) => h.slice(s, e).includes('data-keep'))
+    expect(styleOnly).toHaveLength(2)
+    expect(styleOnly[0].attributes).toBe(' data-keep')
+    expect(styleOnly[1].closing).toBe(true)
+
+    // processServerBindings ignores <script>/<style> and Tailwind dark: colons while resolving real bindings and data-native JSON
+    const bindingsInput = [
+      '<div class="dark:bg-zinc-900 hover:text-white" :title="label"  ></div>',
+      '<div data-native :items="list"></div>',
+      '<script>const s = "<div :title=\\"label\\"></div>";</script>',
+      '<div :for="item in items" :title="label"></div>',
+    ].join('')
+    const bound = processServerBindings(bindingsInput, { label: 'Hi', list: [1, 2] })
+    expect(bound).toContain('<div class="dark:bg-zinc-900 hover:text-white" title="Hi"></div>')
+    expect(bound).toContain('items="[1,2]"')
+    expect(bound).toContain('const s = "<div :title=\\"label\\"></div>";')
+    expect(bound).toContain('<div :for="item in items" :title="label"></div>')
+
+    // addCloakToConditionalDirectives returns same reference when only Tailwind colons exist, and cloaks live directives
+    const staticTailwind = '<div class="dark:bg-zinc-900 hover:opacity-80" style="color: red">Plain</div>'
+    expect(addCloakToConditionalDirectives(staticTailwind)).toBe(staticTailwind)
+
+    const reactive = '<div :if="ok">A</div><div x-show="vis">B</div><div :if="ok" x-no-cloak>C</div><template :for="x in xs">D</template>'
+    const cloaked = addCloakToConditionalDirectives(reactive)
+    expect(cloaked).toContain('<div :if="ok" x-cloak>A</div>')
+    expect(cloaked).toContain('<div x-show="vis" x-cloak>B</div>')
+    expect(cloaked).toContain('<div :if="ok" x-no-cloak>C</div>')
+    expect(cloaked).toContain('<template :for="x in xs">D</template>')
   })
 })

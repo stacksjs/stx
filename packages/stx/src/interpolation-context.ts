@@ -32,55 +32,71 @@ export function classifyHtmlInterpolation(
   offset: number,
   attributeFragment: boolean = false,
 ): HtmlInterpolationContext {
-  const { openTag, tail } = attributeFragment
+  const span = attributeFragment
     ? scanFragment(source, offset)
     : documentScanner(source).at(offset)
-  return classifyTail(tail, openTag, attributeFragment)
+  return classifyTail(span.text, span.start, span.end, span.openTag, attributeFragment)
+}
+
+interface TailSpan {
+  text: string
+  start: number
+  end: number
+  openTag: number
 }
 
 /**
  * What precedes `offset` in an attribute fragment: the whole prefix, with
- * earlier authored expressions as holes. Fragments are one tag's attributes,
- * so rebuilding the prefix per call is cheap.
+ * earlier authored expressions as holes. When no `{{` precedes `offset`, scan
+ * `source` in place without slicing intermediate strings (#1945).
  */
-function scanFragment(source: string, offset: number): { openTag: number, tail: string } {
-  // Earlier authored expressions are holes in HTML, including their quotes
-  // and delimiters. They must not change the surrounding attribute state.
-  let before = ''
-  let start = 0
-  for (let index = 0; index < offset; index++) {
-    if (!source.startsWith('{{', index))
-      continue
-    const end = findMustacheEnd(source, index)
-    if (end < 0 || end + 2 > offset)
-      break
-    before += source.slice(start, index) + 'x'
-    index = end + 1
-    start = end + 2
+function scanFragment(source: string, offset: number): TailSpan {
+  const firstBrace = source.indexOf('{{')
+  let text = source
+  let scanEnd = offset
+  if (firstBrace !== -1 && firstBrace < offset) {
+    // Earlier authored expressions are holes in HTML, including their quotes
+    // and delimiters. They must not change the surrounding attribute state.
+    const chunks: string[] = []
+    let start = 0
+    for (let index = firstBrace; index < offset; index++) {
+      if (!source.startsWith('{{', index))
+        continue
+      const end = findMustacheEnd(source, index)
+      if (end < 0 || end + 2 > offset)
+        break
+      chunks.push(source.slice(start, index), 'x')
+      index = end + 1
+      start = end + 2
+    }
+    if (chunks.length > 0) {
+      chunks.push(source.slice(start, offset))
+      text = chunks.join('')
+      scanEnd = text.length
+    }
   }
-  before += source.slice(start, offset)
 
   let openTag = -1
-  let quote: '"' | "'" | null = null
-  for (let index = 0; index < before.length; index++) {
-    const char = before[index]
-    if (quote) {
-      if (char === quote)
-        quote = null
+  let quote = 0
+  for (let index = 0; index < scanEnd; index++) {
+    const code = text.charCodeAt(index)
+    if (quote !== 0) {
+      if (code === quote)
+        quote = 0
       continue
     }
-    if (char === '"' || char === "'") {
-      quote = char
+    if (code === 34 || code === 39) {
+      quote = code
       continue
     }
-    if (char === '>') {
+    if (code === 62) {
       openTag = -1
       continue
     }
-    if (char === '<')
+    if (code === 60)
       openTag = index
   }
-  return { openTag, tail: openTag >= 0 ? before.slice(openTag + 1) : before }
+  return { text, start: openTag >= 0 ? openTag + 1 : 0, end: scanEnd, openTag }
 }
 
 /**
@@ -99,7 +115,7 @@ function scanFragment(source: string, offset: number): { openTag: number, tail: 
  * its end makes it a hole again.
  */
 interface DocumentScanner {
-  at: (offset: number) => { openTag: number, tail: string }
+  at: (offset: number) => TailSpan
 }
 
 let lastScanner: { source: string, scanner: DocumentScanner } | null = null
@@ -247,7 +263,7 @@ function createDocumentScanner(source: string): DocumentScanner {
       quote = committed.quote
       // Inside a comment or raw script/style body: text, whatever it says.
       if (inOpaque)
-        return { openTag: -1, tail: '' }
+        return { text: '', start: 0, end: 0, openTag: -1 }
 
       // The rest, up to the offset, read as text for this question only.
       const textFrom = neverClosed >= 0 ? neverClosed : pos
@@ -256,7 +272,7 @@ function createDocumentScanner(source: string): DocumentScanner {
         const comment = commentEnd(index, current)
         if (comment >= 0) {
           if (comment > offset)
-            return { openTag: -1, tail: '' }
+            return { text: '', start: 0, end: 0, openTag: -1 }
           index = comment - 1
           continue
         }
@@ -267,17 +283,22 @@ function createDocumentScanner(source: string): DocumentScanner {
             continue
           }
           if (offset > rawEl.openClose)
-            return { openTag: -1, tail: '' }
+            return { text: '', start: 0, end: 0, openTag: -1 }
         }
         step(index, current)
       }
 
       if (current.openTag < 0)
-        return { openTag: -1, tail: '' }
+        return { text: '', start: 0, end: 0, openTag: -1 }
       // The open tag's own text, with its closed expressions as holes.
+      const holeLimit = Math.min(offset, textFrom)
+      const tailStart = current.openTag + 1
+      const firstHole = source.indexOf('{{', tailStart)
+      if (firstHole === -1 || firstHole >= holeLimit)
+        return { text: source, start: tailStart, end: offset, openTag: current.openTag }
       let tail = ''
-      let start = current.openTag + 1
-      for (let index = start; index < Math.min(offset, textFrom); index++) {
+      let start = tailStart
+      for (let index = firstHole; index < holeLimit; index++) {
         if (!source.startsWith('{{', index))
           continue
         const end = findMustacheEnd(source, index)
@@ -286,58 +307,102 @@ function createDocumentScanner(source: string): DocumentScanner {
         start = end + 2
       }
       tail += source.slice(start, offset)
-      return { openTag: current.openTag, tail }
+      return { text: tail, start: 0, end: tail.length, openTag: current.openTag }
     },
   }
 }
 
-function classifyTail(tail: string, openTag: number, attributeFragment: boolean): HtmlInterpolationContext {
+function isSpaceCode(code: number, source: string, index: number): boolean {
+  if (code <= 32)
+    return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+  return code >= 128 && /\s/.test(source[index])
+}
+
+function classifyTail(
+  source: string,
+  tailStart: number,
+  tailEnd: number,
+  openTag: number,
+  attributeFragment: boolean,
+): HtmlInterpolationContext {
   if (openTag < 0 && !attributeFragment)
     return null
 
-  if (openTag >= 0 && /^\s*[!/?]/.test(tail))
-    return /^\s*\/?\s*$/.test(tail) ? { kind: 'tag-name' } : null
-
-  if (openTag >= 0 && /^\s*$/.test(tail))
-    return { kind: 'tag-name' }
+  if (openTag >= 0) {
+    let p = tailStart
+    while (p < tailEnd && isSpaceCode(source.charCodeAt(p), source, p))
+      p++
+    if (p === tailEnd)
+      return { kind: 'tag-name' }
+    const first = source.charCodeAt(p)
+    if (first === 33 || first === 47 || first === 63) {
+      if (first === 47) {
+        p++
+        while (p < tailEnd && isSpaceCode(source.charCodeAt(p), source, p))
+          p++
+        if (p === tailEnd)
+          return { kind: 'tag-name' }
+      }
+      return null
+    }
+  }
 
   // Walk actual attributes in order. A suffix that looks like `title="`
   // can itself be text inside onclick='...' or srcdoc='...'.
-  let cursor = 0
+  let cursor = tailStart
   if (openTag >= 0) {
-    while (cursor < tail.length && !/\s/.test(tail[cursor]))
+    while (cursor < tailEnd && !isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
   }
-  while (cursor < tail.length) {
-    while (/\s/.test(tail[cursor] ?? '') && cursor < tail.length)
+  while (cursor < tailEnd) {
+    while (cursor < tailEnd && isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
     const nameStart = cursor
-    while (cursor < tail.length && !/[\s=/>]/.test(tail[cursor]))
+    while (cursor < tailEnd) {
+      const code = source.charCodeAt(cursor)
+      if (code === 61 || code === 47 || code === 62 || isSpaceCode(code, source, cursor))
+        break
       cursor++
-    const name = tail.slice(nameStart, cursor)
-    if (!name)
+    }
+    const nameEnd = cursor
+    if (nameEnd === nameStart)
       break
-    while (cursor < tail.length && /\s/.test(tail[cursor]))
+    while (cursor < tailEnd && isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
-    if (tail[cursor] !== '=')
+    if (cursor >= tailEnd || source.charCodeAt(cursor) !== 61)
       continue
     cursor++
-    while (cursor < tail.length && /\s/.test(tail[cursor]))
+    while (cursor < tailEnd && isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
-    const delimiter = tail[cursor]
-    if (delimiter === '"' || delimiter === "'") {
+    if (cursor >= tailEnd)
+      return { kind: 'attribute', name: source.slice(nameStart, nameEnd), quote: null, valuePrefix: '' }
+    const delimiter = source.charCodeAt(cursor)
+    if (delimiter === 34 || delimiter === 39) {
+      const quote = delimiter === 34 ? '"' : "'"
       const valueStart = ++cursor
-      const end = tail.indexOf(delimiter, cursor)
-      if (end === -1)
-        return { kind: 'attribute', name, quote: delimiter, valuePrefix: tail.slice(valueStart) }
+      const end = source.indexOf(quote, cursor)
+      if (end === -1 || end >= tailEnd) {
+        return {
+          kind: 'attribute',
+          name: source.slice(nameStart, nameEnd),
+          quote,
+          valuePrefix: source.slice(valueStart, tailEnd),
+        }
+      }
       cursor = end + 1
     }
     else {
       const valueStart = cursor
-      while (cursor < tail.length && !/\s/.test(tail[cursor]))
+      while (cursor < tailEnd && !isSpaceCode(source.charCodeAt(cursor), source, cursor))
         cursor++
-      if (cursor === tail.length)
-        return { kind: 'attribute', name, quote: null, valuePrefix: tail.slice(valueStart) }
+      if (cursor === tailEnd) {
+        return {
+          kind: 'attribute',
+          name: source.slice(nameStart, nameEnd),
+          quote: null,
+          valuePrefix: source.slice(valueStart, tailEnd),
+        }
+      }
     }
   }
 

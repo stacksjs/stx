@@ -96,29 +96,66 @@ const RAW_TEXT_FIRST_LETTER_MASK = (1 << ('p'.charCodeAt(0) - 97))
   | (1 << ('i'.charCodeAt(0) - 97))
   | (1 << ('n'.charCodeAt(0) - 97))
 
-const tagFilterMasks = new WeakMap<ReadonlySet<string>, number>()
+const RAW_TEXT_TAG_NAMES = ['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'] as const
 
-function firstLetterMaskFor(names: ReadonlySet<string>): number {
-  let mask = tagFilterMasks.get(names)
-  if (mask !== undefined)
-    return mask
-  mask = RAW_TEXT_FIRST_LETTER_MASK
-  for (const name of names) {
-    const code = name.charCodeAt(0) | 0x20
-    if (code >= 97 && code <= 122)
-      mask |= 1 << (code - 97)
+interface TagNameFilter {
+  letterMask: number
+  byFirstAndLen: Map<number, string[]>
+}
+
+const tagFilterCache = new WeakMap<ReadonlySet<string>, TagNameFilter>()
+
+function tagFilterFor(names: ReadonlySet<string>): TagNameFilter {
+  let filter = tagFilterCache.get(names)
+  if (filter !== undefined)
+    return filter
+  let letterMask = RAW_TEXT_FIRST_LETTER_MASK
+  const byFirstAndLen = new Map<number, string[]>()
+  const add = (rawName: string): void => {
+    const lower = rawName.toLowerCase()
+    if (!lower.length) return
+    const first = lower.charCodeAt(0)
+    if (first >= 97 && first <= 122)
+      letterMask |= 1 << (first - 97)
+    const key = (first << 8) | lower.length
+    const list = byFirstAndLen.get(key)
+    if (list === undefined)
+      byFirstAndLen.set(key, [lower])
+    else if (!list.includes(lower))
+      list.push(lower)
   }
-  tagFilterMasks.set(names, mask)
-  return mask
+  for (const name of RAW_TEXT_TAG_NAMES)
+    add(name)
+  for (const name of names)
+    add(name)
+  filter = { letterMask, byFirstAndLen }
+  tagFilterCache.set(names, filter)
+  return filter
+}
+
+function eqAsciiLower(html: string, start: number, lowerCandidate: string): boolean {
+  for (let i = 0; i < lowerCandidate.length; i++) {
+    const c = html.charCodeAt(start + i)
+    const lower = c >= 65 && c <= 90 ? c + 32 : c
+    if (lower !== lowerCandidate.charCodeAt(i))
+      return false
+  }
+  return true
 }
 
 /**
  * Scan tag boundaries once. A lowercase name filter limits the allocated tokens,
  * while every tag still participates in comment, attribute and raw-text handling.
+ * An optional `includeAttributes` predicate lets callers skip slicing attribute
+ * text for tags they will not inspect (#1945).
  */
-export function scanHtmlTags(html: string, names?: ReadonlySet<string>): HtmlTagToken[] {
+export function scanHtmlTags(
+  html: string,
+  names?: ReadonlySet<string>,
+  includeAttributes?: (html: string, start: number, end: number) => boolean,
+): HtmlTagToken[] {
   const tags: HtmlTagToken[] = []
-  const letterMask = names ? firstLetterMaskFor(names) : 0
+  const filter = names ? tagFilterFor(names) : null
   let cursor = 0
   while (cursor < html.length) {
     const start = html.indexOf('<', cursor)
@@ -141,23 +178,57 @@ export function scanHtmlTags(html: string, names?: ReadonlySet<string>): HtmlTag
     if (end === -1) break
     const closing = html.charCodeAt(start + 1) === 47
     const nameStart = start + (closing ? 2 : 1)
-    if (names) {
-      const firstBit = (html.charCodeAt(nameStart) | 0x20) - 97
-      if (firstBit >= 0 && firstBit < 26 && (letterMask & (1 << firstBit)) === 0) {
+    let lower: string
+    if (filter !== null) {
+      const firstRaw = html.charCodeAt(nameStart)
+      const firstLower = firstRaw >= 65 && firstRaw <= 90 ? firstRaw + 32 : firstRaw
+      const firstBit = firstLower - 97
+      if (firstBit >= 0 && firstBit < 26 && (filter.letterMask & (1 << firstBit)) === 0) {
         cursor = end + 1
         continue
       }
+      const candidates = filter.byFirstAndLen.get((firstLower << 8) | (attributeStart - nameStart))
+      if (candidates === undefined) {
+        cursor = end + 1
+        continue
+      }
+      let matched: string | undefined
+      for (let i = 0; i < candidates.length; i++) {
+        if (eqAsciiLower(html, nameStart, candidates[i])) {
+          matched = candidates[i]
+          break
+        }
+      }
+      if (matched === undefined) {
+        cursor = end + 1
+        continue
+      }
+      lower = matched
+      if (names!.has(lower)) {
+        const selfClosing = html.charCodeAt(end - 1) === 47
+        const attrEnd = selfClosing ? end - 1 : end
+        const sliceAttrs = attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
+        tags.push({
+          start,
+          end: end + 1,
+          name: html.slice(nameStart, attributeStart),
+          attributes: sliceAttrs ? html.slice(attributeStart, attrEnd) : '',
+          closing,
+          selfClosing,
+        })
+      }
     }
-    const name = html.slice(nameStart, attributeStart)
-    const lower = name.toLowerCase()
-    if (!names || names.has(lower)) {
+    else {
+      const name = html.slice(nameStart, attributeStart)
+      lower = name.toLowerCase()
       const selfClosing = html.charCodeAt(end - 1) === 47
       const attrEnd = selfClosing ? end - 1 : end
+      const sliceAttrs = attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
       tags.push({
         start,
         end: end + 1,
         name,
-        attributes: attrEnd > attributeStart ? html.slice(attributeStart, attrEnd) : '',
+        attributes: sliceAttrs ? html.slice(attributeStart, attrEnd) : '',
         closing,
         selfClosing,
       })

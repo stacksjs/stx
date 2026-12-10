@@ -111,10 +111,44 @@ const SIBLING_MARGIN_UTILITY = /(?:^|\s)((?:[\w-]+:)*-?space-[xy]-(?!reverse(?:\
  * component renders flush against the sibling before it (stacksjs/stx#2178).
  * Only the first child is exempt, because it never receives the margin.
  */
+const EMPTY_PARENT_BINDINGS: ReadonlySet<string> = new Set()
+
+function rangeHasSpacedColon(html: string, start: number, end: number): boolean {
+  for (let i = start + 1; i < end; i++) {
+    if (html.charCodeAt(i) === 58 && html.charCodeAt(i - 1) <= 32)
+      return true
+  }
+  return false
+}
+
+function rangeHasAscii(html: string, needle: string, start: number, end: number): boolean {
+  const limit = end - needle.length
+  const first = needle.charCodeAt(0)
+  for (let i = start; i <= limit; i++) {
+    if (html.charCodeAt(i) !== first)
+      continue
+    let matched = true
+    for (let j = 1; j < needle.length; j++) {
+      if (html.charCodeAt(i + j) !== needle.charCodeAt(j)) {
+        matched = false
+        break
+      }
+    }
+    if (matched)
+      return true
+  }
+  return false
+}
+
 export function siblingMarginChildren(template: string): Map<number, string> {
   const later = new Map<number, string>()
   const stack: Array<{ name: string, utility: string | null, children: number }> = []
-  for (const tag of scanHtmlTags(template)) {
+  const tags = scanHtmlTags(
+    template,
+    undefined,
+    (html, start, end) => rangeHasAscii(html, 'space-', start, end) || rangeHasAscii(html, 'hidden', start, end),
+  )
+  for (const tag of tags) {
     const tagName = tag.name.toLowerCase()
     if (tag.closing) {
       for (let i = stack.length - 1; i >= 0; i--) {
@@ -174,19 +208,18 @@ export function processServerBindings(
     return template
   }
 
-  // Match :attr="value" on HTML elements, but NOT inside <script> or <style> blocks
-  // and NOT inside {{ }} expressions. Also skip ::pseudo-elements in CSS.
+  // Match :attr="value" on HTML elements, skipping <script> and <style> blocks
+  // natively via scanHtmlTags (and slicing attribute strings only for tags
+  // that actually carry `:` or loop directives) (#1945).
   let output = template
-  const scriptStyleRegex = /<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi
+  const hasLoops = LOOP_ASSIGNMENT.test(template)
+  const tags = scanHtmlTags(
+    template,
+    undefined,
+    (html, start, end) => rangeHasSpacedColon(html, start, end) || (hasLoops && rangeHasAscii(html, 'for', start, end)),
+  )
   const protectedRanges: Array<[number, number]> = []
-
-  let match: RegExpExecArray | null
-  // eslint-disable-next-line no-cond-assign
-  while ((match = scriptStyleRegex.exec(template)) !== null) {
-    protectedRanges.push([match.index, match.index + match[0].length])
-  }
-  const tags = scanHtmlTags(template)
-  if (LOOP_ASSIGNMENT.test(template)) {
+  if (hasLoops) {
     for (const { start, end } of collectReactiveLoopScopes(tags))
       protectedRanges.push([start, end])
   }
@@ -196,7 +229,12 @@ export function processServerBindings(
   ])
 
   function isProtected(pos: number): boolean {
-    return protectedRanges.some(([start, end]) => pos >= start && pos < end)
+    for (let i = 0; i < protectedRanges.length; i++) {
+      const range = protectedRanges[i]
+      if (pos >= range[0] && pos < range[1])
+        return true
+    }
+    return false
   }
 
   // Process :attr="expr" bindings on HTML elements
@@ -211,13 +249,16 @@ export function processServerBindings(
   const maxCompiledBindings = 256
 
   for (const tag of tags) {
-    if (tag.closing || isProtected(tag.start)) continue
+    if (tag.closing) continue
+    const rawAttrs = tag.attributes
+    if (!rawAttrs || !rawAttrs.includes(':')) continue
+    const lowerTag = tag.name.toLowerCase()
+    if (lowerTag === 'script' || lowerTag === 'style' || isProtected(tag.start)) continue
 
-    const attrs = tag.attributes.trimEnd()
-    if (!attrs || !attrs.includes(':')) continue
+    const attrs = rawAttrs
     // Native host props are JSON data, including computed option arrays and
     // geometry objects. DOM attributes retain their ordinary string contract.
-    const nativeHost = /(?:^|\s)data-native(?:\s|=|$)/i.test(attrs.replace(/"[^"]*"|'[^']*'/g, ''))
+    const nativeHost = /data-native/i.test(attrs) && /(?:^|\s)data-native(?:\s|=|$)/i.test(attrs.replace(/"[^"]*"|'[^']*'/g, ''))
 
     // A component's root carries the bindings its caller owns, named in
     // `data-stx-parent-bindings`: the component renderer already decided they
@@ -226,7 +267,9 @@ export function processServerBindings(
     // names a component's own client script declares, wrote the server's
     // value instead: SearchFilter's `query` became the request's query object,
     // and every dashboard search box showed "[object Object]".
-    const parentOwned = new Set((/(?:^|\s)data-stx-parent-bindings="([^"]*)"/.exec(attrs)?.[1] ?? '').split(/\s+/).filter(Boolean))
+    const parentOwned = attrs.includes('data-stx-parent-bindings')
+      ? new Set((/(?:^|\s)data-stx-parent-bindings="([^"]*)"/.exec(attrs)?.[1] ?? '').split(/\s+/).filter(Boolean))
+      : EMPTY_PARENT_BINDINGS
 
     // Find all :attr="expr" in this tag's attributes
     const bindingRegex = /\s:([a-zA-Z_][\w-]*)\s*=\s*"([^"]*)"/g
@@ -358,7 +401,7 @@ export function processServerBindings(
     if (hadReplacement) {
       const selfClose = tag.selfClosing ? ' /' : ''
       const tagName = tag.name
-      const newTag = `<${tagName}${newAttrs}${selfClose}>`
+      const newTag = `<${tagName}${newAttrs.trimEnd()}${selfClose}>`
       replacements.push({
         start: tag.start,
         end: tag.end,
