@@ -489,7 +489,8 @@ function* replaceInterpolationsPass(
   if (!input.includes(opener))
     return input
 
-  let output = ''
+  let chunks: string[] | null = null
+  let emitCursor = 0
   let cursor = 0
   // Paused on elapsed work, not on a match count. A pause costs an event-loop
   // turn whose latency is whatever else is queued, so the number of them has to
@@ -508,8 +509,19 @@ function* replaceInterpolationsPass(
     if (close === -1)
       break
 
-    output += input.slice(cursor, open) + replacer(input.slice(open, close + braces), input.slice(open + braces, close), open)
-    cursor = close + braces
+    const matchEnd = close + braces
+    const match = input.slice(open, matchEnd)
+    const replacement = replacer(match, input.slice(open + braces, close), open)
+    if (replacement !== match) {
+      if (chunks === null)
+        chunks = []
+      if (open > emitCursor)
+        chunks.push(input.slice(emitCursor, open))
+      if (replacement)
+        chunks.push(replacement)
+      emitCursor = matchEnd
+    }
+    cursor = matchEnd
     if (++sinceCheck >= 64) {
       sinceCheck = 0
       const now = performance.now()
@@ -520,7 +532,11 @@ function* replaceInterpolationsPass(
     }
   }
 
-  return cursor === 0 ? input : output + input.slice(cursor)
+  if (chunks === null)
+    return input
+  if (emitCursor < input.length)
+    chunks.push(input.slice(emitCursor))
+  return chunks.join('')
 }
 
 export function replaceInterpolations(

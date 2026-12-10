@@ -7,7 +7,7 @@ import { processComponents } from '../../src/component-renderer'
 import { processConditionals } from '../../src/conditionals'
 import { generateCss, injectCss } from '../../src/dev-server/ts-css'
 import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
-import { processExpressions } from '../../src/expressions'
+import { processExpressions, replaceInterpolations } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { scanHtmlScriptElements, scanHtmlTags } from '../../src/html-masking'
@@ -541,5 +541,48 @@ export const tone = $props.tone || 'neutral'
     expect(cloaked).toContain('<div x-show="vis" x-cloak>B</div>')
     expect(cloaked).toContain('<div :if="ok" x-no-cloak>C</div>')
     expect(cloaked).toContain('<template :for="x in xs">D</template>')
+  })
+
+  it('defers top-level signals runtime injection until head/bundle assembly and avoids rebuilding unchanged interpolations', async () => {
+    // replaceInterpolations returns the exact input string when every match stays unchanged
+    const unchanged = '<div>{{ count() }} and {{ label() }}</div>'
+    expect(replaceInterpolations(unchanged, match => match)).toBe(unchanged)
+    expect(replaceInterpolations(unchanged, (match, expr) => expr.trim() === 'count()' ? '42' : match)).toBe('<div>42 and {{ label() }}</div>')
+
+    // Deferred runtime lands ahead of page setup and early scripts, after <meta charset> and buildId
+    const page = [
+      '<!doctype html><html><head><meta charset="utf-8"><title>Deferred</title></head>',
+      '<body><div :if="open">{{ open() }}</div><script client>const open = state(true)</script></body></html>',
+    ].join('')
+    const rendered = await processDirectives(page, {}, '/virtual/deferred-runtime.stx', { buildMode: 'compile' } as any, new Set())
+    expect(rendered.match(/data-stx-runtime/g)).toHaveLength(1)
+    expect(rendered.indexOf('<meta charset="utf-8">')).toBeLessThan(rendered.indexOf('name="stx-build"'))
+    expect(rendered.indexOf('name="stx-build"')).toBeLessThan(rendered.indexOf('data-stx-runtime'))
+    expect(rendered.indexOf('data-stx-runtime')).toBeLessThan(rendered.indexOf('data-stx-page-setup'))
+    expect(rendered.indexOf('data-stx-page-setup')).toBeLessThan(rendered.indexOf('data-stx-cloak'))
+    expect(rendered.indexOf('data-stx-cloak')).toBeLessThan(rendered.indexOf('</head>'))
+
+    // Middleware still sees the runtime inside post-processing middleware (non-deferred path)
+    let middlewareSawRuntime = false
+    await processDirectives(page, {}, '/virtual/middleware-runtime.stx', {
+      buildMode: 'compile',
+      middleware: [{
+        name: 'inspect-runtime',
+        timing: 'after',
+        handler: (html: string) => {
+          middlewareSawRuntime = html.includes('data-stx-runtime')
+          return html
+        },
+      }],
+    } as any, new Set())
+    expect(middlewareSawRuntime).toBe(true)
+
+    // Color-mode boot script remains ahead of signals runtime
+    const colorModeOut = await processDirectives(page, {}, '/virtual/color-mode-deferred.stx', {
+      buildMode: 'compile',
+      app: { colorMode: { storageKey: 'theme', attribute: 'class', defaultMode: 'system' } },
+    } as any, new Set())
+    expect(colorModeOut.match(/data-stx-runtime/g)).toHaveLength(1)
+    expect(colorModeOut.indexOf('__STX_COLOR_MODE__')).toBeLessThan(colorModeOut.indexOf('data-stx-runtime'))
   })
 })

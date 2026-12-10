@@ -18,7 +18,7 @@ import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRunti
 import { escapeScriptBody } from './script-emit'
 import { transformStoreImports } from './store-imports'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
-import { injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
+import { applyRuntimeEdits, hasInjectedSignalsRuntime, injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
 import { findFirstScriptTag } from './first-script-tag'
 import { evictOldest, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { importOnce } from './lazy-module'
@@ -1936,6 +1936,7 @@ export async function processSignals(
   filePath?: string,
   serverData?: Record<string, unknown>,
   sharedSetup?: { authoredBodies: ReadonlySet<string>, collectSource: (source: string) => void },
+  deferRuntime?: { markPending: () => void },
 ): Promise<string> {
   if (!hasSignalsSyntax(template, filePath)) {
     return template
@@ -1963,7 +1964,31 @@ export async function processSignals(
     const autoEdit: RuntimeDocumentEdit[] | null = body && !/data-stx/.test(body.attrs) && !/data-stx-auto/.test(body.attrs)
       ? [{ start: body.index + body.tag.length - 1, end: body.index + body.tag.length - 1, text: ' data-stx-auto' }]
       : null
+    if (deferRuntime) {
+      if (!hasInjectedSignalsRuntime(template))
+        deferRuntime.markPending()
+      return autoEdit ? applyRuntimeEdits(template, autoEdit) : template
+    }
     return await injectSignalsRuntime(template, options, autoEdit)
+  }
+
+  if (deferRuntime) {
+    // Defer inlining the ~199KB signals runtime until top-level head + bundle
+    // assembly so downstream passes scan half as many bytes and the runtime
+    // lands directly in its final position without ever being sliced or moved (#1945).
+    const setupInsertion = computeSetupInsertion(template, plan.setupCode)
+    const edits: RuntimeDocumentEdit[] = []
+    for (let i = 0; i < plan.signalScripts.length; i++) {
+      const range = plan.signalScripts[i]
+      edits.push({ start: range.start, end: range.end, text: '' })
+    }
+    if (plan.markerAt !== null)
+      edits.push({ start: plan.markerAt, end: plan.markerAt, text: ` data-stx="${plan.setupFnName}"` })
+    edits.push({ start: setupInsertion.at, end: setupInsertion.at, text: setupInsertion.text })
+    const output = applyRuntimeEdits(template, edits)
+    if (!hasInjectedSignalsRuntime(output))
+      deferRuntime.markPending()
+    return output
   }
 
   if (canFuseSetupWithRuntime(template, plan.signalScripts)) {

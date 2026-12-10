@@ -266,14 +266,18 @@ export function outputNeedsSignalsRuntime(html: string): boolean {
  * through to the head, which is both valid and still ahead of every script in
  * the document.
  */
-function computeRuntimeInsertion(template: string, runtimeScript: string): { at: number, text: string } {
+export function computeRuntimeInsertionParts(
+  template: string,
+  runtimeScript: string,
+  afterRuntime = '',
+): { at: number, parts: string[] } {
   // Not `indexOf('<script')`: the first `<script` can be inert template
   // content, and a runtime placed beside it never runs (see first-script-tag).
   const firstScript = findFirstScriptTag(template)
   const doctype = template.search(/<!doctype\b/i)
 
   if (firstScript !== -1 && (doctype === -1 || firstScript > doctype))
-    return { at: firstScript, text: `${runtimeScript}\n` }
+    return { at: firstScript, parts: afterRuntime ? [runtimeScript, afterRuntime, '\n'] : [runtimeScript, '\n'] }
 
   // At the head opening rather than before `</head>`: the head can hold scripts
   // of its own, and the runtime has to precede them. `headInsertionPoint` puts
@@ -283,20 +287,25 @@ function computeRuntimeInsertion(template: string, runtimeScript: string): { at:
   // repair that rebuilt the whole document to move three bytes (#1945).
   const headAt = headInsertionPoint(template)
   if (headAt !== null)
-    return { at: headAt, text: `\n${runtimeScript}` }
+    return { at: headAt, parts: afterRuntime ? ['\n', runtimeScript, afterRuntime] : ['\n', runtimeScript] }
 
   if (template.includes('</head>')) {
     const idx = headCloseIndex(template)
-    return { at: idx, text: `${runtimeScript}\n` }
+    return { at: idx, parts: afterRuntime ? [runtimeScript, afterRuntime, '\n'] : [runtimeScript, '\n'] }
   }
 
   // Same reason as injectBrowserRuntime above: the first `<body` in the source
   // can be prose in a comment or a style block, so find the real tag.
   const bodyTag = findBodyOpenTag(template)
   if (bodyTag)
-    return { at: bodyTag.index + bodyTag.tag.length, text: `\n${runtimeScript}` }
+    return { at: bodyTag.index + bodyTag.tag.length, parts: afterRuntime ? ['\n', runtimeScript, afterRuntime] : ['\n', runtimeScript] }
 
-  return { at: 0, text: `${runtimeScript}\n` }
+  return { at: 0, parts: afterRuntime ? [runtimeScript, afterRuntime, '\n'] : [runtimeScript, '\n'] }
+}
+
+function computeRuntimeInsertion(template: string, runtimeScript: string): { at: number, text: string } {
+  const { at, parts } = computeRuntimeInsertionParts(template, runtimeScript)
+  return { at, text: parts.join('') }
 }
 
 export interface RuntimeDocumentEdit {
@@ -307,7 +316,11 @@ export interface RuntimeDocumentEdit {
 
 export type RuntimeExtraInsertion = { at: number, text: string } | readonly RuntimeDocumentEdit[]
 
-function applyRuntimeEdits(template: string, edits: readonly RuntimeDocumentEdit[]): string {
+export function hasInjectedSignalsRuntime(template: string): boolean {
+  return template.includes('data-stx-runtime') || template.includes('window.stx.state') || template.includes('STX Signals Runtime')
+}
+
+export function applyRuntimeEdits(template: string, edits: readonly RuntimeDocumentEdit[]): string {
   if (edits.length === 0)
     return template
   const ordered = edits
@@ -326,6 +339,33 @@ function applyRuntimeEdits(template: string, edits: readonly RuntimeDocumentEdit
   if (cursor < template.length)
     chunks.push(template.slice(cursor))
   return chunks.join('')
+}
+
+/**
+ * Build the `<script data-stx-runtime>` tag for the active build mode without
+ * splicing it into a document, so callers can combine runtime injection with
+ * head injections and dependent page bundles in one rebuild (#1945).
+ */
+export async function buildSignalsRuntimeTag(options: StxOptions): Promise<string> {
+  // Serve mode: reference the shared runtime instead of repeating it in every
+  // rendered document, under a content-addressed URL the Bun serve adapter
+  // answers immutably (see getServeClientAsset for why it is not a fixed one).
+  if (options.buildMode === 'serve') {
+    const { getServeClientAsset } = await import('./caching')
+    const { url } = await getServeClientAsset('runtime', options.debug === true)
+    return `<script data-stx-runtime src="${url}"></script>`
+  }
+
+  // Build mode: emit a placeholder reference instead of inlining the full runtime.
+  // The production builder will replace this with a fingerprinted <script src> tag.
+  if (options.buildMode === 'compile') {
+    return `<script data-stx-runtime src="/__stx/runtime.__STX_HASH__.js"></script>`
+  }
+
+  // Use cached runtime (identical for every page, never changes during dev session)
+  const { getCachedSignalsRuntime } = await import('./caching')
+  const runtime = await getCachedSignalsRuntime(options.debug)
+  return `<script data-stx-scoped data-stx-runtime>${runtime}</script>`
 }
 
 function placeRuntimeTag(
@@ -372,7 +412,7 @@ export async function injectSignalsRuntime(
   // Don't inject if actual signals runtime is already present
   // Check for the runtime's unique signature (state, derived, effect assignment),
   // not just any 'window.stx =' which could be scope registration from includes
-  if (template.includes('data-stx-runtime') || template.includes('window.stx.state') || template.includes('STX Signals Runtime')) {
+  if (hasInjectedSignalsRuntime(template)) {
     if (!extraInsertion)
       return template
     if (Array.isArray(extraInsertion))
@@ -381,28 +421,11 @@ export async function injectSignalsRuntime(
     return template.slice(0, single.at) + single.text + template.slice(single.at)
   }
 
-  // Serve mode: reference the shared runtime instead of repeating it in every
-  // rendered document, under a content-addressed URL the Bun serve adapter
-  // answers immutably (see getServeClientAsset for why it is not a fixed one).
-  if (options.buildMode === 'serve') {
-    const { getServeClientAsset } = await import('./caching')
-    const { url } = await getServeClientAsset('runtime', options.debug === true)
-    return placeRuntimeTag(template, `<script data-stx-runtime src="${url}"></script>`, extraInsertion)
-  }
-
-  // Build mode: emit a placeholder reference instead of inlining the full runtime.
-  // The production builder will replace this with a fingerprinted <script src> tag.
-  if (options.buildMode === 'compile') {
-    return placeRuntimeTag(template, `<script data-stx-runtime src="/__stx/runtime.__STX_HASH__.js"></script>`, extraInsertion)
-  }
-
-  // Use cached runtime (identical for every page, never changes during dev session)
-  const { getCachedSignalsRuntime } = await import('./caching')
-  const runtime = await getCachedSignalsRuntime(options.debug)
   // String concatenation throughout placeRuntimeTag, not String.replace(), so a
   // `$&` or `$1` inside the inlined runtime cannot be read as a replacement
   // pattern.
-  return placeRuntimeTag(template, `<script data-stx-scoped data-stx-runtime>${runtime}</script>`, extraInsertion)
+  const runtimeTag = await buildSignalsRuntimeTag(options)
+  return placeRuntimeTag(template, runtimeTag, extraInsertion)
 }
 
 /**

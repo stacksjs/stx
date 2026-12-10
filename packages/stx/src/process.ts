@@ -93,7 +93,7 @@ import { staticFragmentRanges } from './static-fragments'
 
 // Re-export public API from extracted modules (preserves backwards compatibility)
 export { injectRouterScript } from './runtime-injection'
-import { injectSignalsRuntime, injectTooltipRuntime, outputNeedsSignalsRuntime, pageShipsSignalsRuntime } from './runtime-injection'
+import { buildSignalsRuntimeTag, computeRuntimeInsertionParts, hasInjectedSignalsRuntime, injectSignalsRuntime, injectTooltipRuntime, outputNeedsSignalsRuntime, pageShipsSignalsRuntime } from './runtime-injection'
 import { absolutizeTemplateImports } from './import-rebase'
 export { processJsonDirective, processOnceDirective } from './misc-directives'
 export { validateClientScript } from './script-validation'
@@ -993,6 +993,46 @@ function warnWebModulesOnce(error: unknown): void {
   console.warn(`[stx] ${error instanceof Error ? error.message : String(error)}; pages bundle the real modules`)
 }
 
+function injectDeferredSignalsRuntimeWithHeadInjections(
+  html: string,
+  runtimeTag: string,
+  afterRuntime: string,
+  head: ResolvedHeadInjections | null,
+): string | null {
+  if (head !== null) {
+    if (/<script\b/i.test(head.afterOpen) || /<script\b/i.test(head.beforeClose))
+      return null
+    if (head.openAt !== null && head.closeAt !== null && head.openAt > head.closeAt)
+      return null
+  }
+
+  const rt = computeRuntimeInsertionParts(html, runtimeTag, afterRuntime)
+  const edits: { start: number, end: number, order: number, parts: string[] }[] = [
+    { start: rt.at, end: rt.at, order: 1, parts: rt.parts },
+  ]
+  if (head !== null) {
+    if (head.openAt !== null)
+      edits.push({ start: head.openAt, end: head.openAt, order: 0, parts: [head.afterOpen] })
+    if (head.closeAt !== null)
+      edits.push({ start: head.closeAt, end: head.closeAt, order: 2, parts: [head.beforeClose] })
+  }
+
+  edits.sort((a, b) => a.start - b.start || a.end - b.end || a.order - b.order)
+
+  const chunks: string[] = []
+  let cursor = 0
+  for (const edit of edits) {
+    if (edit.start > cursor)
+      chunks.push(html.slice(cursor, edit.start))
+    for (let i = 0; i < edit.parts.length; i++)
+      chunks.push(edit.parts[i])
+    cursor = edit.end
+  }
+  if (cursor < html.length)
+    chunks.push(html.slice(cursor))
+  return chunks.join('')
+}
+
 function placeSignalsRuntimeWithHeadInjections(
   html: string,
   runtime: { start: number, end: number },
@@ -1227,6 +1267,13 @@ async function renderDirectives(
     // contribute, exactly as the old per-document marker checks allowed.
     context.__stx_head_injections = createHeadInjections()
     context.__stx_seo_staged = false
+    // Defer inlining the ~199KB signals runtime until top-level head + bundle
+    // assembly unless post-processing middleware or CSP nonces need the
+    // runtime tag present inside processOtherDirectives (#1945).
+    context.__stx_defer_signals_runtime = !options.middleware?.length
+      && !(options.csp?.enabled && options.csp.useNonce)
+      && !options.skipSignalsRuntime
+    context.__stx_pending_signals_runtime = false
   }
   if (!context.__stxProcessingDepth) {
     context.__stxProcessingDepth = 0
@@ -1428,22 +1475,25 @@ async function renderDirectives(
 
         const colorModeConfig = (options as any).app?.colorMode
         const resolvedHead = !colorModeConfig ? resolveHeadInjections(result, headInjections) : null
-        const preRuntime = resolvedHead !== null
-          && !/<script\b/i.test(resolvedHead.afterOpen)
-          && !/<script\b/i.test(resolvedHead.beforeClose)
-          ? findScriptBlockByAttribute(result, 'data-stx-runtime')
-          : null
+        const deferredRuntimePending = context.__stx_pending_signals_runtime === true
+        context.__stx_pending_signals_runtime = false
+        context.__stx_defer_signals_runtime = false
 
-        if (preRuntime && resolvedHead) {
+        if (deferredRuntimePending && !hasInjectedSignalsRuntime(result)) {
+          const runtimeTag = await buildSignalsRuntimeTag(options)
           const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
           const afterRuntime = tags.map(tag => `\n${tag}`).join('')
-          const fused = placeSignalsRuntimeWithHeadInjections(result, preRuntime, afterRuntime, resolvedHead)
+          const fused = !colorModeConfig
+            ? injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, resolvedHead)
+            : null
           if (fused !== null) {
             result = fused
           }
           else {
             result = applyHeadInjections(result, headInjections)
-            result = placeSignalsRuntimeBeforeScripts(result, afterRuntime)
+            if (colorModeConfig)
+              result = injectColorModeBootScript(result, colorModeConfig)
+            result = injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, null)!
           }
           if (deferredModules)
             result = placeDeferredModules(result, deferredModules, options)
@@ -1451,49 +1501,73 @@ async function renderDirectives(
             result = placeIslandModules(result, islandModules)
         }
         else {
-          result = applyHeadInjections(result, headInjections)
+          const preRuntime = resolvedHead !== null
+            && !/<script\b/i.test(resolvedHead.afterOpen)
+            && !/<script\b/i.test(resolvedHead.beforeClose)
+            ? findScriptBlockByAttribute(result, 'data-stx-runtime')
+            : null
 
-          // The color-mode boot script (#1794) keeps its own splice: it does not
-          // anchor to the head's edges like the two above, but to the position
-          // after a leading <meta charset>, so that the encoding declaration
-          // stays at the top of the document. Folding it into the shared rebuild
-          // would move it ahead of the charset. It also has to be live before
-          // first paint, which the post-hydration useColorMode cannot do, and is
-          // idempotent — a no-op on auto-shell pages, where generateDocumentShell
-          // already positioned it, and on any page when app.colorMode is unset.
-          if (colorModeConfig)
-            result = injectColorModeBootScript(result, colorModeConfig)
-
-          // The store bundle, the framework-composable bundle and the user
-          // composable bundle all land as sibling <script> tags immediately after
-          // the signals runtime. Each used to splice itself in, and a splice is a
-          // copy of the whole document -- 185KB apiece on a 199KB page, to insert a
-          // few hundred bytes (#1945). Collected here and spliced once.
-          //
-          // Anchored to the runtime because these depend on it: it defines
-          // defineStore/state/derived as globals. All three land before any page
-          // <script client>, which is what consumes them. No runtime tag means no
-          // anchor, and none of them are injected -- as before.
-          const runtime = findScriptBlockByAttribute(result, 'data-stx-runtime')
-          if (runtime) {
+          if (preRuntime && resolvedHead) {
             const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
-            // Move the runtime and attach its dependent bundles in the same
-            // rebuild. These used to be two consecutive page-sized splices.
-            result = placeSignalsRuntimeBeforeScripts(result, tags.map(tag => `\n${tag}`).join(''))
+            const afterRuntime = tags.map(tag => `\n${tag}`).join('')
+            const fused = placeSignalsRuntimeWithHeadInjections(result, preRuntime, afterRuntime, resolvedHead)
+            if (fused !== null) {
+              result = fused
+            }
+            else {
+              result = applyHeadInjections(result, headInjections)
+              result = placeSignalsRuntimeBeforeScripts(result, afterRuntime)
+            }
             if (deferredModules)
               result = placeDeferredModules(result, deferredModules, options)
             if (islandModules)
               result = placeIslandModules(result, islandModules)
           }
           else {
-            // No runtime to anchor to, but a client script can still import a
-            // module. Put the registry directly ahead of the first script that
-            // reads it; without it those scripts throw naming the module.
-            const modulesTag = await buildModulesTag([result], options, dependencies)
-            if (modulesTag) {
-              const firstReader = result.search(/<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?__stxModules\[/i)
-              if (firstReader !== -1)
-                result = result.slice(0, firstReader) + modulesTag + '\n' + result.slice(firstReader)
+            result = applyHeadInjections(result, headInjections)
+
+            // The color-mode boot script (#1794) keeps its own splice: it does not
+            // anchor to the head's edges like the two above, but to the position
+            // after a leading <meta charset>, so that the encoding declaration
+            // stays at the top of the document. Folding it into the shared rebuild
+            // would move it ahead of the charset. It also has to be live before
+            // first paint, which the post-hydration useColorMode cannot do, and is
+            // idempotent — a no-op on auto-shell pages, where generateDocumentShell
+            // already positioned it, and on any page when app.colorMode is unset.
+            if (colorModeConfig)
+              result = injectColorModeBootScript(result, colorModeConfig)
+
+            // The store bundle, the framework-composable bundle and the user
+            // composable bundle all land as sibling <script> tags immediately after
+            // the signals runtime. Each used to splice itself in, and a splice is a
+            // copy of the whole document -- 185KB apiece on a 199KB page, to insert a
+            // few hundred bytes (#1945). Collected here and spliced once.
+            //
+            // Anchored to the runtime because these depend on it: it defines
+            // defineStore/state/derived as globals. All three land before any page
+            // <script client>, which is what consumes them. No runtime tag means no
+            // anchor, and none of them are injected -- as before.
+            const runtime = findScriptBlockByAttribute(result, 'data-stx-runtime')
+            if (runtime) {
+              const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
+              // Move the runtime and attach its dependent bundles in the same
+              // rebuild. These used to be two consecutive page-sized splices.
+              result = placeSignalsRuntimeBeforeScripts(result, tags.map(tag => `\n${tag}`).join(''))
+              if (deferredModules)
+                result = placeDeferredModules(result, deferredModules, options)
+              if (islandModules)
+                result = placeIslandModules(result, islandModules)
+            }
+            else {
+              // No runtime to anchor to, but a client script can still import a
+              // module. Put the registry directly ahead of the first script that
+              // reads it; without it those scripts throw naming the module.
+              const modulesTag = await buildModulesTag([result], options, dependencies)
+              if (modulesTag) {
+                const firstReader = result.search(/<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?__stxModules\[/i)
+                if (firstReader !== -1)
+                  result = result.slice(0, firstReader) + modulesTag + '\n' + result.slice(firstReader)
+              }
             }
           }
         }
@@ -1632,6 +1706,8 @@ async function renderDirectives(
     if (isTopLevel) {
       delete context.__stx_authored_page_scripts
       delete context.__stx_shared_page_setup
+      delete context.__stx_defer_signals_runtime
+      delete context.__stx_pending_signals_runtime
     }
   }
 }
@@ -2905,10 +2981,13 @@ async function processOtherDirectives(
   const authoredBodies = context.__stxProcessingDepth === 1
     ? context.__stx_authored_page_scripts as Set<string> | undefined
     : undefined
+  const deferSignalsRuntime = context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true
+    ? { markPending: () => { context.__stx_pending_signals_runtime = true } }
+    : undefined
   output = await processSignals(output, opts, pageFilePath, serverData, authoredBodies && {
     authoredBodies,
     collectSource(source) { context.__stx_shared_page_setup = source },
-  })
+  }, deferSignalsRuntime)
   await yieldDuringRendering()
 
   // Apply persisted appearance after signal analysis so this compiler-owned
@@ -3213,8 +3292,12 @@ else {
   // So ask the finished output instead. Both decisions have been made by this
   // point, which is the whole reason it settles them: no processing order can
   // hide the answer from a question asked last.
-  if (!opts.skipSignalsRuntime && !pageShipsSignalsRuntime(output) && outputNeedsSignalsRuntime(output))
-    output = await injectSignalsRuntime(output, opts)
+  if (!opts.skipSignalsRuntime && !context.__stx_pending_signals_runtime && !pageShipsSignalsRuntime(output) && outputNeedsSignalsRuntime(output)) {
+    if (context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true)
+      context.__stx_pending_signals_runtime = true
+    else
+      output = await injectSignalsRuntime(output, opts)
+  }
 
   // Same question, asked of the same finished output: `x-tooltip` had a complete
   // runtime that nothing ever called, so the attribute shipped and no tooltip
