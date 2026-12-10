@@ -57,4 +57,12 @@ describe('auto-import rewrites keep their line breaks', () => {
     expect(out).not.toContain('import {')
     expect(declared(out, 's2')).toBe(true)
   })
+
+  it('preserves dollar signs in minified runtime aliases', () => {
+    const source = 'import { derived as $$, state as $0 } from "@stacksjs/stx";\nconst value = $$(() => $0(1))'
+    const { code, stxImports } = transformAutoImports(source)
+    const run = new Function('derived', 'state', `${code}\nreturn value()`)
+    expect(run((callback: () => number) => callback, (initial: number) => initial)).toBe(1)
+    expect(stxImports).toEqual(['derived', 'state'])
+  })
 })

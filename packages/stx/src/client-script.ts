@@ -691,7 +691,7 @@ function transformAutoImportsUncached(code: string): AutoImportResult {
     const replacement = aliases.length > 0
       ? `var ${aliases.join(', ')}; /* [auto-import processed] */`
       : '// [auto-import processed]'
-    transformedCode = transformedCode.replace(match[0], replacement)
+    transformedCode = transformedCode.replace(match[0], () => replacement)
   }
 
   // A large bundled registry can exceed the global analysis-cache budget.
