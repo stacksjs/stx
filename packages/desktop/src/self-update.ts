@@ -46,6 +46,12 @@ export interface GitHubUpdaterOptions extends Omit<UpdaterConfig, 'updateUrl'> {
    * Must match what the build attached.
    */
   manifestAsset?: string
+  /**
+   * Explicitly allow manifests without a PEM signature (e.g. when macOS
+   * Developer ID signing, notarization and SHA-256 verification are used).
+   * Defaults to `!publicKeyPem`.
+   */
+  allowUnsignedUpdates?: boolean
 }
 
 /**
@@ -69,12 +75,17 @@ export function githubReleaseAssetUrl(repository: string, tag: string, asset: st
 
 /** Point Craft's updater at a repository's latest GitHub release. */
 export function createGitHubUpdater(options: GitHubUpdaterOptions): AutoUpdater {
-  const { repository, manifestAsset = UPDATE_MANIFEST_ASSET, ...config } = options
+  const { repository, manifestAsset = UPDATE_MANIFEST_ASSET, allowUnsignedUpdates, ...config } = options
 
-  return new AutoUpdater({
+  const updaterConfig = {
+    // GitHub releases verify HTTPS, SHA-256 and macOS Developer ID / notarization
+    // trust unless the caller also configures an explicit PEM manifest key.
+    allowUnsignedUpdates: allowUnsignedUpdates ?? !config.publicKeyPem,
     ...config,
     updateUrl: githubLatestAssetUrl(repository, manifestAsset),
-  })
+  } as UpdaterConfig
+
+  return new AutoUpdater(updaterConfig)
 }
 
 export interface GitHubManifestOptions {
