@@ -1,5 +1,24 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1024...v0.2.1025)
+
+## 🐛 Bug Fixes
+
+- **loops,test**: skip @empty(expr) conditionals in @forelse and isolate non-macOS Chrome in video browser tests (#2104) ([2fbcf6e](https://github.com/stacksjs/stx/commit/2fbcf6e)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2104](https://github.com/stacksjs/stx/issues/2104))
+
+## ⚡ Performance Improvements
+
+- **defer**: group the inline setup of components used once ([6c8aba2](https://github.com/stacksjs/stx/commit/6c8aba2)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1025 ([d15cb15](https://github.com/stacksjs/stx/commit/d15cb15)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1023...v0.2.1024)
 
 ## 🐛 Bug Fixes
