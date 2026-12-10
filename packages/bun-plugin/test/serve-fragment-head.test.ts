@@ -131,7 +131,10 @@ async function until(view: WebView, expression: string): Promise<void> {
 
 for (const retained of [false, true]) {
   test(`real browser metadata survives links, prefetch, locales and back/forward (retained=${retained})`, async () => {
-    const view = new WebView({ headless: true })
+    const view = new WebView({
+      headless: true,
+      backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+    })
     const read = `(() => ({title:document.title,description:document.head.querySelector('meta[name="description"]')?.content ?? null,canonical:document.head.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null,alternates:document.head.querySelectorAll('link[hreflang]').length,og:document.head.querySelectorAll('meta[property^="og:"]').length,csrf:document.head.querySelector('meta[name="csrf-token"]')===window.keptCsrf}))()`
     try {
       await view.navigate(`${base}/page${retained ? '?retained=1' : ''}`)

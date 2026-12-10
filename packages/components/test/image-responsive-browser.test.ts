@@ -33,7 +33,10 @@ window.probe = { url, candidates, size, shown }
     return path === '/' ? new Response(html, { headers: { 'Content-Type': 'text/html' } })
       : new Response(path.includes('large') ? large : small, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } })
   } })
-  const view = new WebView({ headless: true, backend: process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined })
+  const view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+  })
   const snapshot = () => view.evaluate(`(() => {
     const img = document.querySelector('.photo img');
     if (!img) return null;

@@ -25,7 +25,10 @@ window.probe = { url }
       ? new Response(html, { headers: { 'Content-Type': 'text/html' } })
       : new Response(png, { headers: { 'Content-Type': 'image/png' } }),
   })
-  const view = new WebView({ headless: true })
+  const view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+  })
   const state = () => view.evaluate(`(() => {
     const image = document.querySelector('picture img');
     return { src: image.currentSrc ? new URL(image.currentSrc).pathname : '', width: image.naturalWidth };

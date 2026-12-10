@@ -21,7 +21,10 @@ window.probe = { decoding, shown }
   expect(html.match(/<img\b[^>]*>/)![0]).toContain(`decoding="${initial}"`)
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => new URL(request.url).pathname === '/'
     ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 }) })
-  const view = new WebView({ headless: true, backend: process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined })
+  const view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome' ? { type: 'chrome', url: false } : undefined,
+  })
   const snapshot = () => view.evaluate(`(() => {
     if (!window.probe) return null;
     const img = document.querySelector('.photo img');
