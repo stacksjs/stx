@@ -4,6 +4,13 @@ import { join } from 'node:path'
 import { defaultConfig } from '../../stx/src/config'
 import { processDirectives } from '../../stx/src/process'
 
+const browserOptions = () => ({
+  headless: true,
+  backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome'
+    ? { type: 'chrome' as const, url: false as const }
+    : undefined,
+})
+
 it('bounds the web viewport, reveals the final row, and fills successive short pages', async () => {
   const root = join(import.meta.dir, '..')
   const html = await processDirectives(`@import('List', '${root}/src/ui/list/List.stx')
@@ -32,7 +39,7 @@ window.probe = { rows, loading, more, padding, requests: () => requests }
   <div :for="row in rows" :key="row" style="height:40px;flex-shrink:0" :data-row="row">Row</div>
 </List></section></body></html>`, {}, join(root, 'list-browser.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView(browserOptions())
   async function until(expression: string) {
     for (let i = 0; i < 100; i++) {
       if (await view.evaluate(expression)) return
@@ -75,7 +82,7 @@ it('caps an unbounded page collection before its end sentinel loads all history'
   @endfor
 </List></body></html>`, {}, join(root, 'list-page-browser.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView(browserOptions())
   try {
     await view.navigate(server.url.href)
     let bounded = false
@@ -95,7 +102,7 @@ it('scrolls horizontal cards at their authored widths without widening the page'
 <!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;width:360px}.cards{height:160px;gap:12px}.card{width:180px;flex-shrink:0}</style></head><body>
 <List horizontal className="cards" :hasMore="false"><button :for="n in [1,2,3,4]" :key="n" class="card" :data-row="n">Card {{ n }}</button></List></body></html>`, {}, join(root, 'horizontal-list.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
   const server = Bun.serve({ port: 0, fetch: () => new Response(html, { headers: { 'content-type': 'text/html' } }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView(browserOptions())
   try {
     await view.navigate(server.url.href)
     for (let i = 0; i < 100; i++) { if (await view.evaluate('document.querySelectorAll("[data-row]").length === 4')) break; await Bun.sleep(20) }
@@ -138,7 +145,7 @@ window.probe = { requests: () => requests, rows, loading }
   <div :for="row in rows" :key="row" style="height:40px" :data-row="row">Row</div>
 </List></body></html>`, {}, join(root, 'list-authored-bound.stx'), { ...defaultConfig, root, cache:false, debug:false }, new Set())
   const server = Bun.serve({ port:0, hostname:'127.0.0.1', fetch: () => new Response(html, { headers:{ 'Content-Type':'text/html' } }) })
-  const view = new WebView({ headless:true })
+  const view = new WebView(browserOptions())
   async function until(expression: string) {
     for (let attempt = 0; attempt < 100; attempt++) {
       if (await view.evaluate(expression)) return
@@ -179,7 +186,7 @@ window.probe = { horizontal }
   <div style="height:2000px;width:180px;flex-shrink:0">Tall card</div>
 </List></body></html>`, {}, join(root, 'list-reactive-orientation.stx'), { ...defaultConfig, root, cache:false, debug:false }, new Set())
   const server = Bun.serve({ port:0, hostname:'127.0.0.1', fetch: () => new Response(html, { headers:{ 'Content-Type':'text/html' } }) })
-  const view = new WebView({ headless:true })
+  const view = new WebView(browserOptions())
   async function until(expression: string) {
     for (let attempt = 0; attempt < 100; attempt++) {
       if (await view.evaluate(expression)) return
@@ -215,7 +222,7 @@ window.probe = { spacing, horizontal }
   <article data-row="2" style="height:120px;width:120px">Second subscription</article>
 </List></body></html>`, {}, join(root, 'list-content-gap.stx'), { ...defaultConfig, root, cache:false, debug:false }, new Set())
   const server = Bun.serve({ port:0, hostname:'127.0.0.1', fetch: () => new Response(html, { headers:{ 'Content-Type':'text/html' } }) })
-  const view = new WebView({ headless:true })
+  const view = new WebView(browserOptions())
   async function metrics() {
     return view.evaluate(`(() => {
       const list = document.querySelector('[data-stx-list]');

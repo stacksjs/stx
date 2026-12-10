@@ -47,9 +47,14 @@ window.probe = { rooms, room, athlete, size, fieldDisabled, fieldValue, fieldCle
   @clear="window.probe.fieldClears++" /></form>
 </body></html>`, {}, join(dir, 'page.stx'), { componentsDir: join(dir, 'components'), root: dir, cache: false, debug: false }, new Set())
   await Bun.write(join(dir, 'page.html'), html)
-  view = new WebView({ headless: true })
+  view = new WebView({
+    headless: true,
+    backend: process.platform !== 'darwin' || process.env.STX_IMAGE_BROWSER === 'chrome'
+      ? { type: 'chrome', url: false }
+      : undefined,
+  })
   await view.navigate(`file://${join(dir, 'page.html')}`)
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 500; i++) {
     if (await view.evaluate('!!window.probe && document.querySelectorAll("#slot option").length === 2'))
       break
     await Bun.sleep(20)

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { processConditionals } from '../../src/conditionals'
 import { generateCss } from '../../src/dev-server/ts-css'
 import { hoistDocumentStyles } from '../../src/document-styles'
 import { processExpressions } from '../../src/expressions'
@@ -233,5 +234,20 @@ export const tone = $props.tone || 'neutral'
     const asyncPage = '<script data-stx-scoped>const x = await Promise.resolve(1)</script><script data-stx-scoped>console.log(2)</script>'
     const ordered = orderPageModules(asyncPage)
     expect(ordered).toContain('data-stx-module-bootstrap')
+  })
+
+  it('short-circuits processConditionals when no live conditional directives exist while still evaluating all directive types', () => {
+    const noDirectives = '<script>const x = 1</script><div @click="go()">Plain</div>'
+    expect(processConditionals(noDirectives, {}, 'plain.stx')).toBe(noDirectives)
+
+    const scriptOnly = '<script>const attrs = ["@if", "@else", "@env"];</script><div>Runtime only</div>'
+    expect(processConditionals(scriptOnly, {}, 'runtime.stx')).toBe(scriptOnly)
+
+    const live = '<script>const marker = "@else"</script>@if(ok)<span>yes</span>@else<span>no</span>@endif@unless(ok)<b>skip</b>@endunless@isset(ok)<i>set</i>@endisset'
+    const rendered = processConditionals(live, { ok: true }, 'live.stx')
+    expect(rendered).toContain('const marker = "@else"')
+    expect(rendered).toContain('<span>yes</span>')
+    expect(rendered).toContain('<i>set</i>')
+    expect(rendered).not.toContain('<b>skip</b>')
   })
 })

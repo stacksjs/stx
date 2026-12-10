@@ -220,7 +220,12 @@ export function processSwitchStatements(template: string, context: Record<string
  * Masking the whole element rather than its body: the opening tag can carry
  * attributes with braces and quotes of its own, and none of it is template.
  */
+const HAS_CONDITIONAL_DIRECTIVE = /@(?:if|unless|switch|isset|empty|env|production|development|staging|testing|auth|guest|can|cannot)(?![a-z])/
+
 function maskScripts(template: string): { masked: string, scripts: string[] } {
+  if (!/<script\b/i.test(template))
+    return { masked: template, scripts: [] }
+
   const scripts: string[] = []
 
   // `\0` because it cannot appear in a template, cannot be typed, and survives
@@ -243,9 +248,22 @@ function restoreScripts(output: string, scripts: string[]): string {
 }
 
 export function processConditionals(template: string, context: Record<string, any>, filePath: string): string {
-  const { masked, scripts } = maskScripts(template)
+  // Skip masking and restoring all <script> blocks when no conditional
+  // directive exists anywhere in the document (#1945).
+  if (!HAS_CONDITIONAL_DIRECTIVE.test(template))
+    return template
 
-  return restoreScripts(processConditionalsIn(masked, context, filePath), scripts)
+  const { masked, scripts } = maskScripts(template)
+  // If every conditional keyword lived inside a <script> block (for example
+  // the signals runtime), nothing outside scripts can match — return verbatim.
+  if (!HAS_CONDITIONAL_DIRECTIVE.test(masked))
+    return template
+
+  const processed = processConditionalsIn(masked, context, filePath)
+  if (processed === masked)
+    return template
+
+  return restoreScripts(processed, scripts)
 }
 
 function processConditionalsIn(template: string, context: Record<string, any>, filePath: string): string {
