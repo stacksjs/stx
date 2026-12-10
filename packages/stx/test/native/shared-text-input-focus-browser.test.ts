@@ -3,6 +3,7 @@ import { expect, it } from 'bun:test'
 import { join } from 'node:path'
 import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 it('relays actual browser focus/blur once without inventing input submit events', async () => {
   const root = join(import.meta.dir, '../../../components')
@@ -21,7 +22,7 @@ window.probe = { shown, readonly, focus: [], blur: [], focusins: 0, focusouts: 0
 </div><button id="outside" type="button">Outside</button></form>`
   const html = await processDirectives(`<!doctype html><html><head></head><body>${source}</body></html>`, {}, join(root, 'focus.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   const waitFor = async (expression: string) => {
     for (let i = 0; i < 150; i++) {
       if (await view.evaluate(expression)) return

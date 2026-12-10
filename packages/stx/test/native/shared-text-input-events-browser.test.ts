@@ -3,6 +3,7 @@ import { expect, it } from 'bun:test'
 import { join } from 'node:path'
 import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 it('preserves shared browser value events, lazy modifiers and DOM-shaped change events', async () => {
   const root = join(import.meta.dir, '../../../components')
@@ -23,7 +24,7 @@ window.probe = { value, live, number, inputs: [], changes: [], liveInputs: [], n
 </section>`
   const html = await processDirectives(`<!doctype html><html><head></head><body>${source}</body></html>`, {}, join(root, 'events.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   const snapshot = () => view.evaluate(`JSON.stringify({ value: probe.value(), live: probe.live(), number: probe.number(), inputs: probe.inputs, changes: probe.changes, liveInputs: probe.liveInputs, numbers: probe.numbers, clears: probe.clears })`).then(JSON.parse)
   const edit = async (id: string, value: string, event: string) => {
     await view.evaluate(`(() => { const field = document.getElementById(${JSON.stringify(id)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); })()`)

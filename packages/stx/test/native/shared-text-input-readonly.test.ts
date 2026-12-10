@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
 import { compileNativeScreen, mountNativeScreen } from '../../src/native/testing'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 const root = join(import.meta.dir, '../../../components')
 const input = join(root, 'src/ui/input/TextInput.stx')
@@ -117,7 +118,7 @@ it.each([false, true])('reacts to shared native readonly without disabling paren
 it('updates browser readonly, styles, clear visibility and form values without changing disabled semantics', async () => {
   const html = await processDirectives(`<!doctype html><html><head></head><body>${source}</body></html>`, {}, join(root, 'readonly.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   const waitFor = async (expression: string) => {
     for (let i = 0; i < 150; i++) {
       if (await view.evaluate(expression)) return
