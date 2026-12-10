@@ -147,6 +147,7 @@ serve({ patterns: ['views'], port: ${port}, stxModule: stx, quiet: true, imageWa
       return false
     }
     expect(await waitFor(browser, 'window.loadChannels && document.querySelector("#initial-counter")?.textContent === "1" && !document.querySelector("#first-counter")')).toBe(true)
+    expect(await browser.evaluate('document.compatMode')).toBe('CSS1Compat')
     await browser.evaluate('window.loadChannels()')
     expect(await waitFor(browser, 'document.querySelector("#first-counter")?.textContent === "4" && document.querySelector("#second-counter")?.textContent === "9"')).toBe(true)
     await browser.evaluate('window.loadChannels()')

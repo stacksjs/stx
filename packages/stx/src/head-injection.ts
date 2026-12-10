@@ -119,12 +119,15 @@ const LEADING_CHARSET_META = /\s*<meta\b[^>]*\bcharset\b[^>]*>/iy
  * `hoistCharsetMeta` stays as the backstop for anything that does not come
  * through here.
  */
-export function headInsertionPoint(html: string): number | null {
-  const headOpen = /<head\b[^>]*>/i.exec(html)
-  if (!headOpen)
-    return null
-
-  const afterTag = headOpen.index + headOpen[0].length
+export function headInsertionPoint(html: string, afterTag: number): number
+export function headInsertionPoint(html: string): number | null
+export function headInsertionPoint(html: string, afterTag?: number): number | null {
+  if (afterTag === undefined) {
+    const headOpen = /<head\b[^>]*>/i.exec(html)
+    if (!headOpen)
+      return null
+    afterTag = headOpen.index + headOpen[0].length
+  }
   // Sticky, so the test runs at that offset without copying the rest of the
   // document just to anchor it.
   LEADING_CHARSET_META.lastIndex = afterTag

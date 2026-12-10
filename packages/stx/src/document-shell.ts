@@ -10,7 +10,8 @@
  */
 
 import { headCloseIndex } from './document-tags'
-import { BEFORE_RUNTIME_SCRIPT_MARKER } from './head-injection'
+import { BEFORE_RUNTIME_SCRIPT_MARKER, headInsertionPoint } from './head-injection'
+import { scanHtmlTags } from './html-masking'
 import type { ColorModeBootConfig } from './color-mode-boot'
 import type { AppHeadConfig } from './types/config-types'
 import { generateColorModeBootScript } from './color-mode-boot'
@@ -631,14 +632,15 @@ ${bodyParts.join('\n')}
 // the handful of bytes this predicate needs to inspect (#1945).
 const DOCUMENT_PREFIX_WHITESPACE = /\s+/y
 const HEAD_HOIST_OPEN = /<(script|style|link|meta)\b[^>]*>/iy
-const DOCUMENT_PREFIX_PREAMBLE = /<(script|style)\b[^>]*>/iy
+const DOCUMENT_PREFIX_PREAMBLE = /<(script|style)\b(?:"[^"]*"|'[^']*'|[^'">])*>/iy
 const DOCUMENT_PREFIX_SCRIPT_CLOSE = /<\/script>/gi
 const DOCUMENT_PREFIX_STYLE_CLOSE = /<\/style>/gi
 const DOCUMENT_PREFIX_DOCTYPE = /<!DOCTYPE\b/iy
 const DOCUMENT_PREFIX_HTML = /<html[\s>]/iy
 
-export function startsDocument(html: string): boolean {
+function findDocumentStart(html: string): { offset: number, firstPreambleTag: number, doctype: boolean } | null {
   let i = 0
+  let firstPreambleTag = -1
   while (i < html.length) {
     DOCUMENT_PREFIX_WHITESPACE.lastIndex = i
     const ws = DOCUMENT_PREFIX_WHITESPACE.exec(html)
@@ -650,7 +652,7 @@ export function startsDocument(html: string): boolean {
     if (html.startsWith('<!--', i)) {
       const end = html.indexOf('-->', i)
       if (end === -1)
-        return false
+        return null
       i = end + 3
       continue
     }
@@ -661,6 +663,7 @@ export function startsDocument(html: string): boolean {
     DOCUMENT_PREFIX_PREAMBLE.lastIndex = i
     const preamble = DOCUMENT_PREFIX_PREAMBLE.exec(html)
     if (preamble) {
+      if (firstPreambleTag === -1) firstPreambleTag = i
       // Match the same exact close tags as before, case-insensitively. A
       // whitespace-tolerant close would change whether a shell is detected.
       const close = preamble[1].toLowerCase() === 'script'
@@ -669,18 +672,45 @@ export function startsDocument(html: string): boolean {
       close.lastIndex = DOCUMENT_PREFIX_PREAMBLE.lastIndex
       const end = close.exec(html)
       if (end === null)
-        return false
+        return null
       i = end.index + end[0].length
       continue
     }
 
     DOCUMENT_PREFIX_DOCTYPE.lastIndex = i
-    if (DOCUMENT_PREFIX_DOCTYPE.test(html))
-      return true
+    const doctype = DOCUMENT_PREFIX_DOCTYPE.test(html)
     DOCUMENT_PREFIX_HTML.lastIndex = i
-    return DOCUMENT_PREFIX_HTML.test(html)
+    return doctype || DOCUMENT_PREFIX_HTML.test(html)
+      ? { offset: i, firstPreambleTag, doctype }
+      : null
   }
-  return false
+  return null
+}
+
+export function startsDocument(html: string): boolean {
+  return findDocumentStart(html) !== null
+}
+
+const DOCUMENT_HEAD_TAGS = new Set(['html', 'head', 'body', 'script', 'style', 'textarea', 'title'])
+
+/** Move rendered scripts and styles that precede a doctype into the document head. */
+export function placeDocumentPreambleInHead(html: string): string {
+  const start = findDocumentStart(html)
+  if (!start?.doctype || start.firstPreambleTag === -1)
+    return html
+
+  const doctypeEnd = html.indexOf('>', start.offset)
+  if (doctypeEnd === -1)
+    return html
+
+  const preamble = html.slice(start.firstPreambleTag, start.offset)
+  const document = html.slice(start.offset)
+  const tags = scanHtmlTags(document, DOCUMENT_HEAD_TAGS, () => false)
+  const head = tags.find(tag => !tag.closing && /^(?:head|body)$/i.test(tag.name))
+  // The browser creates an implicit head when one was omitted.
+  const root = tags[0]?.name.toLowerCase() === 'html' ? tags[0].end : doctypeEnd - start.offset + 1
+  const at = head?.name.toLowerCase() === 'head' ? headInsertionPoint(document, head.end) : root
+  return html.slice(0, start.firstPreambleTag) + document.slice(0, at) + '\n' + preamble + document.slice(at)
 }
 
 /**

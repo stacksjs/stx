@@ -16,6 +16,7 @@
  * throws on `window.stx`.
  */
 import { describe, expect, it } from 'bun:test'
+import { processDirectives } from '../src/process'
 import { injectSignalsRuntime } from '../src/runtime-injection'
 
 const MODES = ['serve', 'compile'] as const
@@ -126,5 +127,24 @@ describe('injectSignalsRuntime — doctype position (#1899)', () => {
     const out = await injectSignalsRuntime(input, { buildMode: 'serve' } as any)
 
     expect(beforeDoctype(out)).not.toContain('<script')
+  })
+})
+
+describe('rendered document preamble', () => {
+  it('keeps client scripts after the doctype and the runtime ahead of them', async () => {
+    const input = `<!-- <!doctype html> -->
+<script client>const count = state(1); window.preambleCount = count</script>
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Example</title></head><body></body></html>`
+    const out = await processDirectives(input, {}, 'preamble.stx', { buildMode: 'serve' }, new Set())
+    const content = out.trimStart().replace(/^<!--[\s\S]*?-->\s*/, '')
+    expect(content).toStartWith('<!doctype html>')
+    const charset = content.indexOf('<meta charset=')
+    const runtime = content.indexOf('data-stx-runtime')
+    const client = content.indexOf('window.preambleCount')
+    expect(charset).toBeGreaterThan(0)
+    expect(runtime).toBeGreaterThan(charset)
+    expect(client).toBeGreaterThan(runtime)
+    expect(client).toBeLessThan(content.indexOf('</head>'))
   })
 })

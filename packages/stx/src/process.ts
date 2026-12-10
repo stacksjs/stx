@@ -72,7 +72,7 @@ import { serverDataScope, serverDataTag } from './server-data'
 import { prepareRuntimeConfig } from './runtime-config-loader'
 import { injectRuntimeConfig } from './runtime-config-server'
 import { APP_HEAD_KEYS, normalizeHeadKeys } from './head-keys'
-import { applyHtmlAttrs, cloakStyleFragment, ensureDocumentShell, hasDocumentShell, injectConfigHeadTags, mergeHtmlAttrs, metaDedupKey, startsDocument } from './document-shell'
+import { applyHtmlAttrs, cloakStyleFragment, ensureDocumentShell, hasDocumentShell, injectConfigHeadTags, mergeHtmlAttrs, metaDedupKey, placeDocumentPreambleInHead, startsDocument } from './document-shell'
 
 // Extracted modules
 import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, convertServerLoopAttributesToDirectives, preEvalLiteralReactiveIfs, processSignals } from './signal-processing'
@@ -1006,14 +1006,7 @@ function injectDeferredSignalsRuntimeWithHeadInjections(
       return null
   }
 
-  // Match sequential injectSignalsRuntime + placeSignalsRuntimeBeforeScripts:
-  // whenever any script already exists in `html` (even a `<script client>`
-  // authored ahead of `<!doctype html>`), the runtime and its dependent
-  // bundles (such as `__stxModules`) must precede that first script.
-  const firstScript = findFirstScriptTag(html)
-  const rt = firstScript !== -1
-    ? { at: firstScript, parts: afterRuntime ? [runtimeTag, afterRuntime, '\n'] : [runtimeTag, '\n'] }
-    : computeRuntimeInsertionParts(html, runtimeTag, afterRuntime)
+  const rt = computeRuntimeInsertionParts(html, runtimeTag, afterRuntime)
   const edits: { start: number, end: number, order: number, parts: string[] }[] = [
     { start: rt.at, end: rt.at, order: 1, parts: rt.parts },
   ]
@@ -1316,6 +1309,7 @@ async function renderDirectives(
         // Must run at top level after ALL processing (layouts, includes, components)
         // because partials injected via layout resolution may bypass processOtherDirectives
         result = processRefAttributes(result)
+        result = placeDocumentPreambleInHead(result)
       }
 
       // Auto-generate document shell if explicitly requested via autoShell option.
