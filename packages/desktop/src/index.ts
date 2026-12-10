@@ -294,9 +294,13 @@ export type {
 export {
   caffeinate,
   decaffeinate,
+  extendCaffeinate,
+  formatCompactRemainingTime,
   formatDuration,
+  formatElapsedTime,
   formatRemainingTime,
   getCaffeinateStatus,
+  getHostBatteryInfo,
   isCaffeinated,
 } from './power'
 
@@ -304,6 +308,7 @@ export type {
   CaffeinateInstance,
   CaffeinateOptions,
   CaffeinateStatus,
+  HostBatterySnapshot,
 } from './power'
 
 // =============================================================================

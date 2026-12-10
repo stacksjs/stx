@@ -5,10 +5,11 @@ export interface NativeTrayMenuItem {
   label?: string
   title?: string
   action?: string
-  type?: 'normal' | 'separator' | 'checkbox' | 'radio'
+  type?: 'normal' | 'separator' | 'checkbox' | 'radio' | 'submenu'
   separator?: boolean
   checked?: boolean
   enabled?: boolean
+  icon?: string
   shortcut?: string
   submenu?: NativeTrayMenuItem[]
 }
@@ -22,6 +23,8 @@ export interface NativeTrayClick {
 /** Update the existing Craft status item from its page, without host imports. */
 interface CraftTrayNamespace {
   setIcon: (icon: string) => Promise<unknown>
+  setIconAnimation?: (frames: string[], intervalMs?: number, options?: { respectReduceMotion?: boolean }) => Promise<unknown>
+  stopIconAnimation?: () => Promise<unknown>
   setTitle: (title: string) => Promise<unknown>
   setTooltip: (tooltip: string) => Promise<unknown>
   setMenu: (items: NativeTrayMenuItem[]) => Promise<unknown>
@@ -48,6 +51,18 @@ export const nativeTray = {
   },
   /** An SF Symbol name, file URL, or PNG data URL. Craft draws it as a template. */
   setIcon: (icon: string): Promise<void> => call(tray => tray.setIcon(icon)),
+  /** Animate the tray icon natively using pre-decoded template image frames. */
+  setIconAnimation: (frames: string[], intervalMs?: number, options?: { respectReduceMotion?: boolean }): Promise<void> => call(async (tray) => {
+    if (typeof tray.setIconAnimation === 'function')
+      await tray.setIconAnimation(frames, intervalMs, options)
+    else if (frames[0])
+      await tray.setIcon(frames[0])
+  }),
+  /** Stop any active native tray icon animation. */
+  stopIconAnimation: (): Promise<void> => call(async (tray) => {
+    if (typeof tray.stopIconAnimation === 'function')
+      await tray.stopIconAnimation()
+  }),
   /** Fetch a PNG/image URL and apply it as a base64 data-URL template icon. */
   async setIconFromUrl(url: string): Promise<void> {
     if (!hasBridge('tray') || typeof fetch !== 'function') return

@@ -30,7 +30,11 @@
  * decaffeinate()
  * ```
  */
-import { createPowerAssertion } from './power-native'
+import type { HostBatterySnapshot } from './power-native'
+import { createPowerAssertion, getHostBatteryInfo } from './power-native'
+
+export type { HostBatterySnapshot }
+export { getHostBatteryInfo }
 
 // ============================================================================
 // Types
@@ -70,6 +74,8 @@ export interface CaffeinateInstance {
   readonly elapsedMs: number
   /** Stop this caffeinate instance */
   stop(): void
+  /** Extend this session by `additionalMinutes` without releasing its power assertions. */
+  extend(additionalMinutes: number): Date
   /** Register a callback for when this instance expires (duration-based only) */
   onExpire(handler: () => void): void
 }
@@ -111,20 +117,27 @@ class CaffeinateInstanceImpl implements CaffeinateInstance {
     if (duration && duration > 0) {
       const durationMs = duration * 60 * 1000
       this._endsAt = new Date(this._startedAt.getTime() + durationMs)
-
-      this._expireTimer = setTimeout(() => {
-        this.stop()
-        for (const handler of this._expireHandlers) {
-          try {
-            handler()
-          }
-          catch {}
-        }
-      }, durationMs)
+      this._scheduleExpire(durationMs)
     }
     else {
       this._endsAt = null
     }
+  }
+
+  private _scheduleExpire(delayMs: number): void {
+    if (this._expireTimer) {
+      clearTimeout(this._expireTimer)
+      this._expireTimer = null
+    }
+    this._expireTimer = setTimeout(() => {
+      this.stop()
+      for (const handler of this._expireHandlers) {
+        try {
+          handler()
+        }
+        catch {}
+      }
+    }, Math.max(1, delayMs))
   }
 
   get pid(): number {
@@ -171,6 +184,23 @@ class CaffeinateInstanceImpl implements CaffeinateInstance {
     this._release()
   }
 
+  extend(additionalMinutes: number): Date {
+    if (this._stopped)
+      throw new Error('Cannot extend an inactive caffeinate session')
+    if (!Number.isFinite(additionalMinutes) || additionalMinutes <= 0)
+      throw new RangeError('additionalMinutes must be a positive number')
+
+    const base = this._endsAt ? Math.max(Date.now(), this._endsAt.getTime()) : Date.now()
+    const nextEndsAt = new Date(base + additionalMinutes * 60 * 1000)
+    this._endsAt = nextEndsAt
+    this._options = {
+      ...this._options,
+      duration: Math.max(1, Math.round((nextEndsAt.getTime() - this._startedAt.getTime()) / 60_000)),
+    }
+    this._scheduleExpire(nextEndsAt.getTime() - Date.now())
+    return nextEndsAt
+  }
+
   onExpire(handler: () => void): void {
     this._expireHandlers.push(handler)
   }
@@ -201,6 +231,17 @@ export function caffeinate(options: CaffeinateOptions = {}): CaffeinateInstance 
   currentInstance = instance
 
   return instance
+}
+
+/**
+ * Extend the currently active caffeinate session by `additionalMinutes` without
+ * dropping its IOKit power assertions. Returns null when inactive.
+ */
+export function extendCaffeinate(additionalMinutes: number): CaffeinateInstance | null {
+  if (!currentInstance || !currentInstance.isActive)
+    return null
+  currentInstance.extend(additionalMinutes)
+  return currentInstance
 }
 
 /**
@@ -284,11 +325,60 @@ export function formatRemainingTime(instance?: CaffeinateInstance | null): strin
 }
 
 /**
+ * Format remaining caffeinate time in a compact form suited to a menu bar label.
+ *
+ * @example
+ * ```typescript
+ * formatCompactRemainingTime(instance) // "1h 23m", "45m", "0:42", or "∞"
+ * ```
+ */
+export function formatCompactRemainingTime(instance?: CaffeinateInstance | null): string {
+  const inst = instance || currentInstance
+  if (!inst || !inst.isActive)
+    return ''
+
+  const remaining = inst.remainingMs
+  if (remaining === null)
+    return '∞'
+
+  const totalSeconds = Math.ceil(remaining / 1000)
+  if (totalSeconds < 60)
+    return `0:${String(totalSeconds).padStart(2, '0')}`
+
+  const totalMinutes = Math.ceil(totalSeconds / 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours > 0)
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  return `${minutes}m`
+}
+
+/**
+ * Format elapsed awake time since a session started (useful for indefinite sessions).
+ */
+export function formatElapsedTime(instance?: CaffeinateInstance | null): string {
+  const inst = instance || currentInstance
+  if (!inst || !inst.isActive)
+    return '0m'
+
+  const totalMinutes = Math.floor(inst.elapsedMs / 60_000)
+  if (totalMinutes < 1)
+    return '< 1m'
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours > 0)
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  return `${minutes}m`
+}
+
+/**
  * Get a formatted description of the caffeinate duration.
  */
 export function formatDuration(minutes: number): string {
   if (minutes <= 0 || minutes === -1)
     return 'Indefinitely'
+  if (minutes === 1)
+    return '1 minute'
   if (minutes < 60)
     return `${minutes} minutes`
   if (minutes === 60)

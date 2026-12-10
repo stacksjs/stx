@@ -104,8 +104,8 @@ export interface MenuBarAppOptions<T extends Record<string, unknown>> {
    * Login items belong to the native bridge, not a LaunchAgent file.
    */
   host?: 'application' | 'craft'
-  /** Window overrides. Menu bar defaults are applied first. */
-  window?: WindowOptions
+  /** Window overrides (or a factory reading persisted preferences). Menu bar defaults are applied first. */
+  window?: WindowOptions | ((preferences: Preferences<T>) => WindowOptions)
   /** Port for the local server. Defaults to 0 — an arbitrary free port. */
   port?: number
   /** Release host resources when the native window exits or stop() is called. */
@@ -306,10 +306,14 @@ export function createMenuBarApp<T extends Record<string, unknown>>(
       }
       bindLaunchAtLogin()
 
+      const resolvedWindow = typeof options.window === 'function'
+        ? options.window(preferences)
+        : options.window
+
       window = await createWindow(url!, {
         ...MENU_BAR_WINDOW,
         title: options.name,
-        ...options.window,
+        ...resolvedWindow,
       })
 
       if (!window) {
