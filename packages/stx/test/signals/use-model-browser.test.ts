@@ -5,10 +5,11 @@ import { join, resolve } from 'node:path'
 import { processComponents } from '../../src/component-renderer'
 import { processDirectives } from '../../src/process'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 it('binds rendered default/named models, library components, and remounted instances in a real browser', async () => {
   const dir = createTempDir('stx-model-')
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   try {
     const librarySource = resolve(import.meta.dir, '../../../components/src')
     for (const file of ['ui/input/TextInput.stx', 'ui/switch/Switch.stx', 'theme/macos.css'])

@@ -7,10 +7,11 @@ import { getServeClientAsset, getServeModuleBundle } from '../../src/caching'
 import { getCssServeAsset } from '../../src/dev-server/ts-css'
 import { processDirectives } from '../../src/process'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 it('uses fresh server data with a shared setup across full-document router swaps', async () => {
   const dir = createTempDir('stx-shared-page-setup-')
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   let server: ReturnType<typeof Bun.serve> | undefined
   try {
     await Bun.write(join(dir, 'counter-label.ts'), 'export const counterLabel = "Count"')

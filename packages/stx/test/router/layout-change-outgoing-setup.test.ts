@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { getRouterScript } from '../../../router/src/client'
 import { processDirectives } from '../../src/process'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 let dir: string
 let view: WebView
@@ -53,7 +54,7 @@ useHead({ title: 'Relax' })
         : new Response('Not found', { status: 404 })
     },
   })
-  view = new WebView({ headless: true })
+  view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
 })
 
 afterAll(() => {
