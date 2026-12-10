@@ -4,10 +4,11 @@ import { rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { processDirectives } from '../../src/process'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 it('submits, validates and resets the actual shared Form and controls in a browser (#2088)', async () => {
   const dir = createTempDir('stx-shared-form-browser-')
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   try {
     const ui = resolve(import.meta.dir, '../../../components/src/ui')
     const componentsDir = join(dir, 'ui/forms')

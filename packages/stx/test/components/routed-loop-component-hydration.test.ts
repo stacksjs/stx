@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path'
 import { getRouterScript } from '../../../router/src/client'
 import { processDirectives } from '../../src/process'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 const GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 const ROWS = `[{ id: 1, name: 'Ada Lovelace', avatar_url: '${GIF}' }, { id: 2, name: 'Grace Hopper', avatar_url: '' }]`
@@ -104,7 +105,7 @@ const greeting = state('Home')
       })
     },
   })
-  view = new WebView({ headless: true })
+  view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
 })
 
 afterAll(() => {

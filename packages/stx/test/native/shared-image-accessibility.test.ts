@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
 import { compileNativeScreen, mountNativeScreen } from '../../src/native/testing'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 const image = join(import.meta.dir, '../../../components/src/ui/image/Image.stx')
 const source = `@import('Image', '${image}')
@@ -87,7 +88,7 @@ it('updates browser alt and decorative semantics without losing SSR labels, sour
   expect(html).toContain('alt="Static caption"')
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => new URL(request.url).pathname === '/'
     ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 }) })
-  const view = new WebView({ headless: true })
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
   const snapshot = () => view.evaluate(`(() => {
     const img = document.querySelector('.photo img');
     return img ? { alt: img.getAttribute('alt'), label: img.getAttribute('aria-label'), hidden: img.getAttribute('aria-hidden'),
