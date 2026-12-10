@@ -45,17 +45,21 @@ export function hasHeadInjections(injections: HeadInjections): boolean {
   return injections.afterOpen.length > 0 || injections.beforeClose.length > 0
 }
 
+export interface ResolvedHeadInjections {
+  openAt: number | null
+  afterOpen: string
+  closeAt: number | null
+  beforeClose: string
+}
+
 /**
- * Apply every collected fragment in a single pass.
- *
- * Returns `html` untouched -- the same reference, not a copy -- when there is
- * nothing to add or the document has no head to add it to. A page without a
- * `<head>` is not an error here: SPA fragments have nowhere to put these and
- * are served with the same information in response headers instead.
+ * Resolve head injection anchor offsets in `html` without rebuilding the
+ * document, so callers with another page-level edit (such as runtime placement)
+ * can fold both splices into one rebuild (#1945).
  */
-export function applyHeadInjections(html: string, injections: HeadInjections): string {
+export function resolveHeadInjections(html: string, injections: HeadInjections): ResolvedHeadInjections | null {
   if (!hasHeadInjections(injections))
-    return html
+    return null
 
   const afterOpen = injections.afterOpen.join('')
   const beforeClose = injections.beforeClose.join('')
@@ -68,10 +72,28 @@ export function applyHeadInjections(html: string, injections: HeadInjections): s
   const closeAt = beforeClose && headCloseIdx !== -1 ? headCloseIdx : null
 
   if (openAt === null && closeAt === null)
+    return null
+
+  return { openAt, afterOpen, closeAt, beforeClose }
+}
+
+/**
+ * Apply every collected fragment in a single pass.
+ *
+ * Returns `html` untouched -- the same reference, not a copy -- when there is
+ * nothing to add or the document has no head to add it to. A page without a
+ * `<head>` is not an error here: SPA fragments have nowhere to put these and
+ * are served with the same information in response headers instead.
+ */
+export function applyHeadInjections(html: string, injections: HeadInjections): string {
+  const resolved = resolveHeadInjections(html, injections)
+  if (resolved === null)
     return html
+
+  const { openAt, afterOpen, closeAt, beforeClose } = resolved
   if (openAt !== null && closeAt !== null) {
     // The one rebuild this module exists for.
-    return `${html.slice(0, openAt)}${afterOpen}${html.slice(openAt, closeAt)}${beforeClose}${html.slice(closeAt)}`
+    return [html.slice(0, openAt), afterOpen, html.slice(openAt, closeAt), beforeClose, html.slice(closeAt)].join('')
   }
   if (openAt !== null)
     return `${html.slice(0, openAt)}${afterOpen}${html.slice(openAt)}`

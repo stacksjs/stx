@@ -3,12 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processConditionals } from '../../src/conditionals'
-import { generateCss } from '../../src/dev-server/ts-css'
-import { hoistDocumentStyles } from '../../src/document-styles'
+import { generateCss, injectCss } from '../../src/dev-server/ts-css'
+import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
 import { processExpressions } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
+import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { scanHtmlTags } from '../../src/html-masking'
 import { orderPageModules } from '../../src/page-module-order'
+import { processDirectives } from '../../src/process'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
@@ -290,5 +292,96 @@ export const tone = $props.tone || 'neutral'
     finally {
       rmSync(emptyStoresDir, { recursive: true, force: true })
     }
+  })
+
+  it('fuses CSS injection, scoped-style dedupe, and body-style hoisting with byte-identical output', async () => {
+    const cases = [
+      // Fresh page with repeated plain component styles, duplicate scoped styles across head & body, and protected regions
+      [
+        '<!doctype html><html><head><meta charset="utf-8">',
+        '<style data-stx-scoped>.scoped-a{color:red}</style>\n',
+        '</head><body>',
+        '<div class="p-4 text-sm font-bold">Content</div>',
+        '<style data-stx-scoped>.scoped-a{color:red}</style>\n',
+        '<style>.card{padding:8px}</style>',
+        '<style>.card{padding:8px}</style>',
+        '<style>.badge{color:blue}</style>',
+        '<style>.card{padding:8px}</style>',
+        '<style>@scope { .local { color: green } }</style>',
+        '<template><style>.tpl{display:none}</style></template>',
+        '<svg><style>.svg-only{fill:red}</style></svg>',
+        '</body></html>',
+      ].join(''),
+      // Shell-composed page with an existing generated stylesheet in <head>
+      [
+        '<!doctype html><html><head><meta charset="utf-8">',
+        '<style data-css="generated">.old{display:block}</style>',
+        '</head><body>',
+        '<div class="p-4 gap-2">Shell</div>',
+        '<style>.row{margin:4px}</style>',
+        '<style>.row{margin:4px}</style>',
+        '</body></html>',
+      ].join(''),
+    ]
+
+    for (const html of cases) {
+      const sequential = hoistDocumentStyles(await injectCss(html, undefined, false, true, 0), false)
+      const fused = await injectCss(html, undefined, false, true, 0, { deferFragments: false })
+      expect(fused).toBe(sequential)
+      // Repeated plain styles are deduplicated into a single copy in <head>
+      expect(fused.match(/\.card\{padding:8px\}/g)?.length ?? 0).toBeLessThanOrEqual(1)
+      expect(fused.match(/\.row\{margin:4px\}/g)?.length ?? 0).toBeLessThanOrEqual(1)
+    }
+
+    // dedupeAndHoistDocumentStyles matches sequential dedupe + hoist when CSS injection is skipped
+    const scopedAndPlain = [
+      '<html><head><style data-stx-scoped>.x{color:red}</style>\n</head><body>',
+      '<style data-stx-scoped>.x{color:red}</style>\n',
+      '<style>.y{color:blue}</style><style>.y{color:blue}</style>',
+      '</body></html>',
+    ].join('')
+    const combined = dedupeAndHoistDocumentStyles(scopedAndPlain, true, false)
+    expect(combined.match(/\.x\{color:red\}/g)).toHaveLength(1)
+    expect(combined.match(/\.y\{color:blue\}/g)).toHaveLength(1)
+    expect(combined.indexOf('.y{color:blue}')).toBeLessThan(combined.indexOf('</head>'))
+
+    // planHoistDocumentStyles skips styles contained in excludedRanges
+    const bodyDupStart = scopedAndPlain.indexOf('<style data-stx-scoped>', scopedAndPlain.indexOf('<body>'))
+    const bodyDupEnd = scopedAndPlain.indexOf('</style>', bodyDupStart) + '</style>\n'.length
+    const plan = planHoistDocumentStyles(scopedAndPlain, false, [{ start: bodyDupStart, end: bodyDupEnd }])
+    expect(plan).not.toBeNull()
+    expect(plan!.styles).toBe('<style>.y{color:blue}</style>')
+    expect(plan!.ranges).toHaveLength(2)
+  })
+
+  it('fuses head injections and signals runtime relocation while preserving document order', async () => {
+    const injections = createHeadInjections()
+    injections.afterOpen.push('<meta name="stx-build" content="abc">')
+    injections.beforeClose.push('<style data-stx-cloak>[x-cloak]{display:none}</style>')
+    const doc = '<!doctype html><html><head><meta charset="utf-8"><title>Order</title></head><body></body></html>'
+    const resolved = resolveHeadInjections(doc, injections)
+    expect(resolved).not.toBeNull()
+    expect(resolved!.openAt).toBe(doc.indexOf('<title>'))
+    expect(resolved!.closeAt).toBe(doc.indexOf('</head>'))
+    expect(applyHeadInjections(doc, injections)).toContain('<meta charset="utf-8"><meta name="stx-build" content="abc"><title>Order</title><style data-stx-cloak>')
+
+    // Full top-level pipeline: head injections + runtime relocation before an external head script
+    const template = [
+      '<!doctype html><html><head><meta charset="utf-8"><script src="/early.js"></script><title>Fused</title></head>',
+      '<body><div :if="open">Hello</div><script client>const open = state(true)</script></body></html>',
+    ].join('')
+    const rendered = await processDirectives(template, {}, '/virtual/fused-head-runtime.stx', { buildMode: 'compile' } as any, new Set())
+    const charsetIdx = rendered.indexOf('<meta charset="utf-8">')
+    const buildIdIdx = rendered.indexOf('name="stx-build"')
+    const runtimeIdx = rendered.indexOf('data-stx-runtime')
+    const earlyIdx = rendered.indexOf('src="/early.js"')
+    const cloakIdx = rendered.indexOf('data-stx-cloak')
+    const headCloseIdx = rendered.indexOf('</head>')
+    expect(charsetIdx).toBeGreaterThan(-1)
+    expect(buildIdIdx).toBeGreaterThan(charsetIdx)
+    expect(runtimeIdx).toBeGreaterThan(buildIdIdx)
+    expect(earlyIdx).toBeGreaterThan(runtimeIdx)
+    expect(cloakIdx).toBeGreaterThan(earlyIdx)
+    expect(headCloseIdx).toBeGreaterThan(cloakIdx)
   })
 })

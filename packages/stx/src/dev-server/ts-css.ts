@@ -14,6 +14,7 @@ import { mergeCssConfig, renderFontCSS } from '../ts-css-config'
 import { stateDir } from '../state-dir'
 import { LRUCache } from '../performance-utils'
 import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-scoping'
+import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../document-styles'
 import { colors } from './terminal-colors'
 import { contentKey, renderMemo } from '../render-memo'
 import { clearCssServeAssets, registerCssServeAsset } from './serve-css-assets'
@@ -1110,6 +1111,10 @@ export function minifyCssText(css: string): string {
   return out.join('').trim()
 }
 
+export interface InjectCssHoistOptions {
+  deferFragments: boolean | 'named'
+}
+
 /**
  * Inject generated CSS into HTML content
  * Tries to inject before </head>, falls back to <body> or prepends
@@ -1120,6 +1125,7 @@ export async function injectCss(
   serveMode = false,
   dedupeRenderedScopedStyles = false,
   inlineGeneratedCssBytes = 0,
+  hoistStyles?: InjectCssHoistOptions,
 ): Promise<string> {
   // Generate CSS for ALL utility classes in the (possibly shell-composed)
   // content. We must NOT early-return just because a `data-css="generated"`
@@ -1136,6 +1142,8 @@ export async function injectCss(
   if (!css) {
     // Nothing to emit (no classes, or css unavailable). Leave any existing
     // generated style in place rather than stripping it.
+    if (hoistStyles)
+      return dedupeAndHoistDocumentStyles(htmlContent, dedupeRenderedScopedStyles, hoistStyles.deferFragments)
     return dedupeRenderedScopedStyles ? dedupeScopedStyles(htmlContent) : htmlContent
   }
 
@@ -1145,8 +1153,8 @@ export async function injectCss(
     ? `<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">`
     : `<style data-css="generated">\n${css}\n</style>`
 
-  if (dedupeRenderedScopedStyles)
-    return injectCssAndDedupeScopedStyles(htmlContent, assetTag)
+  if (dedupeRenderedScopedStyles || hoistStyles)
+    return injectCssAndDocumentStyles(htmlContent, assetTag, dedupeRenderedScopedStyles, hoistStyles)
 
   // If one or more generated styles already exist (e.g. from the composed
   // shell, or a recursive layout render), replace the first with the complete
@@ -1183,20 +1191,34 @@ interface HtmlEdit {
 }
 
 /**
- * Apply generated-CSS injection and repeated scoped-style removal in one
- * forward rebuild. Component-dense pages need both edits on every render;
- * doing them separately materialises the whole document twice.
+ * Apply generated-CSS injection, repeated scoped-style removal, and body-style
+ * hoisting in one forward rebuild. Component-dense pages need all three edits
+ * on every render; doing them separately materialises the whole document
+ * multiple times (#1945).
  */
-function injectCssAndDedupeScopedStyles(html: string, assetTag: string): string {
-  const edits: HtmlEdit[] = findDuplicateScopedStyleRanges(html)
-    .map(range => ({ ...range, replacement: '' }))
+function injectCssAndDocumentStyles(
+  html: string,
+  assetTag: string,
+  dedupeScoped: boolean,
+  hoistStyles?: InjectCssHoistOptions,
+): string {
+  const duplicateScoped = dedupeScoped ? findDuplicateScopedStyleRanges(html) : []
+  const hoistPlan = hoistStyles
+    ? planHoistDocumentStyles(html, hoistStyles.deferFragments, duplicateScoped)
+    : null
+
+  const edits: HtmlEdit[] = duplicateScoped.map(range => ({ ...range, replacement: '' }))
 
   const existing = /(?:<style\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>[\s\S]*?<\/style>|<link\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>)/g
   let existingMatch = existing.exec(html)
   if (existingMatch !== null) {
+    const existingEdits: HtmlEdit[] = []
     let first = true
+    let hasBodyGeneratedStyle = false
     while (existingMatch !== null) {
-      edits.push({
+      if (hoistPlan !== null && existingMatch.index >= hoistPlan.headCloseStart)
+        hasBodyGeneratedStyle = true
+      existingEdits.push({
         start: existingMatch.index,
         end: existingMatch.index + existingMatch[0].length,
         replacement: first ? assetTag : '',
@@ -1204,11 +1226,31 @@ function injectCssAndDedupeScopedStyles(html: string, assetTag: string): string 
       first = false
       existingMatch = existing.exec(html)
     }
+    if (hasBodyGeneratedStyle && hoistStyles) {
+      const base = dedupeScoped
+        ? injectCssAndDocumentStyles(html, assetTag, true)
+        : injectCssIntoHtml(html, assetTag)
+      return hoistDocumentStyles(base, hoistStyles.deferFragments)
+    }
+    for (const edit of existingEdits)
+      edits.push(edit)
+    if (hoistPlan !== null) {
+      edits.push({ start: hoistPlan.headCloseStart, end: hoistPlan.headCloseStart, replacement: `${hoistPlan.styles}\n` })
+      for (const range of hoistPlan.ranges)
+        edits.push({ start: range.start, end: range.end, replacement: '' })
+    }
   }
   else {
-    const headClose = headCloseIndex(html)
+    const headClose = hoistPlan ? hoistPlan.headCloseStart : headCloseIndex(html)
     if (headClose !== -1) {
-      edits.push({ start: headClose, end: headClose, replacement: `${assetTag}\n` })
+      if (hoistPlan !== null) {
+        edits.push({ start: headClose, end: headClose, replacement: `${assetTag}\n${hoistPlan.styles}\n` })
+        for (const range of hoistPlan.ranges)
+          edits.push({ start: range.start, end: range.end, replacement: '' })
+      }
+      else {
+        edits.push({ start: headClose, end: headClose, replacement: `${assetTag}\n` })
+      }
     }
     else {
       const bodyOpen = html.match(/<body([^>]*)>/)
@@ -1231,8 +1273,10 @@ function injectCssAndDedupeScopedStyles(html: string, assetTag: string): string 
   // sequential operations still had deterministic behaviour for it. Preserve
   // that edge case instead of applying overlapping edits.
   for (let i = 1; i < edits.length; i++) {
-    if (edits[i].start < edits[i - 1].end)
-      return injectCssIntoHtml(dedupeScopedStyles(html), assetTag)
+    if (edits[i].start < edits[i - 1].end) {
+      const base = dedupeScoped ? injectCssIntoHtml(dedupeScopedStyles(html), assetTag) : injectCssIntoHtml(html, assetTag)
+      return hoistStyles ? hoistDocumentStyles(base, hoistStyles.deferFragments) : base
+    }
   }
 
   const chunks = new Array<string>(edits.length * 2 + 1)

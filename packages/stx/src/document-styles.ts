@@ -1,6 +1,14 @@
 import { tagAttributes } from './document-tags'
 import { scanHtmlTags } from './html-masking'
 import { staticFragmentRanges } from './static-fragments'
+import type { SourceRange } from './style-scoping'
+import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from './style-scoping'
+
+export interface HoistedStylesPlan {
+  headCloseStart: number
+  ranges: SourceRange[]
+  styles: string
+}
 
 const protectedTags = new Set(['svg', 'noscript', 'math', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'])
 const styleBoundaryTags = new Set(['head', 'style', 'template', ...protectedTags])
@@ -43,19 +51,34 @@ function isStructuralTemplate(attributes: string): boolean {
  * same document dependencies may be used in STX branches and loops. A plain
  * template or a declarative shadow root still owns its local styles.
  */
-export function hoistDocumentStyles(html: string, deferFragments: boolean | 'named' = false): string {
+/**
+ * Plan body-style hoisting without rebuilding `html`, so callers that also
+ * inject generated CSS or strip duplicate scoped styles can apply every edit
+ * in one forward pass (#1945).
+ *
+ * `excludedRanges` lists sorted, non-overlapping ranges already scheduled for
+ * deletion (for example duplicate `<style data-stx-scoped>` blocks). Any body
+ * `<style>` contained inside an excluded range is skipped so its removal stays
+ * with the caller and it is never hoisted into `<head>`.
+ */
+export function planHoistDocumentStyles(
+  html: string,
+  deferFragments: boolean | 'named' = false,
+  excludedRanges?: SourceRange[],
+): HoistedStylesPlan | null {
   const tags = scanHtmlTags(html, styleBoundaryTags)
   const headClose = tags.find(tag => tag.closing && tag.name.toLowerCase() === 'head')
   if (!headClose)
-    return html
+    return null
 
   const fragments = deferFragments
     ? staticFragmentRanges(html).filter(fragment => deferFragments === true || fragment.key !== undefined)
     : []
   let fragmentIndex = 0
+  let excludedIndex = 0
   let protectedDepth = 0
   const localTemplates: boolean[] = []
-  const ranges: { start: number, end: number }[] = []
+  const ranges: SourceRange[] = []
   for (let index = 0; index < tags.length; index++) {
     const tag = tags[index]
     if (tag.start < headClose.end)
@@ -85,6 +108,16 @@ export function hoistDocumentStyles(html: string, deferFragments: boolean | 'nam
       continue
     const close = tags[index + 1]
     if (close?.name.toLowerCase() === 'style' && close.closing) {
+      if (excludedRanges && excludedRanges.length > 0) {
+        while (excludedIndex < excludedRanges.length && excludedRanges[excludedIndex].end <= tag.start)
+          excludedIndex++
+        if (excludedIndex < excludedRanges.length
+          && excludedRanges[excludedIndex].start <= tag.start
+          && close.end <= excludedRanges[excludedIndex].end) {
+          index++
+          continue
+        }
+      }
       // An implicit @scope root is the style element's parent. Relocating it
       // changes that meaning, so it must remain in its original context.
       if (hasImplicitScopeRule(html, tag.end, close.start))
@@ -94,24 +127,101 @@ export function hoistDocumentStyles(html: string, deferFragments: boolean | 'nam
     }
   }
   if (!ranges.length)
-    return html
+    return null
 
-  const seen = new Set<string>()
+  // Deduplicate by exact length + zero-allocation prefix match against already
+  // accepted styles, avoiding slicing dozens of identical component `<style>`
+  // copies on component-dense pages (#1945).
+  const uniqueByLen = new Map<number, string[]>()
   const uniqueStyles: string[] = []
   for (let i = 0; i < ranges.length; i++) {
-    const style = html.slice(ranges[i].start, ranges[i].end)
-    if (!seen.has(style)) {
-      seen.add(style)
+    const range = ranges[i]
+    const len = range.end - range.start
+    let bucket = uniqueByLen.get(len)
+    let duplicate = false
+    if (bucket !== undefined) {
+      for (let j = 0; j < bucket.length; j++) {
+        if (html.startsWith(bucket[j], range.start)) {
+          duplicate = true
+          break
+        }
+      }
+    }
+    if (!duplicate) {
+      const style = html.slice(range.start, range.end)
+      if (bucket === undefined) {
+        bucket = [style]
+        uniqueByLen.set(len, bucket)
+      }
+      else {
+        bucket.push(style)
+      }
       uniqueStyles.push(style)
     }
   }
-  const styles = uniqueStyles.join('\n')
-  const chunks = [html.slice(0, headClose.start), styles, '\n']
-  let cursor = headClose.start
-  for (const range of ranges) {
+
+  return {
+    headCloseStart: headClose.start,
+    ranges,
+    styles: uniqueStyles.join('\n'),
+  }
+}
+
+export function hoistDocumentStyles(html: string, deferFragments: boolean | 'named' = false): string {
+  const plan = planHoistDocumentStyles(html, deferFragments)
+  if (plan === null)
+    return html
+
+  const chunks = [html.slice(0, plan.headCloseStart), plan.styles, '\n']
+  let cursor = plan.headCloseStart
+  for (const range of plan.ranges) {
     chunks.push(html.slice(cursor, range.start))
     cursor = range.end
   }
   chunks.push(html.slice(cursor))
+  return chunks.join('')
+}
+
+/**
+ * Remove duplicate scoped styles (when requested) and hoist body styles in a
+ * single forward rebuild.
+ */
+export function dedupeAndHoistDocumentStyles(
+  html: string,
+  dedupeScoped: boolean,
+  deferFragments: boolean | 'named' = false,
+): string {
+  const duplicateScoped = dedupeScoped ? findDuplicateScopedStyleRanges(html) : []
+  if (duplicateScoped.length === 0)
+    return hoistDocumentStyles(html, deferFragments)
+
+  const plan = planHoistDocumentStyles(html, deferFragments, duplicateScoped)
+  if (plan === null)
+    return dedupeScopedStyles(html)
+
+  const edits: { start: number, end: number, replacement: string }[] = duplicateScoped.map(range => ({
+    start: range.start,
+    end: range.end,
+    replacement: '',
+  }))
+  edits.push({ start: plan.headCloseStart, end: plan.headCloseStart, replacement: `${plan.styles}\n` })
+  for (const range of plan.ranges)
+    edits.push({ start: range.start, end: range.end, replacement: '' })
+
+  edits.sort((a, b) => a.start - b.start || a.end - b.end)
+  for (let i = 1; i < edits.length; i++) {
+    if (edits[i].start < edits[i - 1].end)
+      return hoistDocumentStyles(dedupeScopedStyles(html), deferFragments)
+  }
+
+  const chunks = new Array<string>(edits.length * 2 + 1)
+  let cursor = 0
+  let chunk = 0
+  for (const edit of edits) {
+    chunks[chunk++] = html.slice(cursor, edit.start)
+    chunks[chunk++] = edit.replacement
+    cursor = edit.end
+  }
+  chunks[chunk] = html.slice(cursor)
   return chunks.join('')
 }

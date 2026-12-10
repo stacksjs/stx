@@ -18,7 +18,7 @@ import path from 'node:path'
 // Directive processors
 import { injectCss } from './dev-server/ts-css'
 import { namedCssGroup } from './build-css-bundles'
-import { hoistDocumentStyles } from './document-styles'
+import { dedupeAndHoistDocumentStyles } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
 import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, withHtmlMaskMemos } from './html-masking'
@@ -61,13 +61,13 @@ import { runComposers } from './view-composers'
 import { processServerBindings } from './server-bindings'
 import { normalizeVueSetupScripts, processVueTemplate } from './vue-template'
 import { processDynamicComponents } from './dynamic-components'
-import { dedupeScopedStyles, processScopedStyles } from './style-scoping'
+import { processScopedStyles } from './style-scoping'
 import { injectColorModeBootScript, normalizeCriticalHeadOrder } from './color-mode-boot'
 import { buildIdFragment } from './build-id'
 import { generateOfflineRegisterScript } from './offline/app-service-worker'
 import type { OfflineAppConfig } from './offline/app-service-worker'
-import type { HeadInjections } from './head-injection'
-import { applyHeadInjections, createHeadInjections } from './head-injection'
+import type { HeadInjections, ResolvedHeadInjections } from './head-injection'
+import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from './head-injection'
 import { serverDataScope, serverDataTag } from './server-data'
 import { prepareRuntimeConfig } from './runtime-config-loader'
 import { injectRuntimeConfig } from './runtime-config-server'
@@ -993,6 +993,60 @@ function warnWebModulesOnce(error: unknown): void {
   console.warn(`[stx] ${error instanceof Error ? error.message : String(error)}; pages bundle the real modules`)
 }
 
+function placeSignalsRuntimeWithHeadInjections(
+  html: string,
+  runtime: { start: number, end: number },
+  afterRuntime: string,
+  head: ResolvedHeadInjections,
+): string | null {
+  if (/<script\b/i.test(head.afterOpen) || /<script\b/i.test(head.beforeClose))
+    return null
+  if (head.openAt !== null && head.closeAt !== null && head.openAt > head.closeAt)
+    return null
+  if (head.openAt !== null && head.openAt > runtime.start && head.openAt <= runtime.end)
+    return null
+  if (head.closeAt !== null && head.closeAt >= runtime.start && head.closeAt < runtime.end)
+    return null
+
+  const firstScript = findFirstScriptTag(html)
+  if (firstScript !== -1 && firstScript > runtime.start)
+    return null
+
+  const edits: { start: number, end: number, order: number, parts: string[] }[] = []
+  if (head.openAt !== null)
+    edits.push({ start: head.openAt, end: head.openAt, order: 0, parts: [head.afterOpen] })
+
+  if (firstScript === -1 || firstScript === runtime.start) {
+    if (afterRuntime)
+      edits.push({ start: runtime.end, end: runtime.end, order: 1, parts: [afterRuntime] })
+  }
+  else {
+    const moveParts = afterRuntime
+      ? [html.slice(runtime.start, runtime.end), afterRuntime, '\n']
+      : [html.slice(runtime.start, runtime.end), '\n']
+    edits.push({ start: firstScript, end: firstScript, order: 1, parts: moveParts })
+    edits.push({ start: runtime.start, end: runtime.end, order: 1, parts: [] })
+  }
+
+  if (head.closeAt !== null)
+    edits.push({ start: head.closeAt, end: head.closeAt, order: 2, parts: [head.beforeClose] })
+
+  edits.sort((a, b) => a.start - b.start || a.end - b.end || a.order - b.order)
+
+  const chunks: string[] = []
+  let cursor = 0
+  for (const edit of edits) {
+    if (edit.start > cursor)
+      chunks.push(html.slice(cursor, edit.start))
+    for (let i = 0; i < edit.parts.length; i++)
+      chunks.push(edit.parts[i])
+    cursor = edit.end
+  }
+  if (cursor < html.length)
+    chunks.push(html.slice(cursor))
+  return chunks.join('')
+}
+
 function placeSignalsRuntimeBeforeScripts(html: string, afterRuntime = ''): string {
   const runtime = findScriptBlockByAttribute(html, 'data-stx-runtime')
   if (!runtime)
@@ -1351,14 +1405,10 @@ async function renderDirectives(
         // The cloak style, the build-id meta and the default SEO block are each
         // a few hundred bytes, and splicing them separately rebuilt the whole
         // document once each -- 172KB allocated per insertion on a 182KB page
-        // (#1945). Collected and applied together they share one rebuild, and a
-        // page needing none of them is not rebuilt at all.
-        //
-        // The collection was opened before the pipeline ran, so it already
-        // carries whatever deeper passes contributed. Fall back to an empty one
-        // for callers that reach here without going through processDirectives.
-        // Fragments apply in push order, which puts the pipeline's ahead of the
-        // two added here; nothing reads any of them by position.
+        // (#1945). Collected and applied together they share one rebuild, and
+        // when no color-mode boot script or injected <script> shifts script
+        // positions, runtime relocation + dependent bundle insertion rides the
+        // very same rebuild as well.
         const headInjections = (context.__stx_head_injections as HeadInjections | undefined) ?? createHeadInjections()
         if (!context.__stx_template_only) {
           const cloak = cloakStyleFragment(result)
@@ -1375,52 +1425,76 @@ async function renderDirectives(
           if (offline?.enabled && !result.includes('data-stx-offline'))
             headInjections.beforeClose.push(generateOfflineRegisterScript(offline))
         }
-        result = applyHeadInjections(result, headInjections)
 
-        // The color-mode boot script (#1794) keeps its own splice: it does not
-        // anchor to the head's edges like the two above, but to the position
-        // after a leading <meta charset>, so that the encoding declaration
-        // stays at the top of the document. Folding it into the shared rebuild
-        // would move it ahead of the charset. It also has to be live before
-        // first paint, which the post-hydration useColorMode cannot do, and is
-        // idempotent — a no-op on auto-shell pages, where generateDocumentShell
-        // already positioned it, and on any page when app.colorMode is unset.
         const colorModeConfig = (options as any).app?.colorMode
-        if (colorModeConfig)
-          result = injectColorModeBootScript(result, colorModeConfig)
-      }
+        const resolvedHead = !colorModeConfig ? resolveHeadInjections(result, headInjections) : null
+        const preRuntime = resolvedHead !== null
+          && !/<script\b/i.test(resolvedHead.afterOpen)
+          && !/<script\b/i.test(resolvedHead.beforeClose)
+          ? findScriptBlockByAttribute(result, 'data-stx-runtime')
+          : null
 
-      // The store bundle, the framework-composable bundle and the user
-      // composable bundle all land as sibling <script> tags immediately after
-      // the signals runtime. Each used to splice itself in, and a splice is a
-      // copy of the whole document -- 185KB apiece on a 199KB page, to insert a
-      // few hundred bytes (#1945). Collected here and spliced once.
-      //
-      // Anchored to the runtime because these depend on it: it defines
-      // defineStore/state/derived as globals. All three land before any page
-      // <script client>, which is what consumes them. No runtime tag means no
-      // anchor, and none of them are injected -- as before.
-      if (isTopLevel) {
-        const runtime = findScriptBlockByAttribute(result, 'data-stx-runtime')
-        if (runtime) {
+        if (preRuntime && resolvedHead) {
           const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
-          // Move the runtime and attach its dependent bundles in the same
-          // rebuild. These used to be two consecutive page-sized splices.
-          result = placeSignalsRuntimeBeforeScripts(result, tags.map(tag => `\n${tag}`).join(''))
+          const afterRuntime = tags.map(tag => `\n${tag}`).join('')
+          const fused = placeSignalsRuntimeWithHeadInjections(result, preRuntime, afterRuntime, resolvedHead)
+          if (fused !== null) {
+            result = fused
+          }
+          else {
+            result = applyHeadInjections(result, headInjections)
+            result = placeSignalsRuntimeBeforeScripts(result, afterRuntime)
+          }
           if (deferredModules)
             result = placeDeferredModules(result, deferredModules, options)
           if (islandModules)
             result = placeIslandModules(result, islandModules)
         }
         else {
-          // No runtime to anchor to, but a client script can still import a
-          // module. Put the registry directly ahead of the first script that
-          // reads it; without it those scripts throw naming the module.
-          const modulesTag = await buildModulesTag([result], options, dependencies)
-          if (modulesTag) {
-            const firstReader = result.search(/<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?__stxModules\[/i)
-            if (firstReader !== -1)
-              result = result.slice(0, firstReader) + modulesTag + '\n' + result.slice(firstReader)
+          result = applyHeadInjections(result, headInjections)
+
+          // The color-mode boot script (#1794) keeps its own splice: it does not
+          // anchor to the head's edges like the two above, but to the position
+          // after a leading <meta charset>, so that the encoding declaration
+          // stays at the top of the document. Folding it into the shared rebuild
+          // would move it ahead of the charset. It also has to be live before
+          // first paint, which the post-hydration useColorMode cannot do, and is
+          // idempotent — a no-op on auto-shell pages, where generateDocumentShell
+          // already positioned it, and on any page when app.colorMode is unset.
+          if (colorModeConfig)
+            result = injectColorModeBootScript(result, colorModeConfig)
+
+          // The store bundle, the framework-composable bundle and the user
+          // composable bundle all land as sibling <script> tags immediately after
+          // the signals runtime. Each used to splice itself in, and a splice is a
+          // copy of the whole document -- 185KB apiece on a 199KB page, to insert a
+          // few hundred bytes (#1945). Collected here and spliced once.
+          //
+          // Anchored to the runtime because these depend on it: it defines
+          // defineStore/state/derived as globals. All three land before any page
+          // <script client>, which is what consumes them. No runtime tag means no
+          // anchor, and none of them are injected -- as before.
+          const runtime = findScriptBlockByAttribute(result, 'data-stx-runtime')
+          if (runtime) {
+            const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
+            // Move the runtime and attach its dependent bundles in the same
+            // rebuild. These used to be two consecutive page-sized splices.
+            result = placeSignalsRuntimeBeforeScripts(result, tags.map(tag => `\n${tag}`).join(''))
+            if (deferredModules)
+              result = placeDeferredModules(result, deferredModules, options)
+            if (islandModules)
+              result = placeIslandModules(result, islandModules)
+          }
+          else {
+            // No runtime to anchor to, but a client script can still import a
+            // module. Put the registry directly ahead of the first script that
+            // reads it; without it those scripts throw naming the module.
+            const modulesTag = await buildModulesTag([result], options, dependencies)
+            if (modulesTag) {
+              const firstReader = result.search(/<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?__stxModules\[/i)
+              if (firstReader !== -1)
+                result = result.slice(0, firstReader) + modulesTag + '\n' + result.slice(firstReader)
+            }
           }
         }
       }
@@ -1446,26 +1520,30 @@ async function renderDirectives(
       const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
       const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
       if (isTopLevel && context.__stx_inject_css !== false) {
-        // Component-dense pages need both duplicate scoped-style removal and
-        // generated-CSS injection. Apply both edits in one forward rebuild;
-        // separate calls materialised the whole document twice (#1945).
+        // Component-dense pages need duplicate scoped-style removal,
+        // generated-CSS injection, and body-style hoisting. Apply all three in
+        // one forward rebuild; separate calls materialised the whole document
+        // multiple times (#1945).
         const group = options._serveCssGroupNames?.size ? namedCssGroup(result) : undefined
         const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
-        result = await injectCss(result, undefined, options.buildMode === 'serve' && !usesBuildCss, !preservesFragmentStyles, options.inlineGeneratedCssBytes)
+        result = await injectCss(
+          result,
+          undefined,
+          options.buildMode === 'serve' && !usesBuildCss,
+          !preservesFragmentStyles,
+          options.inlineGeneratedCssBytes,
+          { deferFragments: deferredStyles },
+        )
       }
-      else if (isTopLevel && !preservesFragmentStyles) {
+      else if (isTopLevel) {
         // Inner layout renders deliberately skip generated CSS, but still need
-        // the same scoped-style deduplication contract.
-        result = dedupeScopedStyles(result)
+        // scoped-style deduplication and body-style hoisting in one pass.
+        result = dedupeAndHoistDocumentStyles(result, !preservesFragmentStyles, deferredStyles)
       }
-
-      // A component's styles must arrive before its markup is painted. Keep
-      // their original cascade order, after the layout and generated reset.
-      if (isTopLevel)
-        result = hoistDocumentStyles(result, deferredStyles)
 
       // Restore @@ escape placeholders to literal @ AFTER all directive processing
-      result = result.replace(/\x00STX_ESCAPED_AT\x00/g, '@')
+      if (result.includes('\x00STX_ESCAPED_AT\x00'))
+        result = result.replace(/\x00STX_ESCAPED_AT\x00/g, '@')
 
       // And `@{{ … }}` to braces the browser shows and the runtime cannot
       // bind -- see the note at the placeholder site for why the comment is
