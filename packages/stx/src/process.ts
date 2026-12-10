@@ -1006,7 +1006,14 @@ function injectDeferredSignalsRuntimeWithHeadInjections(
       return null
   }
 
-  const rt = computeRuntimeInsertionParts(html, runtimeTag, afterRuntime)
+  // Match sequential injectSignalsRuntime + placeSignalsRuntimeBeforeScripts:
+  // whenever any script already exists in `html` (even a `<script client>`
+  // authored ahead of `<!doctype html>`), the runtime and its dependent
+  // bundles (such as `__stxModules`) must precede that first script.
+  const firstScript = findFirstScriptTag(html)
+  const rt = firstScript !== -1
+    ? { at: firstScript, parts: afterRuntime ? [runtimeTag, afterRuntime, '\n'] : [runtimeTag, '\n'] }
+    : computeRuntimeInsertionParts(html, runtimeTag, afterRuntime)
   const edits: { start: number, end: number, order: number, parts: string[] }[] = [
     { start: rt.at, end: rt.at, order: 1, parts: rt.parts },
   ]

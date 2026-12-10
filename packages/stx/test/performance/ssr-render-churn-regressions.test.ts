@@ -584,5 +584,14 @@ export const tone = $props.tone || 'neutral'
     } as any, new Set())
     expect(colorModeOut.match(/data-stx-runtime/g)).toHaveLength(1)
     expect(colorModeOut.indexOf('__STX_COLOR_MODE__')).toBeLessThan(colorModeOut.indexOf('data-stx-runtime'))
+
+    // A <script client> authored ahead of <!doctype html> still receives the deferred runtime ahead of it
+    const preDoctypePage = [
+      '<script client>window.__preDoctype = true</script>\n',
+      '<!doctype html><html><head><title>Pre</title></head><body><div :if="ready">Go</div></body></html>',
+    ].join('')
+    const preDoctypeOut = await processDirectives(preDoctypePage, {}, '/virtual/pre-doctype-deferred.stx', { buildMode: 'compile' } as any, new Set())
+    expect(preDoctypeOut.match(/data-stx-runtime/g)).toHaveLength(1)
+    expect(preDoctypeOut.indexOf('data-stx-runtime')).toBeLessThan(preDoctypeOut.indexOf('window.__preDoctype'))
   })
 })
