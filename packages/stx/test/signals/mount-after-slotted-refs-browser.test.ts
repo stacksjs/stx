@@ -5,6 +5,7 @@ import { expect, it } from 'bun:test'
 import { processDirectives } from '../../src/process'
 import { injectRouterScript } from '../../src/runtime-injection'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 /**
  * A page's onMount finds the refs that live inside its component scopes
@@ -17,7 +18,7 @@ for (const shell of ['script-client', 'plain']) {
     let view: WebView | undefined
     let server: ReturnType<typeof Bun.serve> | undefined
     try {
-      view = new WebView({ headless: true })
+      view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
       await Bun.write(join(dir, 'Shell.stx'), shell === 'plain'
         ? '<section class="shell"><slot /></section>'
         : '<script client>const shellReady = state(true)</script><section class="shell" :data-ready="shellReady"><slot /></section>')

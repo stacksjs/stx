@@ -4,11 +4,12 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { processDirectives } from '../../src/process'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 for (const debug of [true, false]) {
   it(`resets bound values and models without firing canceled or disposed callbacks (debug=${debug})`, async () => {
     const dir = createTempDir('stx-form-reset-')
-    const view = new WebView({ headless: true })
+    const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
     try {
       const html = await processDirectives(`<!doctype html><html><head></head><body>
 <script client>

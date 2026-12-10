@@ -6,6 +6,7 @@ import { extractContainerContent } from '../../src/app-shell'
 import { processDirectives } from '../../src/process'
 import { injectRouterScript } from '../../src/runtime-injection'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 for (const debug of [true, false]) {
   it(`preserves ARIA booleans on initial and SPA renders (debug=${debug})`, async () => {
@@ -13,7 +14,7 @@ for (const debug of [true, false]) {
     let view: WebView | undefined
     let server: ReturnType<typeof Bun.serve> | undefined
     try {
-      view = new WebView({ headless: true })
+      view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
       await Bun.write(join(dir, 'AriaControl.stx'), '<script client>const label = state("child")</script><button data-child x-text="label"></button>')
       const options = { componentsDir: dir, cache: false, debug, router: { cache: false, prefetch: false, viewTransitions: false } }
       server = Bun.serve({ port: 0, async fetch(request) {

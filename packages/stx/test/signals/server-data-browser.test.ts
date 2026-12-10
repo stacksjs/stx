@@ -3,13 +3,14 @@ import { expect, it } from 'bun:test'
 import { processDirectives } from '../../src/process'
 import { injectRouterScript } from '../../src/runtime-injection'
 import { extractContainerContent } from '../../src/app-shell'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 for (const mode of ['document', 'fragment', 'layout'] as const) {
   it(`hydrates once, refreshes explicitly, and replaces data on ${mode} navigation`, async () => {
     const counts = new Map<string, number>()
     let holdA = false
     let releaseA: (() => void) | undefined
-    const view = new WebView({ headless: true })
+    const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
     const server = Bun.serve({ port: 0, async fetch(request) {
       const url = new URL(request.url)
       const user = url.searchParams.get('user') || 'a'

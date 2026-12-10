@@ -6,6 +6,7 @@ import { extractContainerContent } from '../../src/app-shell'
 import { processDirectives } from '../../src/process'
 import { injectRouterScript } from '../../src/runtime-injection'
 import { createTempDir } from '../../src/temp-dir'
+import { isolatedBrowserBackend } from '../../test-utils/browser-fixture'
 
 for (const debug of [true, false]) {
   for (const namedSlot of [false, true]) {
@@ -14,7 +15,7 @@ for (const debug of [true, false]) {
       let view: WebView | undefined
       let server: ReturnType<typeof Bun.serve> | undefined
       try {
-        view = new WebView({ headless: true })
+        view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
         await Bun.write(join(dir, 'NestedShell.stx'), '<script client>const ready = state(true)</script><section :data-ready="ready"><slot /></section>')
         await Bun.write(join(dir, 'NativeAppShell.stx'), '<script client>const shellReady = state(true)</script><section :data-ready="shellReady"><NestedShell><slot /><slot name="options" /></NestedShell><dialog data-internal ref="record-options"></dialog></section>')
         await Bun.write(join(dir, 'OtherDialog.stx'), `<script client>
