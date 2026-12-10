@@ -1,5 +1,45 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1025...v0.2.1026)
+
+## ✨ Features
+
+- **desktop,menubar**: add host battery FFI, session extension, tray animation, and dynamic window options ([688fe0e](https://github.com/stacksjs/stx/commit/688fe0e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **stx**: keep document preamble scripts in standards mode ([11fe839](https://github.com/stacksjs/stx/commit/11fe839)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **stx**: place deferred signals runtime ahead of pre-doctype scripts and poll style-replacement updates ([c70e1cc](https://github.com/stacksjs/stx/commit/c70e1cc)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **serve**: report the bound listener address at startup ([e79d650](https://github.com/stacksjs/stx/commit/e79d650)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **stx**: preserve dollar signs in runtime aliases ([be1f7a3](https://github.com/stacksjs/stx/commit/be1f7a3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: defer top-level signals runtime to head/bundle rebuild and skip no-op interpolation copies (#1945) ([c18a103](https://github.com/stacksjs/stx/commit/c18a103)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: eliminate attribute-slicing churn in interpolation, tag scans, server bindings, and cloaking (#1945) ([da11afc](https://github.com/stacksjs/stx/commit/da11afc)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: skip script stashing in component scan, skip styles in CSS extraction, and stabilize video browser test (#1945) ([599cc22](https://github.com/stacksjs/stx/commit/599cc22)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fuse setup/runtime rebuild and skip inert expression masking (#1945) ([dd80930](https://github.com/stacksjs/stx/commit/dd80930)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fuse head/runtime and CSS/style-hoist rebuilds in SSR (#1945) ([4a6d471](https://github.com/stacksjs/stx/commit/4a6d471)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fuse signals runtime + page setup splice and lazily strip authored store sources (#1945) ([63ca3d4](https://github.com/stacksjs/stx/commit/63ca3d4)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx,test**: short-circuit processConditionals without script rebuilds and isolate Chrome WebViews in browser tests (#1945) ([f620c71](https://github.com/stacksjs/stx/commit/f620c71)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## ✅ Tests
+
+- **native**: isolate non-macOS Chrome WebViews in remaining native image and text-input browser tests ([ab5c93f](https://github.com/stacksjs/stx/commit/ab5c93f)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **browser**: isolate non-macOS Chrome WebViews in component and native image browser tests ([444ba1b](https://github.com/stacksjs/stx/commit/444ba1b)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **router,signals**: isolate non-macOS Chrome WebViews in router and use-model browser tests ([1f94b0d](https://github.com/stacksjs/stx/commit/1f94b0d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **signals**: isolate non-macOS Chrome WebViews across signals browser tests ([7045de2](https://github.com/stacksjs/stx/commit/7045de2)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **browser**: isolate non-macOS Chrome WebViews in image and fragment-head browser tests ([5df9252](https://github.com/stacksjs/stx/commit/5df9252)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1026 ([1d0ab4d](https://github.com/stacksjs/stx/commit/1d0ab4d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1024...v0.2.1025)
 
 ## 🐛 Bug Fixes
