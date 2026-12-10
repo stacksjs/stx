@@ -43,7 +43,7 @@ import { createPlaceholder } from './placeholder'
 import { neutralizeTemplateSyntax } from './template-syntax-escape'
 import { classifyHtmlInterpolation, UnsafeInterpolationContextError } from './interpolation-context'
 import { isDangerousUrl, sanitizeSubstitutedUrl, schemeWindow, UNSAFE_URL_PREFIX, urlAttributeKind } from './url-safety'
-import { maskAtElementPosition, matchScriptElement, matchStyleElement, restoreStashedScripts, stashScriptElements, type TokenMatcher } from './html-masking'
+import { maskAtElementPosition, matchScriptElement, matchStyleElement, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, type TokenMatcher } from './html-masking'
 import { importsSignalDeclarations } from './imported-signals'
 import { inheritedClientLoopNames, loopBoundNames, readsAnyName } from './loop-binding'
 import { collectSlotScopes } from './slot-scopes'
@@ -763,19 +763,14 @@ export function escapeAttributeValue(name: string, value: string): string {
  * recognised too. Without it the scan is text-only, which is what every caller
  * did before and is still correct for a script that declares its own signals.
  */
-/** Bodies of inline client scripts already found at genuine element positions. */
-function clientScriptBodies(scripts: string[]): string[] {
-  return scripts.flatMap((script) => {
-    const match = script.match(/^<script\b([^>]*)>([\s\S]*?)<\/script\s*>$/i)
-    return !match || /\bserver\b|\bsrc\s*=/.test(match[1]) ? [] : [match[2]]
-  })
-}
-
 export function usesSignalsInScript(template: string, filePath?: string): boolean {
-  // Check genuine script elements only. Tag-like text inside comments,
-  // attributes, or style bodies is not executable script.
-  const { scripts } = stashScriptElements(template)
-  for (const content of clientScriptBodies(scripts)) {
+  // Check genuine script elements only without building a masked full-document
+  // copy (#1945). Tag-like text inside comments, attributes, or style bodies is
+  // not executable script.
+  for (const script of scanHtmlScriptElements(template)) {
+    if (/\bserver\b|\bsrc\s*=/.test(script.attrs) || script.bodyEnd <= script.bodyStart)
+      continue
+    const content = template.slice(script.bodyStart, script.bodyEnd)
     if (/\b(state|derived|effect|ref|reactive|computed|watch|watchEffect|useModel)\s*(?:<[^>]*>)?\s*\(/.test(content) || SIGNAL_COMPOSABLE_CALL.test(content)) {
       return true
     }
@@ -1525,17 +1520,43 @@ function hasTemplateExpressionInRange(html: string, start: number, end: number):
   return false
 }
 
-const protectedBlockMatcher: TokenMatcher = (html, i) => {
-  if ((html.charCodeAt(i + 1) | 0x20) !== 0x73)
-    return -1
-  const second = html.charCodeAt(i + 2) | 0x20
-  if (second === 0x63)
-    return matchScriptElement(html, i)
-  if (second === 0x74) {
-    const end = matchStyleElement(html, i)
-    if (end === -1)
-      return -1
-    return hasTemplateExpressionInRange(html, i, end) ? -1 : end
+/**
+ * Monotonic forward cursor for testing whether a literal token appears within
+ * sorted `[start, end)` ranges of `html` in O(html.length) total time rather
+ * than O(ranges * html.length) when a token is absent (#1945).
+ */
+class MonotonicTokenCursor {
+  private next: number
+
+  constructor(private readonly html: string, private readonly needle: string) {
+    this.next = html.indexOf(needle)
+  }
+
+  inRange(start: number, end: number): boolean {
+    if (this.next === -1)
+      return false
+    if (this.next < start) {
+      this.next = this.html.indexOf(this.needle, start)
+      if (this.next === -1)
+        return false
+    }
+    return this.next + this.needle.length <= end
+  }
+}
+
+function findScriptTagOpenClose(html: string, start: number, end: number): number {
+  let quote = 0
+  for (let i = start + 7; i < end; i++) {
+    const ch = html.charCodeAt(i)
+    if (quote !== 0) {
+      if (ch === quote)
+        quote = 0
+      continue
+    }
+    if (ch === 34 || ch === 39)
+      quote = ch
+    else if (ch === 62)
+      return i
   }
   return -1
 }
@@ -1553,25 +1574,82 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
 
   let output = template
 
-  // Protect <style> blocks without stx template expressions and all <script>
-  // blocks in a single element-position-aware pass (#1945).
-  // CSS often contains patterns like `\s*` or `{content}`, and <script> blocks
-  // have their own processing pipeline (`interpolateScriptExpressions`).
-  // Layout templates may legitimately embed `{!! var !!}` or `{{ var }}` inside
-  // <style>, so only expression-free <style> blocks are masked.
+  // Protect `<script>` and expression-free `<style>` blocks that actually
+  // contain expression/loop-sensitive tokens, while collecting client script
+  // bodies in the same single pass (#1945). Blocks without `{{`, `}}`, `{!!`,
+  // `!!}`, or `:for`/`x-for`/`@for` cannot participate in expression matching
+  // and `interpolation-context` skips them natively, so leaving them unmasked
+  // avoids slicing hundreds of kilobytes of component CSS/JS and restoring them.
   const protectedBlocks: string[] = []
-  const scriptBlocks: string[] = []
+  const clientBodies: string[] = []
   const maskProtected = (src: string): string => {
     if (!/<(?:script|style)\b/i.test(src))
       return src
     const base = protectedBlocks.length
-    const { output: out, tokens } = maskAtElementPosition(src, protectedBlockMatcher, (_t, idx) => `<!--__STX_EXPR_BLK_${base + idx}__-->`)
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i]
-      protectedBlocks.push(token)
-      if ((token.charCodeAt(2) | 0x20) === 0x63)
-        scriptBlocks.push(token)
+    const openMustache = new MonotonicTokenCursor(src, '{{')
+    const closeMustache = new MonotonicTokenCursor(src, '}}')
+    const openRaw = new MonotonicTokenCursor(src, '{!!')
+    const closeRaw = new MonotonicTokenCursor(src, '!!}')
+    const colonFor = new MonotonicTokenCursor(src, ':for')
+    const xFor = new MonotonicTokenCursor(src, 'x-for')
+    const atFor = new MonotonicTokenCursor(src, '@for')
+    const constKw = new MonotonicTokenCursor(src, 'const')
+    const letKw = new MonotonicTokenCursor(src, 'let')
+    const varKw = new MonotonicTokenCursor(src, 'var')
+
+    const hasSensitiveToken = (start: number, end: number): boolean =>
+      openMustache.inRange(start, end)
+      || closeMustache.inRange(start, end)
+      || openRaw.inRange(start, end)
+      || closeRaw.inRange(start, end)
+      || colonFor.inRange(start, end)
+      || xFor.inRange(start, end)
+      || atFor.inRange(start, end)
+
+    const selectiveMatcher: TokenMatcher = (html, i) => {
+      if ((html.charCodeAt(i + 1) | 0x20) !== 0x73)
+        return -1
+      const second = html.charCodeAt(i + 2) | 0x20
+      if (second === 0x63) {
+        const end = matchScriptElement(html, i)
+        if (end === -1)
+          return -1
+        const openClose = findScriptTagOpenClose(html, i, end)
+        if (openClose !== -1) {
+          const attrs = html.slice(i + 7, openClose)
+          if (!/\bserver\b|\bsrc\s*=/.test(attrs)) {
+            const closeStart = html.lastIndexOf('</', end)
+            const bodyStart = openClose + 1
+            if (closeStart > bodyStart && (
+              constKw.inRange(bodyStart, closeStart)
+              || letKw.inRange(bodyStart, closeStart)
+              || varKw.inRange(bodyStart, closeStart)
+            )) {
+              clientBodies.push(html.slice(bodyStart, closeStart))
+            }
+          }
+        }
+        return hasSensitiveToken(i, end) ? end : -1
+      }
+      if (second === 0x74) {
+        const end = matchStyleElement(html, i)
+        if (end === -1)
+          return -1
+        if (openMustache.inRange(i, end) && closeMustache.inRange(i, end)) {
+          if (hasTemplateExpressionInRange(html, i, end))
+            return -1
+        }
+        else if (openRaw.inRange(i, end) && closeRaw.inRange(i, end)) {
+          if (hasTemplateExpressionInRange(html, i, end))
+            return -1
+        }
+        return hasSensitiveToken(i, end) ? end : -1
+      }
+      return -1
     }
+    const { output: out, tokens } = maskAtElementPosition(src, selectiveMatcher, (_t, idx) => `<!--__STX_EXPR_BLK_${base + idx}__-->`)
+    for (let i = 0; i < tokens.length; i++)
+      protectedBlocks.push(tokens[i])
     return out
   }
 
@@ -1600,7 +1678,7 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
     || usesSignalsInScript(template)
   const clientSignalNames = new Set<string>([
     ...(Array.isArray(context?.__stx_client_signal_names) ? context.__stx_client_signal_names : []),
-    ...componentClientSignalNames(clientScriptBodies(scriptBlocks)),
+    ...componentClientSignalNames(clientBodies),
   ])
   const preservedClientExpressions = new Set<string>(
     Array.isArray(context?.__stx_preserved_client_expressions)

@@ -9,11 +9,13 @@ import { processExpressions } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { scanHtmlTags } from '../../src/html-masking'
+import { classifyHtmlInterpolation } from '../../src/interpolation-context'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
+import { processSignals } from '../../src/signal-processing'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
@@ -383,5 +385,68 @@ export const tone = $props.tone || 'neutral'
     expect(earlyIdx).toBeGreaterThan(runtimeIdx)
     expect(cloakIdx).toBeGreaterThan(earlyIdx)
     expect(headCloseIdx).toBeGreaterThan(cloakIdx)
+  })
+
+  it('fuses setup script removal, owner marker, setup code, and runtime injection in one rebuild while preserving fallbacks', async () => {
+    // Fused path: an earlier non-setup script exists, so firstScript stays invariant
+    const fusedDoc = [
+      '<!doctype html><html><head><meta charset="utf-8"><title>Fused</title></head>',
+      '<body><script data-stx-scoped>window.__factory=1</script><div :if="open">Hi</div>',
+      '<script client>const open = state(true)</script></body></html>',
+    ].join('')
+    const fusedOut = await processSignals(fusedDoc, { buildMode: 'compile' } as any, '/virtual/fused-signals.stx')
+    expect(fusedOut).toMatch(/<body\s+data-stx="__stx_setup_/)
+    expect(fusedOut).not.toContain('<script client>')
+    expect(fusedOut.indexOf('data-stx-runtime')).toBeLessThan(fusedOut.indexOf('window.__factory=1'))
+    expect(fusedOut.indexOf('data-stx-page-setup')).toBeLessThan(fusedOut.indexOf('</head>'))
+
+    // No-setup path: stamps data-stx-auto in the same rebuild as runtime injection
+    const autoDoc = '<!doctype html><html><head><meta charset="utf-8"></head><body><button @click="go()">Go</button></body></html>'
+    const autoOut = await processSignals(autoDoc, { buildMode: 'compile' } as any, '/virtual/auto-signals.stx')
+    expect(autoOut).toContain('<body data-stx-auto>')
+    expect(autoOut).toContain('data-stx-runtime')
+
+    // Fallback path: <script client> IS the first script in the document (and mentions window.stx.state)
+    const firstClientDoc = [
+      '<!doctype html><html><head><meta charset="utf-8"><title>Fallback</title></head>',
+      '<body><div :if="ready">Go</div><script client>const ready = state(Boolean(window.stx.state))</script></body></html>',
+    ].join('')
+    const fallbackOut = await processSignals(firstClientDoc, { buildMode: 'compile' } as any, '/virtual/fallback-signals.stx')
+    expect(fallbackOut).toContain('data-stx-runtime')
+    expect(fallbackOut.indexOf('data-stx-runtime')).toBeLessThan(fallbackOut.indexOf('</head>'))
+    expect(fallbackOut).toMatch(/<body\s+data-stx="__stx_setup_/)
+  })
+
+  it('skips masking inert script/style blocks in processExpressions without breaking HTML classification or client signal protection', () => {
+    // Unmasked <script> with `<` and quotes must not corrupt following interpolation classification
+    const withScriptAndStyle = [
+      '<style>.card { padding: 8px; color: #333; }</style>',
+      '<script>if (a < b && c > "d") { console.log("ok") }</script>',
+      '<script client>const count = state(0)</script>',
+      '<style nonce="{{ nonce }}">body { color: {{ color }} }</style>',
+      '<a href="{{ url }}">{{ title }} {{ count() }}</a>',
+      '<script>const raw = "{{ doNotEval }}"; const tpl = "<div :for=\\"x in xs\\"></div>";</script>',
+    ].join('')
+
+    // Verify classifyHtmlInterpolation handles unmasked script/style and opening-tag attributes
+    const nonceOffset = withScriptAndStyle.indexOf('{{ nonce }}')
+    const colorOffset = withScriptAndStyle.indexOf('{{ color }}')
+    const urlOffset = withScriptAndStyle.indexOf('{{ url }}')
+    const titleOffset = withScriptAndStyle.indexOf('{{ title }}')
+    expect(classifyHtmlInterpolation(withScriptAndStyle, nonceOffset)).toMatchObject({ kind: 'attribute', name: 'nonce', quote: '"' })
+    expect(classifyHtmlInterpolation(withScriptAndStyle, colorOffset)).toBeNull()
+    expect(classifyHtmlInterpolation(withScriptAndStyle, urlOffset)).toMatchObject({ kind: 'attribute', name: 'href', quote: '"' })
+    expect(classifyHtmlInterpolation(withScriptAndStyle, titleOffset)).toBeNull()
+
+    const rendered = processExpressions(
+      withScriptAndStyle,
+      { nonce: 'n"1', color: 'crimson', url: '/ok', title: 'Hello', count: () => 99, doNotEval: 'LEAKED' },
+      '/virtual/selective-mask.stx',
+    )
+    expect(rendered).toContain('nonce="n&quot;1"')
+    expect(rendered).toContain('color: crimson')
+    expect(rendered).toContain('<a href="/ok">Hello {{ count() }}</a>')
+    expect(rendered).toContain('const raw = "{{ doNotEval }}"')
+    expect(rendered).not.toContain('LEAKED')
   })
 })

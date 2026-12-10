@@ -299,39 +299,75 @@ function computeRuntimeInsertion(template: string, runtimeScript: string): { at:
   return { at: 0, text: `${runtimeScript}\n` }
 }
 
+export interface RuntimeDocumentEdit {
+  start: number
+  end: number
+  text: string
+}
+
+export type RuntimeExtraInsertion = { at: number, text: string } | readonly RuntimeDocumentEdit[]
+
+function applyRuntimeEdits(template: string, edits: readonly RuntimeDocumentEdit[]): string {
+  if (edits.length === 0)
+    return template
+  const ordered = edits
+    .map((edit, order) => ({ start: edit.start, end: edit.end, text: edit.text, order }))
+    .sort((a, b) => a.start - b.start || a.end - b.end || a.order - b.order)
+
+  const chunks: string[] = []
+  let cursor = 0
+  for (const edit of ordered) {
+    if (edit.start > cursor)
+      chunks.push(template.slice(cursor, edit.start))
+    if (edit.text)
+      chunks.push(edit.text)
+    cursor = edit.end
+  }
+  if (cursor < template.length)
+    chunks.push(template.slice(cursor))
+  return chunks.join('')
+}
+
 function placeRuntimeTag(
   template: string,
   runtimeScript: string,
-  extraInsertion?: { at: number, text: string } | null,
+  extraInsertion?: RuntimeExtraInsertion | null,
 ): string {
   const rt = computeRuntimeInsertion(template, runtimeScript)
   if (!extraInsertion)
     return template.slice(0, rt.at) + rt.text + template.slice(rt.at)
+  if (Array.isArray(extraInsertion)) {
+    if (extraInsertion.length === 0)
+      return template.slice(0, rt.at) + rt.text + template.slice(rt.at)
+    return applyRuntimeEdits(template, [{ start: rt.at, end: rt.at, text: rt.text }, ...extraInsertion])
+  }
   // Splice both the signals runtime and page setup in one rebuild instead of
   // materializing the ~400KB+ document twice back-to-back (#1945).
-  if (rt.at <= extraInsertion.at) {
+  const single = extraInsertion as { at: number, text: string }
+  if (rt.at <= single.at) {
     return template.slice(0, rt.at)
       + rt.text
-      + template.slice(rt.at, extraInsertion.at)
-      + extraInsertion.text
-      + template.slice(extraInsertion.at)
+      + template.slice(rt.at, single.at)
+      + single.text
+      + template.slice(single.at)
   }
-  return template.slice(0, extraInsertion.at)
-    + extraInsertion.text
-    + template.slice(extraInsertion.at, rt.at)
+  return template.slice(0, single.at)
+    + single.text
+    + template.slice(single.at, rt.at)
     + rt.text
     + template.slice(rt.at)
 }
 
 /**
- * Inject STX signals runtime into the template, optionally splicing an
- * additional fragment (such as page setup code) in the same rebuild.
+ * Inject STX signals runtime into the template, optionally splicing additional
+ * document edits (such as page setup code, script removal, and owner markers)
+ * in the same rebuild.
  * The runtime provides client-side reactivity.
  */
 export async function injectSignalsRuntime(
   template: string,
   options: StxOptions,
-  extraInsertion?: { at: number, text: string } | null,
+  extraInsertion?: RuntimeExtraInsertion | null,
 ): Promise<string> {
   // Don't inject if actual signals runtime is already present
   // Check for the runtime's unique signature (state, derived, effect assignment),
@@ -339,7 +375,10 @@ export async function injectSignalsRuntime(
   if (template.includes('data-stx-runtime') || template.includes('window.stx.state') || template.includes('STX Signals Runtime')) {
     if (!extraInsertion)
       return template
-    return template.slice(0, extraInsertion.at) + extraInsertion.text + template.slice(extraInsertion.at)
+    if (Array.isArray(extraInsertion))
+      return applyRuntimeEdits(template, extraInsertion)
+    const single = extraInsertion as { at: number, text: string }
+    return template.slice(0, single.at) + single.text + template.slice(single.at)
   }
 
   // Serve mode: reference the shared runtime instead of repeating it in every

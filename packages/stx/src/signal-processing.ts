@@ -18,7 +18,8 @@ import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRunti
 import { escapeScriptBody } from './script-emit'
 import { transformStoreImports } from './store-imports'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
-import { injectSignalsRuntime } from './runtime-injection'
+import { injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
+import { findFirstScriptTag } from './first-script-tag'
 import { evictOldest, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
@@ -1655,12 +1656,20 @@ function supportsSharedPageSetup(source: string): boolean {
   }
 }
 
-export async function processScriptSetup(
+interface PlannedScriptSetup {
+  signalScripts: SignalScriptRange[]
+  markerAt: number | null
+  setupFnName: string | null
+  setupCode: string | null
+  sharedSource?: string
+}
+
+async function planScriptSetup(
   template: string,
   filePath?: string,
   serverData?: Record<string, unknown>,
   options: { forceClientSetup?: boolean, isShareableSource?: (source: string) => boolean } = {},
-): Promise<{ output: string, setupCode: string | null, sharedSource?: string }> {
+): Promise<PlannedScriptSetup> {
   // Walk the template like a browser: find each `<script>` opening tag, then
   // the FIRST `</script>` that closes it — don't re-scan for nested `<script`
   // substrings inside script bodies. This prevents false matches against
@@ -1731,7 +1740,7 @@ export async function processScriptSetup(
   }
 
   if (signalScripts.length === 0) {
-    return { output: template, setupCode: null }
+    return { signalScripts, markerAt: null, setupFnName: null, setupCode: null }
   }
 
   /*
@@ -1836,15 +1845,82 @@ window.__stx_latestSetup=${setupFnName};
 if(window.stx)window.stx._latestSetup=${setupFnName};
 </script>`
 
+  const markerAt = findSetupMarkerInsertion(template)
+  const styleTags = `${renderVendorStyleTags(vendorStyles)}${renderBundledCssTags(bundledCss, filePath ? path.basename(filePath) : 'page-setup')}`
+
+  return {
+    signalScripts,
+    markerAt,
+    setupFnName,
+    setupCode: `${styleTags}${setupCode}`,
+    ...(external && { sharedSource: setup.source }),
+  }
+}
+
+export async function processScriptSetup(
+  template: string,
+  filePath?: string,
+  serverData?: Record<string, unknown>,
+  options: { forceClientSetup?: boolean, isShareableSource?: (source: string) => boolean } = {},
+): Promise<{ output: string, setupCode: string | null, sharedSource?: string }> {
+  const plan = await planScriptSetup(template, filePath, serverData, options)
+  if (!plan.setupCode || !plan.setupFnName)
+    return { output: template, setupCode: null }
+
   // The scanner already knows every source range. Remove those exact scripts
   // positionally and add the owner marker during the same rebuild, instead of
   // split+join once per script followed by a second page-wide replace (#1945).
-  const markerAt = findSetupMarkerInsertion(template)
-  const output = rebuildSetupOwner(template, signalScripts, markerAt, setupFnName)
+  const output = rebuildSetupOwner(template, plan.signalScripts, plan.markerAt, plan.setupFnName)
+  return { output, setupCode: plan.setupCode, ...(plan.sharedSource !== undefined && { sharedSource: plan.sharedSource }) }
+}
 
-  const styleTags = `${renderVendorStyleTags(vendorStyles)}${renderBundledCssTags(bundledCss, filePath ? path.basename(filePath) : 'page-setup')}`
+function rangeContainsAny(html: string, start: number, end: number, needles: readonly string[]): boolean {
+  for (let i = 0; i < needles.length; i++) {
+    const needle = needles[i]
+    const idx = html.indexOf(needle, start)
+    if (idx !== -1 && idx + needle.length <= end)
+      return true
+  }
+  return false
+}
 
-  return { output, setupCode: `${styleTags}${setupCode}`, ...(external && { sharedSource: setup.source }) }
+const RUNTIME_GUARD_NEEDLES = ['data-stx-runtime', 'window.stx.state', 'STX Signals Runtime'] as const
+
+function canFuseSetupWithRuntime(template: string, signalScripts: readonly SignalScriptRange[]): boolean {
+  for (let i = 0; i < signalScripts.length; i++) {
+    const range = signalScripts[i]
+    if (rangeContainsAny(template, range.start, range.end, RUNTIME_GUARD_NEEDLES))
+      return false
+  }
+  const firstScript = findFirstScriptTag(template)
+  if (firstScript === -1)
+    return true
+  // Only treat firstScript as invariant when it points directly to a <script>
+  // tag (not an enclosing <template>) that is NOT being removed.
+  if ((template.charCodeAt(firstScript + 1) | 0x20) !== 0x73)
+    return false
+  for (let i = 0; i < signalScripts.length; i++) {
+    const range = signalScripts[i]
+    if (firstScript >= range.start && firstScript < range.end)
+      return false
+  }
+  return true
+}
+
+function computeSetupInsertion(html: string, setupCode: string): { at: number, text: string } {
+  const headIdx = findMarkupIndexOutsideScripts(html, /<\/head>/i)
+  if (headIdx !== -1)
+    return { at: headIdx, text: `${setupCode}\n` }
+
+  const bodyIdx = findMarkupIndexOutsideScripts(html, /<body[^>]*>/i)
+  if (bodyIdx !== -1) {
+    const bodyTagRe = /<body[^>]*>/iy
+    bodyTagRe.lastIndex = bodyIdx
+    const bodyTag = bodyTagRe.exec(html)![0]
+    return { at: bodyIdx + bodyTag.length, text: `\n${setupCode}` }
+  }
+
+  return { at: html.length, text: `\n${setupCode}` }
 }
 
 /**
@@ -1865,58 +1941,50 @@ export async function processSignals(
     return template
   }
 
-  let output = template
-
   // Skip full processing for nested components - they just keep their scripts
   // The parent template will inject the runtime once
   if (options.skipSignalsRuntime) {
-    return output
+    return template
   }
 
-  // Process <script setup> blocks
-  const { output: processedOutput, setupCode, sharedSource } = await processScriptSetup(output, filePath, serverData, {
+  // Plan <script setup> extraction without rebuilding the document yet so
+  // script removal, owner-marker stamping, runtime injection, and setup
+  // insertion can share a single forward rebuild (#1945).
+  const plan = await planScriptSetup(template, filePath, serverData, {
     isShareableSource: sharedSetup && (source => sharedSetup.authoredBodies.has(source)),
   })
-  if (sharedSource)
-    sharedSetup?.collectSource(sharedSource)
-  output = processedOutput
+  if (plan.sharedSource)
+    sharedSetup?.collectSource(plan.sharedSource)
 
-  if (!setupCode) {
-    // Locate and inspect the real body tag in place. Stripping every script and
-    // style first rebuilt this document twice, then slicing its tail and running
-    // another replace rebuilt it again just to add one attribute (#1945).
-    const body = findBodyOpenTag(output)
-    if (body && !/data-stx/.test(body.attrs) && !/data-stx-auto/.test(body.attrs)) {
-      const stamped = body.tag.replace(/^<body([^>]*)>$/i, '<body$1 data-stx-auto>')
-      output = output.slice(0, body.index) + stamped + output.slice(body.index + body.tag.length)
-    }
+  if (!plan.setupCode || !plan.setupFnName) {
+    // Locate and inspect the real body tag in place, folding `data-stx-auto`
+    // into the signals runtime rebuild instead of copying the page twice.
+    const body = findBodyOpenTag(template)
+    const autoEdit: RuntimeDocumentEdit[] | null = body && !/data-stx/.test(body.attrs) && !/data-stx-auto/.test(body.attrs)
+      ? [{ start: body.index + body.tag.length - 1, end: body.index + body.tag.length - 1, text: ' data-stx-auto' }]
+      : null
+    return await injectSignalsRuntime(template, options, autoEdit)
   }
 
-  // Locate the setup insertion landmark BEFORE inlining the ~200KB signals
-  // runtime, then splice runtime and setup in a single pass (#1945).
-  // Scanning before runtime injection also avoids walking the runtime's own
-  // comments/strings that mention `</head>` and `<body>`.
-  let setupInsertion: { at: number, text: string } | null = null
-  if (setupCode) {
-    const headIdx = findMarkupIndexOutsideScripts(output, /<\/head>/i)
-    const bodyIdx = headIdx === -1 ? findMarkupIndexOutsideScripts(output, /<body[^>]*>/i) : -1
-
-    if (headIdx !== -1) {
-      setupInsertion = { at: headIdx, text: `${setupCode}\n` }
+  if (canFuseSetupWithRuntime(template, plan.signalScripts)) {
+    const setupInsertion = computeSetupInsertion(template, plan.setupCode)
+    const edits: RuntimeDocumentEdit[] = []
+    for (let i = 0; i < plan.signalScripts.length; i++) {
+      const range = plan.signalScripts[i]
+      edits.push({ start: range.start, end: range.end, text: '' })
     }
-    else if (bodyIdx !== -1) {
-      const bodyTag = /<body[^>]*>/i.exec(output.slice(bodyIdx))![0]
-      setupInsertion = { at: bodyIdx + bodyTag.length, text: `\n${setupCode}` }
-    }
-    else {
-      setupInsertion = { at: output.length, text: `\n${setupCode}` }
-    }
+    if (plan.markerAt !== null)
+      edits.push({ start: plan.markerAt, end: plan.markerAt, text: ` data-stx="${plan.setupFnName}"` })
+    edits.push({ start: setupInsertion.at, end: setupInsertion.at, text: setupInsertion.text })
+    return await injectSignalsRuntime(template, options, edits)
   }
 
-  // Inject the signals runtime (and setup code in the same rebuild when present)
-  output = await injectSignalsRuntime(output, options, setupInsertion)
-
-  return output
+  // Fallback when a removed <script client> was itself the first script on the
+  // page or contained a runtime guard token: materialize the removal first so
+  // runtime placement scans the post-removal document.
+  const output = rebuildSetupOwner(template, plan.signalScripts, plan.markerAt, plan.setupFnName)
+  const setupInsertion = computeSetupInsertion(output, plan.setupCode)
+  return await injectSignalsRuntime(output, options, setupInsertion)
 }
 
 /**
@@ -1940,15 +2008,17 @@ export function findMarkupIndexOutsideScripts(html: string, pattern: RegExp): nu
 
   // `pattern` is caller-owned and may carry the `g`/`y` flags, whose shared
   // `lastIndex` would make repeated calls return different answers for the
-  // same input. Search with a stateless copy so the helper is pure.
-  const probe = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''))
+  // same input. Search with a stateless global copy so retries never slice
+  // the remaining document.
+  const probe = new RegExp(pattern.source, `${pattern.flags.replace(/[gy]/g, '')}g`)
 
   let searchFrom = 0
   while (searchFrom < html.length) {
-    const hit = probe.exec(html.slice(searchFrom))
+    probe.lastIndex = searchFrom
+    const hit = probe.exec(html)
     if (!hit) return -1
 
-    const absoluteIndex = searchFrom + hit.index
+    const absoluteIndex = hit.index
     const insideSkip = skipRanges.some(([start, end]) => absoluteIndex >= start && absoluteIndex < end)
     if (!insideSkip) return absoluteIndex
 

@@ -1,3 +1,4 @@
+import { matchScriptElement, matchStyleElement } from './html-masking'
 import { findMustacheEnd } from './mustache-span'
 
 export interface AttributeInterpolationContext {
@@ -155,6 +156,46 @@ function createDocumentScanner(source: string): DocumentScanner {
     return close < 0 ? source.length : close + 3
   }
 
+  const findOpeningTagClose = (start: number, limit: number): number => {
+    let tagQuote = 0
+    for (let i = start + 1; i < limit; i++) {
+      const ch = source.charCodeAt(i)
+      if (tagQuote !== 0) {
+        if (ch === tagQuote)
+          tagQuote = 0
+        continue
+      }
+      if (ch === 34 || ch === 39)
+        tagQuote = ch
+      else if (ch === 62)
+        return i
+    }
+    return -1
+  }
+
+  /**
+   * Skip raw `<script>` and `<style>` elements that were left unmasked by
+   * `processExpressionsPass` (#1945). Only skips once outside an open tag;
+   * interpolations inside the opening tag's own attributes (e.g. `<style nonce="{{ n }}">`)
+   * are not skipped so attribute classification still sees them.
+   */
+  const rawElementRange = (index: number, state: { openTag: number, quote: '"' | "'" | null }): { openClose: number, end: number } | null => {
+    if (state.openTag >= 0 || source.charCodeAt(index) !== 60 || (source.charCodeAt(index + 1) | 0x20) !== 0x73)
+      return null
+    const third = source.charCodeAt(index + 2) | 0x20
+    const end = third === 0x63
+      ? matchScriptElement(source, index)
+      : third === 0x74
+        ? matchStyleElement(source, index)
+        : -1
+    if (end <= index)
+      return null
+    const openClose = findOpeningTagClose(index, end)
+    if (openClose === -1)
+      return null
+    return { openClose, end }
+  }
+
   return {
     at(offset: number) {
       if (offset < pos) {
@@ -164,7 +205,7 @@ function createDocumentScanner(source: string): DocumentScanner {
         neverClosed = -1
       }
       const committed = { openTag, quote }
-      let inComment = false
+      let inOpaque = false
       while (pos < offset) {
         if (neverClosed < 0 && source.startsWith('{{', pos)) {
           const end = findMustacheEnd(source, pos)
@@ -182,19 +223,30 @@ function createDocumentScanner(source: string): DocumentScanner {
         const comment = commentEnd(pos, committed)
         if (comment >= 0) {
           if (comment > offset) {
-            inComment = true
+            inOpaque = true
             break
           }
           pos = comment
           continue
+        }
+        const rawEl = rawElementRange(pos, committed)
+        if (rawEl !== null) {
+          if (rawEl.end <= offset) {
+            pos = rawEl.end
+            continue
+          }
+          if (offset > rawEl.openClose) {
+            inOpaque = true
+            break
+          }
         }
         step(pos, committed)
         pos++
       }
       openTag = committed.openTag
       quote = committed.quote
-      // Inside a comment: text, whatever the comment says.
-      if (inComment)
+      // Inside a comment or raw script/style body: text, whatever it says.
+      if (inOpaque)
         return { openTag: -1, tail: '' }
 
       // The rest, up to the offset, read as text for this question only.
@@ -207,6 +259,15 @@ function createDocumentScanner(source: string): DocumentScanner {
             return { openTag: -1, tail: '' }
           index = comment - 1
           continue
+        }
+        const rawEl = rawElementRange(index, current)
+        if (rawEl !== null) {
+          if (rawEl.end <= offset) {
+            index = rawEl.end - 1
+            continue
+          }
+          if (offset > rawEl.openClose)
+            return { openTag: -1, tail: '' }
         }
         step(index, current)
       }
