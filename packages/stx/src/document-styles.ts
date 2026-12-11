@@ -13,6 +13,8 @@ export interface HoistedStylesPlan {
 const protectedTags = new Set(['svg', 'noscript', 'math', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'])
 const styleBoundaryTags = new Set(['head', 'style', 'template', ...protectedTags])
 const IMPLICIT_SCOPE_RE = /@scope(?:\s|\/\*[\s\S]*?\*\/)*\{/gi
+const STYLE_TEMPLATE_DIRECTIVE_RE = /@(?:if|else|endif|foreach|endforeach|for|endfor|unless|endunless|isset|endisset|empty|endempty|env|endenv|once|endonce|json|t|translate|markdown|endmarkdown|csp|cspNonce|push|endpush)\b/iy
+const STYLE_SERVER_BINDING_ATTR_RE = /(?:^|\s):[a-z]/i
 
 function hasImplicitScopeRule(html: string, start: number, end: number): boolean {
   let pos = html.indexOf('@', start)
@@ -23,6 +25,24 @@ function hasImplicitScopeRule(html: string, start: number, end: number): boolean
       if (match !== null && match.index === pos && pos + match[0].length <= end)
         return true
     }
+    pos = html.indexOf('@', pos + 1)
+  }
+  return false
+}
+
+function styleContainsUnresolvedTemplate(html: string, start: number, end: number): boolean {
+  const mustache = html.indexOf('{{', start)
+  if (mustache !== -1 && mustache < end)
+    return true
+  const raw = html.indexOf('{!!', start)
+  if (raw !== -1 && raw < end)
+    return true
+  let pos = html.indexOf('@', start)
+  while (pos !== -1 && pos < end) {
+    STYLE_TEMPLATE_DIRECTIVE_RE.lastIndex = pos
+    const match = STYLE_TEMPLATE_DIRECTIVE_RE.exec(html)
+    if (match !== null && pos + match[0].length <= end)
+      return true
     pos = html.indexOf('@', pos + 1)
   }
   return false
@@ -61,11 +81,17 @@ function isStructuralTemplate(attributes: string): boolean {
  * `<style>` contained inside an excluded range is skipped so its removal stays
  * with the caller and it is never hoisted into `<head>`.
  */
-export function planHoistDocumentStyles(
+function collectHoistableBodyStyleRanges(
   html: string,
   deferFragments: boolean | 'named' = false,
   excludedRanges?: SourceRange[],
-): HoistedStylesPlan | null {
+  skipScopedAndGenerated = false,
+): { headCloseStart: number, ranges: SourceRange[] } | null {
+  if (!html.includes('</head>') && !/<\/head\s*>/i.test(html))
+    return null
+  if (!html.includes('<style') && !/<style\b/i.test(html))
+    return null
+
   const tags = scanHtmlTags(html, styleBoundaryTags)
   const headClose = tags.find(tag => tag.closing && tag.name.toLowerCase() === 'head')
   if (!headClose)
@@ -108,6 +134,19 @@ export function planHoistDocumentStyles(
       continue
     const close = tags[index + 1]
     if (close?.name.toLowerCase() === 'style' && close.closing) {
+      if (skipScopedAndGenerated && tag.attributes) {
+        if (STYLE_SERVER_BINDING_ATTR_RE.test(tag.attributes)) {
+          index++
+          continue
+        }
+        if (tag.attributes.includes('data-')) {
+          const attrs = tagAttributes(tag.attributes)
+          if (Object.hasOwn(attrs, 'data-stx-scoped') || attrs['data-css'] === 'generated') {
+            index++
+            continue
+          }
+        }
+      }
       if (excludedRanges && excludedRanges.length > 0) {
         while (excludedIndex < excludedRanges.length && excludedRanges[excludedIndex].end <= tag.start)
           excludedIndex++
@@ -128,6 +167,72 @@ export function planHoistDocumentStyles(
   }
   if (!ranges.length)
     return null
+
+  return { headCloseStart: headClose.start, ranges }
+}
+
+/**
+ * Locate 2nd..Nth identical hoistable body `<style>` blocks so the compiler can
+ * drop repeated component stylesheets right after server conditionals (folded
+ * into `injectComponentClientFactories`) instead of carrying hundreds of KB of
+ * duplicate CSS through expression evaluation and signal processing (#1945).
+ *
+ * The first copy of each stylesheet stays in place so the final head-hoisting
+ * pass preserves exact cascade order. Scoped styles (`data-stx-scoped`),
+ * generated CSS (`data-css="generated"`), styles with unresolved template
+ * syntax, `@scope` blocks, protected regions, and fragments without `</head>`
+ * are left untouched.
+ */
+export function findDuplicateBodyStyleRanges(
+  html: string,
+  deferFragments: boolean | 'named' = false,
+): SourceRange[] {
+  const collected = collectHoistableBodyStyleRanges(html, deferFragments, undefined, true)
+  if (collected === null || collected.ranges.length <= 1)
+    return []
+
+  const uniqueByLen = new Map<number, string[]>()
+  const duplicates: SourceRange[] = []
+  for (let i = 0; i < collected.ranges.length; i++) {
+    const range = collected.ranges[i]!
+    const len = range.end - range.start
+    let bucket = uniqueByLen.get(len)
+    let duplicate = false
+    if (bucket !== undefined) {
+      for (let j = 0; j < bucket.length; j++) {
+        if (html.startsWith(bucket[j]!, range.start)) {
+          duplicate = true
+          break
+        }
+      }
+    }
+    if (duplicate) {
+      duplicates.push(range)
+    }
+    else if (!styleContainsUnresolvedTemplate(html, range.start, range.end)) {
+      const style = html.slice(range.start, range.end)
+      if (bucket === undefined) {
+        bucket = [style]
+        uniqueByLen.set(len, bucket)
+      }
+      else {
+        bucket.push(style)
+      }
+    }
+  }
+
+  return duplicates
+}
+
+export function planHoistDocumentStyles(
+  html: string,
+  deferFragments: boolean | 'named' = false,
+  excludedRanges?: SourceRange[],
+): HoistedStylesPlan | null {
+  const collected = collectHoistableBodyStyleRanges(html, deferFragments, excludedRanges, false)
+  if (collected === null)
+    return null
+  const { headCloseStart, ranges } = collected
 
   // Deduplicate by exact length + zero-allocation prefix match against already
   // accepted styles, avoiding slicing dozens of identical component `<style>`
@@ -161,7 +266,7 @@ export function planHoistDocumentStyles(
   }
 
   return {
-    headCloseStart: headClose.start,
+    headCloseStart,
     ranges,
     styles: uniqueStyles.join('\n'),
   }

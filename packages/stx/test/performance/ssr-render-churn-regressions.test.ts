@@ -7,7 +7,8 @@ import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
 import { processConditionals } from '../../src/conditionals'
 import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
-import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
+import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
+import { initializeComponentClientFactories, injectComponentClientFactories, registerComponentClientFactory } from '../../src/component-client-factories'
 import { processExpressions, replaceInterpolations } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
@@ -655,5 +656,87 @@ export const tone = $props.tone || 'neutral'
     expect(genCssIdx).toBeGreaterThan(cloakIdx)
     expect(hoistedIdx).toBeGreaterThan(genCssIdx)
     expect(headCloseIdx).toBeGreaterThan(hoistedIdx)
+  })
+
+  it('deduplicates repeated plain body styles early during factory injection without altering cascade order or protected styles', async () => {
+    // findDuplicateBodyStyleRanges keeps the first copy, flags 2nd..Nth copies,
+    // and skips scoped/generated/templated/implicit-@scope/protected/headless styles.
+    const doc = [
+      '<!doctype html><html><head><meta charset="utf-8"></head><body>',
+      '<style>.btn{color:red}</style>',
+      '<style>.badge{color:blue}</style>',
+      '<style>.btn{color:red}</style>',
+      '<style>.btn{color:red}</style>',
+      '<style>.badge{color:blue}</style>',
+      '<style data-stx-scoped>.sc{color:green}</style>',
+      '<style data-stx-scoped>.sc{color:green}</style>',
+      '<style>.dyn{color:{{ tone }}}</style>',
+      '<style>.dyn{color:{{ tone }}}</style>',
+      '<style>@scope { .local { color: pink } }</style>',
+      '<style>@scope { .local { color: pink } }</style>',
+      '<template><style>.btn{color:red}</style></template>',
+      '<svg><style>.btn{color:red}</style></svg>',
+      '</body></html>',
+    ].join('')
+
+    const dups = findDuplicateBodyStyleRanges(doc, false)
+    // Only the 2nd & 3rd .btn copies and 2nd .badge copy are flagged
+    expect(dups).toHaveLength(3)
+    expect(dups.map(r => doc.slice(r.start, r.end))).toEqual([
+      '<style>.btn{color:red}</style>',
+      '<style>.btn{color:red}</style>',
+      '<style>.badge{color:blue}</style>',
+    ])
+
+    // Fragments without </head> are never touched
+    expect(findDuplicateBodyStyleRanges('<div><style>.a{}</style><style>.a{}</style></div>', false)).toEqual([])
+
+    // injectComponentClientFactories folds extraEdits and falls back safely on overlap
+    const ctx: Record<string, unknown> = {}
+    initializeComponentClientFactories(ctx)
+    const id = registerComponentClientFactory(ctx, 'function(id){window.__ok=id}')!
+    const factoryDoc = `<html><head></head><body><script data-stx-scoped>window.__stxComponentFactories[${JSON.stringify(id)}]("c1");</script><style>.x{}</style><style>.x{}</style></body></html>`
+    const extra = findDuplicateBodyStyleRanges(factoryDoc, false).map(r => ({ ...r, replacement: '' }))
+    const folded = injectComponentClientFactories(factoryDoc, ctx, false, false, extra)
+    expect(folded).toContain('window.__ok=id')
+    expect(folded.match(/<style>\.x\{\}<\/style>/g)).toHaveLength(1)
+
+    // Overlapping extraEdit does not drop the factory inlining
+    const overlapping = injectComponentClientFactories(factoryDoc, ctx, false, false, [{ start: 25, end: 80, replacement: '' }])
+    expect(overlapping).toContain('window.__ok=id')
+
+    // Full pipeline preserves cascade order (.first before .second), resolves templated styles,
+    // and keeps original copies visible to post-processing middleware.
+    const page = [
+      '<!doctype html><html><head><meta charset="utf-8"><title>EarlyDedupe</title></head><body>',
+      '<style>.first{padding:1px}</style>',
+      '<style>.second{padding:2px}</style>',
+      '<style>.first{padding:1px}</style>',
+      '<style>.templated{color:{{ accent }}}</style>',
+      '<style>.templated{color:{{ accent }}}</style>',
+      '<div class="p-2">{{ accent }}</div>',
+      '</body></html>',
+    ].join('')
+    const rendered = await processDirectives(page, { accent: 'teal' }, '/virtual/early-style-dedupe.stx', { buildMode: 'compile' } as any, new Set())
+    expect(rendered.match(/\.first\{padding:1px\}/g)).toHaveLength(1)
+    expect(rendered.match(/\.second\{padding:2px\}/g)).toHaveLength(1)
+    expect(rendered.match(/\.templated\{color:teal\}/g)).toHaveLength(1)
+    expect(rendered.indexOf('.first{padding:1px}')).toBeLessThan(rendered.indexOf('.second{padding:2px}'))
+    expect(rendered.indexOf('.second{padding:2px}')).toBeLessThan(rendered.indexOf('.templated{color:teal}'))
+    expect(rendered.indexOf('.templated{color:teal}')).toBeLessThan(rendered.indexOf('</head>'))
+
+    let middlewareStyleCount = 0
+    await processDirectives(page, { accent: 'teal' }, '/virtual/early-style-mw.stx', {
+      buildMode: 'compile',
+      middleware: [{
+        name: 'count-styles',
+        timing: 'after',
+        handler: (html: string) => {
+          middlewareStyleCount = html.match(/\.first\{padding:1px\}/g)?.length ?? 0
+          return html
+        },
+      }],
+    } as any, new Set())
+    expect(middlewareStyleCount).toBe(2)
   })
 })

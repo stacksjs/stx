@@ -19,7 +19,7 @@ import path from 'node:path'
 import type { HtmlEdit } from './dev-server/ts-css'
 import { injectCss, planCssAndDocumentStylesEdits } from './dev-server/ts-css'
 import { namedCssGroup } from './build-css-bundles'
-import { dedupeAndHoistDocumentStyles } from './document-styles'
+import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
 import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, withHtmlMaskMemos } from './html-masking'
@@ -2924,8 +2924,26 @@ async function processOtherDirectives(
   // A server branch can remove the first component instance. Hoist shared
   // definitions only after those branches are resolved, or their prelude goes
   // away with that instance and later live components cannot hydrate.
-  if (context.__stxProcessingDepth === 1)
-    output = injectComponentClientFactories(output, context, !opts._nativeHostAttrs && minifiesClientCode(opts.buildMode, opts.minifyClient), opts.emitStaticFragments || opts.serveDeferredFragments)
+  // Fold 2nd..Nth identical body `<style>` removals into the same rebuild so
+  // repeated component stylesheets are not carried through expression
+  // evaluation and signal processing (#1945).
+  if (context.__stxProcessingDepth === 1) {
+    const earlyDeferredStyles = opts.emitStaticFragments ? true : opts.serveDeferredFragments ? 'named' : false
+    const duplicateStyleEdits = !opts.middleware?.length
+      ? findDuplicateBodyStyleRanges(output, earlyDeferredStyles).map(range => ({
+          start: range.start,
+          end: range.end,
+          replacement: '',
+        }))
+      : undefined
+    output = injectComponentClientFactories(
+      output,
+      context,
+      !opts._nativeHostAttrs && minifiesClientCode(opts.buildMode, opts.minifyClient),
+      opts.emitStaticFragments || opts.serveDeferredFragments,
+      duplicateStyleEdits,
+    )
+  }
 
   // @status(code) — the page's own HTTP status.
   //

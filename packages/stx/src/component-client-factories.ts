@@ -58,15 +58,22 @@ function emitFactoryScript(source: string, minify: boolean): string {
   return escapeScriptBody(source)
 }
 
+export interface FactoryEdit {
+  start: number
+  end: number
+  replacement: string
+}
+
 export function injectComponentClientFactories(
   html: string,
   context: Record<string, unknown>,
   minify = false,
   deferFragments = false,
+  extraEdits?: readonly FactoryEdit[],
 ): string {
   const registry = registryFrom(context)
   if (!registry?.size)
-    return html
+    return extraEdits?.length ? applyFactoryEditsChecked(html, [], extraEdits) : html
 
   // One pass over the document, not one per factory.
   //
@@ -123,7 +130,7 @@ export function injectComponentClientFactories(
 
   const repeatedFactories = [...registry].filter(([, factory]) => factory.instances > 1)
   if (repeatedFactories.length === 0)
-    return applyFactoryEdits(html, edits)
+    return applyFactoryEditsChecked(html, edits, extraEdits)
 
   // The first invocation can be inside an inert <template>. Its shared
   // definitions must execute even when that branch never mounts, because
@@ -178,12 +185,29 @@ ${group.join('\n')}
       replacement: `<script data-stx-scoped data-stx-run="always" data-stx-component-factories>\n${registration}\n</script>\n`,
     })
   }
-  return applyFactoryEdits(html, edits)
+  return applyFactoryEditsChecked(html, edits, extraEdits)
+}
+
+function applyFactoryEditsChecked(
+  html: string,
+  factoryEdits: FactoryEdit[],
+  extraEdits?: readonly FactoryEdit[],
+): string {
+  if (!extraEdits?.length)
+    return applyFactoryEdits(html, factoryEdits)
+
+  const combined = factoryEdits.length ? [...factoryEdits, ...extraEdits] : [...extraEdits]
+  combined.sort((a, b) => a.start - b.start || a.end - b.end)
+  for (let i = 1; i < combined.length; i++) {
+    if (combined[i]!.start < combined[i - 1]!.end)
+      return applyFactoryEdits(html, factoryEdits)
+  }
+  return applySortedFactoryEdits(html, combined)
 }
 
 function applyFactoryEdits(
   html: string,
-  edits: Array<{ start: number, end: number, replacement: string }>,
+  edits: FactoryEdit[],
 ): string {
   if (edits.length === 0)
     return html
@@ -191,6 +215,13 @@ function applyFactoryEdits(
   // Inline one-off calls and insert the shared prelude in one forward rebuild.
   // These were consecutive whole-document replacements on mixed pages (#1945).
   edits.sort((a, b) => a.start - b.start || a.end - b.end)
+  return applySortedFactoryEdits(html, edits)
+}
+
+function applySortedFactoryEdits(
+  html: string,
+  edits: readonly FactoryEdit[],
+): string {
   const chunks = new Array<string>(edits.length * 2 + 1)
   let cursor = 0
   let chunk = 0

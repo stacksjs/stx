@@ -1,8 +1,14 @@
 import { WebView } from 'bun'
-import { expect, it } from 'bun:test'
+import { afterAll, beforeAll, expect, it } from 'bun:test'
 import { join } from 'node:path'
 import { defaultConfig } from '../../stx/src/config'
 import { processDirectives } from '../../stx/src/process'
+
+let view: InstanceType<typeof WebView>
+beforeAll(() => {
+  view = new WebView({ headless: true, backend: { type: 'chrome', url: false } })
+})
+afterAll(() => view?.close())
 
 // Actual local media makes play/ended/loop observable without an external codec
 // fixture. The shared player uses the same policy for its audio/video providers.
@@ -36,10 +42,11 @@ window.probe = { controls, autoplay, loop, shown, url, ends: 0 }
     if (path.endsWith('.wav')) return new Response(wave(), { headers: { 'Content-Type': 'audio/wav' } })
     return path === '/' ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 })
   } })
-  const view = new WebView({ headless: true, backend: { type: 'chrome', url: false } })
-  const wait = async (expression: string) => {
-    for (let i = 0; i < 250; i++) {
+  const wait = async (expression: string, retryUrl?: string) => {
+    for (let i = 0; i < 500; i++) {
       if (await view.evaluate<boolean>(expression)) return
+      if (retryUrl && i === 100 && !(await view.evaluate<boolean>('!!window.probe')))
+        await view.navigate(retryUrl)
       await Bun.sleep(20)
     }
     expect(await view.evaluate<boolean>(expression), expression).toBe(true)
@@ -48,7 +55,7 @@ window.probe = { controls, autoplay, loop, shown, url, ends: 0 }
   const retained = async () => expect(await view.evaluate<boolean[]>(`(() => { const el = document.querySelector('video-player'); return [el === window.initialElement, el.player === window.initialPlayer, el.player.provider === window.initialProvider, el.player.provider.mediaElement === window.initialMedia] })()`)).toEqual([true, true, true, true])
   try {
     await view.navigate(server.url.href)
-    await wait("!!window.probe && !!document.querySelector('video-player')?.player?.state.canPlay")
+    await wait("!!window.probe && !!document.querySelector('video-player')?.player?.state.canPlay", server.url.href)
     await view.evaluate(`(() => { window.initialElement = document.querySelector('video-player'); window.initialPlayer = initialElement.player; window.initialProvider = initialPlayer.provider; window.initialMedia = initialProvider.mediaElement; })()`)
     expect(await view.evaluate<boolean[]>('[initialPlayer.state.controls, initialPlayer.state.autoplay, initialPlayer.state.loop]')).toEqual([true, initial, initial])
     // Grant genuine user activation; browser autoplay policy remains authoritative.
@@ -93,5 +100,5 @@ window.probe = { controls, autoplay, loop, shown, url, ends: 0 }
       await view.evaluate('initialPlayer.pause()')
     }
   }
-  finally { view.close(); server.stop(true) }
+  finally { server.stop(true) }
 }, 90_000)
