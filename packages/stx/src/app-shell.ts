@@ -309,6 +309,8 @@ export function stripDocumentWrapper(html: string, options: { preserveHead?: boo
     }
     const dataTag = headContent.match(/<script\b[^>]*data-stx-server-data[^>]*>[\s\S]*?<\/script>/i)
     if (dataTag) headStyles.push(dataTag[0])
+    const clientPayload = headContent.match(/<script\b[^>]*data-stx-client-payload[^>]*>[\s\S]*?<\/script>/i)
+    if (clientPayload) headStyles.push(clientPayload[0])
     const runtimeTag = headContent.match(/<script\b[^>]*data-stx-runtime-config[^>]*>[\s\S]*?<\/script>/i)
     if (runtimeTag) headStyles.push(runtimeTag[0])
   }

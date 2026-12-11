@@ -32,6 +32,7 @@ import { defaultConfig } from './config'
 import { extractVariables } from './variable-extractor'
 import { buildModulesTag, injectRouterScript, processDirectives } from './process'
 import { extractBridgeData, processClientScript } from './client-script'
+import { clientPayloadTag, prependDocumentData } from './client-payload'
 import { findSfcTemplateBlock } from './sfc-template'
 import type { StxOptions } from './types'
 import { isMarkdownPath, renderMarkdownView } from './markdown-view'
@@ -270,10 +271,13 @@ export async function renderTemplate(
 
     // Render page content (without layout, without CSS injection yet)
     const { layout, injectCSS, ...pageOptions } = renderOptions
-    const sharedContext = { ...(renderOptions.context || {}) }
+    const sharedContext = {
+      ...(renderOptions.context || {}),
+      __stx_shared_client_payload_pool: new Map<string, string>(),
+    }
     serverDataScope(sharedContext)
     const pageHtml = await renderTemplateString(content, resolvedPath, {
-      ...pageOptions, context: { ...sharedContext, __stx_defer_server_data: true }, injectCSS: false,
+      ...pageOptions, context: { ...sharedContext, __stx_defer_server_data: true, __stx_defer_client_payload: true }, injectCSS: false,
     })
 
     // Render layout with page content injected as `content`
@@ -424,6 +428,11 @@ export async function renderTemplateString(
     await extractVariables(scriptContent, context, filePath)
   }
 
+  // The public renderer wraps non-signal client blocks after processing
+  // directives. Include their payload references before writing the data tag.
+  const deferClientPayloadToLayout = context.__stx_defer_client_payload
+  context.__stx_defer_client_payload = true
+
   // Track dependencies
   const dependencies = new Set<string>()
 
@@ -507,6 +516,9 @@ export async function renderTemplateString(
       // Css not available, skip CSS injection
     }
   }
+
+  if (!deferClientPayloadToLayout)
+    output = prependDocumentData(output, clientPayloadTag(context.__stx_client_payload_pool))
 
   return output
 }

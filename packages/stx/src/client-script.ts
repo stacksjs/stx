@@ -35,6 +35,7 @@
 
 import path from 'node:path'
 import fs from 'node:fs'
+import { clientPayloadReference, type ClientPayload } from './client-payload'
 import type { ParsedEvent, EventModifiers } from './events'
 import { asInvocableStatement, listensPassively } from './events'
 import { transformStoreImports } from './store-imports'
@@ -974,6 +975,7 @@ export function extractBridgeData(context: Record<string, unknown>): Record<stri
     // reference. It is `__`-prefixed, so the emitter's existing opt-out skips
     // it and it never reaches the page.
     picked.__stxDeclaredPayload = true
+    picked.__stx_client_payload_pool = context.__stx_client_payload_pool
     return picked
   }
 
@@ -1037,14 +1039,20 @@ export function generateServerDataBridge(code: string, serverData?: Record<strin
 }
 
 /** The `var name = <json>;` declarations for bindings `collectServerDataBindings` chose. */
-export function serverDataBridge(bindings: ReadonlyArray<{ name: string, json: string }>): string {
+export function serverDataBridge(bindings: ReadonlyArray<ServerDataBinding>): string {
   if (!bindings.length)
     return ''
-  return `  // stx: server -> client data bridge (seeded from server scope)\n${bindings.map(({ name, json }) => `  var ${name} = ${json};`).join('\n')}\n`
+  return `  // stx: server -> client data bridge (seeded from server scope)\n${bindings.map(({ name, json, reference }) => `  var ${name} = ${reference ?? json};`).join('\n')}\n`
+}
+
+interface ServerDataBinding {
+  name: string
+  json: string
+  reference?: string
 }
 
 /** Select and serialize the same payload for inline and served page setup. */
-export function collectServerDataBindings(code: string, serverData?: Record<string, unknown>): Array<{ name: string, json: string }> {
+export function collectServerDataBindings(code: string, serverData?: Record<string, unknown>): ServerDataBinding[] {
   if (!serverData)
     return []
   // Reference detection reads the code with comments and string literals
@@ -1055,7 +1063,8 @@ export function collectServerDataBindings(code: string, serverData?: Record<stri
   const declaredPayload = serverData.__stxDeclaredPayload === true
   const referenced = declaredPayload ? undefined : unboundNames(code, new Set(Object.keys(serverData)))
   let clientDeclarations: ReadonlySet<string> | undefined
-  const bindings: Array<{ name: string, json: string }> = []
+  const pool = serverData.__stx_client_payload_pool as ClientPayload | undefined
+  const bindings: ServerDataBinding[] = []
   // Props supplied explicitly and their equal defaults can arrive in a
   // different insertion order. Equal data must produce the same factory.
   const entries = Object.entries(serverData).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
@@ -1107,7 +1116,8 @@ export function collectServerDataBindings(code: string, serverData?: Record<stri
     // Escape `<` so a value containing markup (e.g. `</script>`) can't break out
     // of the surrounding tag, AND so the generated text never contains a literal
     // `<script…>` that a downstream tag scanner would treat as a real boundary.
-    bindings.push({ name, json: json.replace(/</g, '\\u003c') })
+    const reference = pool ? clientPayloadReference(pool, json) : undefined
+    bindings.push({ name, json: json.replace(/</g, '\\u003c'), ...(reference && { reference }) })
   }
   return bindings
 }

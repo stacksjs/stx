@@ -602,6 +602,7 @@ function routerSource(features: RouterScriptFeatures = {}): string {
     }
     window.__STX_RUNTIME_CONFIG__=load('data-stx-runtime-config',{});
     window.__STX_DATA__=load('data-stx-server-data',{});
+    window.__STX_CLIENT_PAYLOAD__=load('data-stx-client-payload',{});
   }
 
   // ── Build skew (stacksjs/stx#1772) ──
@@ -2453,6 +2454,10 @@ else {
       dispatchStxLoad();
     },ctx);
   }
+  function updatePageSetupMarker(name){
+    if(name)sa(document.body,'data-stx',name);
+    else if((readAttr(document.body,'data-stx')||'').indexOf('__stx_setup_')===0)ra(document.body,'data-stx');
+  }
   function beginPageSwap(){window.__stxPageModulesReady=null;if(window.stx&&typeof window.stx._beginSwap==='function')window.stx._beginSwap()}
   function swap(html,url,pushState,hash){
     var fragMark=/^<!--stx-fragment(?: rt=([01]))?-->/.exec(html);
@@ -2604,6 +2609,7 @@ else {
         if(scr)scr.cattrs=pendingContainerAttrs;
         applyContainerAttrs(host,pendingContainerAttrs);
         runLeaveCbs(url);
+        updatePageSetupMarker();
         currentContent.innerHTML=cleanFrag;
         var branchSlots=armBranchScripts(currentContent,{});
         rmPageScripts();
@@ -2866,7 +2872,7 @@ else {
         setContainerAttrs(currentContent,attrMap);
         var cleanHTML=newContent.innerHTML;
         currentContent.innerHTML=cleanHTML;
-        if(incomingSetupName)sa(document.body,'data-stx',incomingSetupName);
+        updatePageSetupMarker(incomingSetupName);
       }
 
       // Teardown (including outgoing layout chrome) has finished. Its destroy
@@ -3090,6 +3096,7 @@ else {
     e.head=capturePageHead();
     e.setup=stx._latestSetup;
     e.data=window.__STX_DATA__;
+    e.clientPayload=window.__STX_CLIENT_PAYLOAD__;
     e.config=window.__STX_RUNTIME_CONFIG__;
     e.params=stx._rp||window.__stx_rp||{};
     if(stx._destroyCallbacks)e.destroys=e.destroys.concat(stx._destroyCallbacks.splice(0));
@@ -3098,8 +3105,9 @@ else {
     var stx=window.stx||{};
     if(e.title)document.title=e.title;
     if(typeof e.head==='string')applyPageHead(e.head);
-    if(e.setup)stx._latestSetup=e.setup;
+    stx._latestSetup=e.setup||null;
     window.__STX_DATA__=e.data||{};
+    window.__STX_CLIENT_PAYLOAD__=e.clientPayload||{};
     window.__STX_RUNTIME_CONFIG__=e.config||{};
     if(stx._destroyCallbacks&&e.destroys.length)Array.prototype.push.apply(stx._destroyCallbacks,e.destroys);
     e.destroys=[];

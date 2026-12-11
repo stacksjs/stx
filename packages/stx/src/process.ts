@@ -30,6 +30,7 @@ import { analyticsRequested, injectAnalytics } from './analytics'
 import { injectHeatmap } from './heatmap'
 import { processAnimationDirectives } from './animation'
 import { generateRuntimeScript, processEventDirectives } from './events'
+import { clientPayloadTag, prependDocumentData } from './client-payload'
 import { extractBridgeData, processClientScript } from './client-script'
 import { extractPageMetaFromSource, pageMetaLayout } from './page-meta'
 import { processStatusDirective } from './page-response'
@@ -1251,6 +1252,9 @@ async function renderDirectives(
   if (isTopLevel && options.runtimeConfig)
     await prepareRuntimeConfig(context, filePath, options.runtimeConfig)
   if (isTopLevel) {
+    context.__stx_client_payload_pool = options._nativeHostAttrs || context.__stx_template_only
+      ? undefined
+      : context.__stx_shared_client_payload_pool ?? new Map<string, string>()
     context.__stx_shared_page_setup = undefined
     context.__stx_authored_page_scripts = undefined
     if (options.externalizePageSetup && options.buildMode === 'serve' && !options.csp?.enabled) {
@@ -1698,14 +1702,10 @@ async function renderDirectives(
 
       if (isTopLevel && context.__stx_runtime_config)
         result = injectRuntimeConfig(result, context.__stx_runtime_config)
-      if (isTopLevel && !context.__stx_defer_server_data) {
-        const dataTag = serverDataTag(context)
-        if (dataTag) {
-          // Before any client code, even when the view has no document shell.
-          const head = /<head\b[^>]*>/i.exec(result)
-          const at = head ? head.index + head[0].length : 0
-          result = result.slice(0, at) + dataTag + result.slice(at)
-        }
+      if (isTopLevel) {
+        const clientTag = context.__stx_defer_client_payload ? '' : clientPayloadTag(context.__stx_client_payload_pool)
+        const dataTag = context.__stx_defer_server_data ? '' : serverDataTag(context)
+        result = prependDocumentData(result, clientTag + dataTag)
       }
       if (isTopLevel) {
         result = orderPageModules(result)

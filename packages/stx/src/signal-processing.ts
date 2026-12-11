@@ -1638,7 +1638,7 @@ async function servePageSetup(setupFnName: string, setup: PreparedClientSetup, s
 <script data-stx-scoped data-stx-page-factory src="${src}"></script>
 <script data-stx-scoped data-stx-page-setup>
 function ${setupFnName}() {
-  return window.${key}([${bindings.map(({ json }) => json).join(',')}]).apply(this, arguments);
+  return window.${key}([${bindings.map(({ json, reference }) => reference ?? json).join(',')}]).apply(this, arguments);
 }
 window.__stx_latestSetup=${setupFnName};
 if(window.stx)window.stx._latestSetup=${setupFnName};

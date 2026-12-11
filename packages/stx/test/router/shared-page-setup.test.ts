@@ -15,7 +15,8 @@ it('uses fresh server data with a shared setup across full-document router swaps
   let server: ReturnType<typeof Bun.serve> | undefined
   try {
     await Bun.write(join(dir, 'counter-label.ts'), 'export const counterLabel = "Count"')
-    const template = `<!doctype html><html><head></head><body><main>
+    const template = `<script server>defineClientPayload({ initialCount })</script>
+    <!doctype html><html><head></head><body><main>
       <output id="count" :class="tone()">{{ label() }}</output>
       <script client>
         import { counterLabel } from './counter-label'
@@ -32,6 +33,7 @@ it('uses fresh server data with a shared setup across full-document router swaps
       const html = await processDirectives(template, { initialCount }, join(dir, 'counter.stx'), options, new Set())
       const close = html.lastIndexOf('</body>')
       expect(close).toBeGreaterThan(-1)
+      expect(html).toContain('data-stx-client-payload')
       pages.set(page, html.slice(0, close) + router + html.slice(close))
     }
     const factoryLink = (html: string) => /data-stx-page-factory src="([^"]+)"/.exec(html)?.[1]
@@ -44,7 +46,7 @@ it('uses fresh server data with a shared setup across full-document router swaps
       async fetch(request) {
         const pathname = new URL(request.url).pathname
         if (pages.has(pathname))
-          return new Response(pages.get(pathname), { headers: { 'content-type': 'text/html' } })
+          return new Response(pages.get(pathname), { headers: { 'content-type': 'text/html; charset=utf-8' } })
         const match = /^\/_stx\/(modules|runtime|css)\.([0-9a-f]{16})\.(js|css)$/.exec(pathname)
         if (match) {
           const [, kind, hash] = match
