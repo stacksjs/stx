@@ -1,5 +1,41 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1029...v0.2.1030)
+
+## 🐛 Bug Fixes
+
+- keep appearance changes when storage rejects writes ([25d54bd](https://github.com/stacksjs/stx/commit/25d54bd)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2344](https://github.com/stacksjs/stx/issues/2344))
+- **ci**: sync the STX benchmark workspace lockfile ([51008b0](https://github.com/stacksjs/stx/commit/51008b0)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **i18n**: preserve URL state when switching locales ([9e03a76](https://github.com/stacksjs/stx/commit/9e03a76)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **benchmarks**: repair tinybench v6 sanitizer stats, PHP probe, and workspace benchmark scripts ([f92ce96](https://github.com/stacksjs/stx/commit/f92ce96)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- share explicit client payloads across render scopes ([cd0e780](https://github.com/stacksjs/stx/commit/cd0e780)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2342](https://github.com/stacksjs/stx/issues/2342))
+- **types**: declare browser debounce controls ([a0fd842](https://github.com/stacksjs/stx/commit/a0fd842)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2340](https://github.com/stacksjs/stx/issues/2340))
+- **serve**: preserve public HTML during page localization ([1621f00](https://github.com/stacksjs/stx/commit/1621f00)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **stx**: hydrate conditional components after their outer branch attaches ([dbe032a](https://github.com/stacksjs/stx/commit/dbe032a)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: scope blanked-HTML cache per render, reuse JS transpiler, and tighten compression cache (#1945) ([c432b45](https://github.com/stacksjs/stx/commit/c432b45)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: scope full-page script scans per render and tighten cross-request cache retention (#1945) ([7b1bb6f](https://github.com/stacksjs/stx/commit/7b1bb6f)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: pass tag names to scanHtmlTags predicates, make binding preflight quote-aware, and raise script-scan memo cap (#1945) ([fb90986](https://github.com/stacksjs/stx/commit/fb90986)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: zero-slice stripLiterals, closing tag scans, signal @if scan, and host-attr forwarding (#1945) ([2e3c653](https://github.com/stacksjs/stx/commit/2e3c653)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: deduplicate repeated plain body styles during factory injection (#1945) and harden video playback browser test ([f7ac817](https://github.com/stacksjs/stx/commit/f7ac817)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fuse deferred signals runtime, head injections, and CSS/style-hoist into one rebuild (#1945) ([04246c1](https://github.com/stacksjs/stx/commit/04246c1)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## ✅ Tests
+
+- verify Video readiness after a single navigation ([662c54e](https://github.com/stacksjs/stx/commit/662c54e)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2341](https://github.com/stacksjs/stx/issues/2341))
+- declare UTF-8 for the Video playback fixture ([a98fca9](https://github.com/stacksjs/stx/commit/a98fca9)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2341](https://github.com/stacksjs/stx/issues/2341))
+
+## 🔧 Chores
+
+- release v0.2.1030 ([69de221](https://github.com/stacksjs/stx/commit/69de221)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1028...v0.2.1029)
 
 ## 🐛 Bug Fixes
