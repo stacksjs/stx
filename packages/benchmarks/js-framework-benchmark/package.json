@@ -1,6 +1,6 @@
 {
   "name": "js-framework-benchmark-stx",
-  "version": "0.2.1028",
+  "version": "0.2.1029",
   "private": true,
   "type": "module",
   "description": "STX (keyed) benchmark",

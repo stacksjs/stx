@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1028...v0.2.1029)
+
+## 🐛 Bug Fixes
+
+- **native**: support fontVariant tabular-nums in iOS reference renderer ([2f6ec80](https://github.com/stacksjs/stx/commit/2f6ec80)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1029 ([653014a](https://github.com/stacksjs/stx/commit/653014a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1027...v0.2.1028)
 
 ## ✨ Features
