@@ -23,7 +23,7 @@ import { processAppearanceBootstrapDirective } from '../../src/appearance-bootst
  */
 
 /** Run the real directive, then execute the script it emitted. */
-function boot(options: string, stored: string | null, stamped: Record<string, string> = {}) {
+function boot(options: string, stored: string | null, stamped: Record<string, string> = {}, storageAllowed = true) {
   const html = processAppearanceBootstrapDirective(`@appearanceBootstrap(${options})`, {})
   const body = html
     .replace(/^<script[^>]*>/, '')
@@ -55,8 +55,12 @@ function boot(options: string, stored: string | null, stamped: Record<string, st
   new Function('document', 'localStorage', 'matchMedia', 'window', 'CustomEvent', body)(
     { documentElement: root },
     {
-      getItem: (k: string) => (storage.has(k) ? storage.get(k)! : null),
-      setItem: (k: string, v: string) => { storage.set(k, String(v)) },
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (!storageAllowed)
+          throw new DOMException('Cannot write appearance preferences', 'QuotaExceededError')
+        storage.set(k, String(v))
+      },
     },
     () => ({ matches: false, addEventListener: () => {} }),
     published,
@@ -69,6 +73,7 @@ function boot(options: string, stored: string | null, stamped: Record<string, st
     classes,
     api: published.__stxAppearance,
     stored: () => storage.get('app-theme') ?? null,
+    allowStorage: () => { storageAllowed = true },
   }
 }
 
@@ -119,6 +124,18 @@ describe('a bare-string preference is honoured', () => {
     const both = boot(BOTH, 'dark')
     both.api.setColorMode('light')
     expect(JSON.parse(both.stored()!).colorMode).toBe('light')
+  })
+
+  it('applies choices in the current document when storage rejects writes', () => {
+    const theme = boot(BOTH, '{"colorMode":"dark","sidebarStyle":"arc"}', {}, false)
+    expect(theme.api.setColorMode('light').colorMode).toBe('light')
+    expect(theme.dataset.theme).toBe('light')
+    expect(theme.stored()).toBe('{"colorMode":"dark","sidebarStyle":"arc"}')
+    expect(theme.api.apply().colorMode).toBe('light')
+
+    theme.allowStorage()
+    expect(theme.api.setAppearance('macos').appearance).toBe('macos')
+    expect(JSON.parse(theme.stored()!)).toEqual({ colorMode: 'light', sidebarStyle: 'macos' })
   })
 })
 
