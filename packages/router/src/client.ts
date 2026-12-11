@@ -2460,6 +2460,8 @@ else {
   }
   function beginPageSwap(){window.__stxPageModulesReady=null;if(window.stx&&typeof window.stx._beginSwap==='function')window.stx._beginSwap()}
   function swap(html,url,pushState,hash){
+    // url is the page/cache key. Document navigations also need its anchor.
+    var documentHref=url+(hash||'');
     var fragMark=/^<!--stx-fragment(?: rt=([01]))?-->/.exec(html);
     var isFragment=!!fragMark;
     var declaredRuntime=fragMark&&fragMark[1]?fragMark[1]:'';
@@ -2473,7 +2475,7 @@ else {
       var incomingCss=fragmentPageCss(html);
       html=html.replace(PAGE_CSS,'');
     }
-    if(!isFragment&&!isStxDocument(html)){log('[router] non-stx document — full navigation to:',url);location.href=url;return Promise.resolve(false)}
+    if(!isFragment&&!isStxDocument(html)){log('[router] non-stx document — full navigation to:',url);location.href=documentHref;return Promise.resolve(false)}
     var ctx=pendingCtx||{direction:pushState==='replace'?'replace':pushState==='tab'?'tab':pushState===false?'pop':'push'};
     pendingCtx=null;
     var currentContent=getContainer();
@@ -2481,7 +2483,7 @@ else {
     // container itself, or with screens retained, the new screen inside it.
     var host=currentContent;
     log('[router] swap: isFragment='+isFragment+' container='+!!currentContent+' tag='+(currentContent&&currentContent.tagName)+' selector='+containerSel+' htmlLen='+html.length);
-    if(!currentContent){log('[router] no container — falling back');location.href=url;return Promise.resolve(false)}
+    if(!currentContent){log('[router] no container — falling back');location.href=documentHref;return Promise.resolve(false)}
     function runTimedSwap(immediate,screens,fn){
       if(ctx.id&&ctx.id!==navSeq)return Promise.resolve(false);
       return new Promise(function(resolve,reject){
@@ -2501,7 +2503,7 @@ else {
       // would be later still — innerHTML is already replaced by then.
       if(!window.stx&&fragmentNeedsRuntime(html,declaredRuntime)){
         log('[router] fragment needs the signals runtime and this page has none — full navigation to:',url);
-        location.href=url;
+        location.href=documentHref;
         return Promise.resolve(false);
       }
       function doFragSwap(){
@@ -2651,21 +2653,21 @@ else {
       // The page's own stylesheets wait the same way, for the same reason.
       var fragStageBase=absUrl(url)||location.href;
       var fragCssReady=allCss([pageCss(incomingCss,url),${hasCssGroup ? 'preloadGeneratedCss(fragmentCssHrefs(html,1),fragStageBase),' : ''}preloadGeneratedCss(fragmentCssHrefs(html,2),fragStageBase,true)]);
-      return afterCss(fragCssReady,url,startFragSwap);
+      return afterCss(fragCssReady,documentHref,startFragSwap);
     }
 
     // Full document mode: parse with DOMParser and extract container content
     var parser=new DOMParser();
     var doc=parser.parseFromString(html,'text/html');
     if(doc.head&&doc.head.querySelector('meta[name="stx-router" i][content="off" i]')){
-      location.href=url;
+      location.href=documentHref;
       return Promise.resolve(false);
     }
     // Full documents carry the build id as a meta rather than a header, and
     // this path also serves cached HTML, so check here too (#1772).
     var docBuildMeta=doc.querySelector(BUILD_META);
     var docBuild=docBuildMeta?(readAttr(docBuildMeta,'content')||''):'';
-    if(isBuildSkew(docBuild)){reloadForSkew(url,docBuild);return Promise.resolve(false)}
+    if(isBuildSkew(docBuild)){reloadForSkew(documentHref,docBuild);return Promise.resolve(false)}
     // Same hand-off as the fragment path, for the same reason (#1809, #1839).
     // A full document DOES carry the destination's runtime — and this path
     // throws it away: prepareRoutedBodyScripts drops every script[src] and
@@ -2679,11 +2681,11 @@ else {
     // outgoing page's scopes nor half-replace the document and then reload.
     if(!window.stx&&documentShipsRuntime(doc,html)){
       log('[router] document needs the signals runtime and this page has none — full navigation to:',url);
-      location.href=url;
+      location.href=documentHref;
       return Promise.resolve(false);
     }
     var newContent=doc.querySelector(containerSel)||doc.querySelector('[data-stx-content]')||doc.querySelector('main');
-    if(!newContent){location.href=url;return Promise.resolve(false)}
+    if(!newContent){location.href=documentHref;return Promise.resolve(false)}
 
     // The destination's generated utility sheets, resolved against the page
     // being navigated to. Loaded before the swap and moved last during it —
@@ -2985,7 +2987,7 @@ else {
       });
     }
     var docCssReady=allCss([${hasCssGroup ? 'preloadGeneratedCss(docGroupHrefs,docCssBase),' : ''}preloadGeneratedCss(docGeneratedCss,docCssBase,true)]);
-    return afterCss(docCssReady,url,startSwap);
+    return afterCss(docCssReady,documentHref,startSwap);
   }
 
   // ── Screens ──

@@ -63,7 +63,8 @@ it('hands off a same-layout document that opts out of the client router', async 
   const initial = '<html><head><meta name="stx-layout" content="layouts/app"></head><body><main>Home</main></body></html>'
   const destination = '<html><head><meta name="stx-layout" content="layouts/app"><meta name="stx-router" content="off"></head><body><main>Settings</main></body></html>'
   const window = installRouter(initial, async () => response(destination), { screens: false })
-  expect(await window.stxRouter.navigate('/settings')).toBe(false)
+  expect(await window.stxRouter.navigate('/settings?tab=payments#details')).toBe(false)
+  expect(window.location.href).toBe('http://localhost/settings?tab=payments#details')
   expect(window.document.querySelector('main')?.textContent).toBe('Home')
 })
 
