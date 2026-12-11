@@ -449,7 +449,12 @@ declare function useFocus(_target: HTMLElement | StxRef<HTMLElement | null> | st
 // Timers / scheduling
 // ============================================================================
 
-declare function useDebounce<T extends (..._args: any[]) => any>(_fn: T, _delay: number): T
+declare function useDebounce<T extends (..._args: any[]) => any>(_fn: T, _delay?: number): {
+  (..._args: Parameters<T>): void
+  cancel(): void
+  flush(): void
+  pending(): boolean
+}
 // Runtime aliases are properties of the browser global, including in typeof globalThis.
 declare var useDebounceFn: typeof useDebounce
 declare function useDebouncedValue<T>(_value: StxSignal<T>, _delay: number): StxSignal<T>
