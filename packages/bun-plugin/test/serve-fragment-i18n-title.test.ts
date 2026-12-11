@@ -7,6 +7,7 @@ import { freePort } from '../../stx/test-utils/test-port'
 const port = freePort()
 const base = `http://127.0.0.1:${port}`
 const serveSource = path.join(import.meta.dir, '../src/serve.ts')
+const standaloneHtml = '<!doctype html>\n<html lang="en"><head><title>Offline</title></head><body><main>Retry</main></body></html>\n'
 let directory: string
 let child: ReturnType<typeof Bun.spawn> | undefined
 let output: Promise<string> | undefined
@@ -14,6 +15,7 @@ let errors: Promise<string> | undefined
 
 beforeAll(async () => {
   directory = createTempDir('stx-fragment-title-i18n-')
+  await Bun.write(path.join(directory, 'public/offline/browser.html'), standaloneHtml)
   await Bun.write(path.join(directory, 'views/page.stx'), `<!DOCTYPE html>
 <html><head><title>{t:page.title} | 100% &amp; &amp;lt;</title></head>
 <body><main><h1>{t:page.title}</h1></main></body></html>`)
@@ -68,6 +70,13 @@ afterAll(async () => {
   await output
   await errors
   if (directory) await rm(directory, { recursive: true, force: true })
+})
+
+test('serves a public HTML file without applying page localization', async () => {
+  const response = await fetch(`${base}/offline/browser.html`)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toStartWith('text/html')
+  expect(await response.text()).toBe(standaloneHtml)
 })
 
 for (const [route, expected] of [

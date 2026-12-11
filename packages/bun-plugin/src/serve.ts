@@ -4694,6 +4694,7 @@ function __stxOverlay(errs){
           // Declared outside the IIFE so the response step below can attach the
           // same token the render embedded.
           let mintedCsrfToken: string | null = null
+          let servedPublicFile = false
 
           const _i18nResp: Response = await (async (): Promise<Response> => {
             activeServeSearch = url.search
@@ -5728,6 +5729,7 @@ function __stxOverlay(errs){
                         // Skip directories (Bun.file().exists() returns true for dirs in some versions)
                         const stat = await file.stat().catch(() => null)
                         if (stat && !stat.isDirectory()) {
+                          servedPublicFile = true
                           return new Response(file, {
                             headers: {
                               'Content-Type': staticContentType(resolvedPath),
@@ -5836,7 +5838,10 @@ function __stxOverlay(errs){
           })() // ─── end IIFE — single exit for translation post-process
           // Awaited, not passed through: `onResponse` is handed a Response,
           // never a pending Promise of one.
-          let _finalResp = await applyI18nToResponse(_i18nResp, i18nLocale ?? (i18nConfig?.defaultLocale ?? 'en'), path)
+          // Preserve the authored language and markup of standalone public HTML.
+          let _finalResp = servedPublicFile
+            ? _i18nResp
+            : await applyI18nToResponse(_i18nResp, i18nLocale ?? (i18nConfig?.defaultLocale ?? 'en'), path)
 
           // The token the render embedded, sent to the browser. Appended so it
           // coexists with any cookie the page set itself; failing to attach it
