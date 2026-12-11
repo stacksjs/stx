@@ -40,7 +40,8 @@ window.probe = { controls, autoplay, loop, shown, url, ends: 0 }
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {
     const path = new URL(request.url).pathname
     if (path.endsWith('.wav')) return new Response(wave(), { headers: { 'Content-Type': 'audio/wav' } })
-    return path === '/' ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 })
+    // Match the STX server's encoding for rendered HTML and its inline scripts.
+    return path === '/' ? new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : new Response('', { status: 404 })
   } })
   const wait = async (expression: string, retryUrl?: string) => {
     for (let i = 0; i < 500; i++) {
