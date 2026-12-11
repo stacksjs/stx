@@ -40,10 +40,49 @@ const largeHtml = `
 </div>
 `
 
-function formatResult(name: string, bench: any) {
-  const opsPerSec = (1000000000 / bench.mean).toFixed(0)
-  const timeMs = (bench.mean / 1000000).toFixed(3)
-  return `${name.padEnd(25)} ${opsPerSec.padStart(10)} ops/sec  ±${bench.rme.toFixed(2)}%  (${timeMs}ms avg)`
+interface TaskStats {
+  meanMs: number
+  opsPerSec: number
+  rme: number
+}
+
+function readTaskStats(result: any): TaskStats | null {
+  if (!result || result.state === 'errored' || result.state === 'aborted')
+    return null
+  const meanMs = typeof result.latency?.mean === 'number'
+    ? result.latency.mean
+    : typeof result.mean === 'number'
+      ? result.mean
+      : Number.NaN
+  if (!Number.isFinite(meanMs) || meanMs <= 0)
+    return null
+  const opsPerSec = typeof result.throughput?.mean === 'number'
+    ? result.throughput.mean
+    : 1000 / meanMs
+  const rme = typeof result.latency?.rme === 'number'
+    ? result.latency.rme
+    : typeof result.rme === 'number'
+      ? result.rme
+      : 0
+  return { meanMs, opsPerSec, rme }
+}
+
+function formatResult(name: string, result: any): string {
+  const stats = readTaskStats(result)
+  if (!stats)
+    return `${name.padEnd(25)} (no result)`
+  const opsPerSec = Math.round(stats.opsPerSec).toLocaleString('en-US')
+  const timeUs = stats.meanMs * 1000
+  const speed = timeUs < 1000 ? `${timeUs.toFixed(2)}µs` : `${stats.meanMs.toFixed(3)}ms`
+  return `${name.padEnd(25)} ${opsPerSec.padStart(12)} ops/sec  ±${stats.rme.toFixed(2)}%  (${speed} avg)`
+}
+
+function fastestTask(bench: Bench) {
+  return bench.tasks.reduce((a, b) => {
+    const aMean = readTaskStats(a.result)?.meanMs ?? Number.POSITIVE_INFINITY
+    const bMean = readTaskStats(b.result)?.meanMs ?? Number.POSITIVE_INFINITY
+    return aMean < bMean ? a : b
+  })
 }
 
 console.log('\n📊 HTML Sanitization Benchmarks\n')
@@ -76,9 +115,7 @@ for (const task of safeBench.tasks) {
   console.log(formatResult(task.name, task.result!))
 }
 
-const safeFastest = safeBench.tasks.reduce((a, b) =>
-  (a.result?.mean || Infinity) < (b.result?.mean || Infinity) ? a : b,
-)
+const safeFastest = fastestTask(safeBench)
 console.log(`\n🏆 Fastest: ${safeFastest.name}`)
 
 // Dangerous HTML benchmark
@@ -109,9 +146,7 @@ for (const task of dangerousBench.tasks) {
   console.log(formatResult(task.name, task.result!))
 }
 
-const dangerousFastest = dangerousBench.tasks.reduce((a, b) =>
-  (a.result?.mean || Infinity) < (b.result?.mean || Infinity) ? a : b,
-)
+const dangerousFastest = fastestTask(dangerousBench)
 console.log(`\n🏆 Fastest: ${dangerousFastest.name}`)
 
 // Large HTML benchmark
@@ -142,9 +177,7 @@ for (const task of largeBench.tasks) {
   console.log(formatResult(task.name, task.result!))
 }
 
-const largeFastest = largeBench.tasks.reduce((a, b) =>
-  (a.result?.mean || Infinity) < (b.result?.mean || Infinity) ? a : b,
-)
+const largeFastest = fastestTask(largeBench)
 console.log(`\n🏆 Fastest: ${largeFastest.name}`)
 
 // Summary
@@ -159,20 +192,29 @@ const allBenches = [
 
 for (const { name, bench } of allBenches) {
   const stacksjsTask = bench.tasks.find(t => t.name === '@stacksjs/sanitizer')
-  const fastest = bench.tasks.reduce((a, b) =>
-    (a.result?.mean || Infinity) < (b.result?.mean || Infinity) ? a : b,
-  )
+  const fastest = fastestTask(bench)
+  const stacksjsStats = readTaskStats(stacksjsTask?.result)
+  const fastestStats = readTaskStats(fastest?.result)
 
-  if (stacksjsTask && fastest && stacksjsTask.result && fastest.result) {
-    const speedup = fastest.result.mean / stacksjsTask.result.mean
-    if (speedup < 1) {
-      console.log(`${name}: @stacksjs/sanitizer is ${(1 / speedup).toFixed(2)}x faster than ${fastest.name}`)
-    }
-    else if (speedup > 1.05) {
-      console.log(`${name}: @stacksjs/sanitizer is ${speedup.toFixed(2)}x slower than ${fastest.name}`)
+  if (stacksjsTask && fastest && stacksjsStats && fastestStats) {
+    if (fastest.name === '@stacksjs/sanitizer') {
+      const runnerUp = bench.tasks
+        .filter(t => t.name !== '@stacksjs/sanitizer')
+        .reduce((a, b) => ((readTaskStats(a.result)?.meanMs ?? Number.POSITIVE_INFINITY) < (readTaskStats(b.result)?.meanMs ?? Number.POSITIVE_INFINITY) ? a : b))
+      const runnerUpStats = readTaskStats(runnerUp.result)
+      if (runnerUpStats) {
+        const ratio = runnerUpStats.meanMs / stacksjsStats.meanMs
+        console.log(`${name}: @stacksjs/sanitizer is ${ratio.toFixed(2)}x faster than runner-up (${runnerUp.name})`)
+      }
     }
     else {
-      console.log(`${name}: @stacksjs/sanitizer is comparable to ${fastest.name}`)
+      const ratio = stacksjsStats.meanMs / fastestStats.meanMs
+      if (ratio > 1.05) {
+        console.log(`${name}: @stacksjs/sanitizer is ${ratio.toFixed(2)}x slower than ${fastest.name}`)
+      }
+      else {
+        console.log(`${name}: @stacksjs/sanitizer is comparable to ${fastest.name}`)
+      }
     }
   }
 }

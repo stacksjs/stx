@@ -23,8 +23,10 @@ console.log(`\n${'='.repeat(70)}`)
 const benchmarks = [
   { name: 'Template Engine Performance', file: 'templating-bench.ts' },
   { name: 'HTML Sanitization', file: 'sanitizer-bench.ts' },
+  { name: 'Regression Suite', file: 'regression.ts' },
 ]
 
+let failed = 0
 for (const benchmark of benchmarks) {
   console.log(`\n\n${'='.repeat(70)}`)
   console.log(`Running: ${benchmark.name}`)
@@ -34,6 +36,7 @@ for (const benchmark of benchmarks) {
     await $`bun run ${import.meta.dir}/${benchmark.file}`
   }
   catch (error) {
+    failed++
     console.error(`\n❌ Error running ${benchmark.name}:`, error)
   }
 
@@ -42,5 +45,10 @@ for (const benchmark of benchmarks) {
 }
 
 console.log(`\n${'='.repeat(70)}`)
+if (failed > 0) {
+  console.error(`❌ ${failed} benchmark suite(s) failed`)
+  console.log(`${'='.repeat(70)}\n`)
+  process.exit(1)
+}
 console.log('✅ All benchmarks completed!')
 console.log(`${'='.repeat(70)}\n`)

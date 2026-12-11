@@ -145,16 +145,17 @@ function renderBlade(templatePath: string, data: any): string {
     const fs = require('node:fs')
     fs.writeFileSync(tempDataFile, JSON.stringify(cleanData))
 
-    const phpCode = `<?php
-require_once '${templatesDir}/blade-renderer.php';
-$data = json_decode(file_get_contents('${tempDataFile}'), true);
-$result = renderBlade('${templatePath}', $data);
-file_put_contents('${tempResultFile}', $result);
-echo $result;
-?>`
+    const phpCode = [
+      `require_once '${templatesDir}/blade-renderer.php';`,
+      `$data = json_decode(file_get_contents('${tempDataFile}'), true);`,
+      `$result = renderBlade('${templatePath}', $data);`,
+      `file_put_contents('${tempResultFile}', $result);`,
+      'echo $result;',
+    ].join('\n')
 
     const result = execSync(`php -r ${JSON.stringify(phpCode)}`, {
       encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
     })
 
     // Clean up temp files
@@ -195,7 +196,7 @@ if (!bladeAvailable) {
 // Simple Template Benchmarks
 group('Simple Template Rendering', () => {
   bench('@stacksjs/stx', async () => {
-    await processDirectives(stxSimple, simpleData, 'simple.stx', defaultConfig, new Set())
+    await processDirectives(stxSimple, { ...simpleData }, 'simple.stx', defaultConfig, new Set())
   })
 
   bench('EJS', () => {
@@ -228,7 +229,7 @@ group('Simple Template Rendering', () => {
 // Complex Template Benchmarks
 group('Complex Template Rendering (loops, conditionals, nested data)', () => {
   bench('@stacksjs/stx', async () => {
-    await processDirectives(stxComplex, complexData, 'complex.stx', defaultConfig, new Set())
+    await processDirectives(stxComplex, { ...complexData }, 'complex.stx', defaultConfig, new Set())
   })
 
   bench('EJS', () => {
