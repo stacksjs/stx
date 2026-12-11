@@ -12,7 +12,7 @@ import { initializeComponentClientFactories, injectComponentClientFactories, reg
 import { processExpressions, replaceInterpolations } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
-import { scanHtmlScriptElements, scanHtmlTags } from '../../src/html-masking'
+import { getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
 import { addCloakToConditionalDirectives } from '../../src/misc-directives'
 import { orderPageModules } from '../../src/page-module-order'
@@ -21,10 +21,10 @@ import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
 import { processServerBindings, reactiveLoopScopes } from '../../src/server-bindings'
-import { convertSignalDirectivesToAttributes, processSignals } from '../../src/signal-processing'
+import { convertSignalDirectivesToAttributes, processSignals, scanScriptTags } from '../../src/signal-processing'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
-import { renderComponentWithSlot } from '../../src/utils'
+import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 
 describe('SSR render churn and allocation regressions (#1945)', () => {
@@ -852,5 +852,57 @@ export const tone = $props.tone || 'neutral'
     // scanHtmlScriptElements handles >64 script tags accurately
     const manyScripts = `<html><body>${Array.from({ length: 80 }, (_, i) => `<script data-stx-scoped>const s${i}=${i}</script>`).join('')}</body></html>`
     expect(scanHtmlScriptElements(manyScripts)).toHaveLength(80)
+  })
+
+  it('scopes full-document script scans to active renders, wires mask caches to clearRenderMemos, and counts UTF-16 bytes in componentRenderCache', async () => {
+    // scanScriptTags uses the per-render cache inside withHtmlMaskMemos and releases it on exit
+    expect(getRenderScriptTagCache()).toBeUndefined()
+    const bigDoc = `<html><body>${'<p>filler filler filler</p>\n'.repeat(3000)}<script client>const x = 1</script></body></html>`
+    await withHtmlMaskMemos(async () => {
+      const cache = getRenderScriptTagCache()
+      expect(cache).toBeDefined()
+      expect(cache!.size).toBe(0)
+      const first = scanScriptTags(bigDoc)
+      expect(first).toHaveLength(1)
+      expect(cache!.size).toBe(1)
+      const second = scanScriptTags(bigDoc)
+      expect(second[0]).toBe(first[0])
+    })
+    expect(getRenderScriptTagCache()).toBeUndefined()
+
+    // clearRenderMemos clears the shared maskCache so small templates rescan after invalidation
+    let maskCalls = 0
+    const smallDoc = `${'<p>short</p>'.repeat(200)}<script>small()</script>`
+    const runMask = () => maskAtElementPosition(smallDoc, matchScriptElement, () => {
+      maskCalls++
+      return '<!--m-->'
+    }, 'pass16-clear-test')
+    clearRenderMemos()
+    runMask()
+    runMask()
+    expect(maskCalls).toBe(1)
+    clearRenderMemos()
+    runMask()
+    expect(maskCalls).toBe(2)
+
+    // componentRenderCache tracks UTF-16 byte size (2 bytes per char)
+    clearComponentCache()
+    const tmpDir = mkdtempSync(path.join(tmpdir(), 'stx-1945-pass16-'))
+    try {
+      const compDir = path.join(tmpDir, 'components')
+      await Bun.write(
+        path.join(compDir, 'Box.stx'),
+        `<script server cache>\nconst msg = $props.msg || 'hi'\n</script>\n<div class="box">${'a'.repeat(500)}{{ msg }}</div>`,
+      )
+      await processComponents('<Box msg="ok" />', {}, path.join(tmpDir, 'page.stx'), { componentsDir: compDir, root: tmpDir } as any, new Set())
+      const stats = getComponentRenderCacheStats()
+      expect(stats.entries).toBe(1)
+      // Output is >520 chars -> UTF-16 byte size must be >1040 bytes
+      expect(stats.bytes).toBeGreaterThan(1040)
+    }
+    finally {
+      clearComponentCache()
+      rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })

@@ -241,12 +241,14 @@ function applyComponentRenderCacheBudget(options: StxOptions): void {
 const componentRenderCache = new LRUCache<string, ComponentRenderCacheEntry>(2000, {
   maxBytes: COMPONENT_RENDER_CACHE_BYTES,
   sizeOf: (entry) => {
-    let bytes = entry.output.length
+    let chars = entry.output.length
     for (const factory of entry.clientFactories)
-      bytes += factory.body.length
+      chars += factory.body.length
     for (const expr of entry.preservedClientExpressions)
-      bytes += expr.length
-    return bytes
+      chars += expr.length
+    // JSC stores JS strings in UTF-16 (2 bytes/char); count actual byte cost
+    // so `componentRenderCacheBytes` bounds real WebKit Malloc retention (#1945).
+    return chars * 2
   },
 })
 

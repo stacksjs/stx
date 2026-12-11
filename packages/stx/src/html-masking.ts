@@ -20,6 +20,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { LRUCache } from './performance-utils'
+import { renderMemo } from './render-memo'
 
 /**
  * Locate a maskable token starting at `html[i]`.
@@ -506,21 +507,25 @@ export function evictOldest(cache: Map<string, unknown>, maxEntries: number): vo
 const MIN_MEMO_CHARS = 1024
 // Partials and components usually repeat across requests. Larger documents
 // are commonly partially rendered pages that contain request-specific HTML.
+// Keep each shared cross-request cache bounded to 4 MB (instead of 32 MB each)
+// so dynamic 1-64 KB fragments cannot accumulate tens of megabytes in long-lived
+// servers while static component templates still hit (#1945).
 const SHARED_INPUT_LIMIT = 64 * 1024
-const SHARED_BUDGET_BYTES = 32 * 1024 * 1024
+const SHARED_BUDGET_BYTES = 4 * 1024 * 1024
 // One render only revisits a few consecutive representations of a page.
 const RENDER_BUDGET_BYTES = 4 * 1024 * 1024
 type CachedMask = { output: string, tokens: string[], bytes: number }
 type MaskMemo = LRUCache<string, CachedMask>
 
-function createMaskMemo(maxBytes: number): MaskMemo {
+function createMaskMemo(maxBytes: number, shared = false): MaskMemo {
   // A token is a slice of the input. The retained key already accounts for
   // that string, including its backing content when the slice is cheap.
-  return new LRUCache<string, CachedMask>(Infinity, { maxBytes, sizeOf: entry => entry.bytes })
+  const options = { maxBytes, sizeOf: (entry: CachedMask) => entry.bytes }
+  return shared ? renderMemo<CachedMask>(Infinity, options) : new LRUCache<string, CachedMask>(Infinity, options)
 }
 
-const maskCache = createMaskMemo(SHARED_BUDGET_BYTES)
-const stashCache = createMaskMemo(SHARED_BUDGET_BYTES)
+const maskCache = createMaskMemo(SHARED_BUDGET_BYTES, true)
+const stashCache = createMaskMemo(SHARED_BUDGET_BYTES, true)
 interface ScriptElement {
   start: number
   end: number
@@ -533,10 +538,19 @@ interface HtmlRenderMemos {
   mask: MaskMemo
   stash: MaskMemo
   lastScriptScan?: { html: string, elements: ScriptElement[] }
+  scriptTags?: Map<string, readonly unknown[]>
   active: boolean
 }
 
 const renderMemos = new AsyncLocalStorage<HtmlRenderMemos>()
+
+/** Per-render script-tag scan cache freed automatically when the render exits (#1945). */
+export function getRenderScriptTagCache(): Map<string, readonly unknown[]> | undefined {
+  const scoped = renderMemos.getStore()
+  if (!scoped?.active)
+    return undefined
+  return scoped.scriptTags ??= new Map()
+}
 
 /** Let nested and concurrent render passes reuse masks within one request. */
 export async function withHtmlMaskMemos<T>(render: () => Promise<T>): Promise<T> {
@@ -550,6 +564,8 @@ export async function withHtmlMaskMemos<T>(render: () => Promise<T>): Promise<T>
       memo.mask.clear()
       memo.stash.clear()
       memo.lastScriptScan = undefined
+      memo.scriptTags?.clear()
+      memo.scriptTags = undefined
     }
   })
 }

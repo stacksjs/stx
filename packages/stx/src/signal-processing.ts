@@ -20,12 +20,11 @@ import { transformStoreImports } from './store-imports'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
 import { applyRuntimeEdits, hasInjectedSignalsRuntime, injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
 import { findFirstScriptTag } from './first-script-tag'
-import { evictOldest, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
+import { evictOldest, getRenderScriptTagCache, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
 import { stripCommentsAndLiterals } from './strip-literals'
 import { extractExports, scopeObject, withBridgedNames } from './client-scope-bindings'
-import { LRUCache } from './performance-utils'
 import { requiresAsyncBody } from './module-syntax'
 import { contentKey, renderMemo } from './render-memo'
 import { scriptAttributes, scriptContainsCode } from './script-attributes'
@@ -113,6 +112,7 @@ const scriptScanCache = new Map<string, readonly ScannedScriptTag[]>()
  */
 export function clearScriptScanCache(): void {
   scriptScanCache.clear()
+  getRenderScriptTagCache()?.clear()
 }
 
 function scanScriptTagsUncached(html: string): ScannedScriptTag[] {
@@ -138,13 +138,21 @@ export function scanScriptTags(
   // `skipAttrs` filters what the walk already found, so it is applied after the
   // memo rather than being part of its key — three callers with three different
   // filters still share one walk.
+  //
+  // Inside a render (`withHtmlMaskMemos`), store full-document script scans on
+  // the request-local memo so old 100 KB–4 MB documents are never pinned in
+  // module state across requests (#1945). Outside a render (direct callers /
+  // tests), fall back to the bounded module cache.
   const cacheable = html.length >= SCRIPT_SCAN_CACHE_MIN_BYTES
-  let all = cacheable ? scriptScanCache.get(html) : undefined
+  const cache = cacheable
+    ? (getRenderScriptTagCache() as Map<string, readonly ScannedScriptTag[]> | undefined) ?? scriptScanCache
+    : undefined
+  let all = cache ? cache.get(html) : undefined
   if (all === undefined) {
     all = scanScriptTagsUncached(html)
-    if (cacheable) {
-      evictOldest(scriptScanCache, SCRIPT_SCAN_CACHE_MAX_ENTRIES)
-      scriptScanCache.set(html, all)
+    if (cache) {
+      evictOldest(cache, SCRIPT_SCAN_CACHE_MAX_ENTRIES)
+      cache.set(html, all)
     }
   }
 
@@ -1586,7 +1594,7 @@ interface PreparedClientSetup {
   bytes: number
 }
 
-const preparedClientSetups = new LRUCache<string, PreparedClientSetup>(32, {
+const preparedClientSetups = renderMemo<PreparedClientSetup>(32, {
   maxBytes: 2 * 1024 * 1024,
   sizeOf: setup => setup.bytes,
 })

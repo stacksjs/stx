@@ -1,5 +1,5 @@
 /** Parameter bindings shadow ambient helpers only inside their function. */
-import { LRUCache } from './performance-utils'
+import { renderMemo } from './render-memo'
 import { bracketDepths, stripBindingLiterals, stripCommentsAndLiterals } from './strip-literals'
 
 interface Token { text: string, start: number, end: number }
@@ -9,11 +9,11 @@ interface LoopScope { headStart: number, headEnd: number, start: number, end: nu
 interface Analysis { code: string, scopes: Scope[], loops: LoopScope[], declarations: Set<string>, sites: Site[], tokens: Token[], pairs: Map<number, number> }
 // Callers alternate original, stripped and bundled scripts. A one-entry cache
 // re-tokenized each of them on the next pass (#2158). Retain a small working
-// set, bounded by entries and UTF-16 source + stripped-code bytes. Token/scope
-// objects add overhead proportional to that source; this is not a heap meter.
-const analyses = new LRUCache<string, Analysis>(32, {
+// set, bounded by entries and approximate UTF-16 + token-array footprint, and
+// register with renderMemo so `clearDevCaches()` releases it (#1945).
+const analyses = renderMemo<Analysis>(32, {
   maxBytes: 2 * 1024 * 1024,
-  sizeOf: analysis => analysis.code.length * 4,
+  sizeOf: analysis => analysis.code.length * 4 + analysis.tokens.length * 48,
 })
 
 const identifier = /^[A-Za-z_$][\w$]*$/
