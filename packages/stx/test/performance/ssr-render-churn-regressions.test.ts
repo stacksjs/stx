@@ -21,8 +21,9 @@ import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
 import { processServerBindings } from '../../src/server-bindings'
-import { processSignals } from '../../src/signal-processing'
+import { convertSignalDirectivesToAttributes, processSignals } from '../../src/signal-processing'
 import { getStoreScriptFor } from '../../src/store-loader'
+import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
 import { renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 
@@ -738,5 +739,71 @@ export const tone = $props.tone || 'neutral'
       }],
     } as any, new Set())
     expect(middlewareStyleCount).toBe(2)
+  })
+
+  it('zero-slices stripLiterals, closing tag attributes, signal @if tag scans, and component host-attr forwarding', async () => {
+    // stripCommentsAndLiterals / stripBindingLiterals preserve exact length, newlines, regex vs division, and escapes
+    const js = [
+      'const a = "hello world";',
+      'const b = \'it\\\'s "fine"\';',
+      'const c = `pre ${x ? "yes" : `nested ${y}`} $plain`;',
+      '/* multi\nline */ const d = return /a\\/b/g;',
+      'const e = total / count; // trailing comment',
+    ].join('\n')
+    const stripped = stripCommentsAndLiterals(js)
+    expect(stripped.length).toBe(js.length)
+    expect(stripped.split('\n')).toHaveLength(js.split('\n').length)
+    expect(stripped).not.toContain('hello world')
+    expect(stripped).not.toContain('trailing comment')
+    expect(stripped).toContain('const a =')
+    expect(stripped).toContain('total / count')
+    expect(stripped).toContain('/     /')
+
+    const bindingStripped = stripBindingLiterals('const s = "abc"; const t = `hi ${name}`;')
+    expect(bindingStripped.length).toBe('const s = "abc"; const t = `hi ${name}`;'.length)
+    expect(bindingStripped).toContain('    $')
+    expect(bindingStripped).toContain('{name}')
+
+    // scanHtmlTags preserves mixed-case tag names and never slices closing-tag attributes
+    const tagSample = '<SCRIPT type="module">x</SCRIPT><script data-a="1">y</script>'
+    const scriptTags = scanHtmlTags(tagSample, new Set(['script']))
+    expect(scriptTags.map(t => ({ name: t.name, closing: t.closing, attrs: t.attributes }))).toEqual([
+      { name: 'SCRIPT', closing: false, attrs: ' type="module"' },
+      { name: 'SCRIPT', closing: true, attrs: '' },
+      { name: 'script', closing: false, attrs: ' data-a="1"' },
+      { name: 'script', closing: true, attrs: '' },
+    ])
+
+    // convertSignalDirectivesToAttributes still distinguishes attribute-embedded @if from block @if
+    const reactiveIf = '<div class="@if(open) active @endif">@if(open)<span>Shown</span>@endif</div><script client>const open = state(true)</script>'
+    const convertedIf = convertSignalDirectivesToAttributes(reactiveIf)
+    expect(convertedIf).toContain('class="@if(open) active @endif"')
+    expect(convertedIf).toContain('<span @if="open">Shown</span>')
+
+    // Component host-attr forwarding bails cleanly on declared-only props, forwards fallthrough attrs
+    // through data-stx-component-wrapper, and does not confuse data-native-exclude with data-native.
+    const tmpDir = mkdtempSync(path.join(tmpdir(), 'stx-1945-pass14-'))
+    try {
+      const compDir = path.join(tmpDir, 'components')
+      writeFileSync(path.join(tmpDir, 'stx.config.ts'), 'export default {}\n')
+      await Bun.write(
+        path.join(compDir, 'Pill.stx'),
+        '<script server>const variant = $props.variant ?? "default"</script><span data-stx-component-wrapper><button data-native-exclude class="pill">{{ variant }}</button></span>',
+      )
+      const rendered = await processComponents(
+        '<Pill variant="primary" id="p1" custom-ignored="no" /><Pill variant="secondary" />',
+        {},
+        path.join(tmpDir, 'page.stx'),
+        { componentsDir: compDir, root: tmpDir } as any,
+        new Set(),
+      )
+      expect(rendered).toContain('id="p1"')
+      expect(rendered).not.toContain('custom-ignored=')
+      expect(rendered).toContain('primary')
+      expect(rendered).toContain('secondary')
+    }
+    finally {
+      rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })

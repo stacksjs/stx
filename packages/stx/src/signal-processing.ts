@@ -581,7 +581,9 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
   function convert(input: string): string {
     if (!input.includes('@if')) return input
     let output = input
-    const tags = scanHtmlTags(input)
+    // Only tag start/end offsets are consulted below; skip slicing every tag's
+    // attribute substring across the whole document (#1945).
+    const tags = scanHtmlTags(input, undefined, () => false)
     let tagIndex = 0
     const clientLoopScopes = collectClientLoopScopes(input)
     const loopVarsAt = (position: number): Set<string> => {

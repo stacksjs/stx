@@ -207,11 +207,11 @@ export function scanHtmlTags(
       if (names!.has(lower)) {
         const selfClosing = html.charCodeAt(end - 1) === 47
         const attrEnd = selfClosing ? end - 1 : end
-        const sliceAttrs = attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
+        const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
         tags.push({
           start,
           end: end + 1,
-          name: html.slice(nameStart, attributeStart),
+          name: html.startsWith(lower, nameStart) ? lower : html.slice(nameStart, attributeStart),
           attributes: sliceAttrs ? html.slice(attributeStart, attrEnd) : '',
           closing,
           selfClosing,
@@ -223,7 +223,7 @@ export function scanHtmlTags(
       lower = name.toLowerCase()
       const selfClosing = html.charCodeAt(end - 1) === 47
       const attrEnd = selfClosing ? end - 1 : end
-      const sliceAttrs = attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
+      const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
       tags.push({
         start,
         end: end + 1,

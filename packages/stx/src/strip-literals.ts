@@ -239,15 +239,25 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
   }
   let i = 0
   // The last significant token, for telling a regex `/` from division.
+  // Track word span by offsets instead of slicing every identifier; only
+  // materialize the word when `/` actually appears (#1945).
   let lastSig = ''
-  let lastWord = ''
+  let lastWordStart = -1
+  let lastWordEnd = -1
 
   while (i < code.length) {
     const unit = code.charCodeAt(i)
     if (isWordCode(unit)) {
       const start = i
       do { i++ } while (isWordCode(code.charCodeAt(i)))
-      lastWord += code.slice(start, i)
+      if (lastWordStart === -1) {
+        lastWordStart = start
+        lastWordEnd = i
+      }
+      else {
+        // Adjacent words (e.g. `return foo`) concatenate into a non-keyword.
+        lastWordStart = -2
+      }
       lastSig = code[i - 1]!
       continue
     }
@@ -271,61 +281,94 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
       const end = code.indexOf('*/', i + 2)
       if (end === -1) {
         if (completion) completion.complete = false
-        mask(i, code.length, blankLiteral(code.slice(i)))
+        mask(i, code.length, blankLiteralRange(code, i, code.length))
         i = code.length
       }
       else {
-        mask(i, end + 2, `${blankLiteral(code.slice(i, end))}  `)
+        mask(i, end + 2, `${blankLiteralRange(code, i, end)}  `)
         i = end + 2
       }
       continue
     }
 
-    if (ch === '"' || ch === '\'') {
-      const quote = ch
+    if (unit === 34 || unit === 39) {
       const start = i
-      let replacement = ' '
       i++
-      const boundary = quote === '"' ? /["\\]/g : /['\\]/g
-      while (i < code.length && code[i] !== quote) {
-        if (code[i] === '\\') {
-          if (i + 1 < code.length) {
-            replacement += '  '
-            i += 2
-          }
-          else {
-            replacement += ' '
-            i += 1
-          }
-          continue
+      let hasNewlineOrEscape = false
+      while (i < code.length) {
+        const c = code.charCodeAt(i)
+        if (c === unit)
+          break
+        if (c === 92 || c === 10) {
+          hasNewlineOrEscape = true
+          break
         }
-        boundary.lastIndex = i
-        const next = boundary.exec(code)?.index ?? code.length
-        replacement += blankLiteral(code.slice(i, next))
-        i = next
-      }
-      if (i < code.length && code[i] === quote) {
-        replacement += bindingBoundaries ? '$' : ' '
         i++
       }
-      else if (completion) {
-        completion.complete = false
+      if (!hasNewlineOrEscape) {
+        if (i < code.length && code.charCodeAt(i) === unit) {
+          i++
+          const len = i - start
+          mask(start, i, bindingBoundaries ? `${' '.repeat(len - 1)}$` : ' '.repeat(len))
+        }
+        else {
+          if (completion) completion.complete = false
+          mask(start, i, ' '.repeat(i - start))
+        }
       }
-      mask(start, i, replacement)
+      else {
+        let replacement = ' '.repeat(i - start)
+        while (i < code.length && code.charCodeAt(i) !== unit) {
+          if (code.charCodeAt(i) === 92) {
+            if (i + 1 < code.length) {
+              replacement += '  '
+              i += 2
+            }
+            else {
+              replacement += ' '
+              i += 1
+            }
+            continue
+          }
+          const runStart = i
+          while (i < code.length) {
+            const c = code.charCodeAt(i)
+            if (c === unit || c === 92)
+              break
+            i++
+          }
+          replacement += blankLiteralRange(code, runStart, i)
+        }
+        if (i < code.length && code.charCodeAt(i) === unit) {
+          replacement += bindingBoundaries ? '$' : ' '
+          i++
+        }
+        else if (completion) {
+          completion.complete = false
+        }
+        mask(start, i, replacement)
+      }
       lastSig = LITERAL_END
-      lastWord = ''
+      lastWordStart = -1
       continue
     }
 
-    if (ch === '/' && startsRegex(lastSig, lastWord)) {
-      const end = regexEnd(code, i)
-      if (end !== -1) {
-        // Keep the slashes so the token is still visibly there; blank the body.
-        mask(i, end, `/${' '.repeat(end - i - 2)}/`)
-        i = end
-        lastSig = LITERAL_END
-        lastWord = ''
-        continue
+    if (ch === '/') {
+      const lastWord = lastWordStart >= 0
+        ? code.slice(lastWordStart, lastWordEnd)
+        : lastWordStart === -2
+          ? '_'
+          : ''
+      if (startsRegex(lastSig, lastWord)) {
+        const end = regexEnd(code, i)
+        if (end !== -1) {
+          // Keep the slashes so the token is still visibly there; blank the body.
+          mask(i, end, `/${' '.repeat(end - i - 2)}/`)
+          i = end
+          lastSig = LITERAL_END
+          lastWordStart = -1
+          continue
+        }
       }
     }
 
@@ -333,7 +376,6 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
       const start = i
       let replacement = bindingBoundaries ? '(' : ' '
       i++
-      const boundary = /[\\`$]/g
       while (i < code.length && code[i] !== '`') {
         if (code[i] === '\\') {
           replacement += '  '
@@ -356,22 +398,26 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
         // Include an ordinary dollar sign in the next blank run.
         const runStart = i
         i++
-        boundary.lastIndex = i
-        i = boundary.exec(code)?.index ?? code.length
-        replacement += blankLiteral(code.slice(runStart, i))
+        while (i < code.length) {
+          const c = code.charCodeAt(i)
+          if (c === 92 || c === 96 || c === 36)
+            break
+          i++
+        }
+        replacement += blankLiteralRange(code, runStart, i)
       }
       if (code[i] !== '`' && completion) completion.complete = false
       replacement += bindingBoundaries ? ')' : ' '
       i++
       mask(start, i, replacement)
       lastSig = LITERAL_END
-      lastWord = ''
+      lastWordStart = -1
       continue
     }
 
     i++
     lastSig = ch
-    lastWord = ''
+    lastWordStart = -1
   }
 
   if (parts.length === 0) return code
@@ -379,9 +425,24 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
   return parts.join('')
 }
 
-/** Mask a whole literal span without building a rope one character at a time. */
-function blankLiteral(value: string): string {
-  return value.includes('\n') ? value.replace(/[^\n]/g, ' ') : ' '.repeat(value.length)
+/** Mask a whole literal span without slicing when no newline is present (#1945). */
+function blankLiteralRange(code: string, start: number, end: number): string {
+  const nl = code.indexOf('\n', start)
+  if (nl === -1 || nl >= end)
+    return ' '.repeat(end - start)
+  let out = ''
+  let pos = start
+  let nextNl = nl
+  while (nextNl !== -1 && nextNl < end) {
+    if (nextNl > pos)
+      out += ' '.repeat(nextNl - pos)
+    out += '\n'
+    pos = nextNl + 1
+    nextNl = code.indexOf('\n', pos)
+  }
+  if (pos < end)
+    out += ' '.repeat(end - pos)
+  return out
 }
 
 /**

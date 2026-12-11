@@ -1513,12 +1513,93 @@ function forwardHostAttrs(html: string, props: ResolvedProps, declaredProps = ne
   return forwardHostAttrsTo(html, root, props, declaredProps, consumedProps, nativeTarget)
 }
 
+function isAttrWordChar(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95
+}
+
+/**
+ * Case-insensitive token check inside an opening tag slice `[start, end)`
+ * without allocating a substring (#1945). Matches `\b<token>(?:\s|=|>|$)`.
+ */
+function hasOpeningAttrToken(
+  html: string,
+  start: number,
+  end: number,
+  token: string,
+  allowTagClose = true,
+): boolean {
+  const len = token.length
+  const limit = end - len
+  if (limit < start)
+    return false
+  const firstLower = token.charCodeAt(0)
+  for (let i = start; i <= limit; i++) {
+    const first = html.charCodeAt(i)
+    if (first !== firstLower && (first | 32) !== firstLower)
+      continue
+    if (i > start && isAttrWordChar(html.charCodeAt(i - 1)))
+      continue
+    let matched = true
+    for (let j = 1; j < len; j++) {
+      const c = html.charCodeAt(i + j)
+      const t = token.charCodeAt(j)
+      if (c !== t && !(t >= 97 && t <= 122 && (c | 32) === t)) {
+        matched = false
+        break
+      }
+    }
+    if (!matched)
+      continue
+    const afterPos = i + len
+    if (afterPos === end)
+      return allowTagClose
+    const after = html.charCodeAt(afterPos)
+    if (after === 61 || after === 32 || after === 9 || after === 10 || after === 13 || after === 12 || (allowTagClose && after === 62))
+      return true
+  }
+  return false
+}
+
 function forwardHostAttrsTo(html: string, root: { insertPos: number, tagEnd: number }, props: ResolvedProps, declaredProps: Set<string>, consumedProps: Set<string>, nativeTarget: boolean): string {
+  const callerClass = props.serverDynamic.class ?? props.static.class
+  const needsNativeCallerClass = nativeTarget && typeof callerClass === 'string' && Boolean(callerClass) && !consumedProps.has('class')
+  const isNativeHost = nativeTarget || hasOpeningAttrToken(html, root.insertPos, root.tagEnd, 'data-native', false)
+  // Native primitives may mention host props in documentation without reading
+  // them. Only explicit prop reads opt out of their unrestricted forwarding.
+  const privateProps = isNativeHost ? consumedProps : declaredProps
+
+  // Bail out before slicing `openingTag` or running `parseAllAttributes` when
+  // no caller prop can possibly be forwarded onto this host root (#1945).
+  let hasForwardCandidate = needsNativeCallerClass
+  if (!hasForwardCandidate) {
+    for (const key in props.static) {
+      if (key === 'class' || key === 'className' || privateProps.has(key))
+        continue
+      const name = props.staticNames[key] ?? key
+      if (isNativeHost || isFallthroughAttribute(name)) {
+        hasForwardCandidate = true
+        break
+      }
+    }
+  }
+  if (!hasForwardCandidate) {
+    for (const key in props.serverDynamic) {
+      if (key === 'class' || key === 'className' || privateProps.has(key))
+        continue
+      const name = props.serverDynamicNames?.[key] ?? key
+      if (isNativeHost || isFallthroughAttribute(name)) {
+        hasForwardCandidate = true
+        break
+      }
+    }
+  }
+  if (!hasForwardCandidate)
+    return html
+
   let openingTag = html.slice(root.insertPos, root.tagEnd)
   // A native caller's utility classes must survive switching from a primitive
   // that explicitly reads $props.class to an ordinary shared host root.
-  const callerClass = props.serverDynamic.class ?? props.static.class
-  if (nativeTarget && typeof callerClass === 'string' && callerClass && !consumedProps.has('class')) {
+  if (needsNativeCallerClass) {
     const classAttr = /(^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
     const next = classAttr.test(openingTag)
       ? openingTag.replace(classAttr, (_, space: string, double: string, single: string, bare: string) => `${space}class="${escapeAttr(`${decodeAttributeEntities(double ?? single ?? bare)} ${callerClass}`)}"`)
@@ -1527,10 +1608,6 @@ function forwardHostAttrsTo(html: string, root: { insertPos: number, tagEnd: num
     root.tagEnd += next.length - openingTag.length
     openingTag = next
   }
-  const isNativeHost = nativeTarget || /\bdata-native(?:\s|=)/i.test(openingTag)
-  // Native primitives may mention host props in documentation without reading
-  // them. Only explicit prop reads opt out of their unrestricted forwarding.
-  const privateProps = isNativeHost ? consumedProps : declaredProps
 
   const existing = new Set(Object.keys(parseAllAttributes(openingTag)))
   const consumed = new Set<string>(['class', 'className'])
@@ -1632,8 +1709,7 @@ function findRenderedComponentHostRoot(html: string, nativeTarget = false): { in
   if (!wrapper)
     return null
 
-  const wrapperOpeningTag = html.slice(wrapper.insertPos, wrapper.tagEnd)
-  const root = /\bdata-stx-component-wrapper(?:\s|=|>|$)/i.test(wrapperOpeningTag)
+  const root = hasOpeningAttrToken(html, wrapper.insertPos, wrapper.tagEnd, 'data-stx-component-wrapper')
     ? findFirstRenderedElement(html, wrapper.tagEnd + 1)
     : wrapper
 
