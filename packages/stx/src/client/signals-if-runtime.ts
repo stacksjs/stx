@@ -148,6 +148,10 @@ ${transition ? `
       // the same component hydration path used by <template :for>.
       hydrateComponentScopes(nodes, childScope);
       nodes.forEach(node => {
+        // A detached ancestor that has not finished its first bind still
+        // owns this component. Its setup must run before we consume bindings.
+        if (node.nodeType === Node.ELEMENT_NODE && node.hasAttribute('data-stx-scope')
+          && !hasStructuralAttr(node) && awaitsOwningBranch(node)) return;
         if (!node.__stx_disposers && node.tagName !== 'SCRIPT')
           node.__stx_effect_disposers = trackEffects(function() { processElement(node, childScope); });
         if (node.nodeType === 1) revealCloak(node);
