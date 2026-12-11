@@ -294,6 +294,7 @@ struct STXStyle: Codable {
     var fontWeight: String?
     var fontStyle: String?
     var fontFamily: String?
+    var fontVariant: [String]?
     var lineHeight: CGFloat?
     var letterSpacing: CGFloat?
     var textAlign: String?
@@ -877,7 +878,9 @@ class STXRenderer {
             }
         }
 
-        var font = UIFont.systemFont(ofSize: fontSize, weight: fontWeight)
+        var font = (style.fontVariant?.contains("tabular-nums") == true)
+            ? UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: fontWeight)
+            : UIFont.systemFont(ofSize: fontSize, weight: fontWeight)
         if let family = style.fontFamily, let familyFont = UIFont(name: family, size: fontSize) {
             font = familyFont
         }
