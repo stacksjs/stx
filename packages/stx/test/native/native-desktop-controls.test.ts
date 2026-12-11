@@ -257,3 +257,16 @@ window.probe = { on, agreed, size, sizes, view, name, secret, hint, off }
     expect(phone.ofType('Picker')[0]!.props.items).toHaveLength(2)
   })
 })
+
+describe('desktop typography utilities', () => {
+  it('compiles tabular-nums and font-rounded utilities to native style properties', async () => {
+    const mac = await mount(`<View>
+  <Text testID="clock" class="tabular-nums font-rounded text-[48px] font-medium">25:00</Text>
+</View>`)
+
+    const clock = mac.byTestID('clock')!
+    expect(clock.style.fontVariant).toEqual(['tabular-nums'])
+    expect(clock.style.fontFamily).toBe('rounded')
+    expect(clock.style.fontWeight).toBe('500')
+  })
+})

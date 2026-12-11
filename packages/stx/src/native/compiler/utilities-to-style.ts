@@ -436,9 +436,8 @@ const classParsers: Record<string, ClassParser> = {
   'tracking-wide': (_, style) => { style.letterSpacing = 0.4; return true },
   'tracking-wider': (_, style) => { style.letterSpacing = 0.8; return true },
   'tracking-widest': (_, style) => { style.letterSpacing = 1.6; return true },
-  // Web-only concerns with no native meaning, accepted so they are not
-  // reported as unknown: tabular figures and pointer cues.
-  'tabular-nums': () => true,
+  // Tabular figures keep numeric displays (clocks, timers, counters) aligned as digits change.
+  'tabular-nums': (_, style) => { style.fontVariant = ['tabular-nums']; return true },
   'inline-flex': (_, style) => { style.display = 'flex'; return true },
   'truncate': () => true,
 
@@ -465,6 +464,7 @@ const classParsers: Record<string, ClassParser> = {
   'font-sans': (_, style) => { style.fontFamily = nativeThemeFont('sans') ?? 'sans-serif'; return true },
   'font-serif': (_, style) => { style.fontFamily = nativeThemeFont('serif') ?? 'serif'; return true },
   'font-mono': (_, style) => { style.fontFamily = nativeThemeFont('mono') ?? 'monospace'; return true },
+  'font-rounded': (_, style) => { style.fontFamily = 'rounded'; return true },
   'font-thin': (_, style) => { style.fontWeight = '100'; return true },
   'font-extralight': (_, style) => { style.fontWeight = '200'; return true },
   'font-light': (_, style) => { style.fontWeight = '300'; return true },

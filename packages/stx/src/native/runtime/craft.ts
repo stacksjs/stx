@@ -980,6 +980,8 @@ export interface NativeStatusItemOptions {
   icon?: string
   /** `false` keeps the symbol's own colours. Default true. */
   template?: boolean
+  /** Render the status bar title with monospaced digits so ticking timers never shift horizontally. */
+  monospacedDigits?: boolean
   tooltip?: string
   accessibilityLabel?: string
   visible?: boolean
@@ -1051,10 +1053,24 @@ export interface NativeGlobalShortcuts {
   list: () => Promise<NativeGlobalShortcut[]>
 }
 
+export interface NativeLaunchAtLoginState {
+  enabled: boolean
+  status: 'enabled' | 'notRegistered' | 'requiresApproval' | 'notFound' | 'unsupported' | 'unknown'
+  supported: boolean
+  error?: string
+}
+
 export interface NativeDesktop {
   /** `floating` keeps the window above others (a small window for a link from another app). */
-  openWindow: (options: { name: string, route: string, title?: string, titlebarStyle?: 'standard' | 'transparent', width?: number, height?: number, minWidth?: number, minHeight?: number, floating?: boolean, params?: Record<string, unknown> }) => Promise<{ name: string }>
+  openWindow: (options: { name: string, route: string, title?: string, titlebarStyle?: 'standard' | 'transparent', width?: number, height?: number, minWidth?: number, minHeight?: number, floating?: boolean, resizable?: boolean, params?: Record<string, unknown> }) => Promise<{ name: string }>
   closeWindow: () => Promise<void>
+  /** Quit the native application cleanly (still giving `onQuit` handlers their chance to save). */
+  quit: () => Promise<boolean>
+  /** Native macOS Launch at Login via `SMAppService.mainApp` (macOS 13+). */
+  launchAtLogin: {
+    get: () => Promise<NativeLaunchAtLoginState>
+    set: (enabled: boolean) => Promise<NativeLaunchAtLoginState>
+  }
   focus: (identifier: string) => Promise<void>
   setMenus: (menus: Array<{ label: string, items: NativeMenuItem[] }>) => Promise<boolean>
   contextMenu: (items: Array<{ id?: string, title?: string, icon?: string, checked?: boolean, separator?: boolean, disabled?: boolean }>) => Promise<string | null>

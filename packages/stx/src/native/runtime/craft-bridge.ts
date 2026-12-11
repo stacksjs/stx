@@ -523,6 +523,11 @@ export function installCraftBridge(
     craft.desktop = {
       openWindow: (options: AnyRecord) => request('Desktop', 'openWindow', [options]),
       closeWindow: () => request('Desktop', 'closeWindow', []),
+      quit: () => request('Desktop', 'quit', []).then(Boolean),
+      launchAtLogin: {
+        get: () => request('Desktop', 'getLaunchAtLogin', []),
+        set: (enabled: boolean) => request('Desktop', 'setLaunchAtLogin', [Boolean(enabled)]),
+      },
       focus: (identifier: string) => request('Desktop', 'focus', [identifier]),
       setMenus: (menus: unknown[]) => request('Desktop', 'setMenus', [menus]),
       contextMenu: (items: unknown[]) => ask('Desktop', 'contextMenu', [items]),

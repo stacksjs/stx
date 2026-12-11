@@ -1014,3 +1014,28 @@ describe('ActivityKit on native screens', () => {
     expect(await listed).toEqual([{ id: 'other', activityId: 'relax' }])
   })
 })
+
+describe('desktop quit and launchAtLogin capabilities', () => {
+  it('wires craft.desktop.quit and craft.desktop.launchAtLogin through Desktop', async () => {
+    const host = await runtime(['desktop'])
+    const desktop = host.scope.craft.desktop
+
+    const getPromise = desktop.launchAtLogin.get()
+    const getReq = host.requests().at(-1)!
+    expect(getReq.payload).toMatchObject({ module: 'Desktop', method: 'getLaunchAtLogin', args: [] })
+    host.answer(getReq, { enabled: false, status: 'notRegistered', supported: true })
+    expect(await getPromise).toEqual({ enabled: false, status: 'notRegistered', supported: true })
+
+    const setPromise = desktop.launchAtLogin.set(true)
+    const setReq = host.requests().at(-1)!
+    expect(setReq.payload).toMatchObject({ module: 'Desktop', method: 'setLaunchAtLogin', args: [true] })
+    host.answer(setReq, { enabled: true, status: 'enabled', supported: true })
+    expect(await setPromise).toEqual({ enabled: true, status: 'enabled', supported: true })
+
+    const quitPromise = desktop.quit()
+    const quitReq = host.requests().at(-1)!
+    expect(quitReq.payload).toMatchObject({ module: 'Desktop', method: 'quit', args: [] })
+    host.answer(quitReq, true)
+    expect(await quitPromise).toBe(true)
+  })
+})

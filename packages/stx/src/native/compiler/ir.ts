@@ -310,6 +310,7 @@ export interface STXStyle {
   fontWeight?: 'normal' | 'bold' | '100' | '200' | '300' | '400' | '500' | '600' | '700' | '800' | '900'
   fontStyle?: 'normal' | 'italic'
   fontFamily?: string
+  fontVariant?: string[]
   lineHeight?: number
   letterSpacing?: number
   textAlign?: 'auto' | 'left' | 'center' | 'right' | 'justify'
