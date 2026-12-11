@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1027...v0.2.1028)
+
+## ✨ Features
+
+- **native**: add desktop quit, launchAtLogin, monospacedDigits, and tabular-nums ([f96a1d8](https://github.com/stacksjs/stx/commit/f96a1d8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1028 ([3955b69](https://github.com/stacksjs/stx/commit/3955b69)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1026...v0.2.1027)
 
 ## 🐛 Bug Fixes
