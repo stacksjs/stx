@@ -152,7 +152,7 @@ function eqAsciiLower(html: string, start: number, lowerCandidate: string): bool
 export function scanHtmlTags(
   html: string,
   names?: ReadonlySet<string>,
-  includeAttributes?: (html: string, start: number, end: number) => boolean,
+  includeAttributes?: (html: string, start: number, end: number, lowerName: string) => boolean,
 ): HtmlTagToken[] {
   const tags: HtmlTagToken[] = []
   const filter = names ? tagFilterFor(names) : null
@@ -207,7 +207,7 @@ export function scanHtmlTags(
       if (names!.has(lower)) {
         const selfClosing = html.charCodeAt(end - 1) === 47
         const attrEnd = selfClosing ? end - 1 : end
-        const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
+        const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd, lower))
         tags.push({
           start,
           end: end + 1,
@@ -223,7 +223,7 @@ export function scanHtmlTags(
       lower = name.toLowerCase()
       const selfClosing = html.charCodeAt(end - 1) === 47
       const attrEnd = selfClosing ? end - 1 : end
-      const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd))
+      const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd, lower))
       tags.push({
         start,
         end: end + 1,
@@ -751,7 +751,10 @@ export function scanHtmlScriptElements(html: string): ScriptElement[] {
     result.push({ start: tag.start, end: close.end, bodyStart: tag.end, bodyEnd: close.start, attrs: tag.attributes })
   }
   // Callers may sort the result or edit a record. Store independent records.
-  if (memo?.active && result.length <= 64)
+  // Component-dense pages easily carry 65–200 small per-instance factory
+  // scripts; keeping the per-render cap at 512 lets consecutive passes share
+  // one scan instead of rescanning the whole document every time (#1945).
+  if (memo?.active && result.length <= 512)
     memo.lastScriptScan = { html, elements: result.map(element => ({ ...element })) }
   return result
 }

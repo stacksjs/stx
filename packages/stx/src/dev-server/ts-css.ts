@@ -796,7 +796,21 @@ function extractHtmlUtilityClasses(
 ): Set<string> {
   const skipRanges: Array<{ start: number, end: number }> = []
   if (htmlContent.includes('data-stx-') || /<style\b/i.test(htmlContent)) {
-    const tags = scanHtmlTags(htmlContent, CSS_EXTRACT_SKIP_TAGS)
+    const tags = scanHtmlTags(htmlContent, CSS_EXTRACT_SKIP_TAGS, (h, s, e, name) => {
+      if (name !== 'script')
+        return false
+      // Only slice attributes on inert framework scripts (`data-stx-runtime`,
+      // `data-stx-router`, `data-stx-framework-composables`), skipping dozens
+      // of component `<script data-stx-scoped>` tags (#1945).
+      let idx = h.indexOf('data-stx-', s)
+      while (idx !== -1 && idx < e) {
+        const next = idx + 9 < e ? (h.charCodeAt(idx + 9) | 32) : 0
+        if (next === 114 || next === 102) // 'r' (runtime|router) | 'f' (framework-composables)
+          return true
+        idx = h.indexOf('data-stx-', idx + 9)
+      }
+      return false
+    })
     for (let i = 0; i < tags.length; i++) {
       const tag = tags[i]!
       const close = tags[i + 1]

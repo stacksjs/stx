@@ -20,7 +20,7 @@ import { processDirectives } from '../../src/process'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
-import { processServerBindings } from '../../src/server-bindings'
+import { processServerBindings, reactiveLoopScopes } from '../../src/server-bindings'
 import { convertSignalDirectivesToAttributes, processSignals } from '../../src/signal-processing'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
@@ -805,5 +805,52 @@ export const tone = $props.tone || 'neutral'
     finally {
       rmSync(tmpDir, { recursive: true, force: true })
     }
+  })
+
+  it('passes tag names to scanHtmlTags includeAttributes and filters server bindings, loops, styles, and framework scripts without false positives', async () => {
+    // 4th arg lowerName is supplied to includeAttributes in both filtered and unfiltered scans
+    const seenNames: string[] = []
+    const sample = '<SVG viewBox="0 0 24 24"></SVG><STYLE data-a="1">.a{}</STYLE><SCRIPT data-stx-scoped>x</SCRIPT>'
+    const filtered = scanHtmlTags(sample, new Set(['svg', 'style', 'script']), (_h, _s, _e, name) => {
+      seenNames.push(name)
+      return name === 'style'
+    })
+    expect(seenNames).toEqual(['svg', 'style', 'script'])
+    expect(filtered[0].attributes).toBe('')
+    expect(filtered[2].attributes).toBe(' data-a="1"')
+    expect(filtered[4].attributes).toBe('')
+
+    // Quote-aware loop & binding preflight ignores `for` / `:` inside quoted strings while catching real bindings & loops
+    const quotedAndReal = [
+      '<label for="email" class="before:content-[\':x\'] transform" style="color: red" aria-label="search for :item">Email</label>',
+      '<div :title="greeting" class="dark:bg-zinc-900">Hello</div>',
+      '<ul><li v-for="row in rows" :data-id="row.id">{{ row.name }}</li></ul>',
+      '<ul><li x-for="item in items" :data-k="item.k">{{ item.k }}</li></ul>',
+    ].join('')
+    const scopes = reactiveLoopScopes(quotedAndReal)
+    expect(scopes).toHaveLength(2)
+    expect(scopes.map(s => s.names)).toEqual([['row'], ['item']])
+
+    const bound = processServerBindings(quotedAndReal, { greeting: 'Hi', row: { id: 'wrong' }, item: { k: 'wrong' } })
+    expect(bound).toContain('<div title="Hi" class="dark:bg-zinc-900">Hello</div>')
+    expect(bound).toContain(':data-id="row.id"')
+    expect(bound).toContain(':data-k="item.k"')
+
+    // CSS extraction skips data-stx-runtime/router/framework-composables while keeping classes in data-stx-scoped scripts
+    clearRenderMemos()
+    const css = await generateCss([
+      '<html><head></head><body>',
+      '<script data-stx-runtime>const ignore = "p-11"</script>',
+      '<script data-stx-framework-composables>const ignore2 = "p-12"</script>',
+      '<script data-stx-scoped>const keep = "bg-lime-500"</script>',
+      '</body></html>',
+    ].join(''))
+    expect(css).toContain('.bg-lime-500')
+    expect(css).not.toContain('.p-11')
+    expect(css).not.toContain('.p-12')
+
+    // scanHtmlScriptElements handles >64 script tags accurately
+    const manyScripts = `<html><body>${Array.from({ length: 80 }, (_, i) => `<script data-stx-scoped>const s${i}=${i}</script>`).join('')}</body></html>`
+    expect(scanHtmlScriptElements(manyScripts)).toHaveLength(80)
   })
 })

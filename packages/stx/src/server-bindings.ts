@@ -65,7 +65,9 @@ export function reactiveLoopRanges(template: string): Array<[number, number]> {
  * which needs the names to keep treating them as the loop's.
  */
 export function reactiveLoopScopes(template: string): ReactiveLoopScope[] {
-  return LOOP_ASSIGNMENT.test(template) ? collectReactiveLoopScopes(scanHtmlTags(template)) : []
+  return LOOP_ASSIGNMENT.test(template)
+    ? collectReactiveLoopScopes(scanHtmlTags(template, undefined, (html, start, end) => rangeHasServerBindingOrLoop(html, start, end, true, false)))
+    : []
 }
 
 interface ReactiveLoopScope { start: number, end: number, names: string[], tag: string }
@@ -113,10 +115,66 @@ const SIBLING_MARGIN_UTILITY = /(?:^|\s)((?:[\w-]+:)*-?space-[xy]-(?!reverse(?:\
  */
 const EMPTY_PARENT_BINDINGS: ReadonlySet<string> = new Set()
 
-function rangeHasSpacedColon(html: string, start: number, end: number): boolean {
-  for (let i = start + 1; i < end; i++) {
-    if (html.charCodeAt(i) === 58 && html.charCodeAt(i - 1) <= 32)
-      return true
+function isBindingNameStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 95 || code === 45
+}
+
+/**
+ * Quote-aware check for unquoted `:attr` bindings or `:for`/`x-for`/`v-for`/`@for`
+ * attributes within an opening tag's attribute range `[start, end)`, avoiding
+ * false matches on Tailwind variants (`before:`, `dark:`) or CSS properties
+ * inside quoted attribute values (#1945).
+ */
+function rangeHasServerBindingOrLoop(
+  html: string,
+  start: number,
+  end: number,
+  checkLoops: boolean,
+  checkColonBindings: boolean,
+): boolean {
+  let quote = 0
+  for (let i = start; i < end; i++) {
+    const c = html.charCodeAt(i)
+    if (quote !== 0) {
+      if (c === quote)
+        quote = 0
+      continue
+    }
+    if (c === 34 || c === 39) {
+      quote = c
+      continue
+    }
+    if (i === start || html.charCodeAt(i - 1) <= 32) {
+      if (c === 58) { // ':'
+        if (checkColonBindings && i + 1 < end && isBindingNameStart(html.charCodeAt(i + 1)))
+          return true
+        if (checkLoops && i + 4 <= end
+          && html.charCodeAt(i + 1) === 102
+          && html.charCodeAt(i + 2) === 111
+          && html.charCodeAt(i + 3) === 114) {
+          const after = i + 4 < end ? html.charCodeAt(i + 4) : 0
+          if (after === 61 || after <= 32)
+            return true
+        }
+      }
+      else if (checkLoops) {
+        let offset = -1
+        if (c === 64) { // '@for'
+          offset = i + 1
+        }
+        else if ((c === 120 || c === 118) && i + 1 < end && html.charCodeAt(i + 1) === 45) { // 'x-for' | 'v-for'
+          offset = i + 2
+        }
+        if (offset !== -1 && offset + 3 <= end
+          && html.charCodeAt(offset) === 102
+          && html.charCodeAt(offset + 1) === 111
+          && html.charCodeAt(offset + 2) === 114) {
+          const after = offset + 3 < end ? html.charCodeAt(offset + 3) : 0
+          if (after === 61 || after <= 32)
+            return true
+        }
+      }
+    }
   }
   return false
 }
@@ -216,7 +274,7 @@ export function processServerBindings(
   const tags = scanHtmlTags(
     template,
     undefined,
-    (html, start, end) => rangeHasSpacedColon(html, start, end) || (hasLoops && rangeHasAscii(html, 'for', start, end)),
+    (html, start, end) => rangeHasServerBindingOrLoop(html, start, end, hasLoops, true),
   )
   const protectedRanges: Array<[number, number]> = []
   if (hasLoops) {

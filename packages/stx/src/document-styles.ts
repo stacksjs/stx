@@ -92,7 +92,9 @@ function collectHoistableBodyStyleRanges(
   if (!html.includes('<style') && !/<style\b/i.test(html))
     return null
 
-  const tags = scanHtmlTags(html, styleBoundaryTags)
+  // Only <template> and <style> attributes are ever inspected below; skip
+  // slicing attributes on <svg>, <head>, <noscript>, etc. (#1945).
+  const tags = scanHtmlTags(html, styleBoundaryTags, (_h, _s, _e, name) => name === 'template' || name === 'style')
   const headClose = tags.find(tag => tag.closing && tag.name.toLowerCase() === 'head')
   if (!headClose)
     return null
