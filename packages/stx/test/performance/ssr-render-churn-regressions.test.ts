@@ -2,10 +2,11 @@ import { describe, expect, it } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { registerServeModuleBundle } from '../../src/caching'
 import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
 import { processConditionals } from '../../src/conditionals'
-import { generateCss, injectCss } from '../../src/dev-server/ts-css'
+import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
 import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
 import { processExpressions, replaceInterpolations } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
@@ -593,5 +594,66 @@ export const tone = $props.tone || 'neutral'
     const preDoctypeOut = await processDirectives(preDoctypePage, {}, '/virtual/pre-doctype-deferred.stx', { buildMode: 'compile' } as any, new Set())
     expect(preDoctypeOut.match(/data-stx-runtime/g)).toHaveLength(1)
     expect(preDoctypeOut.indexOf('data-stx-runtime')).toBeLessThan(preDoctypeOut.indexOf('window.__preDoctype'))
+  })
+
+  it('fuses deferred runtime, head injections, generated CSS, and style hoisting while scanning extraSources', async () => {
+    clearRenderMemos()
+
+    // generateCss extraSources cache key distinguishes different extra sources and scans linked serve bundles
+    const baseHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body><div class="p-4">Base</div></body></html>'
+    const cssA = await generateCss(baseHtml, undefined, ['<script data-stx-stores>const cls = "bg-rose-500"</script>'])
+    const cssB = await generateCss(baseHtml, undefined, ['<script data-stx-stores>const cls = "bg-emerald-500"</script>'])
+    expect(cssA).toContain('.bg-rose-500')
+    expect(cssA).not.toContain('.bg-emerald-500')
+    expect(cssB).toContain('.bg-emerald-500')
+    expect(cssB).not.toContain('.bg-rose-500')
+
+    const bundleHash = registerServeModuleBundle('export const iconClass = "tracking-widest";')
+    const editsWithBundle = await planCssAndDocumentStylesEdits(baseHtml, {
+      serveMode: false,
+      dedupeScoped: true,
+      hoistStyles: { deferFragments: false },
+      extraSources: [`<script src="/_stx/modules.${bundleHash}.js"></script>`],
+    })
+    expect(editsWithBundle).not.toBeNull()
+    expect(editsWithBundle!.some(edit => edit.replacement.includes('.tracking-widest'))).toBe(true)
+
+    // Full top-level pipeline fuses deferred runtime + head injections + generated CSS + dedupe/hoist
+    // in exact cascade order: charset < buildId < runtime < setup < cloak < generated CSS < hoisted < </head>
+    const fullPage = [
+      '<!doctype html><html><head><meta charset="utf-8"><title>FusedAll</title>',
+      '<style data-stx-scoped>.dup-scoped{color:red}</style>\n',
+      '</head><body>',
+      '<div class="p-4 text-sm" :if="open">{{ open() }}</div>',
+      '<style data-stx-scoped>.dup-scoped{color:red}</style>\n',
+      '<style>.card-row{padding:8px}</style>',
+      '<style>.card-row{padding:8px}</style>',
+      '<script client>const open = state(true); const dyn = "bg-amber-400"</script>',
+      '</body></html>',
+    ].join('')
+    const rendered = await processDirectives(fullPage, {}, '/virtual/fused-all.stx', { buildMode: 'compile' } as any, new Set())
+
+    expect(rendered.match(/data-stx-runtime/g)).toHaveLength(1)
+    expect(rendered.match(/\.dup-scoped\{color:red\}/g)).toHaveLength(1)
+    expect(rendered.match(/\.card-row\{padding:8px\}/g)).toHaveLength(1)
+    expect(rendered).toContain('.bg-amber-400')
+
+    const charsetIdx = rendered.indexOf('<meta charset="utf-8">')
+    const buildIdIdx = rendered.indexOf('name="stx-build"')
+    const runtimeIdx = rendered.indexOf('data-stx-runtime')
+    const setupIdx = rendered.indexOf('data-stx-page-setup')
+    const cloakIdx = rendered.indexOf('data-stx-cloak')
+    const genCssIdx = rendered.indexOf('data-css="generated"')
+    const hoistedIdx = rendered.indexOf('.card-row{padding:8px}')
+    const headCloseIdx = rendered.indexOf('</head>')
+
+    expect(charsetIdx).toBeGreaterThan(-1)
+    expect(buildIdIdx).toBeGreaterThan(charsetIdx)
+    expect(runtimeIdx).toBeGreaterThan(buildIdIdx)
+    expect(setupIdx).toBeGreaterThan(runtimeIdx)
+    expect(cloakIdx).toBeGreaterThan(setupIdx)
+    expect(genCssIdx).toBeGreaterThan(cloakIdx)
+    expect(hoistedIdx).toBeGreaterThan(genCssIdx)
+    expect(headCloseIdx).toBeGreaterThan(hoistedIdx)
   })
 })

@@ -717,12 +717,19 @@ const cssClassesByBundle = new LRUCache<string, ReadonlySet<string>>(64, {
   },
 })
 
-export async function generateCss(htmlContent: string, appDir?: string): Promise<string> {
+export async function generateCss(
+  htmlContent: string,
+  appDir?: string,
+  extraSources?: readonly string[],
+): Promise<string> {
   const rootFingerprint = () => configByRoot.get(appDir ? path.resolve(appDir) : process.cwd())?.fingerprint ?? null
-  const remembered = cssByPage.get(contentKey(htmlContent, appDir, rootFingerprint()))
+  const extraKey = extraSources && extraSources.length > 0
+    ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
+    : ''
+  const remembered = cssByPage.get(contentKey(htmlContent, appDir, rootFingerprint(), extraKey))
   if (remembered !== undefined)
     return remembered
-  const css = await generateCssUncached(htmlContent, appDir)
+  const css = await generateCssUncached(htmlContent, appDir, extraSources)
   // Only a non-empty result, which is the rule the class-set cache below
   // already follows: it is written on the success path alone. '' is returned
   // both by a page with no utility classes and by a FAILED generation —
@@ -736,7 +743,7 @@ export async function generateCss(htmlContent: string, appDir?: string): Promise
   // Keyed on the fingerprint as known AFTER generating: the first render
   // learns it, so this is what the next render of the page will look up.
   if (css)
-    cssByPage.set(contentKey(htmlContent, appDir, rootFingerprint()), css)
+    cssByPage.set(contentKey(htmlContent, appDir, rootFingerprint(), extraKey), css)
   return css
 }
 
@@ -824,7 +831,11 @@ function extractHtmlUtilityClasses(
   return classes
 }
 
-async function generateCssUncached(htmlContent: string, appDir?: string): Promise<string> {
+async function generateCssUncached(
+  htmlContent: string,
+  appDir?: string,
+  extraSources?: readonly string[],
+): Promise<string> {
   try {
     // Load css module
     const hw = await loadCssEngine()
@@ -841,15 +852,31 @@ async function generateCssUncached(htmlContent: string, appDir?: string): Promis
       ? hw.extractClasses(source)
       : extractClassNames(source)
     const classes = extractHtmlUtilityClasses(htmlContent, extract)
-    for (const { hash, code } of linkedCssBundles(htmlContent)) {
-      // Its content-addressed URL is stable across pages, even when those
-      // pages' rendered markup and class sets differ.
-      let candidates = cssClassesByBundle.get(hash)
-      if (!candidates) {
-        candidates = extract(code)
-        cssClassesByBundle.set(hash, candidates)
+    const seenBundles = new Set<string>()
+    const scanLinkedBundles = (source: string) => {
+      for (const { hash, code } of linkedCssBundles(source)) {
+        if (seenBundles.has(hash))
+          continue
+        seenBundles.add(hash)
+        // Its content-addressed URL is stable across pages, even when those
+        // pages' rendered markup and class sets differ.
+        let candidates = cssClassesByBundle.get(hash)
+        if (!candidates) {
+          candidates = extract(code)
+          cssClassesByBundle.set(hash, candidates)
+        }
+        for (const className of candidates) classes.add(className)
       }
-      for (const className of candidates) classes.add(className)
+    }
+    scanLinkedBundles(htmlContent)
+    if (extraSources) {
+      for (const extra of extraSources) {
+        if (!extra)
+          continue
+        for (const className of extractHtmlUtilityClasses(extra, extract))
+          classes.add(className)
+        scanLinkedBundles(extra)
+      }
     }
 
     if (classes.size === 0) {
@@ -1183,24 +1210,80 @@ export async function injectCss(
   return assetTag + htmlContent
 }
 
-interface HtmlEdit {
+export interface HtmlEdit {
   start: number
   end: number
   replacement: string
 }
 
+export interface PlanCssAndDocumentStylesOptions {
+  appDir?: string
+  serveMode?: boolean
+  dedupeScoped?: boolean
+  inlineGeneratedCssBytes?: number
+  hoistStyles?: InjectCssHoistOptions
+  extraSources?: readonly string[]
+}
+
 /**
- * Apply generated-CSS injection, repeated scoped-style removal, and body-style
- * hoisting in one forward rebuild. Component-dense pages need all three edits
- * on every render; doing them separately materialises the whole document
- * multiple times (#1945).
+ * Plan generated-CSS injection, duplicate scoped-style removal, and body-style
+ * hoisting as non-overlapping edits against `html`, so callers that also splice
+ * the deferred signals runtime and head injections can materialize the whole
+ * document in one forward rebuild (#1945).
+ *
+ * Returns `null` when an edge case (such as a body-level generated stylesheet,
+ * missing `</head>`, or overlapping malformed `<style>` blocks) requires the
+ * sequential `injectCss` fallback.
  */
-function injectCssAndDocumentStyles(
+export async function planCssAndDocumentStylesEdits(
+  html: string,
+  options: PlanCssAndDocumentStylesOptions = {},
+): Promise<HtmlEdit[] | null> {
+  const {
+    appDir,
+    serveMode = false,
+    dedupeScoped = false,
+    inlineGeneratedCssBytes = 0,
+    hoistStyles,
+    extraSources,
+  } = options
+
+  const css = await generateCss(html, appDir, extraSources)
+  if (!css) {
+    const duplicateScoped = dedupeScoped ? findDuplicateScopedStyleRanges(html) : []
+    const hoistPlan = hoistStyles
+      ? planHoistDocumentStyles(html, hoistStyles.deferFragments, duplicateScoped)
+      : null
+    const edits: HtmlEdit[] = duplicateScoped.map(range => ({ ...range, replacement: '' }))
+    if (hoistPlan !== null) {
+      edits.push({ start: hoistPlan.headCloseStart, end: hoistPlan.headCloseStart, replacement: `${hoistPlan.styles}\n` })
+      for (const range of hoistPlan.ranges)
+        edits.push({ start: range.start, end: range.end, replacement: '' })
+    }
+    edits.sort((a, b) => a.start - b.start || a.end - b.end)
+    for (let i = 1; i < edits.length; i++) {
+      if (edits[i].start < edits[i - 1].end)
+        return null
+    }
+    return edits
+  }
+
+  const inline = inlineGeneratedCssBytes > 0 && Buffer.byteLength(css) <= inlineGeneratedCssBytes
+  const serveHash = serveMode && !inline ? registerCssServeAsset(css) : undefined
+  const assetTag = serveHash
+    ? `<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">`
+    : `<style data-css="generated">\n${css}\n</style>`
+
+  return buildCssAndDocumentStylesEdits(html, assetTag, dedupeScoped, hoistStyles, true)
+}
+
+function buildCssAndDocumentStylesEdits(
   html: string,
   assetTag: string,
   dedupeScoped: boolean,
   hoistStyles?: InjectCssHoistOptions,
-): string {
+  requireHeadClose = false,
+): HtmlEdit[] | null {
   const duplicateScoped = dedupeScoped ? findDuplicateScopedStyleRanges(html) : []
   const hoistPlan = hoistStyles
     ? planHoistDocumentStyles(html, hoistStyles.deferFragments, duplicateScoped)
@@ -1225,12 +1308,8 @@ function injectCssAndDocumentStyles(
       first = false
       existingMatch = existing.exec(html)
     }
-    if (hasBodyGeneratedStyle && hoistStyles) {
-      const base = dedupeScoped
-        ? injectCssAndDocumentStyles(html, assetTag, true)
-        : injectCssIntoHtml(html, assetTag)
-      return hoistDocumentStyles(base, hoistStyles.deferFragments)
-    }
+    if (hasBodyGeneratedStyle && hoistStyles)
+      return null
     for (const edit of existingEdits)
       edits.push(edit)
     if (hoistPlan !== null) {
@@ -1252,6 +1331,8 @@ function injectCssAndDocumentStyles(
       }
     }
     else {
+      if (requireHeadClose)
+        return null
       const bodyOpen = html.match(/<body([^>]*)>/)
       if (bodyOpen?.index !== undefined) {
         edits.push({
@@ -1272,10 +1353,31 @@ function injectCssAndDocumentStyles(
   // sequential operations still had deterministic behaviour for it. Preserve
   // that edge case instead of applying overlapping edits.
   for (let i = 1; i < edits.length; i++) {
-    if (edits[i].start < edits[i - 1].end) {
-      const base = dedupeScoped ? injectCssIntoHtml(dedupeScopedStyles(html), assetTag) : injectCssIntoHtml(html, assetTag)
-      return hoistStyles ? hoistDocumentStyles(base, hoistStyles.deferFragments) : base
-    }
+    if (edits[i].start < edits[i - 1].end)
+      return null
+  }
+
+  return edits
+}
+
+/**
+ * Apply generated-CSS injection, repeated scoped-style removal, and body-style
+ * hoisting in one forward rebuild. Component-dense pages need all three edits
+ * on every render; doing them separately materialises the whole document
+ * multiple times (#1945).
+ */
+function injectCssAndDocumentStyles(
+  html: string,
+  assetTag: string,
+  dedupeScoped: boolean,
+  hoistStyles?: InjectCssHoistOptions,
+): string {
+  const edits = buildCssAndDocumentStylesEdits(html, assetTag, dedupeScoped, hoistStyles)
+  if (edits === null) {
+    const base = dedupeScoped
+      ? injectCssAndDocumentStyles(html, assetTag, true)
+      : injectCssIntoHtml(html, assetTag)
+    return hoistStyles ? hoistDocumentStyles(base, hoistStyles.deferFragments) : base
   }
 
   const chunks = new Array<string>(edits.length * 2 + 1)

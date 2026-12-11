@@ -16,7 +16,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 // Directive processors
-import { injectCss } from './dev-server/ts-css'
+import type { HtmlEdit } from './dev-server/ts-css'
+import { injectCss, planCssAndDocumentStylesEdits } from './dev-server/ts-css'
 import { namedCssGroup } from './build-css-bundles'
 import { dedupeAndHoistDocumentStyles } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
@@ -998,6 +999,7 @@ function injectDeferredSignalsRuntimeWithHeadInjections(
   runtimeTag: string,
   afterRuntime: string,
   head: ResolvedHeadInjections | null,
+  extraEdits?: readonly HtmlEdit[],
 ): string | null {
   if (head !== null) {
     if (/<script\b/i.test(head.afterOpen) || /<script\b/i.test(head.beforeClose))
@@ -1016,8 +1018,24 @@ function injectDeferredSignalsRuntimeWithHeadInjections(
     if (head.closeAt !== null)
       edits.push({ start: head.closeAt, end: head.closeAt, order: 2, parts: [head.beforeClose] })
   }
+  if (extraEdits) {
+    for (let i = 0; i < extraEdits.length; i++) {
+      const edit = extraEdits[i]!
+      edits.push({
+        start: edit.start,
+        end: edit.end,
+        order: 3,
+        parts: edit.replacement ? [edit.replacement] : [],
+      })
+    }
+  }
 
   edits.sort((a, b) => a.start - b.start || a.end - b.end || a.order - b.order)
+
+  for (let i = 1; i < edits.length; i++) {
+    if (edits[i]!.start < edits[i - 1]!.end)
+      return null
+  }
 
   const chunks: string[] = []
   let cursor = 0
@@ -1025,7 +1043,7 @@ function injectDeferredSignalsRuntimeWithHeadInjections(
     if (edit.start > cursor)
       chunks.push(html.slice(cursor, edit.start))
     for (let i = 0; i < edit.parts.length; i++)
-      chunks.push(edit.parts[i])
+      chunks.push(edit.parts[i]!)
     cursor = edit.end
   }
   if (cursor < html.length)
@@ -1449,6 +1467,8 @@ async function renderDirectives(
       // already added it (auto-shell pages) or when there's no <head> (the
       // runtime's late injection covers those). Covers layout-supplied heads
       // that don't go through generateDocumentShell.
+      const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
+      let cssHandled = false
       if (isTopLevel) {
         // The cloak style, the build-id meta and the default SEO block are each
         // a few hundred bytes, and splicing them separately rebuilt the whole
@@ -1479,27 +1499,77 @@ async function renderDirectives(
         const deferredRuntimePending = context.__stx_pending_signals_runtime === true
         context.__stx_pending_signals_runtime = false
         context.__stx_defer_signals_runtime = false
+        const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
 
         if (deferredRuntimePending && !hasInjectedSignalsRuntime(result)) {
           const runtimeTag = await buildSignalsRuntimeTag(options)
           const { tags, deferredModules, islandModules } = await pageBundleTags(result, options, dependencies, context)
           const afterRuntime = tags.map(tag => `\n${tag}`).join('')
-          const fused = !colorModeConfig
-            ? injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, resolvedHead)
-            : null
-          if (fused !== null) {
-            result = fused
+          const canFuseCss = !colorModeConfig
+            && !deferredModules
+            && !islandModules
+            && context.__stx_inject_css !== false
+            && !result.includes('data-stx-before-runtime')
+            && headCloseIndex(result) !== -1
+            && (resolvedHead === null || (
+              !/<script\b/i.test(resolvedHead.afterOpen)
+              && !/<script\b/i.test(resolvedHead.beforeClose)
+              && (resolvedHead.openAt === null || resolvedHead.closeAt === null || resolvedHead.openAt <= resolvedHead.closeAt)
+              && !resolvedHead.afterOpen.includes('data-stx-scoped')
+              && !resolvedHead.beforeClose.includes('data-stx-scoped')
+              && !resolvedHead.afterOpen.includes('data-css=')
+              && !resolvedHead.beforeClose.includes('data-css=')
+              && !(options._serveCssGroupNames?.size && (resolvedHead.afterOpen.includes('stx-css-group') || resolvedHead.beforeClose.includes('stx-css-group')))
+            ))
+
+          if (canFuseCss) {
+            // Plan generated-CSS injection, duplicate scoped-style removal, and
+            // body-style hoisting against the pre-runtime document so the
+            // ~199 KB signals runtime, head injections, generated CSS, and
+            // hoisted styles land in ONE single forward rebuild (#1945).
+            const group = options._serveCssGroupNames?.size ? namedCssGroup(result) : undefined
+            const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
+            const extraSources: string[] = []
+            if (afterRuntime)
+              extraSources.push(afterRuntime)
+            if (resolvedHead?.afterOpen)
+              extraSources.push(resolvedHead.afterOpen)
+            if (resolvedHead?.beforeClose)
+              extraSources.push(resolvedHead.beforeClose)
+            const cssEdits = await planCssAndDocumentStylesEdits(result, {
+              serveMode: options.buildMode === 'serve' && !usesBuildCss,
+              dedupeScoped: !preservesFragmentStyles,
+              inlineGeneratedCssBytes: options.inlineGeneratedCssBytes,
+              hoistStyles: { deferFragments: deferredStyles },
+              extraSources,
+            })
+            if (cssEdits !== null) {
+              const fused = injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, resolvedHead, cssEdits)
+              if (fused !== null) {
+                result = fused
+                cssHandled = true
+              }
+            }
           }
-          else {
-            result = applyHeadInjections(result, headInjections)
-            if (colorModeConfig)
-              result = injectColorModeBootScript(result, colorModeConfig)
-            result = injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, null)!
+
+          if (!cssHandled) {
+            const fused = !colorModeConfig
+              ? injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, resolvedHead)
+              : null
+            if (fused !== null) {
+              result = fused
+            }
+            else {
+              result = applyHeadInjections(result, headInjections)
+              if (colorModeConfig)
+                result = injectColorModeBootScript(result, colorModeConfig)
+              result = injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, null)!
+            }
+            if (deferredModules)
+              result = placeDeferredModules(result, deferredModules, options)
+            if (islandModules)
+              result = placeIslandModules(result, islandModules)
           }
-          if (deferredModules)
-            result = placeDeferredModules(result, deferredModules, options)
-          if (islandModules)
-            result = placeIslandModules(result, islandModules)
         }
         else {
           const preRuntime = resolvedHead !== null
@@ -1592,13 +1662,12 @@ async function renderDirectives(
       // render, after the page content has been embedded. Without this guard the
       // page render injects first, the early-return in injectCss fires on
       // the outer render, and layout-only utility classes never get scanned.
-      const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
-      const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
-      if (isTopLevel && context.__stx_inject_css !== false) {
+      if (!cssHandled && isTopLevel && context.__stx_inject_css !== false) {
         // Component-dense pages need duplicate scoped-style removal,
         // generated-CSS injection, and body-style hoisting. Apply all three in
         // one forward rebuild; separate calls materialised the whole document
         // multiple times (#1945).
+        const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
         const group = options._serveCssGroupNames?.size ? namedCssGroup(result) : undefined
         const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
         result = await injectCss(
@@ -1610,9 +1679,10 @@ async function renderDirectives(
           { deferFragments: deferredStyles },
         )
       }
-      else if (isTopLevel) {
+      else if (!cssHandled && isTopLevel) {
         // Inner layout renders deliberately skip generated CSS, but still need
         // scoped-style deduplication and body-style hoisting in one pass.
+        const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
         result = dedupeAndHoistDocumentStyles(result, !preservesFragmentStyles, deferredStyles)
       }
 
