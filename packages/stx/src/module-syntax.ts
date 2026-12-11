@@ -1,6 +1,5 @@
 import { hasTopLevelAwait } from './client-parameter-bindings'
-import { LRUCache } from './performance-utils'
-import { contentKey } from './render-memo'
+import { contentKey, renderMemo } from './render-memo'
 
 // A page can contain more than a hundred module bodies, and a page module
 // registry can be megabytes. Deciding one means scope analysis and a parser
@@ -10,7 +9,8 @@ import { contentKey } from './render-memo'
 // heavy pages evicted each other, and every render analysed the registry
 // again. Edits change the key, so they invalidate naturally. Parser failures
 // are never cached.
-const decisions = new LRUCache<string, boolean>(4096)
+const decisions = renderMemo<boolean>(4096)
+let jsParser: Bun.Transpiler | undefined
 
 /** Ask the compiler parser whether a valid, import-free body needs async scope. */
 export function requiresAsyncBody(code: string): boolean {
@@ -32,7 +32,9 @@ export function rememberAsyncBody(code: string, asynchronous: boolean): void {
 }
 
 function parseAsyncBody(code: string): boolean {
-  const parser = new Bun.Transpiler({ loader: 'js' })
+  // Reuse one native JS transpiler across calls instead of allocating a fresh
+  // native Bun.Transpiler instance on every cache miss (#1945).
+  const parser = (jsParser ??= new Bun.Transpiler({ loader: 'js' }))
   if (hasTopLevelAwait(code)) {
     parser.transformSync(`(async function(){\n${code}\n})()`);
     return true

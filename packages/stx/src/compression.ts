@@ -16,6 +16,7 @@
 
 import zlib from 'node:zlib'
 import { promisify } from 'node:util'
+import { renderMemo } from './render-memo'
 
 /*
  * The async variants, not the `…Sync` ones.
@@ -170,20 +171,15 @@ export function negotiateEncoding(acceptEncoding: string | null): 'br' | 'gzip' 
  * Bounded by bytes kept, oldest first out, so a site of many distinct pages
  * holds a working set rather than everything it ever sent.
  */
-const COMPRESSED_CACHE_BYTES = 32 * 1024 * 1024
-const compressedByBody = new Map<string, Uint8Array<ArrayBuffer>>()
-let compressedBytes = 0
+const COMPRESSED_CACHE_BYTES = 8 * 1024 * 1024
+const compressedByBody = renderMemo<Uint8Array<ArrayBuffer>>(Infinity, {
+  maxBytes: COMPRESSED_CACHE_BYTES,
+  sizeOf: value => value.byteLength,
+})
 function rememberCompressed(key: string, value: Uint8Array<ArrayBuffer>): void {
-  if (value.length > COMPRESSED_CACHE_BYTES / 8)
+  if (value.byteLength > COMPRESSED_CACHE_BYTES / 4)
     return
   compressedByBody.set(key, value)
-  compressedBytes += value.length
-  for (const [oldest, kept] of compressedByBody) {
-    if (compressedBytes <= COMPRESSED_CACHE_BYTES)
-      break
-    compressedByBody.delete(oldest)
-    compressedBytes -= kept.length
-  }
 }
 
 /**

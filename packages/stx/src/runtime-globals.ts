@@ -33,7 +33,7 @@
  * @module runtime-globals
  */
 
-import { scanHtmlScriptElements } from './html-masking'
+import { getRenderBlankCache, scanHtmlScriptElements } from './html-masking'
 import { importsSignalDeclarations } from './imported-signals'
 import { inlineEventHandlers, scriptAttributes, scriptContainsCode } from './script-attributes'
 
@@ -536,6 +536,7 @@ const blankCache = new Map<string, string>()
  */
 export function clearBlankCache(): void {
   blankCache.clear()
+  getRenderBlankCache()?.clear()
 }
 
 export function blankInertHtmlRegions(html: string): string {
@@ -547,9 +548,13 @@ export function blankInertHtmlRegions(html: string): string {
   if (!mayHaveServerScripts && !html.includes('<!--') && !/<(?:pre|code)\b/i.test(html))
     return html
 
+  // Inside a render (`withHtmlMaskMemos`), store full-document blanked pairs
+  // on the request-local memo so old input + blanked page copies are released
+  // when the render completes instead of remaining pinned across requests (#1945).
   const cacheable = html.length >= BLANK_CACHE_MIN_BYTES
-  if (cacheable) {
-    const hit = blankCache.get(html)
+  const cache = cacheable ? getRenderBlankCache() ?? blankCache : undefined
+  if (cache) {
+    const hit = cache.get(html)
     if (hit !== undefined)
       return hit
   }
@@ -596,16 +601,16 @@ export function blankInertHtmlRegions(html: string): string {
       )
     : clientHtml
 
-  if (cacheable) {
+  if (cache) {
     // Oldest out, not everything out: a wholesale clear evicts the entry about
     // to be reused, which made an earlier version of this cache miss every time.
-    while (blankCache.size >= BLANK_CACHE_MAX_ENTRIES) {
-      const oldest = blankCache.keys().next()
+    while (cache.size >= BLANK_CACHE_MAX_ENTRIES) {
+      const oldest = cache.keys().next()
       if (oldest.done)
         break
-      blankCache.delete(oldest.value)
+      cache.delete(oldest.value)
     }
-    blankCache.set(html, blanked)
+    cache.set(html, blanked)
   }
 
   return blanked

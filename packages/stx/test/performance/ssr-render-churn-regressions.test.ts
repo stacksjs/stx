@@ -5,6 +5,7 @@ import path from 'node:path'
 import { registerServeModuleBundle } from '../../src/caching'
 import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
+import { compressResponse } from '../../src/compression'
 import { processConditionals } from '../../src/conditionals'
 import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
 import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
@@ -12,9 +13,10 @@ import { initializeComponentClientFactories, injectComponentClientFactories, reg
 import { processExpressions, replaceInterpolations } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
-import { getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
+import { getRenderBlankCache, getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
 import { addCloakToConditionalDirectives } from '../../src/misc-directives'
+import { requiresAsyncBody } from '../../src/module-syntax'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
 import { clearRenderMemos } from '../../src/render-memo'
@@ -904,5 +906,44 @@ export const tone = $props.tone || 'neutral'
       clearComponentCache()
       rmSync(tmpDir, { recursive: true, force: true })
     }
+  })
+
+  it('scopes full-document blanking per render, reuses the JS parser for module-syntax, and wires compression cache to clearRenderMemos', async () => {
+    // blankInertHtmlRegions uses the per-render blankHtml cache inside withHtmlMaskMemos and releases it on exit
+    expect(getRenderBlankCache()).toBeUndefined()
+    const bigHtml = `<html><body>${'<p>filler filler filler</p>\n'.repeat(3000)}<!-- comment --><pre>state(1)</pre></body></html>`
+    await withHtmlMaskMemos(async () => {
+      const cache = getRenderBlankCache()
+      expect(cache).toBeDefined()
+      expect(cache!.size).toBe(0)
+      const first = blankInertHtmlRegions(bigHtml)
+      expect(first.length).toBe(bigHtml.length)
+      expect(first).not.toContain('state(1)')
+      expect(cache!.size).toBe(1)
+      expect(blankInertHtmlRegions(bigHtml)).toBe(first)
+    })
+    expect(getRenderBlankCache()).toBeUndefined()
+
+    // requiresAsyncBody reuses the shared transpiler and keeps accurate sync/async/syntax-error results across clearRenderMemos
+    clearRenderMemos()
+    expect(requiresAsyncBody('const a = 1;')).toBe(false)
+    expect(requiresAsyncBody('const a = await Promise.resolve(1);')).toBe(true)
+    expect(() => requiresAsyncBody('const = ;')).toThrow()
+    clearRenderMemos()
+    expect(requiresAsyncBody('const a = 1;')).toBe(false)
+    expect(requiresAsyncBody('const a = await Promise.resolve(1);')).toBe(true)
+
+    // compressResponse serves brotli/gzip responses and clears cleanly with clearRenderMemos
+    clearRenderMemos()
+    const payload = `<html><body>${'<div class="row">Hello STX compression cache</div>\n'.repeat(80)}</body></html>`
+    const req = new Request('http://localhost/', { headers: { 'Accept-Encoding': 'br, gzip' } })
+    const res1 = await compressResponse(req, new Response(payload, { headers: { 'Content-Type': 'text/html' } }))
+    expect(res1.headers.get('Content-Encoding')).toBe('br')
+    const buf1 = new Uint8Array(await res1.arrayBuffer())
+    expect(buf1.byteLength).toBeLessThan(Buffer.byteLength(payload))
+    clearRenderMemos()
+    const res2 = await compressResponse(req, new Response(payload, { headers: { 'Content-Type': 'text/html' } }))
+    expect(res2.headers.get('Content-Encoding')).toBe('br')
+    expect(new Uint8Array(await res2.arrayBuffer())).toEqual(buf1)
   })
 })

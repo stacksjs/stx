@@ -539,6 +539,7 @@ interface HtmlRenderMemos {
   stash: MaskMemo
   lastScriptScan?: { html: string, elements: ScriptElement[] }
   scriptTags?: Map<string, readonly unknown[]>
+  blankHtml?: Map<string, string>
   active: boolean
 }
 
@@ -550,6 +551,14 @@ export function getRenderScriptTagCache(): Map<string, readonly unknown[]> | und
   if (!scoped?.active)
     return undefined
   return scoped.scriptTags ??= new Map()
+}
+
+/** Per-render blanked-HTML cache freed automatically when the render exits (#1945). */
+export function getRenderBlankCache(): Map<string, string> | undefined {
+  const scoped = renderMemos.getStore()
+  if (!scoped?.active)
+    return undefined
+  return scoped.blankHtml ??= new Map()
 }
 
 /** Let nested and concurrent render passes reuse masks within one request. */
@@ -566,6 +575,8 @@ export async function withHtmlMaskMemos<T>(render: () => Promise<T>): Promise<T>
       memo.lastScriptScan = undefined
       memo.scriptTags?.clear()
       memo.scriptTags = undefined
+      memo.blankHtml?.clear()
+      memo.blankHtml = undefined
     }
   })
 }
