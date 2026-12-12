@@ -170,7 +170,7 @@ describe('macOS sidebar component', () => {
     // transpiled on some machines and as authored on others, and a matcher
     // that fails against the whole rendered document prints the whole
     // rendered document.
-    expect(/querySelector\((['"])\[data-stx-sidebar\]\1\)/.test(result)).toBe(true)
+    expect(/useRef\((['"])sidebarPane\1\)/.test(result)).toBe(true)
   })
 
   it('bridges string props without embedding quote characters', async () => {

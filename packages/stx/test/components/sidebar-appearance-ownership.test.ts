@@ -39,9 +39,8 @@ describe('sidebar appearance ownership', () => {
     const script = controller(result)
 
     expect(bridgedValue(result, 'followSystemAppearanceProp')).toBe(true)
-    // The class write is still there — a sidebar with no theme controller
-    // around it has to keep working.
-    expect(script).toMatch(/classList\.toggle\(["']dark["']/)
+    expect(script).toContain('prefers-color-scheme: dark')
+    expect(script).toContain('syncSidebarAppearance')
   })
 
   it('stands down when the app owns its own light/dark control', async () => {
@@ -59,7 +58,17 @@ describe('sidebar appearance ownership', () => {
   it('keeps the data-theme escape hatch as well', async () => {
     // The runtime signal, for apps that decide at load time rather than by
     // prop. Re-checked on every sync, so claiming it later also works.
-    const result = await render(`<body><Sidebar placement="static" :sections="${SECTIONS}" /></body>`)
-    expect(controller(result)).toContain('documentElement.dataset.theme')
+    const { syncSidebarAppearance } = await import('../../../components/src/ui/sidebar/host')
+    const { Window } = await import('very-happy-dom')
+    const doc = new Window().document
+    const pane = doc.createElement('aside') as unknown as HTMLElement
+    syncSidebarAppearance(pane, true)
+    expect(doc.documentElement.classList.contains('dark')).toBe(true)
+    doc.documentElement.dataset.theme = 'manual'
+    syncSidebarAppearance(pane, false)
+    expect(doc.documentElement.classList.contains('dark')).toBe(true)
+    delete doc.documentElement.dataset.theme
+    syncSidebarAppearance(pane, false)
+    expect(doc.documentElement.classList.contains('dark')).toBe(false)
   })
 })

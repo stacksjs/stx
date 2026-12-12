@@ -10,7 +10,10 @@
 import type { StxOptions } from '../../../stx/src/types'
 import { resolve } from 'node:path'
 import { WebView } from 'bun'
+import { parseAttributes } from '../../../stx/src/component-processing'
+import { addNonceToInlineContent } from '../../../stx/src/csp'
 import { generateCss } from '../../../stx/src/dev-server/ts-css'
+import { scanHtmlScriptElements } from '../../../stx/src/html-masking'
 import { processDirectives } from '../../../stx/src/process'
 
 const ROOT = resolve(import.meta.dir, '../..')
@@ -52,7 +55,10 @@ export async function openBrowserPage(options: BrowserPageOptions): Promise<Brow
   const css = await generateCss(html, ROOT)
   // Browser instrumentation runs before any page script and is independent of the template compiler.
   const monitor = `<script>window.__errors=[];window.addEventListener('error',function(e){window.__errors.push(String(e.message))});window.addEventListener('unhandledrejection',function(e){window.__errors.push('rejection: '+String(e.reason))})</script>`
-  const styled = html.replace('<head>', `<head>${monitor}`).replace('</head>', `<style>${css}</style></head>`)
+  const csp = options.renderOptions?.csp && scanHtmlScriptElements(html).find(script => script.attrs.includes('data-stx-csp'))
+  const nonce = csp && parseAttributes(csp.attrs).find(attr => attr.name === 'nonce')?.value
+  const instrumentation = typeof nonce === 'string' ? addNonceToInlineContent(monitor, nonce) : monitor
+  const styled = html.replace('<head>', `<head>${instrumentation}`).replace('</head>', `<style>${css}</style></head>`)
   const page = options.transformHtml ? await options.transformHtml(styled) : styled
 
   const server = Bun.serve({

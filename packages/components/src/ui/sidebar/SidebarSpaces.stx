@@ -37,8 +37,7 @@ export const initialShift = activeIndex * (100 / panelCount)
 // Everything the controller needs, in one attribute.
 //
 // It travels as data rather than as interpolated constants in the client
-// script on purpose: `<script client>
-import { ownsSpaceShortcut } from './host'` blocks are bundled and cached by
+// script on purpose: `<script client>` blocks are bundled and cached by
 // content, so baking per-instance values into one would either bust that cache
 // on every render or — worse, once a bundle is reused — hand a second sidebar
 // the first one's configuration. Rows and sections are already in the DOM, so
@@ -391,7 +390,6 @@ function onShortcut(event) {
   event.preventDefault()
   goTo(index() + step, { source: 'keyboard' })
 }
-
 
 // ---------------------------------------------------------------------------
 // Craft
