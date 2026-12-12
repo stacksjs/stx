@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1031...v0.2.1032)
+
+## 🐛 Bug Fixes
+
+- **components**: keep a closed dropdown, listbox, popover or combobox closed before hydration ([36f866c](https://github.com/stacksjs/stx/commit/36f866c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1032 ([5cc547c](https://github.com/stacksjs/stx/commit/5cc547c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1030...v0.2.1031)
 
 ## 🐛 Bug Fixes
