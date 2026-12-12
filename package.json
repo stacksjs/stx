@@ -112,13 +112,13 @@
     "packages/benchmarks/js-framework-benchmark"
   ],
   "dependencies": {
-    "@stacksjs/ts-css": "^0.3.29",
-    "very-happy-dom": "^0.4.1"
+    "@stacksjs/ts-css": "^0.3.31",
+    "very-happy-dom": "^0.4.2"
   },
   "devDependencies": {
-    "@iconify/json": "^2.2.535",
-    "@stacksjs/bumpx": "0.2.32",
-    "better-dx": "^0.2.38"
+    "@iconify/json": "^2.2.568",
+    "@stacksjs/bumpx": "0.2.36",
+    "better-dx": "^0.2.47"
   },
   "overrides": {
     "bunfig": "0.15.21",
