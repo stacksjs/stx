@@ -152,6 +152,12 @@ export const SETTINGS_NATIVE = {
   updateStatus: `mt-[1px] text-[11px] ${INK_SECONDARY}`,
   updateError: `mt-[1px] text-[11px] ${DANGER}`,
   updateProgress: `text-[11px] ${INK_SECONDARY}`,
+  updateMeta: 'flex-col gap-[6px] px-[10px] pb-[10px]',
+  updateBar: 'h-[5px] rounded-full overflow-hidden bg-[#000000]/10 dark:bg-[#ffffff]/12',
+  updateBarFill: 'h-[5px] rounded-full bg-[#007aff] dark:bg-[#0a84ff]',
+  updateChecked: `text-[11px] ${INK_SECONDARY}`,
+  updateNotes: 'p-[8px] rounded-[8px] bg-[#000000]/4 dark:bg-[#ffffff]/6',
+  updateNotesBody: `text-[11px] ${INK_SECONDARY}`,
 
   /** Text colours, for a component that needs one outside the lists above. */
   ink: INK,

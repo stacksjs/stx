@@ -481,11 +481,15 @@ onMount(async () => {
     await mac.settle()
     expect(heard()).toEqual(['check', 'install'])
 
-    await move({ state: 'downloading', version: '2.5', progress: 0.42 })
-    expect(mac.texts()).toEqual(expect.arrayContaining(['Downloading version 2.5...', '42%']))
+    await move({ state: 'downloading', version: '2.5', progress: 0.42, notes: 'Faster startup and centered badges.' })
+    expect(mac.texts()).toEqual(expect.arrayContaining(['Downloading version 2.5...', '42%', 'Faster startup and centered badges.']))
     expect(button()!.props).toMatchObject({ title: 'Download and Install', disabled: true })
     const progress = mac.find(node => node.props['data-settings-update-progress'] !== undefined)!
     expect(progress.style).toMatchObject({ fontSize: 11, color: '#00000080' })
+    const bar = mac.find(node => node.props['data-settings-update-bar'] !== undefined)!
+    expect(shownNode(bar)).toBe(true)
+    const notes = mac.find(node => node.props['data-settings-update-notes'] !== undefined)!
+    expect(shownNode(notes)).toBe(true)
     await move({ state: 'downloading', version: '2.5', progress: 0.9 })
     expect(mac.texts()).toContain('90%')
 

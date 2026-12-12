@@ -10,10 +10,13 @@ import { settingsUpdateView } from './update'
  */
 export const appName = $props.appName || ''
 export const status = $props.status && typeof $props.status === 'object' ? $props.status : null
+export const symbol = $props.symbol || ''
+export const tone = $props.tone || 'blue'
 export const setting = $props.setting || 'software-update'
 export const keywords = Array.isArray($props.keywords) ? $props.keywords.join(' ') : ($props.keywords || 'update version upgrade release')
 export const className = $props.className || ''
 export const served = settingsUpdateView(status, appName)
+export const T = SETTINGS_NATIVE
 export const progressClasses = $native ? SETTINGS_NATIVE.updateProgress : 'stx-settings-update-progress'
 </script>
 
@@ -56,6 +59,7 @@ defineExpose({ view })
   :label="view().title"
   description="{{ served.sentence }}"
   :description="view().sentence"
+  @if(symbol)symbol="{{ symbol }}" tone="{{ tone }}"@endif
   setting="{{ setting }}"
   keywords="{{ keywords }}"
   multiline
@@ -67,7 +71,17 @@ defineExpose({ view })
   <Button :if="view().action === 'relaunch'" appearance="mac" variant="primary" :label="view().actionLabel" @click="act('relaunch')" />
 </SettingsRow>
 
-@if(!$native)
+@if($native)
+<div :show="downloading() || Boolean(releaseNotes()) || Boolean(checkedLabel())" class="{{ T.updateMeta }}" data-settings-update-meta>
+  <div :show="downloading()" class="{{ T.updateBar }}" data-settings-update-bar>
+    <div class="{{ T.updateBarFill }}" :style="'width: ' + progressWidth()"></div>
+  </div>
+  <span :show="Boolean(checkedLabel())" :text="checkedLabel()" class="{{ T.updateChecked }}"></span>
+  <div :show="Boolean(releaseNotes())" class="{{ T.updateNotes }}" data-settings-update-notes>
+    <span :text="releaseNotes()" class="{{ T.updateNotesBody }}"></span>
+  </div>
+</div>
+@else
 <div class="stx-settings-update-meta" :show="downloading() || Boolean(releaseNotes()) || Boolean(checkedLabel())">
   <div class="stx-settings-update-bar" :show="downloading()" role="progressbar" aria-label="Update download progress">
     <div class="stx-settings-update-fill" :style="'width: ' + progressWidth()"></div>
