@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1030...v0.2.1031)
+
+## 🐛 Bug Fixes
+
+- **components**: preserve sidebar cache purity and browser test CSP nonces ([a1cd612](https://github.com/stacksjs/stx/commit/a1cd612)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2345](https://github.com/stacksjs/stx/issues/2345))
+- **components**: support strict sidebar navigation and account menus ([8e982d8](https://github.com/stacksjs/stx/commit/8e982d8)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2345](https://github.com/stacksjs/stx/issues/2345), [stacksjs/tipami#201](https://github.com/stacksjs/tipami/issues/201))
+
+## 🔧 Chores
+
+- release v0.2.1031 ([9a3b81c](https://github.com/stacksjs/stx/commit/9a3b81c)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1029...v0.2.1030)
 
 ## 🐛 Bug Fixes
