@@ -110,10 +110,12 @@ export const activeClasses = themeStyle.item.active
 </script>
 
 <script client>
+import { syncSidebarAppearance, syncSidebarHost } from './host'
 import { findActiveSidebarHref } from './route-selection'
 
 const emit = defineEmits()
-const componentRoot = window.__STX_CURRENT_ELEMENT__
+const paneRef = useRef('sidebarPane')
+const route = useRoute()
 const collapsedProp = {{ collapsed }}
 const collapsibleProp = {{ collapsible }}
 const collapseModeProp = {{ collapseMode }}
@@ -125,7 +127,18 @@ const widthVarProp = {{ widthVar }}
 const collapsedClassProp = {{ collapsedClass }}
 const followSystemAppearanceProp = {{ followSystemAppearance }}
 
-const collapsed = state(collapsedProp)
+function collapseState() {
+  if (persistKeyProp) {
+    try {
+      return useLocalStorage(persistKeyProp, collapsedProp, { listenToStorageChanges: false })
+    }
+    catch {
+      // Some webviews deny access to storage altogether.
+    }
+  }
+  return state(collapsedProp)
+}
+const collapsed = collapseState()
 const sidebarWidth = derived(() => {
   if (collapsed()) return collapseModeProp === 'hidden' ? '0px' : `${minWidthProp}px`
   return `${widthProp}px`
@@ -156,10 +169,10 @@ function setActiveRow(button) {
 
 function syncRouteSelection(url) {
   const links = [...pane.querySelectorAll('a[data-sidebar-item][href]')]
-  let currentPath = window.location.pathname
+  let currentPath = route.path
   if (url) {
     try {
-      currentPath = new URL(url, window.location.origin).pathname
+      currentPath = new URL(url, pane.baseURI).pathname
     }
     catch {}
   }
@@ -287,7 +300,7 @@ function onKeyDown(event) {
 // ---------------------------------------------------------------------------
 
 function attachOverlayScrollbar(scrollArea, thumb) {
-  let fadeTimer
+  const fade = useDebounce(() => { thumb.style.opacity = '0' }, 900)
 
   function update() {
     const { scrollTop, scrollHeight, clientHeight } = scrollArea
@@ -301,11 +314,11 @@ function attachOverlayScrollbar(scrollArea, thumb) {
     thumb.style.height = `${height}px`
     thumb.style.transform = `translateY(${top}px)`
     thumb.style.opacity = '1'
-    clearTimeout(fadeTimer)
-    fadeTimer = setTimeout(() => { thumb.style.opacity = '0' }, 900)
+    fade()
   }
 
-  scrollArea.addEventListener('scroll', update, { passive: true })
+  useEventListener('scroll', update, { target: scrollArea, passive: true })
+  onDestroy(() => fade.cancel())
 }
 
 // ---------------------------------------------------------------------------
@@ -314,18 +327,8 @@ function attachOverlayScrollbar(scrollArea, thumb) {
 // ---------------------------------------------------------------------------
 
 function applyCollapseEffects(nextCollapsed) {
-  if (persistKeyProp) {
-    try { window.localStorage?.setItem(persistKeyProp, String(nextCollapsed)) } catch {}
-  }
-  if (shellSelectorProp) {
-    document.querySelectorAll(shellSelectorProp).forEach((shell) => {
-      shell.style?.setProperty?.(widthVarProp, nextCollapsed && collapseModeProp === 'hidden' ? '0px' : `${widthProp}px`)
-      if (shell.dataset) shell.dataset.sidebarCollapsed = String(nextCollapsed)
-    })
-  }
-  document.documentElement.dataset.stxSidebarCollapsed = String(nextCollapsed)
-  if (collapsedClassProp) document.documentElement.classList.toggle(collapsedClassProp, nextCollapsed)
-  window.craft?.window?.setWebSidebarCollapsed?.(nextCollapsed).catch?.(() => {})
+  const width = nextCollapsed && collapseModeProp === 'hidden' ? '0px' : `${widthProp}px`
+  syncSidebarHost(pane, nextCollapsed, shellSelectorProp, widthVarProp, width, collapsedClassProp)
 }
 
 function setCollapsed(nextCollapsed) {
@@ -358,8 +361,8 @@ function trackKeyWindow() {
   // the dimmed non-key state and leave it there. Starting from the key state
   // and reacting to an actual blur keeps the default correct everywhere and
   // still dims exactly when AppKit would.
-  window.addEventListener('focus', () => pane.setAttribute('data-window-key', 'true'))
-  window.addEventListener('blur', () => pane.setAttribute('data-window-key', 'false'))
+  useEventListener('focus', () => pane.setAttribute('data-window-key', 'true'))
+  useEventListener('blur', () => pane.setAttribute('data-window-key', 'false'))
 }
 
 function followSystemAppearance() {
@@ -377,28 +380,17 @@ function followSystemAppearance() {
   // nothing in the component's API to suggest why.
   if (!followSystemAppearanceProp) return
 
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  function sync() {
-    if (document.documentElement.dataset.theme) return
-    document.documentElement.classList.toggle('dark', media.matches)
-  }
-  sync()
-  media.addEventListener('change', sync)
+  const dark = useMediaQuery('(prefers-color-scheme: dark)')
+  effect(() => syncSidebarAppearance(pane, dark()))
 }
 
 onMount(() => {
-  pane = componentRoot?.querySelector('[data-stx-sidebar]')
+  pane = paneRef.current
   if (!pane) return
 
   followSystemAppearance()
   trackKeyWindow()
 
-  if (persistKeyProp) {
-    try {
-      const saved = window.localStorage?.getItem(persistKeyProp)
-      if (saved === 'true' || saved === 'false') collapsed.set(saved === 'true')
-    } catch {}
-  }
   applyCollapseEffects(collapsed())
 
   // Width is server-rendered onto the pane so it is correct in the first
@@ -408,10 +400,10 @@ onMount(() => {
   // rendered alongside it.)
   effect(() => { pane.style.width = sidebarWidth() })
 
-  pane.addEventListener('click', onClick)
-  pane.addEventListener('keydown', onKeyDown)
-  window.addEventListener('stx:navigate', onRouteChange)
-  window.addEventListener('popstate', onRouteChange)
+  useEventListener('click', onClick, { target: pane })
+  useEventListener('keydown', onKeyDown, { target: pane })
+  useEventListener('stx:navigate', onRouteChange)
+  useEventListener('popstate', onRouteChange)
 
   const scrollArea = pane.querySelector('[data-sidebar-scroll]')
   const thumb = pane.querySelector('[data-sidebar-scroll-thumb]')
@@ -429,6 +421,7 @@ defineExpose({ collapsed, toggle: toggleCollapse, syncRouteSelection })
 </script>
 
 <aside
+  ref="sidebarPane"
   id="{{ sidebarUid }}"
   data-stx-sidebar
   data-sidebar-theme="{{ theme }}"

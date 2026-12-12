@@ -12,7 +12,7 @@ const emit = defineEmits()
 const dropdownInstanceId = {{ dropdownInstanceId }}
 const isOpen = state(false)
 let rootEl = null
-let outsideHandler = null
+const dropdownRef = useRef('dropdownRoot')
 
 /*
  * The trigger carries the open state for assistive tech. `isOpen` already
@@ -159,14 +159,14 @@ function onMenuKey(event) {
 }
 
 onMount(() => {
-  rootEl = document.querySelector(`[data-dropdown-id="${dropdownInstanceId}"]`)
+  rootEl = dropdownRef.current
+  if (!rootEl) return
   syncExpanded()
-  outsideHandler = (event) => {
+  useEventListener('click', (event) => {
     if (!isOpen()) return
-    if (rootEl && !rootEl.contains(event.target)) close()
-  }
-  document.addEventListener('click', outsideHandler, true)
-  document.addEventListener('keydown', onMenuKey)
+    if (!rootEl.contains(event.target)) close()
+  }, { target: rootEl.ownerDocument, capture: true })
+  useEventListener('keydown', onMenuKey, { target: rootEl.ownerDocument })
 })
 
 /*
@@ -184,8 +184,6 @@ effect(() => {
 
 onDestroy(() => {
   window.stx.overlays.close(dropdownInstanceId)
-  if (outsideHandler) document.removeEventListener('click', outsideHandler, true)
-  document.removeEventListener('keydown', onMenuKey)
 })
 
 const dataState = derived(() => isOpen() ? 'open' : 'closed')
@@ -197,6 +195,7 @@ defineExpose({ isOpen, toggle, open, close })
 <component
   :is="{{ as }}"
   class="{{ dropdownClasses }}"
+  ref="dropdownRoot"
   data-stx-dropdown
   data-dropdown-id="{{ dropdownInstanceId }}"
   :data-state="dataState()"

@@ -47,10 +47,12 @@ export interface BrowserPageOptions {
 }
 
 export async function openBrowserPage(options: BrowserPageOptions): Promise<BrowserPage> {
-  const source = `<!doctype html><html><head><meta charset="utf-8"><script>window.__errors=[];window.addEventListener('error',function(e){window.__errors.push(String(e.message))});window.addEventListener('unhandledrejection',function(e){window.__errors.push('rejection: '+String(e.reason))})</script></head><body style="margin:0">${options.body}</body></html>`
+  const source = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">${options.body}</body></html>`
   const html = await processDirectives(source, options.context ?? {}, resolve(ROOT, `${options.name}.stx`), { componentsDir: resolve(ROOT, 'src/ui'), root: ROOT, cache: false, debug: false, ...options.renderOptions } as any, new Set())
   const css = await generateCss(html, ROOT)
-  const styled = html.replace('</head>', `<style>${css}</style></head>`)
+  // Browser instrumentation runs before any page script and is independent of the template compiler.
+  const monitor = `<script>window.__errors=[];window.addEventListener('error',function(e){window.__errors.push(String(e.message))});window.addEventListener('unhandledrejection',function(e){window.__errors.push('rejection: '+String(e.reason))})</script>`
+  const styled = html.replace('<head>', `<head>${monitor}`).replace('</head>', `<style>${css}</style></head>`)
   const page = options.transformHtml ? await options.transformHtml(styled) : styled
 
   const server = Bun.serve({

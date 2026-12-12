@@ -37,7 +37,8 @@ export const initialShift = activeIndex * (100 / panelCount)
 // Everything the controller needs, in one attribute.
 //
 // It travels as data rather than as interpolated constants in the client
-// script on purpose: `<script client>` blocks are bundled and cached by
+// script on purpose: `<script client>
+import { ownsSpaceShortcut } from './host'` blocks are bundled and cached by
 // content, so baking per-instance values into one would either bust that cache
 // on every render or — worse, once a bundle is reused — hand a second sidebar
 // the first one's configuration. Rows and sections are already in the DOM, so
@@ -56,6 +57,7 @@ export const config = JSON.stringify({
 </script>
 
 <script client>
+import { ownsSpaceShortcut } from './host'
 import {
   clampIndex,
   nativeVelocityToPanels,
@@ -70,14 +72,15 @@ import {
 } from './swipe'
 
 const emit = defineEmits()
-const componentRoot = window.__STX_CURRENT_ELEMENT__
+const spacesRef = useRef('spacesRoot')
+const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
 const index = state(0)
 
 let root = null
 let viewport = null
 let track = null
-let persistKey = ''
+let savedSpace = null
 let ids = []
 let tints = []
 
@@ -96,7 +99,7 @@ function paint(offset, animate) {
 }
 
 function animates() {
-  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return !reducedMotion()
 }
 
 // ---------------------------------------------------------------------------
@@ -186,16 +189,14 @@ function markCurrent(position) {
   })
 }
 
-function persist(position) {
-  if (!persistKey) return
-  try { window.localStorage?.setItem(persistKey, ids[position]) } catch {}
-}
-
-function restored() {
-  if (!persistKey) return -1
+function restoreSpace(key, initial) {
+  if (!key) return -1
   try {
-    const saved = window.localStorage?.getItem(persistKey)
-    return saved ? ids.indexOf(saved) : -1
+    savedSpace = useLocalStorage(key, ids[initial], {
+      listenToStorageChanges: false,
+      serializer: { read: value => value, write: value => value },
+    })
+    return ids.indexOf(savedSpace())
   }
   catch { return -1 }
 }
@@ -212,7 +213,7 @@ function goTo(next, options) {
   index.set(target)
   applyTint(target)
   markCurrent(target)
-  persist(target)
+  savedSpace?.set(ids[target])
   nativeSidebar?.setActiveSpace?.(ids[target])
   emit('spaceChange', { id: ids[target], index: target, source: opts.source || 'api' })
 }
@@ -244,7 +245,7 @@ function settle(offset, velocity, source) {
 // NSEvent phases when it is available — see `bindCraftGestures`.
 
 let wheelOffset = null
-let wheelIdle = null
+const wheelIdle = useDebounce(endWheel, WHEEL_IDLE_MS)
 let wheelVelocity = 0
 let wheelLastAt = 0
 // Set the first time the host delivers a real gesture phase. From then on the
@@ -272,8 +273,7 @@ function onWheel(event) {
   wheelOffset += delta
   paint(withResistance(wheelOffset, ids.length), false)
 
-  clearTimeout(wheelIdle)
-  wheelIdle = setTimeout(endWheel, WHEEL_IDLE_MS)
+  wheelIdle()
 }
 
 function endWheel() {
@@ -290,7 +290,7 @@ function endWheel() {
  * would snap the track backwards at the exact moment the gesture gets better.
  */
 function cancelWheelGesture() {
-  clearTimeout(wheelIdle)
+  wheelIdle.cancel()
   const carried = wheelOffset
   wheelOffset = null
   return carried
@@ -387,19 +387,11 @@ function onShortcut(event) {
   // both at once. Whichever one contains the focus owns the shortcut; with
   // focus outside every sidebar the sole sidebar still answers, because that
   // is the common case and requiring a click first would be surprising.
-  if (!ownsShortcut()) return
+  if (!ownsSpaceShortcut(root)) return
   event.preventDefault()
   goTo(index() + step, { source: 'keyboard' })
 }
 
-function ownsShortcut() {
-  const focused = document.activeElement
-  const owner = focused && focused !== document.body
-    ? focused.closest('[data-stx-sidebar-spaces]')
-    : null
-  if (owner) return owner === root
-  return document.querySelectorAll('[data-stx-sidebar-spaces]').length === 1
-}
 
 // ---------------------------------------------------------------------------
 // Craft
@@ -482,10 +474,7 @@ function bindCraftSidebar(spaces) {
 // ---------------------------------------------------------------------------
 
 onMount(() => {
-  // `closest` first so the component works whether the scope element is the
-  // spaces root itself or an ancestor wrapper around it.
-  root = componentRoot?.closest?.('[data-stx-sidebar-spaces]')
-    || componentRoot?.querySelector?.('[data-stx-sidebar-spaces]')
+  root = spacesRef.current
   if (!root) return
   viewport = root.querySelector('[data-space-viewport]')
   track = root.querySelector('[data-space-track]')
@@ -493,7 +482,6 @@ onMount(() => {
 
   const config = JSON.parse(root.dataset.spaceConfig || '{}')
   const spaces = config.spaces || []
-  persistKey = config.persistKey || ''
   ids = spaces.map(space => space.id)
   tints = spaces.map(space => space.tint)
   if (ids.length === 0) return
@@ -503,7 +491,7 @@ onMount(() => {
   publishTiming()
 
   const startIndex = clampIndex(config.index || 0, ids.length)
-  const saved = restored()
+  const saved = restoreSpace(config.persistKey, startIndex)
   const initial = saved === -1 ? startIndex : saved
   index.set(initial)
   paint(initial, false)
@@ -512,7 +500,7 @@ onMount(() => {
 
   root.addEventListener('click', onClick)
   root.addEventListener('keydown', onRailKeyDown)
-  window.addEventListener('keydown', onShortcut)
+  useEventListener('keydown', onShortcut)
   viewport.addEventListener('pointerdown', onPointerDown)
   viewport.addEventListener('pointermove', onPointerMove)
   viewport.addEventListener('pointerup', onPointerUp)
@@ -528,8 +516,7 @@ onMount(() => {
 })
 
 onDestroy(() => {
-  window.removeEventListener('keydown', onShortcut)
-  clearTimeout(wheelIdle)
+  wheelIdle.cancel()
   craftTeardown.forEach(off => off())
   nativeSidebar?.destroy?.()
 })
@@ -544,6 +531,7 @@ defineExpose({
 </script>
 
 <div
+  ref="spacesRoot"
   data-stx-sidebar-spaces
   data-space-config="{{ config }}"
   class="relative flex min-h-0 flex-1 flex-col"
