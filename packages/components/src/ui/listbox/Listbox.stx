@@ -279,7 +279,7 @@ defineExpose({ isOpen, selected, toggle, open, close, selectValue })
 </component>
 
 <style>
-[data-stx-listbox][data-state="closed"] [data-stx-listbox-options] {
+[data-stx-listbox]:not([data-state="open"]) [data-stx-listbox-options] {
   display: none;
 }
 </style>

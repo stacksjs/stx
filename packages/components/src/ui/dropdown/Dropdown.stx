@@ -209,7 +209,7 @@ defineExpose({ isOpen, toggle, open, close })
 </component>
 
 <style>
-[data-stx-dropdown][data-state="closed"] [data-stx-dropdown-items] {
+[data-stx-dropdown]:not([data-state="open"]) [data-stx-dropdown-items] {
   display: none;
 }
 </style>

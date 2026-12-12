@@ -148,7 +148,7 @@ defineExpose({ isOpen, toggle, open, close })
 </component>
 
 <style>
-[data-stx-popover][data-state="closed"] [data-stx-popover-panel] {
+[data-stx-popover]:not([data-state="open"]) [data-stx-popover-panel] {
   display: none;
 }
 </style>

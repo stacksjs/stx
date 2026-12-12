@@ -430,7 +430,7 @@ defineExpose({ isOpen, selected, query, activeIndex, toggle, open, close, select
 </component>
 
 <style>
-[data-stx-combobox][data-state="closed"] [data-stx-combobox-options],
+[data-stx-combobox]:not([data-state="open"]) [data-stx-combobox-options],
 [data-stx-combobox][data-async-state="idle"] [data-stx-combobox-options]:not(:has([data-stx-combobox-option]:not([data-stx-combobox-remote]))) {
   display: none;
 }
