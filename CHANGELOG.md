@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1033...v0.2.1034)
+
+## ✅ Tests
+
+- **native**: include SplitView primitive in expected count ([6ab0fe8](https://github.com/stacksjs/stx/commit/6ab0fe8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1034 ([e970dc4](https://github.com/stacksjs/stx/commit/e970dc4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1032...v0.2.1033)
 
 ## ✨ Features
