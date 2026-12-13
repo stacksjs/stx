@@ -90,14 +90,56 @@ export function hashedCspHeader(html: string, config: Partial<CspConfig>): strin
   return generateCspHeader(hashedCspDirectives(html, config.directives ?? {}))
 }
 
+/**
+ * The nonce a rendered page's own scripts carry, which is the one its policy
+ * has to name: the CSP registry's, else the runtime's. Undefined when the
+ * page was rendered without a nonce.
+ */
+export function documentCspNonce(html: string): string | undefined {
+  const scripts = scanHtmlScriptElements(html).map(script => Object.fromEntries(parseAttributes(script.attrs).map(attr => [attr.name, attr.value])))
+  const owned = scripts.find(attrs => 'data-stx-csp' in attrs && typeof attrs.nonce === 'string' && attrs.nonce)
+    ?? scripts.find(attrs => 'data-stx-runtime' in attrs && typeof attrs.nonce === 'string' && attrs.nonce)
+  return typeof owned?.nonce === 'string' ? owned.nonce : undefined
+}
+
+const NONCE_ATTRIBUTE = /(\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/i
+
+/**
+ * Give every script and style that already carries a nonce the page's one.
+ *
+ * A response has one policy and so one nonce. Markup rendered under another
+ * nonce (a component or partial kept from an earlier render, a fragment
+ * stamped by its own context) arrives with a nonce the policy does not name,
+ * and the browser refuses it. `addNonceToInlineContent` leaves a tag that has
+ * a nonce alone, so without this such a script never runs: a component's
+ * factory call, for one, and the component stays unhydrated.
+ */
+export function unifyDocumentNonces(html: string, nonce: string): string {
+  const parts: string[] = []
+  let cursor = 0
+  for (const tag of scanHtmlTags(html)) {
+    const name = tag.name.toLowerCase()
+    if (tag.closing || (name !== 'script' && name !== 'style')) continue
+    const attrs = parseAttributes(tag.attributes)
+    const current = attrs.find(attr => attr.name.toLowerCase() === 'nonce')
+    if (!current || current.value === nonce) continue
+    const source = html.slice(tag.start, tag.end)
+    const rewritten = source.replace(NONCE_ATTRIBUTE, (_match, space: string) => `${space}nonce="${nonce}"`)
+    if (rewritten === source) continue
+    parts.push(html.slice(cursor, tag.start), rewritten)
+    cursor = tag.end
+  }
+  if (!parts.length) return html
+  parts.push(html.slice(cursor))
+  return parts.join('')
+}
+
 /** Reconcile compiler authorization after a server adds router/asset scripts. */
 export function finalizeCspDocument(html: string, config?: Partial<CspConfig>): string {
   if (!config?.enabled) return html
   if (config.useNonce) {
-    const scripts = scanHtmlScriptElements(html).map(script => Object.fromEntries(parseAttributes(script.attrs).map(attr => [attr.name, attr.value])))
-    const owned = scripts.find(attrs => 'data-stx-csp' in attrs && typeof attrs.nonce === 'string')
-      ?? scripts.find(attrs => 'data-stx-runtime' in attrs && typeof attrs.nonce === 'string')
-    if (typeof owned?.nonce === 'string') html = addNonceToInlineContent(html, owned.nonce)
+    const nonce = documentCspNonce(html)
+    if (nonce) html = addNonceToInlineContent(unifyDocumentNonces(html, nonce), nonce)
   }
   return finalizeCspHashes(html, config)
 }

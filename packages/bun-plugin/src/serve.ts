@@ -661,6 +661,29 @@ function escapeHtml(input: string): string {
 }
 
 /**
+ * The header serve hands an `onResponse` hook the page's CSP nonce in. Stacks'
+ * page policy reads it (`withPageCsp` in @stacksjs/server) to name the nonce
+ * stx stamped on the page's scripts.
+ */
+export const CSP_NONCE_HEADER = 'X-CSP-Nonce'
+
+/** The response without `X-CSP-Nonce`: it is for the hook, not the browser. */
+export function withoutCspNonceHeader(response: Response): Response {
+  if (!response.headers.has(CSP_NONCE_HEADER))
+    return response
+  try {
+    response.headers.delete(CSP_NONCE_HEADER)
+    return response
+  }
+  catch {
+    // Immutable headers (a fetched response a hook passed through).
+    const headers = new Headers(response.headers)
+    headers.delete(CSP_NONCE_HEADER)
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+}
+
+/**
  * Are we serving in production? In production the built-in 404 must not
  * enumerate the app's route list (information disclosure) and must not
  * inject the HMR client.
@@ -5863,6 +5886,25 @@ function __stxOverlay(errs){
             }
           }
 
+          // A caller that writes the page's policy in `onResponse` (Stacks'
+          // page CSP does) has to name the nonce this render stamped on its
+          // scripts, and only the page knows it: hand it over as
+          // `X-CSP-Nonce`. Without it the policy names no nonce, the browser
+          // refuses every inline script, and no component hydrates. The
+          // header is for the hook alone and is taken off again below.
+          if (options.onResponse && stxConfig.csp?.enabled && stxConfig.csp.useNonce && req.method !== 'HEAD'
+            && !_finalResp.headers.has(CSP_NONCE_HEADER) && _finalResp.body && !_finalResp.bodyUsed
+            && _finalResp.headers.get('content-type')?.includes('text/html') && !_finalResp.headers.has('content-encoding')) {
+            const stx = await stxModule
+            const document = await _finalResp.text()
+            const nonce = typeof stx.documentCspNonce === 'function' ? stx.documentCspNonce(document) : undefined
+            const headers = new Headers(_finalResp.headers)
+            headers.delete('content-length')
+            if (nonce)
+              headers.set(CSP_NONCE_HEADER, nonce)
+            _finalResp = new Response(document, { status: _finalResp.status, statusText: _finalResp.statusText, headers })
+          }
+
           // Post-response hook — the mirror of `onRequest`, and the only
           // place a caller can touch a response the server itself produced.
           // See the `onResponse` option docs for why that matters.
@@ -5871,6 +5913,7 @@ function __stxOverlay(errs){
             if (hooked instanceof Response)
               _finalResp = hooked
           }
+          _finalResp = withoutCspNonceHeader(_finalResp)
           // Last: factories, page setup, CSRF and caller response hooks can all
           // add scripts. Deferring earlier leaves late inline setup ahead of
           // its now-deferred runtime.

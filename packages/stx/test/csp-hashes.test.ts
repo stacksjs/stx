@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { collectCspHashes, finalizeCspHashes, hashedCspHeader } from '../src/csp-hashes'
+import { collectCspHashes, documentCspNonce, finalizeCspDocument, finalizeCspHashes, hashedCspHeader, unifyDocumentNonces } from '../src/csp-hashes'
 import { finalizeStaticCsp } from '../src/csp-build'
 import { addNonceToInlineContent } from '../src/csp'
 import { deferScripts } from '../src/build-defer-scripts'
@@ -74,5 +74,36 @@ describe('CSP hashes and static artifacts', () => {
       expect(readFileSync(join(dir, '_stx/csp-manifest.json'), 'utf8')).toBe(first)
     }
     finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+describe('one nonce per served page', () => {
+  const page = (stale: string) => `<html><head><script data-stx-csp nonce="page">registry()</script><script data-stx-runtime nonce="page" src="/_stx/runtime.js"></script></head><body><script nonce="${stale}" data-stx-owner="form">factory("form")</script><style nonce="${stale}">p{}</style><script>late()</script></body></html>`
+
+  it('reads the nonce from the page\'s CSP registry, else its runtime', () => {
+    expect(documentCspNonce(page('page'))).toBe('page')
+    expect(documentCspNonce('<script data-stx-runtime nonce="rt" src="/r.js"></script>')).toBe('rt')
+    expect(documentCspNonce('<script>plain()</script>')).toBeUndefined()
+    expect(documentCspNonce('<script data-stx-csp nonce="">x()</script>')).toBeUndefined()
+  })
+
+  it('rewrites a stale nonce left by an earlier render to the page\'s', () => {
+    const html = unifyDocumentNonces(page('earlier'), 'page')
+    expect(html).not.toContain('earlier')
+    expect(html).toContain('<script nonce="page" data-stx-owner="form">')
+    expect(html).toContain('<style nonce="page">')
+    expect(html).toContain('<script>late()</script>')
+  })
+
+  it('leaves a page whose nonces already agree as it was', () => {
+    const html = page('page')
+    expect(unifyDocumentNonces(html, 'page')).toBe(html)
+  })
+
+  it('finalizes a nonce page with every inline script on its nonce', () => {
+    const html = finalizeCspDocument(page('earlier'), { enabled: true, useNonce: true })
+    const nonces = [...html.matchAll(/<(?:script|style)\b[^>]*\bnonce="([^"]*)"/g)].map(match => match[1])
+    expect(new Set(nonces)).toEqual(new Set(['page']))
+    expect(html).toContain('<script nonce="page">late()</script>')
   })
 })
