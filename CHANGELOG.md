@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1034...v0.2.1035)
+
+## 🐛 Bug Fixes
+
+- **serve**: hand the page's CSP nonce to onResponse, and keep one nonce per page ([a695619](https://github.com/stacksjs/stx/commit/a695619)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1035 ([0dfb794](https://github.com/stacksjs/stx/commit/0dfb794)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1033...v0.2.1034)
 
 ## ✅ Tests
