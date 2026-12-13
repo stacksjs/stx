@@ -299,7 +299,7 @@ const route = state([47, 11, 47.1, 11.2])
 
   it('ships one component per native type the IR declares', async () => {
     const files = [...new Bun.Glob('*.stx').scanSync(nativePrimitivesDir())].sort()
-    expect(files.filter(file => file !== 'Fragment.stx').length).toBe(36)
+    expect(files.filter(file => file !== 'Fragment.stx').length).toBe(37)
     expect(files).toContain('Fragment.stx')
     expect(files).toContain('FloatingSearchBar.stx')
     expect(files).toContain('NativeSegmentedControl.stx')
@@ -310,6 +310,7 @@ const route = state([47, 11, 47.1, 11.2])
     expect(files).toContain('MapPolyline.stx')
     expect(files).toContain('MapPolygon.stx')
     expect(files).toContain('MapMarker.stx')
+    expect(files).toContain('SplitView.stx')
     expect(files).toContain('WebView.stx')
   })
 
