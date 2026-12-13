@@ -132,4 +132,7 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   sortchange: 'onSortChange',
   'row-context-menu': 'onRowContextMenu',
   rowcontextmenu: 'onRowContextMenu',
+  // SplitView pane collapse changes ({ index, collapsed }).
+  'collapse-change': 'onCollapseChange',
+  collapsechange: 'onCollapseChange',
 }

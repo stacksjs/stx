@@ -1,0 +1,5 @@
+{{-- SplitView: draggable split panes (native NSSplitView on macOS). --}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="SplitView" class="{{ classes }}"><slot /></div>

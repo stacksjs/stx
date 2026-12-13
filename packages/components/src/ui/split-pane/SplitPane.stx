@@ -1,5 +1,5 @@
 <script server>
-export const direction = $props.direction === 'vertical' ? 'vertical' : 'horizontal'
+export const direction = ($props.direction === 'vertical' || $props.orientation === 'vertical') ? 'vertical' : 'horizontal'
 /*
  * Shares, one per pane: `[30, 70]`, `[1, 2, 1]`, or the text `30,70`. Left
  * out, each pane's own `data-size` is used, and equal shares after that.
@@ -10,10 +10,14 @@ export const sizes = Array.isArray($props.sizes)
 export const minSize = $num($props.minSize, 48)
 export const step = $num($props.step, 16)
 export const storageKey = $props.storageKey || ''
+export const autosaveName = $props.autosaveName || storageKey || ''
+export const dividerStyle = $props.dividerStyle || 'thin'
+export const dividerColor = $props.dividerColor || ''
 export const label = $props.label || 'Resize panes'
 /* A CSS length. A split fills the box it is given, so the box needs a height. */
 export const height = $props.height || '100%'
 export const className = $props.className || ''
+export const nativeClasses = $props.class || $props.className || 'flex-1 min-h-0'
 export const splitId = $props.id || `split-pane-${$uid}`
 </script>
 
@@ -38,7 +42,7 @@ let split = null
 
 onMount(() => {
   const root = rootRef()
-  if (!root) return
+  if (!root || typeof window === 'undefined' || !('addEventListener' in root)) return
 
   split = new SplitPaneView(root, {
     direction: asDirection(liveDirection()),
@@ -75,6 +79,18 @@ defineExpose({
 })
 </script>
 
+@if($native)
+<div
+  data-native="SplitView"
+  orientation="{{ direction }}"
+  dividerStyle="{{ dividerStyle }}"
+  @if(dividerColor)dividerColor="{{ dividerColor }}"@endif
+  @if(autosaveName)autosaveName="{{ autosaveName }}"@endif
+  class="{{ nativeClasses }}"
+>
+  <slot />
+</div>
+@else
 <div
   ref="split-pane"
   id="{{ splitId }}"
@@ -85,8 +101,9 @@ defineExpose({
 >
   <slot />
 </div>
+@endif
 
-<style>
+<style data-native-exclude>
 /*
  * A separator is drawn as a hairline and grabbed by a wider strip around it,
  * so it does not have to be thick to be easy to hit. Every colour falls back

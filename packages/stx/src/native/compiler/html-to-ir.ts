@@ -547,7 +547,7 @@ function settle(frame: Frame, diagnostics: TranslationDiagnostic[]): STXNode {
     return node
   }
 
-  if (CONTAINER_TYPES.has(node.type) && elements.length > 0)
+  if ((CONTAINER_TYPES.has(node.type) || node.type === 'SplitView') && elements.length > 0)
     node.children = elements
 
   return node

@@ -46,6 +46,8 @@ const NATIVE_PROP_NAMES = [
   'contextMenu', 'tooltip', 'celebration', 'pulse',
   // CraftMacTable-backed FlatList selection props (craft-native/craft#624).
   'selectionMode', 'selectedKeys',
+  // SplitView container & pane layout props (CraftMacSplit / NSSplitView).
+  'orientation', 'dividerStyle', 'dividerColor', 'autosaveName', 'minSize', 'maxSize', 'initialSize', 'collapsible', 'collapsed',
 ]
 
 /**
@@ -60,6 +62,7 @@ export const NATIVE_BOOLEAN_PROPS = new Set([
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
   'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse', 'suggestionsLoading', 'table',
+  'collapsible', 'collapsed',
 ])
 
 const nativePropNames = new Map(
