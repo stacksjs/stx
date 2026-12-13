@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1032...v0.2.1033)
+
+## ✨ Features
+
+- **native**: add SplitView primitive, camelCase split props, and dual-target SplitPane ([1bed983](https://github.com/stacksjs/stx/commit/1bed983)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: add native progress bar, release notes, and icon tile to SettingsUpdateRow ([8548635](https://github.com/stacksjs/stx/commit/8548635)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1033 ([94a3ff5](https://github.com/stacksjs/stx/commit/94a3ff5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1031...v0.2.1032)
 
 ## 🐛 Bug Fixes
