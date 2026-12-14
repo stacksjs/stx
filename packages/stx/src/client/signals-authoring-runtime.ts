@@ -150,7 +150,14 @@ ${hasUseReactiveProp ? `
     // A typed missing prop can leave the DOM attribute already absent (null
     // -> undefined). The parent bridge must still restore this prop's default.
     s.__stx_resetProp = function() {
+      lastRaw = readAttribute().raw;
       s.set(missingPropValue());
+    };
+    // Keep the attribute observer in lockstep when the parent bridge delivers
+    // a prop synchronously so the queued MutationObserver callback from that
+    // same setAttribute() does not replay a stale value over later input.
+    s.__stx_syncAttr = function(raw) {
+      lastRaw = raw;
     };
     if (!root) return s;
     var propSignals = root.__stx_reactive_prop_signals

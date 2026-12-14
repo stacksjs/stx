@@ -21,6 +21,7 @@ declare const document: any
 describe('an island that hydrates late', () => {
   beforeAll(() => {
     setupStxTestDom()
+    globalThis.MutationObserver = window.MutationObserver
     // eslint-disable-next-line no-new-func
     new Function(generateSignalsRuntimeDev())()
   })
@@ -118,5 +119,50 @@ describe('an island that hydrates late', () => {
     await flushEffects()
     expect(input.value).toBe('from the model')
     expect(name()).toBe('from the model')
+  })
+
+  it('keeps pre-hydration input across a v-model wrapper component without wiping it on parent prop sync', async () => {
+    const email = window.stx.state('')
+    document.body.innerHTML = [
+      '<div data-stx-scope="login_parent">',
+      '<div data-stx-scope="input_child" data-stx-parent-bindings="value" :value="email" data-stx-parent-events="update:value" @update:value="email = $event">',
+      '<input class="wrapped-email" type="email" x-model="liveValue" @input="handleInput">',
+      '</div>',
+      '</div>',
+    ].join('')
+    shimAttributes(document.body)
+
+    const childRoot = document.querySelector('[data-stx-scope="input_child"]')
+    const input = document.querySelector('.wrapped-email')
+    Object.defineProperty(input, 'defaultValue', { value: '', configurable: true })
+
+    // Simulate child component setup running during parse (useReactiveProp + defineEmits),
+    // and visitor typing before DOMContentLoaded binds the tree.
+    window.__STX_CURRENT_ELEMENT__ = childRoot
+    const liveValue = window.stx.useReactiveProp('value', '')
+    const emit = window.stx.defineEmits(['update:value', 'input'])
+    window.__STX_CURRENT_ELEMENT__ = undefined
+
+    window.stx._scopes = {
+      login_parent: { email },
+      input_child: {
+        liveValue,
+        handleInput(event: any) {
+          emit('update:value', event.target.value)
+        },
+      },
+    }
+
+    input.value = 'operator@example.com'
+
+    document.dispatchEvent(new window.Event('DOMContentLoaded'))
+    await flushEffects()
+    // Allow queued MutationObserver microtasks from bindParentComponentProps setAttribute() to settle.
+    await new Promise(resolve => setTimeout(resolve, 10))
+    await flushEffects()
+
+    expect(input.value).toBe('operator@example.com')
+    expect(liveValue()).toBe('operator@example.com')
+    expect(email()).toBe('operator@example.com')
   })
 })

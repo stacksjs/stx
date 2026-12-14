@@ -143,6 +143,10 @@ export const SIGNALS_BINDING_UTILS_RUNTIME = `  // Minimal attribute-only pass f
     // The parent binding can run before child setup. Keep the typed value
     // even then: JSON attributes cannot retain validators or other callbacks.
     if (!propSignal || !propSignal._isSignal || typeof propSignal.set !== 'function') return;
+    if (typeof propSignal.__stx_syncAttr === 'function')
+      propSignal.__stx_syncAttr(directValue.raw);
+    if (directValues[name] === directValue) delete directValues[name];
+    if (directValues[camelName] === directValue) delete directValues[camelName];
     // This runs inside the parent binding effect. Reading the child prop
     // signal normally would subscribe that effect to its own output. Parent
     // expressions that return a fresh array or object would then recurse:
