@@ -83,12 +83,12 @@ describe('sidebar spaces', () => {
     expect(spaced).toContain('data-sidebar-theme="arc"')
     expect(pane(spaced)).toContain('data-sidebar-spaces="true"')
 
-    // Without spaces the default is still the macOS source list. Asserted on
+    // Without spaces the default is the plain (Rex-style) neutral theme. Asserted on
     // the pane rather than page-wide: the space CSS always ships in the
     // component's scoped <style>, only the attribute that activates it is
     // conditional.
     const plain = await render(`<body><Sidebar placement="static" :sections="[{ id: 's', items: [] }]" /></body>`)
-    expect(plain).toContain('data-sidebar-theme="macos"')
+    expect(plain).toContain('data-sidebar-theme="plain"')
     expect(pane(plain)).not.toContain('data-sidebar-spaces')
   })
 

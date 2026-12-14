@@ -4,7 +4,13 @@
  * Every visual decision the sidebar makes lives here, expressed as utility
  * classes, so a theme can be read top-to-bottom like a spec sheet.
  *
- * The flagship theme is `macos` — a faithful recreation of the sidebar in
+ * The default theme is `plain` (aliased as `rex`) — a crisp, neutral macOS
+ * window chrome matched to Rex's light/dark UI: a bright alabaster canvas
+ * (`#fafafa` light, `#141416` dark) paired with a pure-white raised pill
+ * (`#ffffff` / `#232326`), a 1px hairline border (`rgba(0,0,0,0.06)`), and an
+ * airy soft elevation shadow.
+ *
+ * The `macos` theme is a faithful recreation of the sidebar in
  * the latest macOS (Tahoe, macOS 26/27 "Liquid Glass"). Its metrics were
  * measured pixel-by-pixel from Mail.app's source list at @2x:
  *
@@ -105,6 +111,73 @@ export interface SidebarTheme {
     /** Indentation added per nesting depth. */
     indentPerLevel: number
   }
+}
+
+/**
+ * `plain` (alias `rex`) — the default neutral stx sidebar theme.
+ *
+ * Matched to Rex's minimalist macOS shell:
+ *   pane #fafafa (light) / #141416 (dark) — crisp luminous alabaster, never muddy gray
+ *   active row: pure white capsule pill (`rounded-full`, `bg-white` / `dark:bg-[#232326]`)
+ *     with a crisp 1px hairline (`ring-black/[0.06]` / `dark:ring-white/[0.08]`)
+ *     and a wide, soft ambient shadow (`0 2px 8px rgba(0,0,0,0.05)`)
+ *   row pitch 34px with 2px gutter · neutral carbon ink (#18181b / #f4f4f5)
+ *   section header 11px medium muted gray (#8e8e93), Title Case
+ */
+const plain: SidebarTheme = {
+  selection: 'classes',
+  pane: [
+    'bg-[#fafafa] dark:bg-[#141416]',
+    'text-[#18181b] dark:text-[#f4f4f5]',
+    'select-none',
+  ].join(' '),
+  layers: {},
+  scrollArea: 'flex-1 overflow-y-auto overflow-x-hidden px-[10px] pb-[10px]',
+  sectionHeader: [
+    'group/section flex w-full items-center',
+    'pl-[10px] pr-[6px] pt-[14px] pb-[5px]',
+    'text-[11px] font-medium leading-[14px]',
+    'text-[#8e8e93] dark:text-[#8e8e93]',
+  ].join(' '),
+  sectionChevron: [
+    'i-f7-chevron-down h-[10px] w-[10px] ml-auto',
+    'text-[#8e8e93]',
+    'opacity-0 group-hover/section:opacity-100 transition-opacity duration-150',
+    'transition-transform duration-200',
+  ].join(' '),
+  sectionGroup: 'flex flex-col space-y-[2px]',
+  item: {
+    base: [
+      'flex w-full items-center',
+      'h-[34px] rounded-full pl-[10px] pr-[12px]',
+      'text-[13px] leading-[16px] font-normal',
+      'text-[#18181b] dark:text-[#f4f4f5]',
+      'transition-[background-color,box-shadow,color] duration-150 ease-out',
+    ].join(' '),
+    hover: 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]',
+    active: [
+      'bg-white dark:bg-[#232326]',
+      'font-medium',
+      'ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+      'shadow-[0_2px_8px_rgba(0,0,0,0.05),0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]',
+    ].join(' '),
+    pressed: 'active:bg-black/[0.06] dark:active:bg-white/[0.10]',
+    disabled: 'opacity-40 pointer-events-none',
+    disclosure: 'flex h-[16px] w-[16px] shrink-0 items-center justify-center',
+    chevron: [
+      'i-f7-chevron-right h-[10px] w-[10px] text-[#8e8e93]',
+      'transition-transform duration-200 ease-out',
+    ].join(' '),
+    iconSlot: 'flex h-[18px] w-[18px] shrink-0 items-center justify-center mr-[8px]',
+    icon: 'h-[15px] w-[15px] text-[#52525b] dark:text-[#a1a1aa]',
+    image: 'h-[18px] w-[18px] rounded-[5px] object-cover',
+    label: 'flex-1 truncate text-left',
+    count: [
+      'ml-[8px] shrink-0 tabular-nums',
+      'text-[12px] leading-[16px] text-[#8e8e93]',
+    ].join(' '),
+    indentPerLevel: 14,
+  },
 }
 
 const macos: SidebarTheme = {
@@ -361,6 +434,8 @@ const vibrancy: SidebarTheme = {
 }
 
 export const sidebarThemes: Record<string, SidebarTheme> = {
+  plain,
+  'rex': plain,
   macos,
   // Historical names people may still pass — all render the macOS look.
   'tahoe': macos,
@@ -377,7 +452,7 @@ export const sidebarThemes: Record<string, SidebarTheme> = {
 export type SidebarThemeName = keyof typeof sidebarThemes
 
 export function resolveSidebarTheme(name?: string): SidebarTheme {
-  return sidebarThemes[name || 'macos'] || sidebarThemes.macos
+  return sidebarThemes[name || 'plain'] || sidebarThemes.plain
 }
 
 /**

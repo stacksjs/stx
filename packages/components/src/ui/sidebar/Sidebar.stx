@@ -28,7 +28,7 @@ export const spaceAddLabel = $props.spaceAddLabel || 'New space'
 export const spacePersistKey = $props.spacePersistKey || ''
 
 // `theme` is the new name; `variant` is accepted for backwards compatibility.
-export const theme = $props.theme || $props.variant || (hasSpaces ? 'arc' : 'macos')
+export const theme = $props.theme || $props.variant || (hasSpaces ? 'arc' : 'plain')
 export const width = $num($props.width) || 250
 export const position = $props.position || 'left'
 export const placement = $props.placement || 'fixed'
@@ -65,7 +65,7 @@ export const tintClasses = themeStyle.layers.tint || ''
 export const scrollAreaClasses = themeStyle.scrollArea
 
 const borderSide = position === 'left' ? 'border-r' : 'border-l'
-const borderClasses = bordered ? `${borderSide} border-black/5 dark:border-white/10` : ''
+const borderClasses = bordered ? `${borderSide} border-black/[0.06] dark:border-white/[0.08]` : ''
 const placementClasses = {
   fixed: `fixed inset-y-0 z-50 ${position === 'left' ? 'left-0' : 'right-0'}`,
   sticky: 'sticky top-0 h-screen',
@@ -698,6 +698,10 @@ defineExpose({ collapsed, toggle: toggleCollapse, syncRouteSelection })
 }
 [data-sidebar-theme="arc"] {
   --stx-sidebar-row-h: 30px;
+}
+[data-sidebar-theme="plain"],
+[data-sidebar-theme="rex"] {
+  --stx-sidebar-row-h: 34px;
 }
 [data-sidebar-row][data-collapsed] {
   height: 0;

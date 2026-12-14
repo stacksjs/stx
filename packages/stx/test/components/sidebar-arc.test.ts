@@ -104,10 +104,12 @@ describe('arc sidebar theme', () => {
 
   it('leaves the other themes untouched', () => {
     // Registering a theme must not perturb the existing ones, and an unknown
-    // name still falls back to macOS.
+    // name falls back to plain (the default theme).
+    expect(resolveSidebarTheme('plain').selection).toBe('classes')
+    expect(resolveSidebarTheme('rex')).toBe(resolveSidebarTheme('plain'))
     expect(resolveSidebarTheme('macos').selection).toBe('accent')
     expect(resolveSidebarTheme('arc').selection).toBe('classes')
-    expect(resolveSidebarTheme('nope')).toBe(resolveSidebarTheme('macos'))
+    expect(resolveSidebarTheme('nope')).toBe(resolveSidebarTheme('plain'))
     expect(resolveSidebarTheme('tahoe')).toBe(resolveSidebarTheme('macos'))
   })
 })
