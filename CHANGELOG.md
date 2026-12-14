@@ -1,5 +1,21 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1036...v0.2.1037)
+
+## ✨ Features
+
+- **components**: match app-frame default plain colors, borders, and shadows to Rex UI ([e8df15d](https://github.com/stacksjs/stx/commit/e8df15d)) _(by Chris Breuer)_
+- **components**: add plain (Rex) default sidebar theme ([fd35c14](https://github.com/stacksjs/stx/commit/fd35c14)) _(by Chris Breuer)_
+
+## 🐛 Bug Fixes
+
+- **signals**: preserve pre-hydration input across v-model wrapper components (#2347) ([7cecd51](https://github.com/stacksjs/stx/commit/7cecd51)) _(by Glenn Michael Torregosa)_ ([#2347](https://github.com/stacksjs/stx/issues/2347))
+
+## Contributors
+
+- _Chris Breuer_
+- _Glenn Michael Torregosa_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1035...v0.2.1036)
 
 ## 🐛 Bug Fixes
