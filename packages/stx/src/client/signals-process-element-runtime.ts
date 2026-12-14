@@ -548,6 +548,14 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
       }
     });
 
+    if (el.__stx_model_adopted_event) {
+      var adoptedEvent = el.__stx_model_adopted_event;
+      delete el.__stx_model_adopted_event;
+      var EventCtor = (typeof window !== 'undefined' && window.Event) || (typeof Event === 'function' ? Event : null);
+      if (EventCtor && typeof el.dispatchEvent === 'function')
+        el.dispatchEvent(new EventCtor(adoptedEvent, { bubbles: true }));
+    }
+
     // Process children (skip script/style elements — their text content is not template markup)
     // Skip elements that are roots of nested stx.mount() components — those have their own scope
     if (!skipChildren && !el.__stx_inert_content && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') _walkChildren(el, scope);

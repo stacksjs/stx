@@ -129,7 +129,14 @@ else {
       // into a form vanished as the form woke up.
       if (typeof el.defaultValue === 'string' && el.value !== el.defaultValue) {
         var initialModel = getValue() ?? '';
-        if (String(initialModel) === el.defaultValue) setValue(coerceValue(el.value));
+        if (String(initialModel) === el.defaultValue) {
+          setValue(coerceValue(el.value));
+          // Wrapper components (e.g. <Input v-model:value="email">) emit
+          // update:<prop> from their @input/@change handler. Schedule the
+          // matching DOM event once this element's own listeners are attached
+          // so the parent model also receives the pre-hydration text.
+          el.__stx_model_adopted_event = modifiers.includes('lazy') ? 'change' : 'input';
+        }
       }
       effect(() => {
         var next = getValue() ?? '';
