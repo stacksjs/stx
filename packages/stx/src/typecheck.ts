@@ -32,6 +32,7 @@
 
 import type { MappedLine, ScriptBlock, ScriptKind, VirtualFile } from './stx-virtual-ts'
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { BROWSER_CORE_IMPORTS } from './browser-core-imports'
 import path from 'node:path'
 import type { ComposableModule } from './composable-loader'
@@ -495,6 +496,27 @@ function readJsoncConfig(file: string): Record<string, any> | undefined {
  * Failure is silent and non-fatal: an unreadable or absent tsconfig just means
  * no aliases, which is what the checker did before.
  */
+function resolveTsconfigExtends(fromConfig: string, spec: string): string | undefined {
+  const expanded = spec.trim()
+  if (!expanded)
+    return undefined
+  if (expanded.startsWith('.') || path.isAbsolute(expanded)) {
+    const resolved = path.resolve(path.dirname(fromConfig), expanded.endsWith('.json') ? expanded : `${expanded}.json`)
+    return existsSync(resolved) ? resolved : undefined
+  }
+  try {
+    return createRequire(fromConfig).resolve(expanded)
+  }
+  catch {
+    try {
+      return createRequire(fromConfig).resolve(`${expanded}.json`)
+    }
+    catch {
+      return undefined
+    }
+  }
+}
+
 function readProjectPathAliases(startDir: string): { paths?: Record<string, string[]> } {
   let dir = path.resolve(startDir)
   let configPath: string | undefined
@@ -512,21 +534,29 @@ function readProjectPathAliases(startDir: string): { paths?: Record<string, stri
   if (!configPath)
     return {}
 
+  // TypeScript 5.5+ `${configDir}` always expands to the directory of the
+  // initiating (root) tsconfig.json, even when declared in an extended base.
+  const rootConfigDir = path.dirname(configPath)
+  const expandConfigDir = (value: string): string => value.replace(/\$\{configDir\}/g, rootConfigDir)
 
   const seen = new Set<string>()
-  let current: string | undefined = configPath
+  const queue: string[] = [configPath]
   let paths: Record<string, string[]> | undefined
   let baseUrl: string | undefined
   let owner = configPath
 
-  while (current && !seen.has(current)) {
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (seen.has(current))
+      continue
     seen.add(current)
+
     let parsed: any
     try {
       parsed = JSON.parse(stripJsonc(readFileSync(current, 'utf8')))
     }
     catch {
-      break
+      continue
     }
 
     const co = parsed?.compilerOptions ?? {}
@@ -535,15 +565,24 @@ function readProjectPathAliases(startDir: string): { paths?: Record<string, stri
       owner = current
     }
     if (!baseUrl && typeof co.baseUrl === 'string') {
-      baseUrl = path.resolve(path.dirname(current), co.baseUrl)
+      baseUrl = path.resolve(path.dirname(current), expandConfigDir(co.baseUrl))
     }
 
     if (paths && baseUrl)
       break
 
-    current = typeof parsed?.extends === 'string'
-      ? path.resolve(path.dirname(current), parsed.extends.endsWith('.json') ? parsed.extends : `${parsed.extends}.json`)
-      : undefined
+    const extList = typeof parsed?.extends === 'string'
+      ? [parsed.extends]
+      : Array.isArray(parsed?.extends)
+        ? [...parsed.extends].reverse()
+        : []
+    for (const ext of extList) {
+      if (typeof ext !== 'string')
+        continue
+      const next = resolveTsconfigExtends(current, ext)
+      if (next && !seen.has(next))
+        queue.push(next)
+    }
   }
 
   if (!paths)
@@ -563,7 +602,12 @@ function readProjectPathAliases(startDir: string): { paths?: Record<string, stri
   for (const [pattern, targets] of Object.entries(paths)) {
     if (!Array.isArray(targets))
       continue
-    absolute[pattern] = targets.map(t => (typeof t === 'string' && !path.isAbsolute(t) ? path.resolve(base, t) : t))
+    absolute[pattern] = targets.map((t) => {
+      if (typeof t !== 'string')
+        return t
+      const expanded = expandConfigDir(t)
+      return path.isAbsolute(expanded) ? expanded : path.resolve(base, expanded)
+    })
   }
 
   return { paths: absolute }

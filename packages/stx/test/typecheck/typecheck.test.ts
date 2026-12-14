@@ -391,4 +391,40 @@ describe('project path aliases (TS2307)', () => {
       await Bun.$`rm -rf ${dir}`.quiet().nothrow()
     }
   }, 120_000)
+
+  it('expands TypeScript ${configDir} in extended tsconfig paths relative to the root config', async () => {
+    const dir = `${import.meta.dir}/__fixture-configdir-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    await Bun.write(`${dir}/tsconfig.json`, JSON.stringify({
+      extends: './storage/framework/tsconfig.app.json',
+    }, null, 2))
+    await Bun.write(`${dir}/storage/framework/tsconfig.app.json`, JSON.stringify({
+      compilerOptions: {
+        paths: {
+          '~/*': ['${configDir}/*'],
+          '@/*': ['${configDir}/resources/*'],
+        },
+      },
+    }, null, 2))
+    await Bun.write(`${dir}/app/Support/session.ts`, 'export const sessionName: string = "auth-token"\n')
+    await Bun.write(`${dir}/resources/views/page.stx`, [
+      '<script server>',
+      "import { sessionName } from '~/app/Support/session'",
+      'const label: string = sessionName',
+      '</script>',
+      '<p>{{ label }}</p>',
+    ].join('\n'))
+
+    const cwd = process.cwd()
+    try {
+      process.chdir(dir)
+      const result = await typecheckStxFiles([`${dir}/resources/views/page.stx`])
+      const unresolved = result.diagnostics.filter(d => d.code === 2307)
+      expect(unresolved).toEqual([])
+      expect(result.diagnostics).toEqual([])
+    }
+    finally {
+      process.chdir(cwd)
+      await Bun.$`rm -rf ${dir}`.quiet().nothrow()
+    }
+  }, 120_000)
 })
