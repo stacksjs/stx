@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1035...v0.2.1036)
+
+## 🐛 Bug Fixes
+
+- **typecheck**: expand TypeScript ${configDir} in extended tsconfig paths and baseUrl ([c360779](https://github.com/stacksjs/stx/commit/c360779)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1036 ([893e535](https://github.com/stacksjs/stx/commit/893e535)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1034...v0.2.1035)
 
 ## 🐛 Bug Fixes
