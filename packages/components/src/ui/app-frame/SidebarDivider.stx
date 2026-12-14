@@ -8,7 +8,7 @@ const actionSymbol = useReactiveProp('actionSymbol', 'arrow.down')
 const secondaryAction = useReactiveProp('secondaryAction', '')
 const secondarySymbol = useReactiveProp('secondarySymbol', 'sparkles')
 const secondaryTestId = useReactiveProp('secondaryTestId', '')
-const tint = useReactiveProp('tint', '#1b1d3a')
+const tint = useReactiveProp('tint', '#18181b')
 const testId = useReactiveProp('testId', '')
 const emit = defineEmits(['action', 'secondary'])
 </script>

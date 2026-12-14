@@ -12,8 +12,8 @@ const text = useReactiveProp('text', '')
 const placeholder = useReactiveProp('placeholder', 'Search or enter address')
 /** A lock before the text, for a secure page. */
 const secure = useReactiveProp('secure', false)
-const tint = useReactiveProp('tint', '#1b1d3a')
-const fill = useReactiveProp('fill', '#0000000d')
+const tint = useReactiveProp('tint', '#18181b')
+const fill = useReactiveProp('fill', '#0000000a')
 /** Shows the copy-link button. */
 const copyable = useReactiveProp('copyable', true)
 /** Shows the site-controls button. */

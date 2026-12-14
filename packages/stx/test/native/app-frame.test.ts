@@ -173,4 +173,36 @@ const row = { label: 'Favicon', image: 'https://example.com/favicon.ico', testId
     expect(screen.texts()).toContain('Favicon')
     expect(screen.all().some(node => node.type === 'Image')).toBe(true)
   })
+
+  it('uses Rex-matched plain light/dark borders, shadows, and neutral ink by default', async () => {
+    const screen = await mount(`<script client>
+const row = { label: 'Window c46139cf', symbol: 'terminal', active: true, testId: 'plain-row' }
+</script><View>
+  <SidebarRow :item="row" />
+  <ContentCard test-id="plain-card"><Text>Shell</Text></ContentCard>
+  <ContentCard :dark="true" test-id="plain-card-dark"><Text>Dark</Text></ContentCard>
+</View>`, { platform: 'macos', viewportWidth: 1280 })
+    const activeRow = screen.byTestID('plain-row')!
+    expect(activeRow.style).toMatchObject({
+      backgroundColor: '#ffffff',
+      borderWidth: 1,
+      borderColor: '#0000000f',
+      shadowOpacity: 0.05,
+      shadowRadius: 6,
+    })
+    const card = screen.byTestID('plain-card')!
+    expect(card.style).toMatchObject({
+      backgroundColor: '#ffffff',
+      borderWidth: 1,
+      borderColor: '#0000000f',
+      shadowOpacity: 0.06,
+      shadowRadius: 8,
+    })
+    const darkCard = screen.byTestID('plain-card-dark')!
+    expect(darkCard.style).toMatchObject({
+      backgroundColor: '#1c1c1e',
+      borderWidth: 1,
+      borderColor: '#ffffff14',
+    })
+  })
 })

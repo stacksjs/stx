@@ -27,28 +27,28 @@ let draft = null
 function rowStyle(row, look, over) {
   return {
     height: look.touch ? 44 : 40,
-    paddingLeft: 9 + (row.depth || 0) * 16,
-    backgroundColor: row.active ? look.activeBackground || '#ffffffd9' : over ? look.hoverBackground || '#0000000d' : '#00000000',
+    paddingLeft: 10 + (row.depth || 0) * 16,
+    backgroundColor: row.active ? look.activeBackground || '#ffffff' : over ? look.hoverBackground || '#0000000a' : '#00000000',
     shadowColor: '#000000',
-    shadowOpacity: row.active ? 0.08 : 0,
-    shadowRadius: row.active ? 2 : 0,
+    shadowOpacity: row.active ? 0.05 : 0,
+    shadowRadius: row.active ? 6 : 0,
     shadowOffset: { width: 0, height: row.active ? 1 : 0 },
-    borderWidth: row.highlighted ? 2 : 0,
-    borderColor: row.highlighted ? '#3b5bfd' : '#00000000',
+    borderWidth: row.highlighted ? 2 : row.active ? 1 : 0,
+    borderColor: row.highlighted ? '#3b5bfd' : row.active ? (look.activeBorderColor || '#0000000f') : '#00000000',
   }
 }
 function finish() { emit('rename', (draft ?? item().label ?? '').trim()); draft = null }
 function typed(event) { draft = String(event?.text ?? event?.value ?? event?.target?.value ?? '') }
 </script>
 
-<Pressable class="flex-row gap-[8px] items-center pr-[5px] rounded-[10px] duration-100 transition" :style="rowStyle(item(), theme(), hovered())" :draggable="Boolean(item().dragData)" :drag-data="item().dragData || ''" :drag-url="item().dragUrl || ''" :drop-inside="Boolean(item().dropInside)" :tooltip="item().tooltip || item().label || ''" :testID="item().testId || ''" @press="emit('select')" @contextmenu="emit('menu')" @drop="emit('drop', $event)" @hover-change="hovered.set($event.hovered)">
+<Pressable class="flex-row gap-[8px] items-center pr-[8px] rounded-full duration-100 transition" :style="rowStyle(item(), theme(), hovered())" :draggable="Boolean(item().dragData)" :drag-data="item().dragData || ''" :drag-url="item().dragUrl || ''" :drop-inside="Boolean(item().dropInside)" :tooltip="item().tooltip || item().label || ''" :testID="item().testId || ''" @press="emit('select')" @contextmenu="emit('menu')" @drop="emit('drop', $event)" @hover-change="hovered.set($event.hovered)">
   <Image :if="item().image" :src="item().image" class="h-[18px] w-[18px] rounded-[4px]" :style="{ opacity: item().sleeping ? 0.5 : 1 }" @error="emit('imageerror', item().image)" />
-  <Icon :if="!item().image && item().symbol" :symbol="item().symbol" class="h-[17px] w-[18px]" :style="{ color: theme().tint || '#1b1d3a', opacity: item().muted || item().sleeping ? 0.5 : 1 }" />
+  <Icon :if="!item().image && item().symbol" :symbol="item().symbol" class="h-[17px] w-[18px]" :style="{ color: theme().tint || '#18181b', opacity: item().muted || item().sleeping ? 0.5 : 1 }" />
   <Text :if="!item().image && !item().symbol && item().emoji" class="w-[18px] text-[14px] text-center" :style="{ opacity: item().sleeping ? 0.5 : 1 }">{{ item().emoji }}</Text>
-  <Text :if="!item().editing" class="flex-1 text-[14px]" :class="item().strong ? 'font-semibold' : 'font-medium'" :style="{ color: theme().tint || '#1b1d3a', opacity: item().muted ? 0.5 : item().sleeping ? 0.72 : 1 }" :numberOfLines="1">{{ item().label }}</Text>
+  <Text :if="!item().editing" class="flex-1 text-[14px]" :class="item().strong ? 'font-semibold' : 'font-medium'" :style="{ color: theme().tint || '#18181b', opacity: item().muted ? 0.5 : item().sleeping ? 0.72 : 1 }" :numberOfLines="1">{{ item().label }}</Text>
   <TextInput :if="item().editing" class="flex-1 font-medium text-[14px]" :bordered="false" :value="item().label" autofocus select-text-on-focus :testID="(item().testId || '') + '-rename'" @input="typed($event)" @submit="finish()" @blur="finish()" />
-  <Button :if="(item().audible || item().audioMuted) && !item().editing" :symbol="item().audioMuted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'" variant="ghost" iconOnly class="text-[11px]" :style="{ color: theme().tint || '#1b1d3a', opacity: item().audioMuted ? 0.5 : 0.85 }" :tooltip="item().audioMuted ? 'Unmute Tab' : 'Mute Tab'" :testID="(item().testId || '') + '-mute'" @click.stop="emit('mute')" />
-  <View :if="item().drifted && !item().editing && !(item().closable && (theme().touch || hovered()))" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().tint || '#1b1d3a', opacity: 0.4 }"></View>
-  <Text :if="item().badge && !item().editing && !(item().closable && (theme().touch || hovered()))" class="px-[5px] font-semibold text-[11px]" :style="{ color: theme().tint || '#1b1d3a', opacity: 0.48 }">{{ item().badge }}</Text>
-  <Button :if="item().closable && !item().editing && (theme().touch || hovered())" :symbol="item().closeSymbol || 'xmark'" variant="ghost" iconOnly class="text-[11px]" :style="{ color: theme().tint || '#1b1d3a', opacity: item().muted ? 0.5 : 1 }" :testID="(item().testId || '') + '-close'" @click.stop="emit('close')" />
+  <Button :if="(item().audible || item().audioMuted) && !item().editing" :symbol="item().audioMuted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'" variant="ghost" iconOnly class="text-[11px]" :style="{ color: theme().tint || '#18181b', opacity: item().audioMuted ? 0.5 : 0.85 }" :tooltip="item().audioMuted ? 'Unmute Tab' : 'Mute Tab'" :testID="(item().testId || '') + '-mute'" @click.stop="emit('mute')" />
+  <View :if="item().drifted && !item().editing && !(item().closable && (theme().touch || hovered()))" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().tint || '#18181b', opacity: 0.4 }"></View>
+  <Text :if="item().badge && !item().editing && !(item().closable && (theme().touch || hovered()))" class="px-[5px] font-semibold text-[11px]" :style="{ color: theme().tint || '#18181b', opacity: 0.48 }">{{ item().badge }}</Text>
+  <Button :if="item().closable && !item().editing && (theme().touch || hovered())" :symbol="item().closeSymbol || 'xmark'" variant="ghost" iconOnly class="text-[11px]" :style="{ color: theme().tint || '#18181b', opacity: item().muted ? 0.5 : 1 }" :testID="(item().testId || '') + '-close'" @click.stop="emit('close')" />
 </Pressable>

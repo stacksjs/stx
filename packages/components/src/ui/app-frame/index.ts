@@ -53,10 +53,44 @@ export interface SidebarRowItem {
 export interface SidebarRowTheme {
   tint?: string
   activeBackground?: string
+  activeBorderColor?: string
   hoverBackground?: string
   /** No hovering pointer: 44pt rows with their buttons always shown. */
   touch?: boolean
 }
+
+/**
+ * Default plain app-frame palette matched to Rex's macOS light/dark UI:
+ * luminous neutral canvas (`#fafafa` / `#141416`), floating pure-white card
+ * (`#ffffff` / `#1c1c1e`) with crisp 1px hairline borders (`#0000000f` / `#ffffff14`),
+ * and elevated capsule sidebar pills.
+ */
+export const plainFrameColors = {
+  light: {
+    canvas: '#fafafa',
+    card: '#ffffff',
+    border: '#0000000f',
+    divider: '#0000000f',
+    ink: '#18181b',
+    inkMuted: '#8e8e93',
+    activeRow: '#ffffff',
+    activeRowBorder: '#0000000f',
+    hoverRow: '#0000000a',
+    controlFill: '#0000000a',
+  },
+  dark: {
+    canvas: '#141416',
+    card: '#1c1c1e',
+    border: '#ffffff14',
+    divider: '#ffffff14',
+    ink: '#f4f4f5',
+    inkMuted: '#8e8e93',
+    activeRow: '#232326',
+    activeRowBorder: '#ffffff14',
+    hoverRow: '#ffffff0f',
+    controlFill: '#ffffff10',
+  },
+} as const
 
 /** One tile of a `<TileGrid :items="..." />`. */
 export interface TileGridItem {
