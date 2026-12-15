@@ -650,18 +650,18 @@ export class PerformanceMonitor {
   /**
    * Time an async function execution
    */
-  async timeAsync<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  timeAsync<T>(label: string, fn: () => Promise<T>): Promise<T> {
     if (!this.enabled) {
       return fn()
     }
 
     const start = performance.now()
-    const result = await fn()
-    const duration = performance.now() - start
-
-    this.recordTime(label, duration)
-    this.checkBudget(label, duration)
-    return result
+    return fn().then((result) => {
+      const duration = performance.now() - start
+      this.recordTime(label, duration)
+      this.checkBudget(label, duration)
+      return result
+    })
   }
 
   /**
@@ -909,6 +909,11 @@ export function resetPerformanceMonitor(): void {
 }
 
 let lastRenderYield = 0
+
+/** Cheap sync check so callers skip creating a Promise when no yield is due. */
+export function shouldYieldDuringRendering(): boolean {
+  return performance.now() - lastRenderYield >= 16
+}
 
 /** Bound consecutive render work across components, stages and collection rows. */
 export async function yieldDuringRendering(): Promise<void> {

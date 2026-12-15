@@ -45,7 +45,7 @@ import { devHelpers, errorLogger, errorRecovery, safeExecuteAsync, StxRuntimeErr
 // Use static import for head module so we share the same currentHead instance
 // with variable-extractor.ts. Dynamic await import() can resolve to a separate
 // module instance in some Bun configurations.
-import { getHead as getHeadStatic } from './head'
+import { getHead as getHeadStatic, processHeadDirective, processMetaDirective, processTitleDirective, renderHead, resetHead } from './head'
 import { processExpressions, processExpressionsChunked, usesSignalsInScript } from './expressions'
 import { processBasicFormDirectives, processErrorDirective, processFormInputDirectives } from './forms'
 import { processTranslateDirective } from './i18n'
@@ -55,7 +55,7 @@ import { processLoopsAsync, reportDeferredLoopWarnings } from './loops'
 import { processMarkdownDirectives } from './markdown'
 import { processMethodDirectives } from './method-spoofing'
 import { runPostProcessingMiddleware, runPreProcessingMiddleware } from './middleware'
-import { performanceMonitor, yieldDuringRendering } from './performance-utils'
+import { performanceMonitor, shouldYieldDuringRendering, yieldDuringRendering } from './performance-utils'
 import { processRouteDirectives } from './routes'
 import { injectSeoTags, processMetaDirectives, processSeoDirective, processStructuredData } from './seo'
 import { fileExists, resolveTemplatePath, scopeSequenceKey } from './utils'
@@ -77,7 +77,7 @@ import { APP_HEAD_KEYS, normalizeHeadKeys } from './head-keys'
 import { applyHtmlAttrs, cloakStyleFragment, ensureDocumentShell, hasDocumentShell, injectConfigHeadTags, mergeHtmlAttrs, metaDedupKey, placeDocumentPreambleInHead, startsDocument } from './document-shell'
 
 // Extracted modules
-import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, convertServerLoopAttributesToDirectives, preEvalLiteralReactiveIfs, processSignals } from './signal-processing'
+import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, convertServerLoopAttributesToDirectives, preEvalLiteralReactiveIfs, processSignals, scanScriptTags } from './signal-processing'
 import { processComponents } from './component-renderer'
 import { withComponentResolutionMemos } from './component-resolution'
 import { processInlineAssets } from './inline-assets'
@@ -90,7 +90,7 @@ import { warnUnbalancedTags } from './template-tag-balance'
 import { deriveLayoutGroup } from 'stx-router/layout-metadata'
 import { initializeComponentClientFactories, injectComponentClientFactories } from './component-client-factories'
 import { lazyModuleIdsIn, registeredModuleIdsIn, staticModuleIdsIn, withoutLazyReads } from './client-module-registry'
-import { importOnce } from './lazy-module'
+import { getLoadedModule, importOnce } from './lazy-module'
 import { staticFragmentRanges } from './static-fragments'
 
 // Re-export public API from extracted modules (preserves backwards compatibility)
@@ -1216,7 +1216,7 @@ async function renderDirectives(
   options: StxOptions,
   dependencies: Set<string>,
 ): Promise<string> {
-  await yieldDuringRendering()
+  if (shouldYieldDuringRendering()) await yieldDuringRendering()
   if (options.csp?.enabled && options.csp.useHashes && options.csp.useNonce)
     throw new StxValidationError('CSP useHashes and useNonce are mutually exclusive', filePath)
   // When SSR is explicitly disabled AND we're serving (not building),
@@ -1258,7 +1258,6 @@ async function renderDirectives(
     context.__stx_shared_page_setup = undefined
     context.__stx_authored_page_scripts = undefined
     if (options.externalizePageSetup && options.buildMode === 'serve' && !options.csp?.enabled) {
-      const { scanScriptTags } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
       // Injected or interpolated script bodies can hold request data. Only
       // exact matches to the original client bodies may enter shared assets.
       const scripts = scanScriptTags(template).filter((script) => {
@@ -1330,8 +1329,10 @@ async function renderDirectives(
         // Final pass: transform any remaining ref= attributes to data-stx-ref=
         // Must run at top level after ALL processing (layouts, includes, components)
         // because partials injected via layout resolution may bypass processOtherDirectives
-        result = processRefAttributes(result)
-        result = placeDocumentPreambleInHead(result)
+        if (result.includes('ref='))
+          result = processRefAttributes(result)
+        if (result.includes('<'))
+          result = placeDocumentPreambleInHead(result)
       }
 
       // Auto-generate document shell if explicitly requested via autoShell option.
@@ -1633,7 +1634,7 @@ async function renderDirectives(
               if (islandModules)
                 result = placeIslandModules(result, islandModules)
             }
-            else {
+            else if (result.includes('__stxModules[')) {
               // No runtime to anchor to, but a client script can still import a
               // module. Put the registry directly ahead of the first script that
               // reads it; without it those scripts throw naming the module.
@@ -1655,7 +1656,7 @@ async function renderDirectives(
       // Those bundles read window.__STX_COLOR_MODE__, so a useColorMode() in a
       // store saw undefined and silently fell back to the default storage key
       // and a null attribute.
-      if (isTopLevel)
+      if (isTopLevel && result.includes('<head'))
         result = normalizeCriticalHeadOrder(result)
 
       // Generate and inject Css CSS AFTER document shell wrapping
@@ -1666,7 +1667,7 @@ async function renderDirectives(
       // render, after the page content has been embedded. Without this guard the
       // page render injects first, the early-return in injectCss fires on
       // the outer render, and layout-only utility classes never get scanned.
-      if (!cssHandled && isTopLevel && context.__stx_inject_css !== false) {
+      if (!cssHandled && isTopLevel && context.__stx_inject_css !== false && result.includes('<')) {
         // Component-dense pages need duplicate scoped-style removal,
         // generated-CSS injection, and body-style hoisting. Apply all three in
         // one forward rebuild; separate calls materialised the whole document
@@ -1683,7 +1684,7 @@ async function renderDirectives(
           { deferFragments: deferredStyles },
         )
       }
-      else if (!cssHandled && isTopLevel) {
+      else if (!cssHandled && isTopLevel && result.includes('<style')) {
         // Inner layout renders deliberately skip generated CSS, but still need
         // scoped-style deduplication and body-style hoisting in one pass.
         const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
@@ -1698,17 +1699,20 @@ async function renderDirectives(
       // bind -- see the note at the placeholder site for why the comment is
       // load-bearing in text, and `restoreEscapedMustaches` for why it must
       // not be used inside a tag.
-      result = restoreEscapedMustaches(result)
+      if (result.includes('\x00STX_ESC_MUSTACHE_OPEN\x00'))
+        result = restoreEscapedMustaches(result)
 
       if (isTopLevel && context.__stx_runtime_config)
         result = injectRuntimeConfig(result, context.__stx_runtime_config)
       if (isTopLevel) {
         const clientTag = context.__stx_defer_client_payload ? '' : clientPayloadTag(context.__stx_client_payload_pool)
         const dataTag = context.__stx_defer_server_data ? '' : serverDataTag(context)
-        result = prependDocumentData(result, clientTag + dataTag)
+        if (clientTag || dataTag)
+          result = prependDocumentData(result, clientTag + dataTag)
       }
       if (isTopLevel) {
-        result = orderPageModules(result)
+        if (result.includes('<script'))
+          result = orderPageModules(result)
         const explicitCspPrecompile = Boolean(options.csp?.enabled && options.csp.precompile)
         const servedAutoPrecompile = !explicitCspPrecompile
           && options.buildMode === 'serve'
@@ -1825,17 +1829,20 @@ async function processDirectivesInternal(
   // Run "before" middleware against the raw template, before comments and
   // directives are masked. Middleware is allowed to use HTML comments as
   // placeholders, so masking first makes those hooks unreachable.
-  output = await safeExecuteAsync(
-    () => runPreProcessingMiddleware(output, context, filePath, opts),
-    output,
-    (error) => {
-      errorLogger.log(error, { filePath, phase: 'pre-processing-middleware' }, 'warning')
-      console.warn(`[stx] pre-processing middleware failed for ${filePath}: ${error.message}`)
-    },
-  )
+  if (opts.middleware?.length) {
+    output = await safeExecuteAsync(
+      () => runPreProcessingMiddleware(output, context, filePath, opts),
+      output,
+      (error) => {
+        errorLogger.log(error, { filePath, phase: 'pre-processing-middleware' }, 'warning')
+        console.warn(`[stx] pre-processing middleware failed for ${filePath}: ${error.message}`)
+      },
+    )
+  }
 
   // First, remove all comments
-  output = output.replace(/\{\{--[\s\S]*?--\}\}/g, '')
+  if (output.includes('{{--'))
+    output = output.replace(/\{\{--[\s\S]*?--\}\}/g, '')
 
   // Mask HTML comments BEFORE directive expansion runs. Two distinct bugs
   // surface if we don't (see stacksjs/stx#1699):
@@ -1850,13 +1857,16 @@ async function processDirectivesInternal(
   // attribute value (e.g. `title="<!-- "><img onerror=…> -->"`) is NOT masked, so
   // it can't be restored raw past the renderer's escaping and break out — an XSS
   // class shared with the component <script> stash.
-  const masked = maskAtElementPosition(
-    output,
-    matchHtmlComment,
-    (_token, index) => `\x00STX_HTML_COMMENT_${index}\x00`,
-  )
-  output = masked.output
-  const htmlComments = masked.tokens
+  let htmlComments: string[] = []
+  if (output.includes('<!--')) {
+    const masked = maskAtElementPosition(
+      output,
+      matchHtmlComment,
+      (_token, index) => `\x00STX_HTML_COMMENT_${index}\x00`,
+    )
+    output = masked.output
+    htmlComments = masked.tokens
+  }
   const unmaskHtmlComments = (s: string): string => htmlComments.length === 0
     ? s
     : s.replace(/\x00STX_HTML_COMMENT_(\d+)\x00/g, (_, i) => htmlComments[Number(i)] ?? '')
@@ -1867,61 +1877,42 @@ async function processDirectivesInternal(
   const ESCAPED_AT_PLACEHOLDER = '\x00STX_ESCAPED_AT\x00'
   const ESCAPED_MUSTACHE_OPEN = '\x00STX_ESC_MUSTACHE_OPEN\x00'
   const ESCAPED_MUSTACHE_CLOSE = '\x00STX_ESC_MUSTACHE_CLOSE\x00'
-  output = output.replace(/@@/g, ESCAPED_AT_PLACEHOLDER)
+  if (output.includes('@@'))
+    output = output.replace(/@@/g, ESCAPED_AT_PLACEHOLDER)
 
-  /*
-   * Escaped `@{{ … }}` renders the braces, it does not evaluate them.
-   *
-   * This used to rewrite `@{{ name }}` to `{{ name }}` right here, BEFORE the
-   * expression processor runs -- so the escape did nothing at all and
-   * `@{{ name }}` rendered `Alice` exactly like the unescaped form. Two tests
-   * were named after the feature and neither asserted it: one checked only
-   * that the build completed and pinned the empty output as "the current
-   * implementation", the other asserted `toBeDefined()`. The docs
-   * (docs/api/directives.md, ARCHITECTURE.md) have always said it emits a
-   * literal.
-   *
-   * Held as a placeholder through the whole pipeline, like `@@`, so nothing
-   * downstream sees a `{{` to evaluate. It is restored as braces split by an
-   * HTML comment -- `{<!--stx-literal-->{ name }}` -- which is the one form
-   * that satisfies both halves of the problem:
-   *
-   *   - The browser renders it as the text `{{ name }}`, comments being
-   *     invisible, and copies out of the page as that text too.
-   *   - The signals runtime cannot bind it. Its interpolation pass runs per
-   *     TEXT NODE and tests that node for `{{`; the comment splits the text in
-   *     two, so neither half contains the opening pair. Without this the
-   *     client would re-interpolate the literal we just restored, and since
-   *     the runtime BLANKS an expression it cannot resolve, a documented
-   *     `@{{ variableName }}` would come out as empty text on any page that
-   *     ships signals.
-   */
-  output = output.replace(/@\{\{([\s\S]*?)\}\}/g, (_, content) => {
-    return `${ESCAPED_MUSTACHE_OPEN}${content}${ESCAPED_MUSTACHE_CLOSE}`
-  })
+  if (output.includes('@{{')) {
+    output = output.replace(/@\{\{([\s\S]*?)\}\}/g, (_, content) => {
+      return `${ESCAPED_MUSTACHE_OPEN}${content}${ESCAPED_MUSTACHE_CLOSE}`
+    })
+  }
 
   // Transform Vue template syntax (v-if, v-for, v-show, v-model, :bind, etc.)
   // into stx directive equivalents before any directive processing
-  output = processVueTemplate(output)
+  if (output.includes('<'))
+    output = processVueTemplate(output)
 
   // Process stx-inline attributes for external JS/CSS bundling
   // This allows: <script src="./file.js" stx-inline></script>
   // and: <link href="./file.css" stx-inline />
-  output = await processInlineAssets(output, filePath, dependencies)
+  if (output.includes('<') && /<(?:script|link)\b/i.test(output))
+    output = await processInlineAssets(output, filePath, dependencies)
 
   // Store stacks for @push/@stack directives, inheriting any pushes collected
   // from pages or child layouts in a nested layout chain (#2105). Re-index any
   // masked HTML comment tokens into this call's table so unmasking stays aligned.
   const stacks: Record<string, string[]> = {}
-  for (const [name, entries] of Object.entries(inheritedStacks?.stacks ?? {})) {
-    stacks[name] = entries.map(entry => entry.replace(/\x00STX_HTML_COMMENT_(\d+)\x00/g, (_, i) => {
-      htmlComments.push(inheritedStacks!.htmlComments[Number(i)] ?? '')
-      return `\x00STX_HTML_COMMENT_${htmlComments.length - 1}\x00`
-    }))
+  if (inheritedStacks) {
+    for (const [name, entries] of Object.entries(inheritedStacks.stacks)) {
+      stacks[name] = entries.map(entry => entry.replace(/\x00STX_HTML_COMMENT_(\d+)\x00/g, (_, i) => {
+        htmlComments.push(inheritedStacks.htmlComments[Number(i)] ?? '')
+        return `\x00STX_HTML_COMMENT_${htmlComments.length - 1}\x00`
+      }))
+    }
   }
 
   // Process @push and @prepend directives first
-  output = processStackPushDirectives(output, stacks)
+  if (output.includes('@push') || output.includes('@prepend'))
+    output = processStackPushDirectives(output, stacks)
 
   // Process sections and yields before includes
   // Start with any sections passed in from context (e.g., from parent layout)
@@ -1931,22 +1922,20 @@ async function processDirectivesInternal(
   // What the page declared via definePageMeta({ layout }). Read from the
   // ORIGINAL template rather than `output`, so it does not depend on what
   // earlier directive passes have done to the script block.
-  //
-  // This field was public, typed, and documented in definePageMeta's own
-  // example, and nothing read it — a page declaring `layout: 'app'` rendered
-  // unlayouted (#1879). Precedence is explicit: @extends/@layout wins, then
-  // page meta, then an auto-discovered _layout.stx, then defaultLayout.
-  const declaredLayout = pageMetaLayout(extractPageMetaFromSource(template))
+  const declaredLayout = template.includes('definePageMeta')
+    ? pageMetaLayout(extractPageMetaFromSource(template))
+    : undefined
 
   // Handle @nolayout directive — strip it and skip auto-layout.
   // `layout: false` in page meta says the same thing.
-  const hasNoLayout = /@nolayout\b/.test(output) || declaredLayout === false
-  if (/@nolayout\b/.test(output)) {
+  const hasOutputAt = output.includes('@')
+  const hasNoLayout = (hasOutputAt && /@nolayout\b/.test(output)) || declaredLayout === false
+  if (hasOutputAt && /@nolayout\b/.test(output)) {
     output = output.replace(/@nolayout\b\s*/g, '')
   }
 
   // Extract layout if used (@layout or @extends)
-  const layoutMatch = output.match(/@(?:layout|extends)\(\s*['"]([^'"]+)['"]\s*\)/)
+  const layoutMatch = hasOutputAt ? output.match(/@(?:layout|extends)\(\s*['"]([^'"]+)['"]\s*\)/) : null
   if (layoutMatch) {
     layoutPath = layoutMatch[1]
     // Remove all @layout/@extends directives from the template
@@ -1964,22 +1953,8 @@ async function processDirectivesInternal(
 
   // Auto-layout: if no explicit layout and no @nolayout, auto-detect layout
   if (!layoutPath && !hasNoLayout && opts.defaultLayout) {
-    // ANCHORED, via the same scanner the document shell uses (#1792 item 1).
-    // This was an unanchored /<!DOCTYPE\s/i over the WHOLE template, so a
-    // doctype inside a code sample, a docs page or an install snippet silently
-    // disabled layout resolution: layoutPath stayed empty, both lookups were
-    // skipped, and the page returned as-is with no layout, no stx-layout
-    // marker, and no warning anywhere. A whole marketing site ended up
-    // hand-rolling 24 documents with a correct layout sitting unused on disk.
-    //
-    // startsDocument also closes the opposite hole: the old test had no <html>
-    // arm, so a full document that merely omitted its doctype WAS wrapped —
-    // its own <html> spliced into the layout's <main>.
-    //
-    // @nolayout remains the explicit opt-out; a page that genuinely opens with
-    // a doctype still opts out implicitly, which is what layouts.test.ts pins.
     const isDocument = startsDocument(output)
-    const hasSections = /@section\s*\(/.test(output)
+    const hasSections = hasOutputAt && /@section\s*\(/.test(output)
 
     if (!isDocument || hasSections) {
       // Try to find _layout.stx by walking up directories from the file
@@ -1990,7 +1965,7 @@ async function processDirectivesInternal(
       const rootDir = opts.layoutsDir ? path.dirname(opts.layoutsDir) : process.cwd()
       for (let i = 0; i < 20; i++) {
         const candidate = path.join(searchDir, '_layout.stx')
-        if (await fileExists(candidate)) {
+        if (fs.existsSync(candidate)) {
           autoLayoutPath = candidate
           break
         }
@@ -2009,7 +1984,7 @@ async function processDirectivesInternal(
           ? opts.layoutsDir
           : path.resolve(process.cwd(), opts.layoutsDir)
         const defaultLayoutFile = path.join(resolvedLayoutsDir, `${opts.defaultLayout}.stx`)
-        if (await fileExists(defaultLayoutFile)) {
+        if (fs.existsSync(defaultLayoutFile)) {
           layoutPath = defaultLayoutFile
         }
       }
@@ -2695,7 +2670,7 @@ async function processOtherDirectives(
   dependencies: Set<string>,
 ): Promise<string> {
   let output = template
-  await yieldDuringRendering()
+  if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
   // Use opts as alias for options (consistent with processDirectivesInternal)
   const opts = options
@@ -2703,33 +2678,26 @@ async function processOtherDirectives(
   // Extract variables from <script server> tags (SFC support)
   // Only scripts with explicit 'server' attribute are executed server-side
   // All other scripts (no attribute, 'client', 'type="module"', 'src=') are client-side
-  output = await extractServerScriptVariables(output, context, filePath, options)
+  if (output.includes('<') && /<script\b/i.test(output))
+    output = await extractServerScriptVariables(output, context, filePath, options)
 
   // Process JS/TS directives FIRST - these define variables needed by other directives
   // These execute server-side code and populate the context with variables
-  output = await processJsDirectives(output, context, filePath)
-  output = await processTsDirectives(output, context, filePath)
+  if (output.includes('@js'))
+    output = await processJsDirectives(output, context, filePath)
+  if (output.includes('@ts'))
+    output = await processTsDirectives(output, context, filePath)
 
   // Interpolate server-side {{ expr }} / {!! expr !!} inside every non-server
   // <script> body (client / signals / bare) so pages can splice server data
   // into client code: `const PRICE = {{ car.price }}` → `const PRICE = 89`.
-  //
-  // Rules (see expressions.ts `interpolateScriptExpressions`):
-  //   - {{ expr }} emits JSON.stringify(value) — safe JS (strings quoted,
-  //     objects/arrays as JSON literals).
-  //   - {!! expr !!} emits raw String(value) — user-serialized splice.
-  //   - Unresolved expressions are preserved for client-side signal handling.
-  //   - Server-side scripts are skipped (they're executed, not embedded).
-  //   - Scripts with data-raw / type="application/json" / src= opt out.
-  //
-  // This must run AFTER server-var extraction so values are in context, and
-  // BEFORE any downstream processing that consumes script bodies (script
-  // setup wrapping, signals transformation, minification).
-  output = await interpolateClientScriptExpressions(output, context, filePath)
-  await yieldDuringRendering()
+  if (output.includes('<') && /<script\b/i.test(output))
+    output = await interpolateClientScriptExpressions(output, context, filePath)
+  if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
   // Process custom directives
-  output = await processCustomDirectives(output, context, filePath, opts)
+  if (opts.customDirectives?.length)
+    output = await processCustomDirectives(output, context, filePath, opts)
 
   // For templates that use signals, convert @if/@for directive blocks to attribute-style
   // MUST run BEFORE processLoops/processConditionals so signal loops aren't evaluated server-side
@@ -2751,185 +2719,182 @@ async function processOtherDirectives(
 
   // Pre-eval literal `:if` / `:show` (stacksjs/stx#1739 Phase A) — dead
   // branches like `:if="false"` (feature flags, debug-only blocks) no
-  // longer ship to the client. Runs after attribute conversion so any
-  // `@if(false)` block we just rewrote into a `:if="false"` attribute
-  // gets eliminated here too. Server-resolvable expression analysis
-  // (the ~75% of `:if` reading server/loop scope) is Phase B.
-  output = preEvalLiteralReactiveIfs(output)
-  await yieldDuringRendering()
+  // longer ship to the client.
+  if (output.includes('<') && (output.includes(':if') || output.includes(':show') || output.includes('x-if') || output.includes('x-show')))
+    output = preEvalLiteralReactiveIfs(output)
+  if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
   // Streaming SSR (#1746 Phase 3): extract @stream(...) boundaries BEFORE loops/
-  // expressions so each boundary's inner template is captured raw (re-rendered
-  // later, per request, with its $boundary data). Leaves a data-suspense
-  // placeholder + fallback in the shell. No-op unless the page uses @stream.
-  const { processStreamDirectives } = await importOnce('stx/streaming', () => import('./streaming'))
-  output = processStreamDirectives(output, context)
+  // expressions so each boundary's inner template is captured raw.
+  if (output.includes('@stream')) {
+    const { processStreamDirectives } = getLoadedModule<typeof import('./streaming')>('stx/streaming')
+      ?? await importOnce('stx/streaming', () => import('./streaming'))
+    output = processStreamDirectives(output, context)
+  }
 
   // Process loops FIRST - BEFORE components so that loop variables are evaluated
-  // when components are processed, not after components have already been expanded
-  // Warnings deferred until the conditionals below have decided which branches
-  // are part of the page, so a loop in a losing branch does not warn.
-  output = await processLoopsAsync(output, context, filePath, opts, true)
-  await yieldDuringRendering()
+  // when components are processed, not after components have already been expanded.
+  if (output.includes('@for') || output.includes('@while')) {
+    output = await processLoopsAsync(output, context, filePath, opts, true)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
-
-  // Dynamic components FIRST (#1817). The static pass resolves any unknown
-  // lowercase tag to a component file, and `component` is not an HTML element,
-  // so it claimed <component :is> and looked for a file literally named
-  // component.stx — emitting an error string, complete with absolute server
-  // filesystem paths, into the page and destroying the slot content. The
-  // dynamic handler never saw the tag. That took out the whole headless-
-  // primitive family in @stacksjs/components.
-  //
-  // Running it first also means whatever it resolves TO is still ahead of the
-  // static pass, so a dynamically-chosen component's own nested components,
-  // builtins and links are processed normally.
-  output = await processDynamicComponents(output, context, filePath, opts, dependencies)
+  // Dynamic components FIRST (#1817).
+  if (output.includes('<') && /<component\s/i.test(output))
+    output = await processDynamicComponents(output, context, filePath, opts, dependencies)
 
   // Process all components: @import, @component, custom elements, builtins
-  // Single unified pass replaces processImportDirectives, processBuiltInComponents,
-  // processComponentDirectives, processCustomElements, and expandStxLinks
-  output = await processComponents(output, context, filePath, opts, dependencies)
-  await yieldDuringRendering()
+  if (output.includes('<') || output.includes('@component') || output.includes('@import')) {
+    output = await processComponents(output, context, filePath, opts, dependencies)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
   // Process animations and transitions
   output = processAnimationDirectives(output, context, filePath, opts)
 
   // Process defer directives (@defer for lazy loading)
-  const { processDeferDirectives } = await importOnce('stx/defer', () => import('./defer'))
-  output = processDeferDirectives(output, context, filePath)
+  if (output.includes('@defer')) {
+    const { processDeferDirectives } = getLoadedModule<typeof import('./defer')>('stx/defer')
+      ?? await importOnce('stx/defer', () => import('./defer'))
+    output = processDeferDirectives(output, context, filePath)
+  }
 
   // Process teleport directives (@teleport for DOM portals)
-  const { processTeleportDirectives } = await importOnce('stx/teleport', () => import('./teleport'))
-  output = processTeleportDirectives(output, context, filePath)
+  if (output.includes('@teleport')) {
+    const { processTeleportDirectives } = getLoadedModule<typeof import('./teleport')>('stx/teleport')
+      ?? await importOnce('stx/teleport', () => import('./teleport'))
+    output = processTeleportDirectives(output, context, filePath)
+  }
 
   // Process transition directives (@transition for animations)
-  const { processTransitionDirectives, processTransitionAttributes } = await importOnce('stx/transitions', () => import('./transitions'))
-  output = processTransitionDirectives(output, context, filePath)
-  output = processTransitionAttributes(output)
+  if (output.includes('@transition') || (output.includes('<') && output.includes('transition'))) {
+    const { processTransitionDirectives, processTransitionAttributes } = getLoadedModule<typeof import('./transitions')>('stx/transitions')
+      ?? await importOnce('stx/transitions', () => import('./transitions'))
+    if (output.includes('@transition'))
+      output = processTransitionDirectives(output, context, filePath)
+    if (output.includes('<') && output.includes('transition'))
+      output = processTransitionAttributes(output)
+  }
 
   // Process error boundary directives (@errorBoundary for graceful error handling)
-  const { processErrorBoundaryDirectives, stripRenderFailedMarkers } = await importOnce('stx/error-boundaries', () => import('./error-boundaries'))
-  output = processErrorBoundaryDirectives(output, context, filePath)
-
-  /*
-   * Any marker no boundary claimed. A component whose server script failed
-   * outside an `@errorBoundary` keeps today's behaviour - it renders empty, with
-   * the dev boundary above when that is on - and the marker must not reach the
-   * browser either way (stacksjs/stx#1991).
-   */
-  output = stripRenderFailedMarkers(output)
+  if (output.includes('@errorBoundary') || output.includes('stx-render-failed')) {
+    const { processErrorBoundaryDirectives, stripRenderFailedMarkers } = getLoadedModule<typeof import('./error-boundaries')>('stx/error-boundaries')
+      ?? await importOnce('stx/error-boundaries', () => import('./error-boundaries'))
+    if (output.includes('@errorBoundary'))
+      output = processErrorBoundaryDirectives(output, context, filePath)
+    output = stripRenderFailedMarkers(output)
+  }
 
   // Process suspense directives (@suspense for coordinating async loading)
-  const { processSuspenseDirectives } = await importOnce('stx/suspense', () => import('./suspense'))
-  output = processSuspenseDirectives(output, context, filePath)
+  if (output.includes('@suspense')) {
+    const { processSuspenseDirectives } = getLoadedModule<typeof import('./suspense')>('stx/suspense')
+      ?? await importOnce('stx/suspense', () => import('./suspense'))
+    output = processSuspenseDirectives(output, context, filePath)
+  }
 
   // Process async component directives (@async for lazy loading)
-  const { processAsyncDirectives } = await importOnce('stx/async-components', () => import('./async-components'))
-  output = processAsyncDirectives(output, context, filePath)
+  if (output.includes('@async')) {
+    const { processAsyncDirectives } = getLoadedModule<typeof import('./async-components')>('stx/async-components')
+      ?? await importOnce('stx/async-components', () => import('./async-components'))
+    output = processAsyncDirectives(output, context, filePath)
+  }
 
   // Process keep-alive directives (@keepAlive for caching component state)
-  const { processKeepAliveDirectives } = await importOnce('stx/keep-alive', () => import('./keep-alive'))
-  output = processKeepAliveDirectives(output, context, filePath)
+  if (output.includes('@keepAlive')) {
+    const { processKeepAliveDirectives } = getLoadedModule<typeof import('./keep-alive')>('stx/keep-alive')
+      ?? await importOnce('stx/keep-alive', () => import('./keep-alive'))
+    output = processKeepAliveDirectives(output, context, filePath)
+  }
 
   // Process virtual scrolling directives (@virtualList, @virtualGrid, @infiniteList)
-  const { processVirtualListDirectives, processVirtualGridDirectives, processInfiniteListDirectives } = await importOnce('stx/virtual-scrolling', () => import('./virtual-scrolling'))
-  output = processVirtualListDirectives(output, context, filePath)
-  output = processVirtualGridDirectives(output, context, filePath)
-  output = processInfiniteListDirectives(output, context, filePath)
-  await yieldDuringRendering()
+  if (output.includes('@virtual') || output.includes('@infiniteList')) {
+    const { processVirtualListDirectives, processVirtualGridDirectives, processInfiniteListDirectives } = getLoadedModule<typeof import('./virtual-scrolling')>('stx/virtual-scrolling')
+      ?? await importOnce('stx/virtual-scrolling', () => import('./virtual-scrolling'))
+    output = processVirtualListDirectives(output, context, filePath)
+    output = processVirtualGridDirectives(output, context, filePath)
+    output = processInfiniteListDirectives(output, context, filePath)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
   // Process partial hydration directives (@client:load, @client:idle, @client:visible, etc.)
-  const { processPartialHydrationDirectives, processStaticDirectives } = await importOnce('stx/partial-hydration', () => import('./partial-hydration'))
-  output = processPartialHydrationDirectives(output, context, filePath)
-  output = processStaticDirectives(output)
+  if (output.includes('@client:') || output.includes('@static')) {
+    const { processPartialHydrationDirectives, processStaticDirectives } = getLoadedModule<typeof import('./partial-hydration')>('stx/partial-hydration')
+      ?? await importOnce('stx/partial-hydration', () => import('./partial-hydration'))
+    output = processPartialHydrationDirectives(output, context, filePath)
+    output = processStaticDirectives(output)
+  }
 
   // Process computed directives (@computed, @watch)
-  const { processComputedDirectives, processWatchDirectives } = await importOnce('stx/computed', () => import('./computed'))
-  output = processComputedDirectives(output, context, filePath)
-  output = processWatchDirectives(output, context, filePath)
+  if (output.includes('@computed') || output.includes('@watch')) {
+    const { processComputedDirectives, processWatchDirectives } = getLoadedModule<typeof import('./computed')>('stx/computed')
+      ?? await importOnce('stx/computed', () => import('./computed'))
+    output = processComputedDirectives(output, context, filePath)
+    output = processWatchDirectives(output, context, filePath)
+  }
 
   // Process form validation directives (@error, @errors, @hasErrors)
-  const { processFormValidationDirectives } = await importOnce('stx/forms-validation', () => import('./forms-validation'))
-  output = processFormValidationDirectives(output, context, filePath)
+  if (output.includes('@error') || output.includes('@hasErrors')) {
+    const { processFormValidationDirectives } = getLoadedModule<typeof import('./forms-validation')>('stx/forms-validation')
+      ?? await importOnce('stx/forms-validation', () => import('./forms-validation'))
+    output = processFormValidationDirectives(output, context, filePath)
+  }
 
   // Process head directives (@head, @title, @meta)
-  const { processHeadDirective, processTitleDirective, processMetaDirective, resetHead } = await importOnce('stx/head', () => import('./head'))
-  // Reset head state unless the caller has already populated it via useHead() /
-  // useSeoMeta() from a server script. variable-extractor stashes both on the
-  // context as `__stx_runtime_head` when these composables fire, so its presence
-  // is a reliable "head was populated by this page" signal — no matter which
-  // entrypoint (bun-plugin, dev-server, custom serve.ts) ran the extraction.
   if (!context.__stx_head_preset && !context.__stx_runtime_head) {
     resetHead()
   }
-  const headResult = processHeadDirective(output)
+  const headResult = output.includes('@head')
+    ? processHeadDirective(output)
+    : { content: output, headContent: '' }
   output = headResult.content
-  // Accumulate @head … @endhead content on the context so the auto-shell
-  // composition (top of processDirectives) can inject it into the generated
-  // <head>. Previously the extracted headContent was discarded here, so
-  // @head was a silent no-op on the app-shell/SSG path (#1756).
   if (headResult.headContent) {
     context.__stx_head_raw = `${(context.__stx_head_raw as string) || ''}${headResult.headContent}\n`
   }
-  output = processTitleDirective(output, context)
-  output = processMetaDirective(output, context, filePath)
+  if (output.includes('@title'))
+    output = processTitleDirective(output, context)
+  if (output.includes('@meta'))
+    output = processMetaDirective(output, context, filePath)
 
-  // Process route directives
-  output = processRouteDirectives(output)
+  // Process route / auth / csrf / method directives
+  if (output.includes('@')) {
+    output = processRouteDirectives(output)
+    output = processAuthDirectives(output, context)
+    output = processCsrfDirectives(output)
+    output = processMethodDirectives(output)
+  }
 
-  // Process authentication directives
-  output = processAuthDirectives(output, context)
+  // Process includes (@include, @partial, @once, @each, etc.)
+  if (output.includes('@')) {
+    const beforeIncludes = output
+    output = await processIncludes(output, context, filePath, opts, dependencies)
+    if (output !== beforeIncludes && (output.includes('<') || output.includes('@component') || output.includes('@import'))) {
+      // Second component pass — catch components introduced by @include (e.g. StxLink in sidebar partials)
+      output = await processComponents(output, context, filePath, opts, dependencies)
+      if (shouldYieldDuringRendering()) await yieldDuringRendering()
+    }
+  }
 
-  // Process CSRF directives
-  output = processCsrfDirectives(output)
-
-  // Process method spoofing directives
-  output = processMethodDirectives(output)
-
-  // Process includes (@include, @component, etc.)
-  output = await processIncludes(output, context, filePath, opts, dependencies)
-
-  // Second component pass — catch components introduced by @include (e.g. StxLink in sidebar partials)
-  output = await processComponents(output, context, filePath, opts, dependencies)
-  await yieldDuringRendering()
-
-  // Strip any `@push(...) ... @endpush` markers that survived past
-  // include resolution. The page-level push pass at line 495 ran
-  // BEFORE includes were resolved, so push directives inside
-  // included partials (e.g. RichTextEditor's `@push('styles')`)
-  // never got harvested by the stack collector and leak through as
-  // literal text on the rendered page. Any `<style>` inside the
-  // block has already moved to a sibling position via the SFC
-  // style-extraction pass; we just need to nuke the bare wrappers.
-  output = output.replace(/@push\s*\(\s*['"][^'"]+['"]\s*\)[\s\S]*?@endpush/g, '')
+  // Strip any `@push(...) ... @endpush` markers that survived past include resolution.
+  if (output.includes('@push'))
+    output = output.replace(/@push\s*\(\s*['"][^'"]+['"]\s*\)[\s\S]*?@endpush/g, '')
 
   // Process @ref attributes for DOM references
   // Must run AFTER processIncludes so ref= attributes in partials/components are transformed
-  output = processRefAttributes(output)
+  if (output.includes('ref='))
+    output = processRefAttributes(output)
 
   // Process conditionals (@if, @unless, etc.) - AFTER loops to allow loop variables in scope
-  output = processConditionals(output, context, filePath)
-  // Only the page decides. A component is expanded before its parent's
-  // conditionals, so a component in an `@if` that loses was still rendered,
-  // against props that exist only in the branch that wins -- and reporting
-  // here printed a "not iterable" warning for markup the parent then threw
-  // away, on every request. A nested render leaves its markers in place; the
-  // parent's own pass, or the final pass at the top of `processDirectives`,
-  // reports whatever survives.
+  if (output.includes('@'))
+    output = processConditionals(output, context, filePath)
   if (context.__stxProcessingDepth === 1)
     output = reportDeferredLoopWarnings(output)
-  await yieldDuringRendering()
+  if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
   // A server branch can remove the first component instance. Hoist shared
-  // definitions only after those branches are resolved, or their prelude goes
-  // away with that instance and later live components cannot hydrate.
-  // Fold 2nd..Nth identical body `<style>` removals into the same rebuild so
-  // repeated component stylesheets are not carried through expression
-  // evaluation and signal processing (#1945).
+  // definitions only after those branches are resolved.
   if (context.__stxProcessingDepth === 1) {
     const earlyDeferredStyles = opts.emitStaticFragments ? true : opts.serveDeferredFragments ? 'named' : false
-    const duplicateStyleEdits = !opts.middleware?.length
+    const duplicateStyleEdits = !opts.middleware?.length && output.includes('<style')
       ? findDuplicateBodyStyleRanges(output, earlyDeferredStyles).map(range => ({
           start: range.start,
           end: range.end,
@@ -2945,72 +2910,39 @@ async function processOtherDirectives(
     )
   }
 
-  // @status(code) — the page's own HTTP status.
-  //
-  // After the conditionals, deliberately: a `@status` in a branch that lost is
-  // already gone by now and never fires, which is what lets the status sit
-  // beside the markup that justifies it rather than being re-derived from a
-  // flag at the top of the server block. See page-response.ts.
-  output = processStatusDirective(output, context, { filePath, buildMode: opts.buildMode })
-
-  // Process isset/empty directives
-  output = processIssetEmptyDirectives(output, context)
-
-  // Process env directive
-  output = processEnvDirective(output, context)
-
-  // Process form directives (basic: @csrf, @method; input: @form, @input, @textarea, @select, @checkbox, @radio, @file, @label)
-  output = processBasicFormDirectives(output, context)
-  output = processFormInputDirectives(output, context)
-
-  // Process error directive
-  output = processErrorDirective(output, context)
-
-  // Note: JS/TS directives are processed at the beginning of processOtherDirectives
-  // to ensure variables are available for conditionals, loops, and expressions
-
-  // Process markdown files - new directive for including .md files with frontmatter
-  output = await processMarkdownFileDirectives(output, context, filePath, opts)
-
-  // Process markdown directives (@markdown)
-  output = await processMarkdownDirectives(output, context, filePath)
-
-  // Process translate directives (@translate, @t)
-  output = await processTranslateDirective(output, context, filePath, opts)
-  await yieldDuringRendering()
-
-  // Process accessibility directives (@a11y, @screenReader)
-  output = processA11yDirectives(output, context, filePath, opts)
-
-  // Process SEO directives (@meta, @seo, @structuredData)
-  output = processMetaDirectives(output, context, filePath, opts)
-  output = processStructuredData(output, context, filePath)
-  output = processSeoDirective(output, context, filePath, opts)
-
-  // Process CSP directives (@csp, @cspNonce)
-  output = processCspDirectives(output, context, filePath, opts)
-
-  // Process @json directive
-  output = processJsonDirective(output, context)
-
-  // Process @once directive
-  output = processOnceDirective(output)
-
-  // Process @memo directive — transform to data-stx-memo for runtime memoization
-  output = processMemoDirective(output)
-
-  // Process event directives (@click, @keydown.enter, etc.) - Alpine-style events
-  // Skip for signal components - runtime handles @click etc. via processElement()
-  if (!opts.skipEventDirectives) {
-    output = processEventDirectives(output, context, filePath)
+  if (output.includes('@')) {
+    output = processStatusDirective(output, context, { filePath, buildMode: opts.buildMode })
+    output = processIssetEmptyDirectives(output, context)
+    output = processEnvDirective(output, context)
+    output = processBasicFormDirectives(output, context)
+    output = processFormInputDirectives(output, context)
+    output = processErrorDirective(output, context)
+    if (output.includes('@markdown')) {
+      output = await processMarkdownFileDirectives(output, context, filePath, opts)
+      output = await processMarkdownDirectives(output, context, filePath)
+    }
+    if (output.includes('@translate') || output.includes('@t(') || output.includes('@t ('))
+      output = await processTranslateDirective(output, context, filePath, opts)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+    output = processA11yDirectives(output, context, filePath, opts)
+    output = processMetaDirectives(output, context, filePath, opts)
+    output = processStructuredData(output, context, filePath)
+    output = processSeoDirective(output, context, filePath, opts)
+    output = processCspDirectives(output, context, filePath, opts)
+    output = processJsonDirective(output, context)
+    output = processOnceDirective(output)
+    output = processMemoDirective(output)
+    if (!opts.skipEventDirectives && output.includes('<'))
+      output = processEventDirectives(output, context, filePath)
   }
 
   // Process reactive directives (x-data, x-model, x-show, etc.) - Alpine-style reactivity
-  output = processReactiveDirectives(output, context, filePath, options.skipSignalsRuntime === true && Number(context.__stxProcessingDepth) > 0)
-  await yieldDuringRendering()
+  if (output.includes('<')) {
+    output = processReactiveDirectives(output, context, filePath, options.skipSignalsRuntime === true && Number(context.__stxProcessingDepth) > 0)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
   // Dev warning: detect mixing of Alpine-style (x-data) and signals (state/derived/effect)
-  // in the same template. Both systems work on the same page but not on the same element.
   if (opts.debug) {
     const hasXData = /\bx-data\s*=/.test(output)
     const hasSignals = hasSignalsSyntax(template)
@@ -3024,69 +2956,62 @@ async function processOtherDirectives(
   }
 
   // Resolve server-side :attr="expr" bindings (e.g., :src, :href, :class, :disabled)
-  // before expression processing so they can use the full server context
-  output = processServerBindings(output, context)
+  if (output.includes('<') && output.includes(':'))
+    output = processServerBindings(output, context)
 
   // Process expressions now (delayed to allow other directives to generate expressions)
-  // The document pass is the one render stage long enough to starve the server
-  // on a page whose interpolations are not inside a loop (stacksjs/stx#2176).
-  output = await processExpressionsChunked(output, context, filePath)
-  await yieldDuringRendering()
+  if (output.includes('{{') || output.includes('{!!')) {
+    if (output.length < 32768) {
+      output = processExpressions(output, context, filePath)
+    }
+    else {
+      output = await processExpressionsChunked(output, context, filePath)
+    }
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
   // Add x-cloak to elements containing unresolved {{ }} expressions (preserved for client-side).
-  // This prevents FOUC — raw mustache syntax flashing before the JS runtime processes them.
-  // The signals runtime removes x-cloak after binding, identical to Vue's v-cloak approach.
-  output = addCloakToUnresolvedExpressions(output)
-
-  // Auto-stamp x-cloak on elements carrying a reactive conditional/visibility
-  // directive (:if, :else, :else-if, :show, x-*, @if, @show). Paired with the
-  // inline cloak <style> shipped in the SSR <head>, this hides false branches
-  // and hidden elements until the runtime mounts — preventing the FOUC in
-  // stacksjs/stx#1736 without per-element opt-in. The runtime strips x-cloak
-  // as it processes each element.
-  output = addCloakToConditionalDirectives(output)
-
-  // Process reactive bindings (:class, :text, stx-class, stx-bind:class, etc.)
-  // This generates client-side JS for store-aware reactive updates
-  output = processTemplateBindings(output)
+  if (output.includes('<')) {
+    if (output.includes('{{'))
+      output = addCloakToUnresolvedExpressions(output)
+    output = addCloakToConditionalDirectives(output)
+    output = processTemplateBindings(output)
+  }
 
   // Process x-element directives (x-data, x-model, x-text, etc.)
-  // Injects lightweight reactivity runtime for two-way binding
-  const { processXElementDirectives } = await importOnce('stx/x-element', () => import('./x-element'))
-  output = processXElementDirectives(output)
+  if (output.includes('x-')) {
+    const { processXElementDirectives } = getLoadedModule<typeof import('./x-element')>('stx/x-element')
+      ?? await importOnce('stx/x-element', () => import('./x-element'))
+    output = processXElementDirectives(output)
+  }
 
   // Process STX signals for reactive UI (state, derived, effect, :if, :for, :model, etc.)
-  // This injects the signals runtime and processes <script setup> blocks.
-  // Prefer the original page's filePath (when present) over the layout's so
-  // the client-script bundler can rebase relative `import './...'` lines
-  // against the page directory rather than the layout's directory.
   const pageFilePath = (context.__originalFilePath as string | undefined) || filePath
-  // Server → client data bridge: expose top-level template-context values (from
-  // <script server> + frontmatter) so <script client> can seed reactive state
-  // from build-time data. Internal (`__`/`$`-prefixed) keys and functions are
-  // excluded; the transforms only serialize the names actually referenced. Used
-  // by both the signals/SFC setup path (below) and the client-script loop.
-  const serverData = extractBridgeData(context as Record<string, unknown>)
+  const hasOutputTags = output.includes('<')
+  const serverData = hasOutputTags ? extractBridgeData(context as Record<string, unknown>) : {}
   const authoredBodies = context.__stxProcessingDepth === 1
     ? context.__stx_authored_page_scripts as Set<string> | undefined
     : undefined
   const deferSignalsRuntime = context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true
     ? { markPending: () => { context.__stx_pending_signals_runtime = true } }
     : undefined
-  output = await processSignals(output, opts, pageFilePath, serverData, authoredBodies && {
-    authoredBodies,
-    collectSource(source) { context.__stx_shared_page_setup = source },
-  }, deferSignalsRuntime)
-  await yieldDuringRendering()
+  if (hasOutputTags) {
+    output = await processSignals(output, opts, pageFilePath, serverData, authoredBodies && {
+      authoredBodies,
+      collectSource(source) { context.__stx_shared_page_setup = source },
+    }, deferSignalsRuntime)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
-  // Apply persisted appearance after signal analysis so this compiler-owned
-  // script cannot cause a static page to load the signals runtime. It remains
-  // at the directive's original position and bypasses client bundling.
-  output = processAppearanceBootstrapDirective(output, context)
+  // Apply persisted appearance after signal analysis
+  if (output.includes('@'))
+    output = processAppearanceBootstrapDirective(output, context)
 
   // Run post-processing middleware
-  output = await runPostProcessingMiddleware(output, context, filePath, opts)
-  await yieldDuringRendering()
+  if (opts.middleware?.length) {
+    output = await runPostProcessingMiddleware(output, context, filePath, opts)
+    if (shouldYieldDuringRendering()) await yieldDuringRendering()
+  }
 
   // Auto-discover .webp/.avif siblings next to plain <img src="*.jpg|png">
   // refs and wrap them in <picture>. Opt-in via media.image.autoSiblings —
@@ -3149,9 +3074,8 @@ async function processOtherDirectives(
   // Inject rendered head content from useHead/useSeoMeta calls. A render
   // context explicitly owns its head state, including an intentionally empty
   // config, so it must never fall back to another request's global state.
-  const { renderHead, getHead } = await importOnce('stx/head', () => import('./head'))
   const contextHead = context.__stx_runtime_head as any
-  const headConfig = contextHead ?? getHead()
+  const headConfig = contextHead ?? getHeadStatic()
   if (headConfig.title || headConfig.meta?.length || headConfig.link?.length) {
     const renderedHead = renderHead(headConfig)
     if (renderedHead)
@@ -3179,70 +3103,50 @@ async function processOtherDirectives(
 
   // Auto-inject PWA tags if enabled
   if (opts.pwa?.enabled && opts.pwa.autoInject !== false) {
-    const { injectPwaTags } = await importOnce('stx/pwa/inject', () => import('./pwa/inject'))
+    const { injectPwaTags } = getLoadedModule<typeof import('./pwa/inject')>('stx/pwa/inject')
+      ?? await importOnce('stx/pwa/inject', () => import('./pwa/inject'))
     output = injectPwaTags(output, opts)
   }
 
+  const hasScripts = output.includes('<') && /<script\b/i.test(output)
+
   // Auto-inject STX lifecycle runtime if client scripts use STX APIs
   // This provides window.STX with useRefs, el, onKey, activeElement, escapeHtml, etc.
-  const hasClientScripts = /<script\b(?![^>]*\bserver\b)[^>]*>[\s\S]*?<\/script>/i.test(output)
-  const hasStxUsage = /\bSTX\.\w+/.test(output)
-  const alreadyHasRuntime = /window\.STX\s*=/.test(output)
+  if (hasScripts && output.includes('STX.')) {
+    const hasClientScripts = /<script\b(?![^>]*\bserver\b)[^>]*>[\s\S]*?<\/script>/i.test(output)
+    const hasStxUsage = /\bSTX\.\w+/.test(output)
+    const alreadyHasRuntime = /window\.STX\s*=/.test(output)
 
-  if (hasClientScripts && hasStxUsage && !alreadyHasRuntime) {
-    const runtimeCode = generateLifecycleRuntime()
-    // run="once": re-running installs a second MutationObserver per navigation
-    // and re-registers window.STX for no gain — nothing here resolves targets
-    // at run time, so a swapped-in page needs nothing from a second execution.
-    //
-    // Not because it would orphan live instances: the `instances` Map it keeps
-    // is write-only (set and delete, never read), and every operation that
-    // matters addresses the instance object directly or via
-    // node.__stx_instance__, so replacing the Map is unobservable (#1828).
-    const runtimeScript = `<script data-stx-scoped data-stx-run="once">\n${runtimeCode}\n</script>`
+    if (hasClientScripts && hasStxUsage && !alreadyHasRuntime) {
+      const runtimeCode = generateLifecycleRuntime()
+      const runtimeScript = `<script data-stx-scoped data-stx-run="once">\n${runtimeCode}\n</script>`
 
-    // Inject in head before other scripts, or at start of body
-    if (output.includes('</head>')) {
-      // Find the first <script in the head section and insert runtime before it
-      const headEndPos = headCloseIndex(output)
-      const headSection = output.slice(0, headEndPos)
-      const firstScriptPos = headSection.indexOf('<script')
+      // Inject in head before other scripts, or at start of body
+      if (output.includes('</head>')) {
+        const headEndPos = headCloseIndex(output)
+        const headSection = output.slice(0, headEndPos)
+        const firstScriptPos = headSection.indexOf('<script')
 
-      if (firstScriptPos !== -1) {
-        // Insert runtime script right before the first script tag
-        const before = output.slice(0, firstScriptPos)
-        const after = output.slice(firstScriptPos)
-        output = before + runtimeScript + '\n' + after
+        if (firstScriptPos !== -1) {
+          const before = output.slice(0, firstScriptPos)
+          const after = output.slice(firstScriptPos)
+          output = before + runtimeScript + '\n' + after
+        }
+        else {
+          output = insertBeforeHeadClose(output, runtimeScript)
+        }
       }
-else {
-        // No scripts in head, insert before </head>
-        output = insertBeforeHeadClose(output, runtimeScript)
+      else if (output.includes('<body')) {
+        output = output.replace(/<body([^>]*)>/, `<body$1>\n${runtimeScript}`)
       }
-    }
-else if (output.includes('<body')) {
-      output = output.replace(/<body([^>]*)>/, `<body$1>\n${runtimeScript}`)
-    }
-else {
-      // No head or body, prepend to output
-      output = runtimeScript + '\n' + output
+      else {
+        output = runtimeScript + '\n' + output
+      }
     }
   }
 
   // Strip server-only scripts (marked with 'server' attribute).
-  //
-  // These are used for SSR variable extraction and shouldn't appear in
-  // the client output. Finding the matching `</script>` is non-trivial
-  // because the body is JavaScript: the literal `</script>` can legally
-  // appear inside a string, template literal, line/block comment, or
-  // regex literal — e.g. `const x = "</script>"`. A naive
-  // `indexOf('</script>')` would terminate the script early there,
-  // leaving the real tail (including any subsequent code) leaked into
-  // the client-visible output.
-  //
-  // findScriptBodyEnd walks the body as JS, tracking string/comment/regex
-  // state, and returns the index of the *real* close tag.
-  {
-    const { scanScriptTags } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
+  if (hasScripts) {
     const serverRemoveRanges: { start: number, end: number }[] = []
     for (const script of scanScriptTags(output)) {
       if (!scriptAttributes(script.attrs).has('server'))
@@ -3258,9 +3162,6 @@ else {
       while (rangeEnd < output.length && /\s/.test(output[rangeEnd])) rangeEnd++
       serverRemoveRanges.push({ start: script.start, end: rangeEnd })
     }
-    // Preserve all non-server ranges in one forward rebuild. Removing each
-    // script separately rebuilt the remaining document once per script, so a
-    // page with N server blocks materialized N page-sized strings (#1945).
     if (serverRemoveRanges.length > 0) {
       const kept = new Array<string>(serverRemoveRanges.length + 1)
       let cursor = 0
@@ -3275,89 +3176,45 @@ else {
   }
 
   // Process <style scoped> blocks: scope CSS selectors and add scope attributes to elements
-  const scopedResult = processScopedStyles(output, filePath)
-  if (scopedResult.hasScoped) {
-    output = scopedResult.html
+  if (output.includes('<') && /<style\b/i.test(output)) {
+    const scopedResult = processScopedStyles(output, filePath)
+    if (scopedResult.hasScoped) {
+      output = scopedResult.html
+    }
   }
 
   // Transform client <script> blocks: resolve @stores imports, inject event
   // bindings into the script scope, and auto-wrap in a scoped IIFE.
-  // Client scripts include: <script>, <script client>, <script type="module">, etc.
-  // Excludes: <script server>, <script src="...">, a file inlined from one
-  // (`data-stx-inlined`, see inline-assets.ts), and scripts marked to stay inline.
   const eventBindings = (context.__stx_event_bindings || []) as import('./events').ParsedEvent[]
   let clientScriptsTransformed = false
-  const clientScriptMatches: { match: string, attrs: string, content: string }[] = []
-  // Detect : prefix directives in the template output (for stx.mount() decision)
-  const hasColonDirectives = /\s:[a-z][\w.-]*\s*=/.test(output)
-  // Use a browser-style scanner so we don't false-match `<script>` text inside
-  // OTHER scripts' bodies (e.g. a comment mentioning `<script client>` inside
-  // the signals runtime). A flat regex would hoist that fragment and try to
-  // transpile it as TypeScript.
-  //
-  // Non-JS script types are skipped entirely. The browser only executes
-  //   `<script>`, `<script type="text/javascript">`, `<script type="application/javascript">`,
-  //   `<script type="module">`
-  // — anything else is a data block (`application/ld+json` for SEO,
-  // `application/json` for embedded config, `importmap`, `text/template`,
-  // `speculationrules`, …) and must pass through verbatim. Wrapping a
-  // JSON-LD block in `;(function(){'use strict'; …}())` corrupts it and
-  // strips the type, which is what surfaced the original report (Google
-  // never saw the Product schema).
-  const { scanScriptTags } = await importOnce('stx/signal-processing', () => import('./signal-processing'))
-  for (const s of scanScriptTags(output, {
-    skipAttrs: /\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
-  })) {
-    if (scriptAttributes(s.attrs).has('server'))
-      continue
-    clientScriptMatches.push({ match: s.fullMatch, attrs: s.attrs, content: s.body })
+  if (hasScripts) {
+    const clientScriptMatches: { match: string, attrs: string, content: string }[] = []
+    const hasColonDirectives = /\s:[a-z][\w.-]*\s*=/.test(output)
+    for (const s of scanScriptTags(output, {
+      skipAttrs: /\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
+    })) {
+      if (scriptAttributes(s.attrs).has('server'))
+        continue
+      clientScriptMatches.push({ match: s.fullMatch, attrs: s.attrs, content: s.body })
+    }
+
+    for (const { match, attrs, content } of clientScriptMatches) {
+      clientScriptsTransformed = true
+      validateClientScript(content, filePath, options.strict, context.__originalFilePath as string | undefined)
+      const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
+      output = output.replace(match, () => scriptResult)
+    }
   }
-
-  // serverData (the server → client bridge payload) is computed once earlier in
-  // this function and reused here for the client-script loop.
-
-  for (const { match, attrs, content } of clientScriptMatches) {
-    clientScriptsTransformed = true
-    // eslint-disable-next-line pickier/no-unused-vars
-    let processedContent = content
-
-    // Validate client scripts for prohibited patterns
-    // `filePath` is the LAYOUT once a view has been composed into one, so pass
-    // the view too — the layout composition already stashes it (#1836).
-    validateClientScript(content, filePath, options.strict, context.__originalFilePath as string | undefined)
-
-    // Use callback form of replace to avoid $ pattern interpretation in replacement string
-    // Note: processClientScript handles transpilation internally based on attrs
-    const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
-    output = output.replace(match, () => scriptResult)
-  }
-  // Only clear event bindings if scripts were found and transformed.
-  // When processing a component whose scripts were extracted separately
-  // (e.g., renderComponentWithSlot), bindings must be preserved for the caller.
   if (clientScriptsTransformed) {
     context.__stx_event_bindings = []
   }
 
   // Event bindings nobody consumed.
-  //
-  // processEventDirectives parks them for the client-script pass, which is the
-  // right home when a client script exists. When the page has none, nothing
-  // ever emitted them and the handler was simply gone — no listener, no
-  // runtime, no error, on full page load as well as SPA navigation. The
-  // attribute was understood and then discarded, which is the worst version of
-  // being wrong (stacksjs/stx#1834).
-  //
-  // Only at the top level, and only when the client-script pass did not run: a
-  // component's bindings are deliberately left for its caller to consume (see
-  // the guard just above), and emitting them here too would bind the same
-  // handler twice.
   if (!clientScriptsTransformed && context.__stxProcessingDepth === 1) {
     const orphaned = (context.__stx_event_bindings || []) as import('./events').ParsedEvent[]
     if (orphaned.length > 0) {
       const script = generateRuntimeScript(orphaned)
       if (script) {
-        // lastIndexOf, never replace: an earlier `</body>` can sit inside a
-        // script's string content (CLAUDE.md item 24).
         const bodyIdx = bodyCloseIndex(output)
         output = bodyIdx === -1 ? output + script : output.slice(0, bodyIdx) + script + '\n' + output.slice(bodyIdx)
       }
@@ -3365,23 +3222,7 @@ else {
     }
   }
 
-  // A page that mounts without a runtime is never correct, so make it
-  // unrepresentable rather than unlikely (stacksjs/stx#1820). processSignals
-  // decides whether to inject the runtime by reading the template; the
-  // client-script pass above decides independently to emit
-  // window.stx.mount(...). Nothing reconciled them, and when they disagreed the
-  // page threw on its first client line — taking every handler defined in that
-  // block with it.
-  //
-  // Widening the gate does not fix that, it only makes the disagreement rarer,
-  // and it has been widened twice. Worse, the gate reads a template
-  // processEventDirectives has already rewritten `@click` out of, so an
-  // event-only page cannot match it however many patterns are added.
-  //
-  // So ask the finished output instead. Both decisions have been made by this
-  // point, which is the whole reason it settles them: no processing order can
-  // hide the answer from a question asked last.
-  if (!opts.skipSignalsRuntime && !context.__stx_pending_signals_runtime && !pageShipsSignalsRuntime(output) && outputNeedsSignalsRuntime(output)) {
+  if (output.includes('<') && !opts.skipSignalsRuntime && !context.__stx_pending_signals_runtime && !pageShipsSignalsRuntime(output) && outputNeedsSignalsRuntime(output)) {
     if (context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true)
       context.__stx_pending_signals_runtime = true
     else
@@ -3391,7 +3232,8 @@ else {
   // Same question, asked of the same finished output: `x-tooltip` had a complete
   // runtime that nothing ever called, so the attribute shipped and no tooltip
   // appeared (#1922). Before the nonce pass below, so CSP still covers it.
-  output = injectTooltipRuntime(output)
+  if (output.includes('x-tooltip'))
+    output = injectTooltipRuntime(output)
 
   // Nonces must be applied last. Compiler-owned runtime, scoped, analytics,
   // and appearance scripts may be introduced after @csp was processed.

@@ -722,6 +722,18 @@ export async function generateCss(
   appDir?: string,
   extraSources?: readonly string[],
 ): Promise<string> {
+  // Fast exit for plain text or attribute-free markup (no class, no attributes,
+  // no scripts, no linked bundles, no extra sources) — avoids hashing and
+  // scanning on every render since empty CSS is intentionally not memoized.
+  if (
+    (!extraSources || extraSources.length === 0)
+    && !htmlContent.includes('=')
+    && !htmlContent.includes('class')
+    && !htmlContent.includes('<script')
+    && !htmlContent.includes('/_stx/')
+  ) {
+    return ''
+  }
   const rootFingerprint = () => configByRoot.get(appDir ? path.resolve(appDir) : process.cwd())?.fingerprint ?? null
   const extraKey = extraSources && extraSources.length > 0
     ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
