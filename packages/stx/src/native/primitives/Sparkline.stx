@@ -44,8 +44,5 @@ const extraClass = $props.class ?? $props.className ?? ''
     </defs>
     <path d="{{ areaD }}" fill="url(#{{ gradId }})" stroke="none" />
   @endif
-  <path d="{{ lineD }}" fill="none" stroke="{{ color }}" stroke-width="{{ strokeWidth }}" stroke-linecap="round" stroke-linejoin="round" />
-  @if(showLiveDot)
-    <circle cx="{{ last.x }}" cy="{{ last.y }}" r="3.5" fill="{{ color }}" />
-  @endif
+  <path d="{{ lineD }}" fill="none" stroke="{{ color }}" stroke-width="{{ strokeWidth }}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
 </svg>

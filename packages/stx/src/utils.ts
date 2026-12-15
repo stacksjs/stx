@@ -1558,8 +1558,9 @@ export async function renderComponentWithSlot(
         fallbackDirs.push(path.resolve(configuredRoot, 'src/components'))
         fallbackDirs.push(path.resolve(configuredRoot, 'components'))
       }
-      // Built-in STX components (e.g., StxLink) — always available, cwd-independent.
+      // Built-in STX components (e.g., StxLink) and universal primitives (Grid, StatusDot, Sparkline) — always available, cwd-independent.
       fallbackDirs.push(path.resolve(import.meta.dir, 'components'))
+      fallbackDirs.push(path.resolve(import.meta.dir, 'native/primitives'))
       for (const fallback of fallbackDirs) {
         if (!searchDirs.includes(fallback)) {
           searchDirs.push(fallback)

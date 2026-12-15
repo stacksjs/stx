@@ -6,11 +6,12 @@ const gap = $props.gap ?? 16
 const colTracks = $props.colTracks ?? `repeat(${columns}, minmax(0, 1fr))`
 const rowTracks = $props.rowTracks ?? (rows ? `repeat(${rows}, minmax(0, 1fr))` : undefined)
 const extraClass = $props.class ?? $props.className ?? ''
+const gapValue = /^\d+(\.\d+)?$/.test(String(gap).trim()) ? `${String(gap).trim()}px` : String(gap)
 const inlineStyle = [
   'display: grid',
   `grid-template-columns: ${colTracks}`,
   rowTracks ? `grid-template-rows: ${rowTracks}` : '',
-  `gap: ${typeof gap === 'number' ? `${gap}px` : gap}`,
+  `gap: ${gapValue}`,
   $props.style ?? '',
 ].filter(Boolean).join('; ')
 </script>
