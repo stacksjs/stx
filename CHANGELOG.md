@@ -1,5 +1,24 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1038...v0.2.1039)
+
+## 🐛 Bug Fixes
+
+- **signals**: dispose detached structural children in hidden template :if branches ([8efc3af](https://github.com/stacksjs/stx/commit/8efc3af)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 📝 Documentation
+
+- **security**: point SECURITY.md to private vulnerability reporting and update contact (#2346) ([46603a5](https://github.com/stacksjs/stx/commit/46603a5)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2346](https://github.com/stacksjs/stx/issues/2346))
+
+## 🔧 Chores
+
+- release v0.2.1039 ([38dc1f4](https://github.com/stacksjs/stx/commit/38dc1f4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1037...v0.2.1038)
 
 ## 🐛 Bug Fixes
