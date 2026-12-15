@@ -206,7 +206,11 @@ export async function compileScreenSource(
   // screen uses. Code that may read any store (a name that is not a literal)
   // keeps them all.
   const usesStores = [...scripts.map(script => script.code), modules ?? ''].some(code => /\buseStore\s*\(/.test(code))
-  if (usesStores && /<script\b[^>]*\bdata-stx-stores\b/i.test(html)) {
+  // Check `renderedHtml` (before stripping `data-native-chrome` /
+  // `data-native-exclude`): when `<head>` has no script, the runtime + store
+  // tags anchor ahead of the document's first `<script>`, which may live
+  // inside chrome or website-only markup.
+  if (usesStores && /<script\b[^>]*\bdata-stx-stores\b/i.test(renderedHtml)) {
     const { getStoreScriptFor } = await import('../../store-loader')
     const own = [...scripts]
     let kept = ''

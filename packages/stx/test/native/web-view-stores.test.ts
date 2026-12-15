@@ -92,3 +92,74 @@ localStorage.setItem('cart-store-ran', 'yes')
   expect(shop.texts()).toContain('In the cart: 0')
   expect(shop.stored['stx.localStorage:cart-store-ran']).toBe('yes')
 })
+
+test('useStore finds stores when the first script in a layout lives inside data-native-chrome', async () => {
+  const root = webApp({
+    'stores/cart.ts': CART,
+    'components/ChromeBanner.stx': `<script client>
+  const open = state(false)
+</script>
+<div><button @click="open.set(!open())">Menu</button></div>
+`,
+    'layouts/app.stx': `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Shop</title></head>
+<body>
+  <div data-native-chrome><ChromeBanner /></div>
+  <main>@yield('content')</main>
+</body>
+</html>
+`,
+    'views/shop.stx': `@extends('layouts/app')
+@section('content')
+<script client>
+  const cart = useStore('cart')
+  const count = cart.count
+  function add() { cart.add('bottle') }
+</script>
+<div>
+  <p :text="'In the cart: ' + count">In the cart</p>
+  <button testid="add" @click="add()">Add</button>
+</div>
+@endsection
+`,
+  })
+  const phone = await mountWebView(root, { Shop: 'views/shop.stx' }, 'Shop')
+  expect(phone.texts()).toContain('In the cart: 0')
+  phone.press(phone.byTestID('add')!)
+  await phone.settle()
+  expect(phone.texts()).toContain('In the cart: 1')
+})
+
+test('useStore finds stores when the first script in a layout lives inside data-native-exclude', async () => {
+  const root = webApp({
+    'stores/cart.ts': CART,
+    'layouts/app.stx': `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Shop</title></head>
+<body>
+  <div data-native-exclude><script>window.__webOnly = true</script></div>
+  <main>@yield('content')</main>
+</body>
+</html>
+`,
+    'views/shop.stx': `@extends('layouts/app')
+@section('content')
+<script client>
+  const cart = useStore('cart')
+  const count = cart.count
+  function add() { cart.add('cap') }
+</script>
+<div>
+  <p :text="'In the cart: ' + count">In the cart</p>
+  <button testid="add" @click="add()">Add</button>
+</div>
+@endsection
+`,
+  })
+  const phone = await mountWebView(root, { Shop: 'views/shop.stx' }, 'Shop')
+  expect(phone.texts()).toContain('In the cart: 0')
+  phone.press(phone.byTestID('add')!)
+  await phone.settle()
+  expect(phone.texts()).toContain('In the cart: 1')
+})

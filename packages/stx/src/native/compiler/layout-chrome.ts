@@ -96,6 +96,8 @@ export async function extractLayoutChrome(html: string, onUnknownIcon?: (name: s
   const wrappers: Array<{ scope: string, children: number, chrome: number }> = []
   // The definitions of components used more than once go ahead of the first
   // use, which may be inside the chrome: they stay for the content's uses.
+  // Page-level store tags can also anchor ahead of a chrome script when no
+  // earlier script exists in `<head>` (#1945): rescue them alongside factories.
   const preludes: string[] = []
   let prelude: string | null = null
   let open: OpenItem | null = null
@@ -134,7 +136,7 @@ export async function extractLayoutChrome(html: string, onUnknownIcon?: (name: s
         if (scope) scopes.add(scope)
       },
     })
-    .on(`${CHROME} script[data-stx-component-factories]`, {
+    .on(`${CHROME} script[data-stx-component-factories], ${CHROME} script[data-stx-stores]`, {
       element(element) {
         const attributes = [...element.attributes].map(([name, value]) => value === '' ? name : `${name}="${value.replace(/"/g, '&quot;')}"`).join(' ')
         prelude = ''
