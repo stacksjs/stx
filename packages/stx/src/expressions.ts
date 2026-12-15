@@ -37,7 +37,7 @@ export { findMustacheEnd } from './mustache-span'
 import fs from 'node:fs'
 import { isDevelopment } from './env'
 import { stripCommentsAndLiterals } from './strip-literals'
-import { createSafeFunction, getExpressionSafetyRule, safeEvaluate } from './safe-evaluator'
+import { createSafeFunction, getExpressionSafetyRule, safeEvaluate, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 import { componentClientSignalNames, createDetailedErrorMessage, SIGNAL_COMPOSABLE_CALL } from './utils'
 import { createPlaceholder } from './placeholder'
 import { neutralizeTemplateSyntax } from './template-syntax-escape'
@@ -539,12 +539,56 @@ function* replaceInterpolationsPass(
   return chunks.join('')
 }
 
+function replaceInterpolationsSync(
+  input: string,
+  replacer: (match: string, expr: string, offset: number) => string,
+  braces: number,
+): string {
+  const opener = braces === 2 ? '{{' : braces === 3 ? '{{{' : '{'.repeat(braces)
+  if (!input.includes(opener))
+    return input
+
+  let chunks: string[] | null = null
+  let emitCursor = 0
+  let cursor = 0
+
+  for (;;) {
+    const open = input.indexOf(opener, cursor)
+    if (open === -1)
+      break
+
+    const close = findMustacheEnd(input, open, braces)
+    if (close === -1)
+      break
+
+    const matchEnd = close + braces
+    const match = input.slice(open, matchEnd)
+    const replacement = replacer(match, input.slice(open + braces, close), open)
+    if (replacement !== match) {
+      if (chunks === null)
+        chunks = []
+      if (open > emitCursor)
+        chunks.push(input.slice(emitCursor, open))
+      if (replacement)
+        chunks.push(replacement)
+      emitCursor = matchEnd
+    }
+    cursor = matchEnd
+  }
+
+  if (chunks === null)
+    return input
+  if (emitCursor < input.length)
+    chunks.push(input.slice(emitCursor))
+  return chunks.join('')
+}
+
 export function replaceInterpolations(
   input: string,
   replacer: (match: string, expr: string, offset: number) => string,
   braces: number = 2,
 ): string {
-  return runToCompletion(replaceInterpolationsPass(input, replacer, braces, Number.POSITIVE_INFINITY))
+  return replaceInterpolationsSync(input, replacer, braces)
 }
 
 /**
@@ -693,6 +737,9 @@ function escapeInContext(
   attributeFragment: boolean,
   interpolationLength: number,
 ): string {
+  if (!attributeFragment && !source.includes('<'))
+    return escapeHtmlValue(raw)
+
   const context = classifyHtmlInterpolation(source, offset, attributeFragment)
   let escaped = escapeHtmlValue(raw)
 
@@ -780,6 +827,8 @@ export function escapeAttributeValue(name: string, value: string): string {
  * did before and is still correct for a script that declares its own signals.
  */
 export function usesSignalsInScript(template: string, filePath?: string): boolean {
+  if (!template.includes('<') && !template.includes('='))
+    return false
   // Check genuine script elements only without building a masked full-document
   // copy (#1945). Tag-like text inside comments, attributes, or style bodies is
   // not executable script.
@@ -1577,6 +1626,14 @@ function findScriptTagOpenClose(html: string, start: number, end: number): numbe
   return -1
 }
 
+const EXPRESSION_JS_BUILTINS = new Set([
+  'parseInt', 'parseFloat', 'String', 'Number', 'Boolean', 'Array', 'Object',
+  'JSON', 'Math', 'Date', 'encodeURIComponent', 'decodeURIComponent',
+  'encodeURI', 'decodeURI', 'true', 'false', 'null', 'undefined',
+])
+const DIRECT_FUNCTION_CALL_RE = /^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/
+const PLACEHOLDER_EXPR_RE = /^__[A-Z_]+__$/
+
 /**
  * The expression pass, as a chunked pass. `yieldAfterMs` is how long the hot
  * sweep may run uninterrupted before it is allowed to pause; the synchronous
@@ -1692,15 +1749,15 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
   // static prop shadows the signal. The Set stays.
   const hasSignals = context?.__stx_signals_gate === true
     || usesSignalsInScript(template)
-  const clientSignalNames = new Set<string>([
-    ...(Array.isArray(context?.__stx_client_signal_names) ? context.__stx_client_signal_names : []),
-    ...componentClientSignalNames(clientBodies),
-  ])
-  const preservedClientExpressions = new Set<string>(
-    Array.isArray(context?.__stx_preserved_client_expressions)
-      ? context.__stx_preserved_client_expressions
-      : [],
-  )
+  const ctxSignalNames = Array.isArray(context?.__stx_client_signal_names) ? context.__stx_client_signal_names : null
+  const bodySignalNames = clientBodies.length > 0 ? componentClientSignalNames(clientBodies) : null
+  const clientSignalNames = (ctxSignalNames?.length || bodySignalNames?.length)
+    ? new Set<string>([...(ctxSignalNames ?? []), ...(bodySignalNames ?? [])])
+    : null
+  const preservedList = Array.isArray(context?.__stx_preserved_client_expressions)
+    ? context.__stx_preserved_client_expressions
+    : null
+  const preservedClientExpressions = preservedList?.length ? new Set<string>(preservedList) : null
 
   // If all template expressions lived inside masked <script> blocks, nothing
   // remains to evaluate — return the original template without a restore pass.
@@ -1713,7 +1770,7 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
   // Replace triple curly braces with unescaped expressions {{{ expr }}} - similar to {!! expr !!}
   if (hasTriple) {
     output = replaceInterpolations(output, (match, expr, offset) => {
-      if (readsAnyName(expr, clientSignalNames))
+      if (clientSignalNames && readsAnyName(expr, clientSignalNames))
         return match
       try {
         const value = evaluateExpression(expr, context, false, r => warnRejectedExpression(r, match, filePath, template))
@@ -1737,7 +1794,7 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
   // Replace {!! expr !!} with unescaped expressions
   if (hasRaw) {
     output = output.replace(/\{!!([\s\S]*?)!!\}/g, (match, expr, offset) => {
-      if (readsAnyName(expr, clientSignalNames))
+      if (clientSignalNames && readsAnyName(expr, clientSignalNames))
         return match
       try {
         // Compile mode turns an undefined value into a request-time placeholder,
@@ -1779,166 +1836,137 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
 
   // Replace {{ expr }} with escaped expressions
   if (output.includes('{{')) {
-    const loopScopes = hasSignals ? clientLoopScopes(output) : []
-    const slotScopes = collectSlotScopes(output).map(scope => ({
-      ...scope,
-      names: new Set(loopBoundNames(`${scope.binding} in __slot`)),
-    }))
+    const hasTags = output.includes('<')
+    const loopScopes = hasSignals && hasTags ? clientLoopScopes(output) : []
+    const rawSlotScopes = hasTags ? collectSlotScopes(output) : []
+    const slotScopes = rawSlotScopes.length > 0
+      ? rawSlotScopes.map(scope => ({
+          ...scope,
+          names: new Set(loopBoundNames(`${scope.binding} in __slot`)),
+        }))
+      : []
     // The variables of a client loop this markup was cut out of (a component's
     // slot, rendered away from the `:for` on its tag). They shadow the server's
     // names exactly as a loop found in `output` does.
-    const enclosingLoopNames = new Set(inheritedClientLoopNames(context))
-    output = yield* replaceInterpolationsPass(output, (match, expr, offset) => {
-    const trimmedExpr = expr.trim()
+    const inheritedNames = inheritedClientLoopNames(context)
+    const enclosingLoopNames = inheritedNames.length > 0 ? new Set(inheritedNames) : null
+    const replaceDouble = (match: string, expr: string, offset: number): string => {
+      const trimmedExpr = expr.trim()
 
-    // Braces written inside a binding's string literal are the author's text.
-    if (isBraceLiteralInBinding(output, offset, expr))
-      return match
-
-    // Slot locals belong to the receiving component, even when the caller
-    // has no client script or has a server variable with the same name.
-    if (readsEnclosingLoopVariable(slotScopes, offset, trimmedExpr))
-      return match
-
-    if (readsAnyName(trimmedExpr, enclosingLoopNames))
-      return match
-
-    // Inside a client loop, its variable shadows any server binding of the
-    // same name; the browser evaluates this one.
-    if (loopScopes.length > 0 && readsEnclosingLoopVariable(loopScopes, offset, trimmedExpr))
-      return match
-
-    // A nested component has already classified these expressions as
-    // client-owned. Parent processing runs another expression pass after
-    // component expansion, so preserve the exact expressions instead of
-    // evaluating them against the unrelated parent scope.
-    if (preservedClientExpressions.has(trimmedExpr))
-      return match
-
-    // Skip common JS built-ins that should be evaluated server-side
-    const jsBuiltins = ['parseInt', 'parseFloat', 'String', 'Number', 'Boolean', 'Array', 'Object', 'JSON', 'Math', 'Date', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'true', 'false', 'null', 'undefined']
-
-    // First, check if the expression starts with a known variable in context
-    // This handles cases like `items.filter(...)` where `items` is in context
-    const identifierPattern = /^([a-zA-Z_$][a-zA-Z0-9_$]*)/
-    const identifierMatch = trimmedExpr.match(identifierPattern)
-    const firstVarName = identifierMatch?.[1]
-    // eslint-disable-next-line pickier/no-unused-vars
-    const firstVarInContext = firstVarName && (firstVarName in context || jsBuiltins.includes(firstVarName))
-
-    // Detect if this looks like a client-side signal expression
-    // Signals are typically function calls like loading(), sessions().length, etc.
-    // Only preserve for client-side if it's a direct function call that's not in context
-    const directFunctionCall = /^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/
-    const directFuncMatch = trimmedExpr.match(directFunctionCall)
-    const isLikelySignal = directFuncMatch && !jsBuiltins.includes(directFuncMatch[1]) && !(directFuncMatch[1] in context)
-
-    // Skip build-time placeholder expressions like __TITLE__ - these should be handled elsewhere
-    if (/^__[A-Z_]+__$/.test(trimmedExpr)) {
-      // This is a placeholder - don't try to evaluate it as a signal, leave it as is
-      // (it will be replaced by another part of the build process or should be removed)
-      return ''
-    }
-
-    // An authored client signal owns its binding before evaluation. A server
-    // prop or auto-import can have the same name (e.g. the POST helper `post`);
-    // calling that helper first can submit a request even when its result is
-    // discarded. Component scripts have already been lifted out, so inherit
-    // their recorded names alongside declarations in this page's own scripts.
-    // Ownership applies to every read, not just the leading identifier:
-    // `"Status: " + report()` must not call a server-global reporter (#2119).
-    if (readsAnyName(trimmedExpr, clientSignalNames))
-      return match
-
-    if (context.__stx_native_screen === true && callsContextFunction(trimmedExpr, context))
-      return match
-
-    // Try evaluation first - this allows user-defined helper functions to work
-    // Only preserve for client-side if evaluation fails AND it looks like a signal
-    let rejection: ExpressionRejection | undefined
-    try {
-      const value = evaluateExpression(expr, context, false, (r) => {
-        rejection = r
-      })
-
-      // For signal-based templates: if the expression references variables NOT in the
-      // server-side context (i.e. client-only signals), preserve it for client-side
-      // processing REGARDLESS of the server-evaluated value. Gating on `value === undefined`
-      // only preserved BARE `{{ signal }}` (which server-evaluates to undefined); a COMPOUND
-      // expression like `{{ liked ? … : likes + ' people' }}` server-evaluates to a *defined*
-      // string ("undefined people…") and so was wrongly baked into static HTML instead of
-      // handed to the client — freezing it at the undefined-substituted text. Mirror the
-      // catch-block logic below, which already preserves on the same condition.
-      if (hasSignals && !expressionUsesOnlyContextVars(trimmedExpr, context)) {
-        return match // Preserve {{ expr }} for runtime evaluation
-      }
-
-      /*
-       * In compile mode, an expression that will be recomputed per request
-       * becomes a placeholder rather than a baked value.
-       *
-       * The `value === undefined` half was the original rule, and it made the
-       * decision on whether a value HAPPENED to be computable at build time
-       * rather than on whether it is request-dependent. A page reading
-       * `__stxServeContext` was safe by accident — undefined during the build —
-       * while a page computing anything itself was frozen: `new Date()` baked
-       * the moment the build ran, and two builds of an unchanged page thirty
-       * milliseconds apart produced different HTML that every visitor then saw
-       * forever (stacksjs/stx#1895).
-       *
-       * So a name the server block declares is a placeholder too. The server
-       * block re-runs on every request in `hydrateTemplateStream`, which is
-       * where the placeholder is resolved, so the value is the request's rather
-       * than the build's. Structure — loops, conditionals — still evaluates at
-       * build time against the real values, which is why the server block is
-       * executed here at all.
-       */
-      // Not preserved for the client, so a rejected expression is about to
-      // render as nothing, here or at request time via its placeholder.
-      if (rejection)
-        warnRejectedExpression(rejection, match, filePath, template)
-
-      if (context.__stx_buildMode === 'compile' && !hasSignals
-        && (value === undefined || expressionReadsServerBinding(trimmedExpr, context))) {
-        return createPlaceholder('expr', trimmedExpr)
-      }
-
-      /*
-       * Escaped as a *value*, which neutralises `{{` as well as `<`: a later
-       * expression pass over this same output would otherwise evaluate what
-       * was just substituted. See `escapeHtmlValue`.
-       */
-      if (value === undefined || value === null)
-        return ''
-      const raw = String(value)
-      return escapeInterpolatedHtmlValue(output, offset, raw, false, match.length)
-    }
-    catch (error: unknown) {
-      if (error instanceof UnsafeInterpolationContextError)
-        throw error
-      // For signal-based templates, preserve expressions that reference runtime variables
-      // This includes loop variables (page, event, etc.) and component-defined functions (fmt, etc.)
-      if (hasSignals && !expressionUsesOnlyContextVars(trimmedExpr, context)) {
-        return match // Preserve for runtime evaluation
-      }
-
-      // If evaluation fails and it looks like a client-side signal,
-      // preserve the expression for client-side processing
-      if (isLikelySignal) {
+      // Braces written inside a binding's string literal are the author's text.
+      if (hasTags && isBraceLiteralInBinding(output, offset, expr))
         return match
+
+      // Slot locals belong to the receiving component, even when the caller
+      // has no client script or has a server variable with the same name.
+      if (slotScopes.length > 0 && readsEnclosingLoopVariable(slotScopes, offset, trimmedExpr))
+        return match
+
+      if (enclosingLoopNames && readsAnyName(trimmedExpr, enclosingLoopNames))
+        return match
+
+      // Inside a client loop, its variable shadows any server binding of the
+      // same name; the browser evaluates this one.
+      if (loopScopes.length > 0 && readsEnclosingLoopVariable(loopScopes, offset, trimmedExpr))
+        return match
+
+      // A nested component has already classified these expressions as
+      // client-owned. Parent processing runs another expression pass after
+      // component expansion, so preserve the exact expressions instead of
+      // evaluating them against the unrelated parent scope.
+      if (preservedClientExpressions?.has(trimmedExpr))
+        return match
+
+      // Skip build-time placeholder expressions like __TITLE__ - these should be handled elsewhere
+      if (PLACEHOLDER_EXPR_RE.test(trimmedExpr)) {
+        // This is a placeholder - don't try to evaluate it as a signal, leave it as is
+        // (it will be replaced by another part of the build process or should be removed)
+        return ''
       }
 
-      const msg = error instanceof Error ? error.message : String(error)
-      return createDetailedErrorMessage(
-        'Expression',
-        `Error evaluating: {{ ${trimmedExpr} }}: ${msg}`,
-        filePath,
-        template,
-        offset,
-        match,
-      )
+      // An authored client signal owns its binding before evaluation. A server
+      // prop or auto-import can have the same name (e.g. the POST helper `post`);
+      // calling that helper first can submit a request even when its result is
+      // discarded. Component scripts have already been lifted out, so inherit
+      // their recorded names alongside declarations in this page's own scripts.
+      // Ownership applies to every read, not just the leading identifier:
+      // `"Status: " + report()` must not call a server-global reporter (#2119).
+      if (clientSignalNames && readsAnyName(trimmedExpr, clientSignalNames))
+        return match
+
+      if (context.__stx_native_screen === true && callsContextFunction(trimmedExpr, context))
+        return match
+
+      // Try evaluation first - this allows user-defined helper functions to work
+      // Only preserve for client-side if evaluation fails AND it looks like a signal
+      let rejection: ExpressionRejection | undefined
+      try {
+        const value = evaluateExpression(expr, context, false, (r) => {
+          rejection = r
+        })
+
+        // For signal-based templates: if the expression references variables NOT in the
+        // server-side context (i.e. client-only signals), preserve it for client-side
+        // processing REGARDLESS of the server-evaluated value. Gating on `value === undefined`
+        // only preserved BARE `{{ signal }}` (which server-evaluates to undefined); a COMPOUND
+        // expression like `{{ liked ? … : likes + ' people' }}` server-evaluates to a *defined*
+        // string ("undefined people…") and so was wrongly baked into static HTML instead of
+        // handed to the client — freezing it at the undefined-substituted text. Mirror the
+        // catch-block logic below, which already preserves on the same condition.
+        if (hasSignals && !expressionUsesOnlyContextVars(trimmedExpr, context)) {
+          return match // Preserve {{ expr }} for runtime evaluation
+        }
+
+        // Not preserved for the client, so a rejected expression is about to
+        // render as nothing, here or at request time via its placeholder.
+        if (rejection)
+          warnRejectedExpression(rejection, match, filePath, template)
+
+        if (context.__stx_buildMode === 'compile' && !hasSignals
+          && (value === undefined || expressionReadsServerBinding(trimmedExpr, context))) {
+          return createPlaceholder('expr', trimmedExpr)
+        }
+
+        /*
+         * Escaped as a *value*, which neutralises `{{` as well as `<`: a later
+         * expression pass over this same output would otherwise evaluate what
+         * was just substituted. See `escapeHtmlValue`.
+         */
+        if (value === undefined || value === null)
+          return ''
+        const raw = String(value)
+        return hasTags ? escapeInterpolatedHtmlValue(output, offset, raw, false, match.length) : escapeHtmlValue(raw)
+      }
+      catch (error: unknown) {
+        if (error instanceof UnsafeInterpolationContextError)
+          throw error
+        // For signal-based templates, preserve expressions that reference runtime variables
+        // This includes loop variables (page, event, etc.) and component-defined functions (fmt, etc.)
+        if (hasSignals && !expressionUsesOnlyContextVars(trimmedExpr, context)) {
+          return match // Preserve for runtime evaluation
+        }
+
+        // If evaluation fails and it looks like a client-side signal,
+        // preserve the expression for client-side processing
+        const directFuncMatch = DIRECT_FUNCTION_CALL_RE.exec(trimmedExpr)
+        if (directFuncMatch && !EXPRESSION_JS_BUILTINS.has(directFuncMatch[1]) && !(directFuncMatch[1] in context)) {
+          return match
+        }
+
+        const msg = error instanceof Error ? error.message : String(error)
+        return createDetailedErrorMessage(
+          'Expression',
+          `Error evaluating: {{ ${trimmedExpr} }}: ${msg}`,
+          filePath,
+          template,
+          offset,
+          match,
+        )
+      }
     }
-    }, 2, yieldAfterMs)
+    output = yieldAfterMs === Number.POSITIVE_INFINITY
+      ? replaceInterpolationsSync(output, replaceDouble, 2)
+      : yield* replaceInterpolationsPass(output, replaceDouble, 2, yieldAfterMs)
   }
 
   // If no expression modified the masked document, restoring every masked
@@ -2346,7 +2374,7 @@ export function evaluateExpression(
     const trimmedExpr = expression.trim()
 
     // Find filter pipe index, properly distinguishing from || and |= operators
-    const filterPipeIndex = findFilterPipeIndex(trimmedExpr)
+    const filterPipeIndex = trimmedExpr.includes('|') ? findFilterPipeIndex(trimmedExpr) : -1
 
     if (filterPipeIndex > 0) {
       // Split into expression and filters
@@ -2359,6 +2387,11 @@ export function evaluateExpression(
       // Apply filters to the result
       return applyFilters(baseValue, filterExpr, context)
     }
+
+    // Zero-allocation fast path for plain own identifiers and dotted property paths
+    const simpleValue = tryEvaluateSimplePath(trimmedExpr, context)
+    if (simpleValue !== SIMPLE_PATH_MISS)
+      return simpleValue
 
     // An expression the security policy rejects evaluates to undefined. It
     // used to be handed to `safeEvaluate` instead, which applies the same

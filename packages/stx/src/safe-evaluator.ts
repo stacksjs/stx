@@ -1076,6 +1076,102 @@ export function isUsableParamName(name: string): boolean {
   return VALID_PARAM_IDENT.test(name) && !RESERVED_PARAM_NAMES.has(name)
 }
 
+export const SIMPLE_PATH_MISS = Symbol('stx.simple-path-miss')
+
+const SIMPLE_PATH_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
+const DUNDER_SEGMENT_RE = /__\w+__/
+
+/**
+ * Zero-allocation fast path for simple identifier and dotted property reads
+ * (`title`, `item.name`, `user.profile.title`) against an own context binding.
+ *
+ * Returns `SIMPLE_PATH_MISS` for any expression containing operators, calls,
+ * brackets, globals, missing bindings, or blocked/dunder segments so the caller
+ * falls through to `getExpressionSafetyRule` + `createSafeFunction` with
+ * identical security rejections and error diagnostics.
+ */
+export function tryEvaluateSimplePath(
+  trimmedExpr: string,
+  context: Record<string, unknown>,
+): unknown {
+  if (!trimmedExpr || !SIMPLE_PATH_RE.test(trimmedExpr))
+    return SIMPLE_PATH_MISS
+
+  const firstDot = trimmedExpr.indexOf('.')
+  if (firstDot === -1) {
+    if (
+      trimmedExpr === 'Object'
+      || trimmedExpr === 'undefined'
+      || trimmedExpr === 'NaN'
+      || trimmedExpr === 'Infinity'
+      || DANGEROUS_IDENTIFIERS.has(trimmedExpr)
+      || DANGEROUS_BRACKET_KEYS.has(trimmedExpr)
+      || RESERVED_PARAM_NAMES.has(trimmedExpr)
+      || DUNDER_SEGMENT_RE.test(trimmedExpr)
+    ) {
+      return SIMPLE_PATH_MISS
+    }
+    if (!Object.prototype.hasOwnProperty.call(context, trimmedExpr))
+      return SIMPLE_PATH_MISS
+    return context[trimmedExpr]
+  }
+
+  const root = trimmedExpr.slice(0, firstDot)
+  if (
+    root === 'Object'
+    || root === 'undefined'
+    || root === 'NaN'
+    || root === 'Infinity'
+    || DANGEROUS_IDENTIFIERS.has(root)
+    || DANGEROUS_BRACKET_KEYS.has(root)
+    || RESERVED_PARAM_NAMES.has(root)
+    || DUNDER_SEGMENT_RE.test(root)
+  ) {
+    return SIMPLE_PATH_MISS
+  }
+  if (!Object.prototype.hasOwnProperty.call(context, root))
+    return SIMPLE_PATH_MISS
+
+  // Validate every property segment BEFORE dereferencing so an unsafe tail
+  // (e.g. `nullObj.constructor`) still reaches `getExpressionSafetyRule`.
+  let segStart = firstDot + 1
+  while (segStart <= trimmedExpr.length) {
+    const nextDot = trimmedExpr.indexOf('.', segStart)
+    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
+    if (
+      DANGEROUS_IDENTIFIERS.has(seg)
+      || DANGEROUS_BRACKET_KEYS.has(seg)
+      || DUNDER_SEGMENT_RE.test(seg)
+    ) {
+      return SIMPLE_PATH_MISS
+    }
+    if (nextDot === -1)
+      break
+    segStart = nextDot + 1
+  }
+
+  let cur: any = context[root]
+  segStart = firstDot + 1
+  try {
+    while (segStart <= trimmedExpr.length) {
+      const nextDot = trimmedExpr.indexOf('.', segStart)
+      const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
+      if (cur === null || cur === undefined)
+        return undefined
+      cur = cur[seg]
+      if (nextDot === -1)
+        break
+      segStart = nextDot + 1
+    }
+    return cur
+  }
+  catch (e) {
+    if (e instanceof TypeError)
+      return undefined
+    return SIMPLE_PATH_MISS
+  }
+}
+
 interface ExpressionPlan {
   sourceBytes: number
   contextKeys: string[]

@@ -771,14 +771,20 @@ export async function processLoopsAsync(template: string, context: Record<string
 }
 
 function* processLoopSteps(template: string, context: Record<string, any>, filePath: string, options?: StxOptions, deferWarnings = false): Generator<void, string, void> {
+  if (!template.includes('@for') && !template.includes('@while'))
+    return deferWarnings ? template : reportDeferredLoopWarnings(template)
+
   let output = template
   const clientSignals = new Set<string>(context.__stx_client_signal_names || [])
-  for (const name of extractClientSignalNames(template)) clientSignals.add(name)
+  if (template.includes('<script')) {
+    for (const name of extractClientSignalNames(template)) clientSignals.add(name)
+  }
   if (clientSignals.size)
     context = { ...context, __stx_client_signal_names: [...clientSignals] }
 
   // Process @forelse loops using balanced parsing (handles nested parens and nested @forelse)
-  output = processForelse(output, context)
+  if (output.includes('@forelse'))
+    output = processForelse(output, context)
 
   // Helper to find matching @foreach/@endforeach pairs using a stack
   function findMatchingForeach(template: string): { start: number, end: number, arrayExpr: string, itemVar: string, content: string } | null {
@@ -991,9 +997,35 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
           itemName = trimmedItemVar
         }
 
-        let loopResult = ''
         const boundNames = new Set(loopBoundNames(`${arrayExpr} as ${itemVar}`))
         const items = array as any[]
+        const loopChunks = new Array<string>()
+        // Pre-compute loop-body feature flags and bindings ONCE before iterating
+        // so simple loop bodies skip redundant regex/tag/script scans per row.
+        const contentHasAt = content.includes('@')
+        const contentHasForelse = contentHasAt && content.includes('@forelse')
+        const contentHasInnerLoop = contentHasAt && (content.includes('@for') || content.includes('@while'))
+        const contentHasConditional = contentHasAt && /@(?:if|unless|switch|auth|guest|isset|empty|env|production)\b/.test(content)
+        const contentHasControl = contentHasAt && (content.includes('@break') || content.includes('@continue'))
+        const contentHasExpr = content.includes('{{') || content.includes('{!!')
+        const contentHasPropBinding = /:[a-zA-Z_]/.test(content)
+        const contentHasComponent = contentHasAt && content.includes('@component')
+        const contentHasInclude = contentHasAt && (content.includes('@include') || content.includes('@partial'))
+        const filteredClientSignals = Array.isArray(ctx.__stx_client_signal_names)
+          ? ctx.__stx_client_signal_names.filter((name: string) => !boundNames.has(name))
+          : undefined
+        const arrayDestructure = itemName.startsWith('[') && itemName.endsWith(']')
+          ? itemName.slice(1, -1).split(',').map(n => n.trim())
+          : null
+        const objectDestructure = !arrayDestructure && itemName.startsWith('{') && itemName.endsWith('}')
+          ? itemName.slice(1, -1).split(',').map(field => field.trim()).filter(Boolean).map((field) => {
+              const separator = field.indexOf(':')
+              const property = (separator === -1 ? field : field.slice(0, separator)).trim()
+              const alias = separator === -1 ? property : field.slice(separator + 1).trim()
+              return { property, alias }
+            })
+          : null
+
         // One set of sanitized copies for every iteration (see SANITIZE_CACHE);
         // a nested loop inherits its parent's through the spread below.
         const sanitizeCache = (ctx as Record<symbol, unknown>)[SANITIZE_CACHE] ?? new WeakMap<object, unknown>()
@@ -1020,35 +1052,29 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
           }
           // Iteration locals shadow a client signal too. Every other signal
           // stays client-owned even if the server seeded a same-named value.
-          if (Array.isArray(ctx.__stx_client_signal_names))
-            itemContext.__stx_client_signal_names = ctx.__stx_client_signal_names.filter((name: string) => !boundNames.has(name))
+          if (filteredClientSignals)
+            itemContext.__stx_client_signal_names = filteredClientSignals
 
           // Handle array destructuring syntax: @foreach(items as [key, val])
-          if (itemName.startsWith('[') && itemName.endsWith(']')) {
-            const destructuredNames = itemName.slice(1, -1).split(',').map(n => n.trim())
+          if (arrayDestructure) {
             if (Array.isArray(item)) {
-              destructuredNames.forEach((name, i) => {
+              for (let i = 0; i < arrayDestructure.length; i++) {
+                const name = arrayDestructure[i]
                 if (name) itemContext[name] = item[i]
-              })
+              }
             }
             else {
               itemContext[itemName] = item
             }
           }
           // Object destructuring: @foreach(items as {id, name}), and
-          // @foreach(items as {id: key}) to rename. The binding was bound under
-          // its own literal text, so every name inside it read as undefined and
-          // the row rendered blank -- no error, no warning. `{` was already
-          // reserved by the comma split above for exactly this.
-          else if (itemName.startsWith('{') && itemName.endsWith('}')) {
-            const fields = itemName.slice(1, -1).split(',').map(field => field.trim()).filter(Boolean)
+          // @foreach(items as {id: key}) to rename.
+          else if (objectDestructure) {
             if (item !== null && typeof item === 'object') {
-              fields.forEach((field) => {
-                const separator = field.indexOf(':')
-                const property = (separator === -1 ? field : field.slice(0, separator)).trim()
-                const alias = separator === -1 ? property : field.slice(separator + 1).trim()
+              for (let i = 0; i < objectDestructure.length; i++) {
+                const { property, alias } = objectDestructure[i]
                 if (property && alias) itemContext[alias] = (item as Record<string, any>)[property]
-              })
+              }
             }
             else {
               itemContext[itemName] = item
@@ -1060,12 +1086,6 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
 
           // Add index variable if using "index => item" or "item, index"
           // syntax.
-          //   - For `index => item` over object/Map entries, the binding
-          //     names follow Blade semantics: index = entry key, item =
-          //     entry value.
-          //   - For `item, index`, the user has asked for the numeric
-          //     position regardless of source — Vue v-for compat — so
-          //     skip the entry swap and just stamp the loop counter.
           if (indexName) {
             if (!commaIsValueIndex && isObjectEntries && Array.isArray(item) && item.length === 2) {
               itemContext[indexName] = item[0]
@@ -1078,42 +1098,45 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
 
           // Expand inner loops before evaluating this loop's controls. A
           // conditional break in an inner body belongs to that inner scope.
-          let processedContent = processForelse(content, itemContext)
-          processedContent = yield* processLoopSteps(processedContent, itemContext, filePath, options, true)
-          processedContent = processConditionals(processedContent, itemContext, filePath)
-          processedContent = processLoopControl(processedContent, itemContext)
-
-          // Preserve output before the first control, rendering it while the
-          // iteration bindings still exist. Source order decides which wins.
-          const breakAt = processedContent.indexOf(BREAK_MARKER)
-          const continueAt = processedContent.indexOf(CONTINUE_MARKER)
-          const stopAt = breakAt < 0 ? continueAt : continueAt < 0 ? breakAt : Math.min(breakAt, continueAt)
-          if (stopAt >= 0) processedContent = processedContent.slice(0, stopAt)
+          let processedContent = content
+          if (contentHasForelse)
+            processedContent = processForelse(processedContent, itemContext)
+          if (contentHasInnerLoop)
+            processedContent = yield* processLoopSteps(processedContent, itemContext, filePath, options, true)
+          if (contentHasConditional)
+            processedContent = processConditionals(processedContent, itemContext, filePath)
+          let breakAt = -1
+          let stopAt = -1
+          if (contentHasControl) {
+            processedContent = processLoopControl(processedContent, itemContext)
+            // Preserve output before the first control, rendering it while the
+            // iteration bindings still exist. Source order decides which wins.
+            breakAt = processedContent.indexOf(BREAK_MARKER)
+            const continueAt = processedContent.indexOf(CONTINUE_MARKER)
+            stopAt = breakAt < 0 ? continueAt : continueAt < 0 ? breakAt : Math.min(breakAt, continueAt)
+            if (stopAt >= 0) processedContent = processedContent.slice(0, stopAt)
+          }
 
           // Step 5: Process expressions with the item context
-          processedContent = processExpressions(processedContent, itemContext, filePath)
+          if (contentHasExpr || processedContent !== content)
+            processedContent = processExpressions(processedContent, itemContext, filePath)
 
           // Step 6: Process :prop="expression" bindings
-          // This converts :prop="loopVar" to __stx_prop="serialized_data" so components
-          // can receive the data even after the loop context is gone
-          processedContent = processPropBindings(processedContent, itemContext)
+          if (contentHasPropBinding || (processedContent !== content && /:[a-zA-Z_]/.test(processedContent)))
+            processedContent = processPropBindings(processedContent, itemContext)
 
           // Step 7: Pre-evaluate @component props with the loop context
-          // This resolves loop variable references in component props before the loop
-          // context is lost, so processComponentDirectives can later use literal values
-          processedContent = preEvaluateComponentProps(processedContent, itemContext)
+          if (contentHasComponent || (processedContent !== content && processedContent.includes('@component')))
+            processedContent = preEvaluateComponentProps(processedContent, itemContext)
 
-          // Step 8: Pre-evaluate @include data maps with the loop context, for
-          // the same reason as steps 6 and 7 — includes are resolved at
-          // process.ts:1433, long after this loop expanded at :1325, and their
-          // `{ item: item }` is evaluated against the PAGE context where the
-          // loop variable no longer exists. The partial rendered empty, with
-          // no warning (stacksjs/stx#1844).
-          processedContent = preEvaluateIncludeData(processedContent, itemContext)
+          // Step 8: Pre-evaluate @include data maps with the loop context
+          if (contentHasInclude || (processedContent !== content && (processedContent.includes('@include') || processedContent.includes('@partial'))))
+            processedContent = preEvaluateIncludeData(processedContent, itemContext)
 
-          loopResult += processedContent
+          loopChunks.push(processedContent)
           if (stopAt >= 0 && stopAt === breakAt) break
         }
+        const loopResult = loopChunks.join('')
 
         // Replace the @foreach block with the processed result
         result = result.substring(0, start) + loopResult + result.substring(end)
@@ -1127,18 +1150,22 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
     return result
   }
 
-  output = yield* processForeachWithContext(output, context)
+  if (output.includes('@foreach'))
+    output = yield* processForeachWithContext(output, context)
 
   // Process @for loops using proper parsing for nested parentheses.
   // filePath/options threaded through so per-iteration recursive
   // processConditionals and nested processForLoops calls report errors
   // against the right template.
-  output = processForLoops(output, context, filePath, options)
+  if (output.includes('@for'))
+    output = processForLoops(output, context, filePath, options)
 
   // Process @while loops using proper parsing for nested parentheses
   // Get configurable max iterations (default: 1000)
-  const maxWhileIterations = options?.loops?.maxWhileIterations ?? DEFAULT_MAX_WHILE_ITERATIONS
-  output = processWhileLoops(output, context, maxWhileIterations)
+  if (output.includes('@while')) {
+    const maxWhileIterations = options?.loops?.maxWhileIterations ?? DEFAULT_MAX_WHILE_ITERATIONS
+    output = processWhileLoops(output, context, maxWhileIterations)
+  }
 
   return deferWarnings ? output : reportDeferredLoopWarnings(output)
 }
