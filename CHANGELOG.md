@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1037...v0.2.1038)
+
+## 🐛 Bug Fixes
+
+- **native**: keep page stores when runtime anchors inside stripped chrome or excluded markup ([bc41193](https://github.com/stacksjs/stx/commit/bc41193)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1038 ([2849c71](https://github.com/stacksjs/stx/commit/2849c71)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1036...v0.2.1037)
 
 ## ✨ Features
