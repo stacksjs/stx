@@ -128,6 +128,12 @@ export interface CompileNativeBundleOptions {
    * (`config/css.ts`), the same one its web pages use.
    */
   styleConfig?: NativeStyleConfig
+  /**
+   * Optional WebSocket hot-reload server URL (`ws://127.0.0.1:8081`) for
+   * Craft macOS & tvOS dev builds. When set, the bundle exposes
+   * `globalThis.__stxNativeDevServer` so the hot-reload client connects on boot.
+   */
+  devServer?: string
 }
 
 /** The project's CSS config, as native styles read it; empty without one. */

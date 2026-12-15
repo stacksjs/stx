@@ -601,7 +601,18 @@ export interface NativeCraft {
   updater?: NativeUpdater
   /** Web pages shown by `<WebView tab>` (`capabilities.web`: Craft's AppKit host built with `webkit: true`). */
   web?: NativeWeb
-  platform: string
+  /** Apple TV / TV host APIs (`capabilities.tv`: Craft's tvOS UIKit/TVUIKit host). */
+  tv?: NativeTVService
+  /** LAN mDNS service discovery & advertising (`capabilities.bonjour`). */
+  bonjour?: NativeBonjourService
+  /** Display & fullscreen wallboard controls (`capabilities.window`). */
+  window?: NativeWindowService
+  /** Display sleep prevention (`capabilities.power`). */
+  power?: NativePowerService
+  platform: 'ios' | 'android' | 'macos' | 'tvos' | 'web' | (string & {})
+  isTV?: boolean
+  isDesktop?: boolean
+  isMobile?: boolean
   capabilityProtocolVersion: number
   route: NativeRoute
   capabilities: Record<string, boolean>
@@ -1314,4 +1325,68 @@ export interface NativeWeb {
   revealDownload: (path: string) => Promise<boolean>
   /** Opens a downloaded file; an app or script is revealed instead. Only files in ~/Downloads. */
   openDownload: (path: string) => Promise<boolean>
+}
+
+export type NativeRemoteButton =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'select'
+  | 'menu'
+  | 'playPause'
+  | 'pageUp'
+  | 'pageDown'
+
+export interface NativeTopShelfItem {
+  id: string
+  title: string
+  subtitle?: string
+  value?: string
+  badge?: string
+  accent?: string
+  deepLink?: string
+}
+
+export interface NativeTVService {
+  setKeepAwake: (enabled: boolean) => Promise<void>
+  safeAreaInsets: () => { top: number; right: number; bottom: number; left: number }
+  onRemotePress: (handler: (event: { button: NativeRemoteButton; phase: 'began' | 'ended' | 'longPress' }) => void) => () => void
+  requestFocus: (nodeId: string) => void
+  setHasDismissibleLayer?: (hasLayer: boolean) => void
+  updateTopShelf: (items: NativeTopShelfItem[]) => Promise<void>
+}
+
+export interface NativeBonjourServiceInfo {
+  name: string
+  type: string
+  host: string
+  port: number
+  txt: Record<string, string>
+}
+
+export interface NativeBonjourService {
+  browse: (serviceType: string, onChange: (services: NativeBonjourServiceInfo[]) => void) => () => void
+  publish: (options: { type: string; name: string; port: number; txt?: Record<string, string> }) => Promise<() => Promise<void>>
+}
+
+export interface NativeDisplayInfo {
+  id: string
+  name: string
+  width: number
+  height: number
+  scale: number
+  isPrimary: boolean
+}
+
+export interface NativeWindowService {
+  setFullscreen: (enabled: boolean) => Promise<void>
+  toggleFullscreen: () => Promise<void>
+  screens: () => Promise<NativeDisplayInfo[]>
+  openOnDisplay: (displayId: string, route: string, options?: { fullscreen?: boolean; kiosk?: boolean; title?: string; params?: Record<string, string> }) => Promise<string>
+  closeWindow: (windowId: string) => Promise<void>
+}
+
+export interface NativePowerService {
+  setKeepAwake: (enabled: boolean, reason?: string) => Promise<void>
 }

@@ -881,9 +881,10 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       }
       record.classMemo = memo
     }
+    const isFocusable = record.type === 'TextInput' || record.type === 'Pressable' || record.type === 'Button' || record.type === 'Link' || Boolean(record.props.focusable) || Boolean(record.props.hasTVPreferredFocus)
     if (forStyle || memo.style)
-      return memo.style ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: record.type === 'TextInput', focusWithin: true, rules: options.stylesheetRules, appearance: colorScheme, pointer: options.pointer === true }))
-    return memo.props ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: record.type === 'TextInput', focusWithin: true, rules: options.stylesheetRules }))
+      return memo.style ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: isFocusable, focusWithin: true, rules: options.stylesheetRules, appearance: colorScheme, pointer: options.pointer === true }))
+    return memo.props ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: isFocusable, focusWithin: true, rules: options.stylesheetRules }))
   }
 
   // A Switch or a spinner draws at its own size, whatever its classes say
@@ -946,6 +947,14 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     if (colorScheme === 'dark') {
       Object.assign(classStyle, classes.dark)
       for (const layer of responsive) Object.assign(classStyle, layer.dark)
+    }
+    if (classes.platforms) {
+      const hostPlatform = ((globalThis as unknown as { __stxNativeBridge?: { platform?: string } }).__stxNativeBridge?.platform ?? '') as 'ios' | 'android' | 'macos' | 'tvos'
+      for (const platLayer of [classes.platforms.native, hostPlatform ? classes.platforms[hostPlatform] : undefined]) {
+        if (!platLayer) continue
+        Object.assign(classStyle, platLayer.style)
+        if (colorScheme === 'dark' && platLayer.dark) Object.assign(classStyle, platLayer.dark)
+      }
     }
     // `aria-selected:` and its kin, while the node says so. Before
     // `disabled:`, as Tailwind orders the two variants.

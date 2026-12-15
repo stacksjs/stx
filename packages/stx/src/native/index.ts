@@ -22,6 +22,7 @@
 
 // Compiler exports
 export * from './compiler/ir'
+export * from './compiler/grid-position'
 export * from './compiler/utilities-to-style'
 export * from './compiler/html-to-ir'
 export * from './compiler/client-script'
@@ -32,6 +33,8 @@ export * from './compiler/icons'
 export * from './cli'
 export type * from './runtime/craft'
 export * from './runtime/shared-screen'
+export * from './composables/index'
+export * from './hot-reload/server'
 export * from './live-activity'
 export * from './floating-actions'
 export * from './floating-search-bar-web'
