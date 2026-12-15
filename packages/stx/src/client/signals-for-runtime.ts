@@ -371,6 +371,10 @@ ${slotScope ? `        // Projection selected the caller before cloning. The key
 
     effect(() => {
       parent = followPlaceholder(placeholder, parent);
+      // If the placeholder itself was removed from the DOM (not just hidden
+      // inside a detached ancestor whose child it still is), inserting before
+      // it throws NotFoundError. Bail out cleanly.
+      if (!parent || placeholder.parentNode !== parent) return;
       // Use evalLazy for the list expression — only tracks the list signal,
       // not every signal in the component scope. This prevents unrelated
       // signals (modalOpen, menuOpen, etc.) from triggering a full rebuild.
@@ -576,7 +580,8 @@ ${transitionGroup ? `      // ── <TransitionGroup> detection (#1742) ──�
               // Moves without detaching. The cursor does not advance: this node
               // is now behind it, and the cursor still marks the next position
               // to fill.
-              stxHost.insert(parent, groupNode, cursor || placeholder);
+              const moveAnchor = cursor && cursor.parentNode === parent ? cursor : placeholder;
+              stxHost.insert(parent, groupNode, moveAnchor);
             }
           }
           newElements.push(...group);
@@ -616,7 +621,8 @@ ${native ? `          if (rowPlan === undefined) {
               ? [stxHost.anchor('stx-for-item-start'), created.root, stxHost.anchor('stx-for-item-end')]
               : [created.root];
             plannedRow.__stx_signals = { item: plannedItem, index: plannedIndex };
-            for (let pi = 0; pi < plannedRow.length; pi++) stxHost.insert(parent, plannedRow[pi], cursor || placeholder);
+            const plannedAnchor = cursor && cursor.parentNode === parent ? cursor : placeholder;
+            for (let pi = 0; pi < plannedRow.length; pi++) stxHost.insert(parent, plannedRow[pi], plannedAnchor);
             finishNativeRow(created);
             newElements.push(...plannedRow);
             newGroups.push(plannedRow);
@@ -628,11 +634,12 @@ ${native ? `          if (keyExpr && !repeatedKey && typeof stxHost.setKey === '
             const rowRoots = elements.filter(el => el && el.nodeType === 1 && el.tagName !== 'SCRIPT');
             if (rowRoots.length === 1) stxHost.setKey(rowRoots[0], key);
           }` : ''}
+          const insertAnchor = cursor && cursor.parentNode === parent ? cursor : placeholder;
           elements.forEach(el => {
             // Before the cursor, not before the placeholder: a new row inserted
             // in the MIDDLE of the list must land at its own position, without
             // forcing every row after it to be moved to get back in order.
-            stxHost.insert(parent, el, cursor || placeholder);
+            stxHost.insert(parent, el, insertAnchor);
 ${transitionGroup ? '            if (tgReady && el.isConnected) tgEnter(el, tgName);' : ''}
           });
           // The loop tracks its list and keys, not reads made while wiring up

@@ -178,4 +178,47 @@ describe('#1954 disposal keeps live bindings live', () => {
     }
     expect(await page.oneUpdate()).toBe(1)
   })
+
+  it('disposes a direct :for inside <template :if> so list updates while hidden do not throw insertBefore', async () => {
+    const shown = window.stx.state(true)
+    const items = window.stx.state([1, 2])
+    const errors: unknown[][] = []
+    const origError = console.error
+    console.error = (...args: unknown[]) => {
+      errors.push(args)
+      origError(...args)
+    }
+    try {
+      const page = await mount(`
+        <div id="host">
+          <template :if="shown()">
+            <div :for="i in items" :key="i" class="row" x-class="probe(i)">{{ i }}</div>
+          </template>
+        </div>`, { shown, items })
+
+      expect(hits('#host .row')).toBe(2)
+
+      for (let cycle = 1; cycle <= 3; cycle++) {
+        shown.set(false)
+        await settle()
+        expect(document.querySelectorAll('#host .row').length).toBe(0)
+
+        // Updating the list BEFORE reopening the <template :if> must not fire a
+        // zombie :for effect against its removed placeholder.
+        items.set([cycle * 10 + 1, cycle * 10 + 2, cycle * 10 + 3])
+        await settle()
+        expect(document.querySelectorAll('#host .row').length).toBe(0)
+        expect(errors).toEqual([])
+
+        shown.set(true)
+        await settle()
+        expect(hits('#host .row')).toBe(3)
+        expect(await page.oneUpdate()).toBe(3)
+      }
+      expect(errors).toEqual([])
+    }
+    finally {
+      console.error = origError
+    }
+  })
 })

@@ -173,10 +173,9 @@ ${development ? `      if (__stxDevtoolsTracking) {
             gone.endMarker = null;
           }
           gone.nodes.forEach(function (n) {
-            if (!n.parentNode) return;
             disposeSubtreeEffects(n);
             disposeSubtreeScopes(n, true);
-            stxHost.remove(n);
+            if (n.parentNode) stxHost.remove(n);
           });
           // The next show clones afresh and processes again, so these effects
           // are finished with; leaving them bound only accumulates work (#1954).

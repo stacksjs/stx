@@ -111,7 +111,7 @@ ${transition ? `
       nodes.forEach(node => {
         disposeSubtreeEffects(node);
         disposeSubtreeScopes(node, true);
-        stxHost.remove(node);
+        if (node.parentNode) stxHost.remove(node);
       });
     };
 
@@ -154,6 +154,15 @@ ${transition ? `
           && !hasStructuralAttr(node) && awaitsOwningBranch(node)) return;
         if (!node.__stx_disposers && node.tagName !== 'SCRIPT')
           node.__stx_effect_disposers = trackEffects(function() { processElement(node, childScope); });
+        // A top-level structural directive directly inside <template :if> (such
+        // as <div :for> or <template :for>) detaches its source clone from parent
+        // and leaves a comment placeholder behind. Track the detached clone on
+        // parent so tearing down parent while this branch is open still disposes
+        // its effects.
+        if (!node.parentNode && node.__stx_effect_disposers && parent) {
+          if (!parent.__stx_detached_if) parent.__stx_detached_if = new Set();
+          parent.__stx_detached_if.add(node);
+        }
         if (node.nodeType === 1) revealCloak(node);
       });
       resumeDetachedBranches();
@@ -176,6 +185,7 @@ ${transition ? `
 
       if (isTemplate) {
         if (value && !isInserted) {
+          if (!parent || placeholder.parentNode !== parent) return;
           // Inserting a component runs its setup synchronously. Child prop
           // reconciliation must not subscribe this branch to the child state.
           isInserted = true;
@@ -211,7 +221,13 @@ else if (!value && isInserted) {
             _disposeNodes(leaving);
             stxHost.remove(endMarker);
           }
-          _disposeNodes(currentNodes.filter(node => node.parentNode));
+          if (parent && parent.__stx_detached_if) currentNodes.forEach(node => parent.__stx_detached_if.delete(node));
+          // Dispose every clone in currentNodes, including top-level structural
+          // children (:for / :if) whose own binding detached them from parent
+          // (node.parentNode === null). Filtering by node.parentNode skipped
+          // their __stx_effect_disposers, leaving zombie :for effects running
+          // against a removed placeholder.
+          _disposeNodes(currentNodes);
           currentNodes = [];
           isInserted = false;
           childrenProcessed = false;
@@ -236,6 +252,7 @@ else {
         // native lifecycle behaviour when the branch changes.
 ${native ? '        if (stxHost.isNative) stxHost.setVisible(el, !!value);' : ''}
         if (value && !isInserted) {
+          if (!parent || placeholder.parentNode !== parent) return;
           console.log('[stx] bindIf INSERTING element for :if=' + expr);
 ${transition ? '          dropIfLeavingCopy(el);' : ''}
           const insertionAnchor = placeholder.nextSibling;
