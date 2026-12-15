@@ -48,6 +48,10 @@ const NATIVE_PROP_NAMES = [
   'selectionMode', 'selectedKeys',
   // SplitView container & pane layout props (CraftMacSplit / NSSplitView).
   'orientation', 'dividerStyle', 'dividerColor', 'autosaveName', 'minSize', 'maxSize', 'initialSize', 'collapsible', 'collapsed',
+  // TV Focus Engine, Siri Remote, Liquid Glass material, and Spatie 2D Grid positioning.
+  'focusable', 'hasTVPreferredFocus', 'focusScale', 'tvParallax',
+  'nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight',
+  'material', 'position', 'gradients', 'clipPaths', 'fillGradientId', 'clipPathId', 'destinations',
 ]
 
 /**
@@ -62,7 +66,7 @@ export const NATIVE_BOOLEAN_PROPS = new Set([
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
   'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse', 'suggestionsLoading', 'table',
-  'collapsible', 'collapsed',
+  'collapsible', 'collapsed', 'focusable', 'hasTVPreferredFocus', 'tvParallax',
 ])
 
 const nativePropNames = new Map(

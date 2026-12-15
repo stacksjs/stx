@@ -62,6 +62,13 @@ export type BridgeMessageType =
   | 'FILES_EXPORT_PROGRESS' // How far a clip's conversion on the device has got (craft.files.exportVideo)
   | 'CRAFT_EVENT'         // A host event in the page's name (craftLocationUpdate)
   | 'MEMORY_WARNING'      // Low memory warning
+  | 'REMOTE_PRESS'        // tvOS Siri Remote / HDMI-CEC button event
+  | 'FOCUS_CHANGED'       // Native view gained or lost focus (tvOS Focus Engine / macOS)
+  | 'DISPLAYS_CHANGED'    // macOS display attach/detach/resize
+  | 'TRAY_ACTION'         // macOS menu bar status item action
+  | 'BONJOUR_EVENT'       // LAN mDNS service discovered / resolved / lost
+  | 'WEBSOCKET_EVENT'     // Native URLSessionWebSocketTask lifecycle / message event
+  | 'HOT_RELOAD_BUNDLE'   // Dev server pushed a fresh compiled route bundle
 
   // API
   | 'API_REQUEST'         // Call native API

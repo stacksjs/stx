@@ -1,4 +1,5 @@
 import type { STXStyle } from './ir'
+import { parseGridTrackList } from './grid-position'
 import { createStyleVariables, type NativeStyleVariables } from './style-variables'
 
 export interface NativeStyleContext {
@@ -20,7 +21,12 @@ export function applyNativeLayoutDefaults(style: STXStyle): STXStyle {
 
 /** Every property `STXStyle` declares, for inline `style=""` translation. */
 const STYLE_KEYS = new Set([
-  'display', 'gridColumns', 'gridTemplateColumns', 'gridTemplateRows', 'gridAutoRows',
+  'display', 'gridColumns', 'gridRows', 'gridColumnTracks', 'gridRowTracks',
+  'gridTemplateColumns', 'gridTemplateRows', 'gridAutoRows',
+  'gridColumn', 'gridRow', 'gridColumnStart', 'gridColumnEnd', 'gridColumnSpan',
+  'gridRowStart', 'gridRowEnd', 'gridRowSpan', 'justifyItems', 'placeSelf',
+  'backdropBlur', 'material', 'focusScale', 'focusBorderColor', 'focusBorderWidth',
+  'focusShadowRadius', 'focusShadowOpacity',
   'flex', 'flexGrow', 'flexShrink', 'flexBasis', 'flexDirection', 'flexWrap',
   'order', 'justifyContent', 'alignItems', 'alignSelf', 'alignContent', 'position', 'top', 'right',
   'bottom', 'left', 'zIndex', 'width', 'height', 'minWidth', 'maxWidth', 'minHeight',
@@ -50,7 +56,10 @@ const STYLE_KEYS = new Set([
  * returns typeMismatch and nothing renders. `null` is harmless by comparison.
  */
 const NUMERIC_STYLE_KEYS = new Set([
-  'gridColumns', 'gridAutoRows', 'flex', 'flexGrow', 'flexShrink', 'order', 'zIndex', 'aspectRatio',
+  'gridColumns', 'gridRows', 'gridAutoRows',
+  'gridColumnStart', 'gridColumnEnd', 'gridColumnSpan', 'gridRowStart', 'gridRowEnd', 'gridRowSpan',
+  'backdropBlur', 'focusScale', 'focusBorderWidth', 'focusShadowRadius', 'focusShadowOpacity',
+  'flex', 'flexGrow', 'flexShrink', 'order', 'zIndex', 'aspectRatio',
   'gap', 'rowGap', 'columnGap',
   'borderWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
   'borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius',
@@ -365,7 +374,56 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
     }
     else if (property === 'display' && value === 'inline-flex') translated = 'flex'
     else if (property === 'shadowOffset' || property === 'transform') translated = structuredStyle(property, value)
-    else if (property === 'gridTemplateColumns' || property === 'gridTemplateRows') translated = finite(value) || typeof value === 'string' ? value : undefined
+    else if (property === 'gridColumn' || property === 'gridRow') {
+      const axis = property === 'gridColumn' ? 'Column' : 'Row'
+      const text = typeof value === 'string' ? value.trim() : String(value)
+      const spanOnly = /^span\s+(\d+)$/i.exec(text)
+      if (spanOnly) {
+        style[`grid${axis}Span`] = Number(spanOnly[1])
+        continue
+      }
+      const range = /^(\d+)\s*\/\s*(?:(span\s+(\d+))|(-?\d+))$/i.exec(text)
+      if (range) {
+        const start = Number(range[1])
+        style[`grid${axis}Start`] = start
+        if (range[3]) {
+          const span = Number(range[3])
+          style[`grid${axis}Span`] = span
+          style[`grid${axis}End`] = start + span
+        }
+        else {
+          const end = Number(range[4])
+          style[`grid${axis}End`] = end
+          if (end > start) style[`grid${axis}Span`] = end - start
+        }
+        continue
+      }
+      if (NUMBER.test(text)) {
+        const line = Number(text)
+        style[`grid${axis}Start`] = line
+        style[`grid${axis}End`] = line + 1
+        style[`grid${axis}Span`] = 1
+        continue
+      }
+      report({ kind: 'unknown-style', name: `${property}:${text}` })
+      continue
+    }
+    else if (property === 'gridTemplateColumns' || property === 'gridTemplateRows') {
+      translated = finite(value) || typeof value === 'string' ? value : undefined
+      if (typeof value === 'string') {
+        const parsedTracks = parseGridTrackList(value)
+        if (parsedTracks) {
+          if (property === 'gridTemplateColumns') {
+            style.gridColumnTracks = parsedTracks
+            style.gridColumns = parsedTracks.length
+          }
+          else {
+            style.gridRowTracks = parsedTracks
+            style.gridRows = parsedTracks.length
+          }
+        }
+      }
+    }
     // Font weights are strings in the IR, even when authored as object numbers.
     else if (property === 'fontWeight' && finite(value)) translated = String(value)
     else if (typeof value === 'string') translated = value

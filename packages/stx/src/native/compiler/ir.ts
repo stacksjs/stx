@@ -61,6 +61,7 @@ export type STXComponentType =
   // Platform specific
   | 'StatusBar'
   | 'RefreshControl'
+  | 'FocusGuide'
   // Vector drawing (svg.ts)
   | 'Svg'
   | 'G'
@@ -73,6 +74,11 @@ export type STXComponentType =
   | 'Polygon'
   | 'SvgText'
   | 'Animate'
+  | 'Defs'
+  | 'LinearGradient'
+  | 'RadialGradient'
+  | 'Stop'
+  | 'ClipPath'
 
 export interface STXNode {
   /** Component type (View, Text, Button, etc.) */
@@ -123,6 +129,18 @@ export interface STXNode {
 
   /** What `dark:` classes change on top of `style`, for a dark appearance. */
   darkStyle?: STXStyle
+
+  /** What `focus:` classes change while this node holds native focus (tvOS Focus Engine / macOS). */
+  focusStyle?: STXStyle
+
+  /** What `dark:focus:` classes change while this node holds native focus in dark mode. */
+  focusDarkStyle?: STXStyle
+
+  /** Platform-specific style layers (`tvos:`, `macos:`, `ios:`, `android:`, `native:`). */
+  platformStyles?: Partial<Record<'ios' | 'android' | 'macos' | 'tvos' | 'native', STXStyle>>
+
+  /** Platform-specific dark style layers (`tvos:dark:`, `macos:dark:`, etc.). */
+  platformDarkStyles?: Partial<Record<'ios' | 'android' | 'macos' | 'tvos' | 'native', STXStyle>>
 
   /** Child nodes or text content */
   children: (STXNode | string)[]
@@ -188,17 +206,66 @@ export interface STXDirectives {
 // Style Types (Maps to Yoga + Platform Styling)
 // ============================================================================
 
+export interface STXGridTrack {
+  kind: 'fr' | 'px' | 'auto'
+  value: number
+  min?: number
+  max?: number
+}
+
+export interface STXAnimationSpec {
+  name: 'pulse' | 'spin' | 'ping' | 'bounce' | 'shimmer'
+  durationMs: number
+  iterationCount: number | 'infinite'
+  easing?: 'linear' | 'easeInOut' | 'spring'
+}
+
+export interface STXSvgGradient {
+  id: string
+  kind: 'linear' | 'radial'
+  x1?: number
+  y1?: number
+  x2?: number
+  y2?: number
+  cx?: number
+  cy?: number
+  r?: number
+  stops: Array<{ offset: number; color: string; opacity: number }>
+}
+
 export interface STXStyle {
-  // Layout (Yoga Flexbox)
+  // Layout (Yoga Flexbox & Craft Zig 2D CSS Grid)
   display?: 'flex' | 'none' | 'grid'
   /** Equal columns for `display: 'grid'` (`grid-cols-3`). */
   gridColumns?: number
+  /** Equal rows for `display: 'grid'` (`grid-rows-4`). */
+  gridRows?: number
+  /** Weighted column tracks (`grid-cols-[240px_1.5fr_1fr]`). */
+  gridColumnTracks?: STXGridTrack[]
+  /** Weighted row tracks (`grid-rows-[auto_1fr_1fr]`). */
+  gridRowTracks?: STXGridTrack[]
   /** CSS-shaped grid tracks understood by the maintained Craft hosts. */
   gridTemplateColumns?: string | number
   /** Explicit equal rows within a definite native grid height. */
   gridTemplateRows?: string | number
   /** Fixed native row height for grid layouts. */
   gridAutoRows?: number
+  /** 1-based CSS Grid column start line (`col-start-1`). */
+  gridColumnStart?: number
+  /** 1-based exclusive CSS Grid column end line (`col-end-3`, or `-1` for full end). */
+  gridColumnEnd?: number
+  /** Column track span (`col-span-2`). */
+  gridColumnSpan?: number
+  /** 1-based CSS Grid row start line (`row-start-1`). */
+  gridRowStart?: number
+  /** 1-based exclusive CSS Grid row end line (`row-end-3`, or `-1` for full end). */
+  gridRowEnd?: number
+  /** Row track span (`row-span-2`). */
+  gridRowSpan?: number
+  /** Grid item horizontal alignment inside its cell. */
+  justifyItems?: 'start' | 'center' | 'end' | 'stretch'
+  /** Grid item self alignment inside its cell. */
+  placeSelf?: 'auto' | 'start' | 'center' | 'end' | 'stretch'
   flex?: number
   flexGrow?: number
   flexShrink?: number
@@ -284,6 +351,22 @@ export interface STXStyle {
   hoverStyle?: STXStyle
   /** Pointer hosts: what changes while the node is pressed (`active:` classes). */
   pressStyle?: STXStyle
+  /** Native vibrancy / Liquid Glass blur radius (`backdrop-blur-*`). */
+  backdropBlur?: number
+  /** Native vibrancy / Liquid Glass surface material. */
+  material?: 'glass' | 'ultraThin' | 'thin' | 'regular' | 'thick' | 'hud' | 'sidebar' | 'header' | 'popover'
+  /** Native GPU Core Animation descriptor (`animate-pulse`, `animate-spin`, `animate-ping`, `animate-shimmer`). */
+  animation?: STXAnimationSpec
+  /** Focus Engine / keyboard focus scale factor (`focus:scale-105` -> 1.05). */
+  focusScale?: number
+  /** Focus Engine / keyboard focus border highlight color. */
+  focusBorderColor?: string
+  /** Focus Engine / keyboard focus border width in points. */
+  focusBorderWidth?: number
+  /** Focus Engine ambient shadow radius while focused. */
+  focusShadowRadius?: number
+  /** Focus Engine ambient shadow opacity while focused. */
+  focusShadowOpacity?: number
   gradientFrom?: string
   gradientVia?: string
   gradientTo?: string

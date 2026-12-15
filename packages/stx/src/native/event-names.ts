@@ -117,6 +117,9 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   // A key a field does not type: ArrowUp, ArrowDown and Tab ({ key, shiftKey, text }), to drive a list from it.
   keydown: 'onKeyPress',
   keypress: 'onKeyPress',
+  'key-down': 'onKeyPress',
+  'remote-press': 'onRemotePress',
+  remotepress: 'onRemotePress',
   // A one-line TextInput's suggestions list (craft-native/craft#623): the highlight moved
   // ({ id, index }), a row was picked ({ id, index, title }), and the list was closed.
   'suggestion-highlight': 'onSuggestionHighlight',

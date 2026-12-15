@@ -9,7 +9,8 @@
 import { DENSITY_FONT_SIZES, DENSITY_SPACING, SEMANTIC_TOKENS, SHAPE_TOKENS, tokenVariable } from '../../theme-tokens'
 import type { NativeStyleVariables } from './style-variables'
 import { nativeDensitySpacing, nativeDensityType, nativeShapeRadius } from './design-tokens'
-import type { STXStyle } from './ir'
+import type { STXAnimationSpec, STXStyle } from './ir'
+import { parseGridTrackList } from './grid-position'
 import { activeNativeStyleConfig, nativeBreakpoint, nativeShortcut, nativeThemeColor, nativeThemeFont } from './style-config'
 import type { NativeStylesheetRules } from './stylesheet-rules'
 import { parseNativeStyle } from './inline-style'
@@ -970,17 +971,119 @@ function parseOffset(className: string, style: STXStyle): boolean {
   return true
 }
 
-function parseGridColumns(className: string, style: STXStyle): boolean {
-  // `grid-cols-[1.35fr_1fr]`: a native grid has equal columns, so the track count.
-  const tracks = /^grid-cols-\[(.+)\]$/.exec(className)
-  if (tracks) {
-    style.gridColumns = tracks[1].split('_').filter(Boolean).length
+function parseGridUtilities(className: string, style: STXStyle): boolean {
+  // `grid-cols-[240px_1.5fr_1fr]` or `grid-cols-5`
+  const colTracks = /^grid-cols-\[(.+)\]$/.exec(className)
+  if (colTracks) {
+    const parsed = parseGridTrackList(colTracks[1])
+    if (parsed) {
+      style.gridColumnTracks = parsed
+      style.gridColumns = parsed.length
+      return true
+    }
+    style.gridColumns = colTracks[1].split('_').filter(Boolean).length
     return true
   }
-  const match = /^grid-cols-(\d+)$/.exec(className)
-  if (!match) return false
-  style.gridColumns = Number(match[1])
-  return true
+  const cols = /^grid-cols-(\d+)$/.exec(className)
+  if (cols) {
+    style.gridColumns = Number(cols[1])
+    return true
+  }
+
+  // `grid-rows-[auto_1fr_1fr]` or `grid-rows-4`
+  const rowTracks = /^grid-rows-\[(.+)\]$/.exec(className)
+  if (rowTracks) {
+    const parsed = parseGridTrackList(rowTracks[1])
+    if (parsed) {
+      style.gridRowTracks = parsed
+      style.gridRows = parsed.length
+      return true
+    }
+    style.gridRows = rowTracks[1].split('_').filter(Boolean).length
+    return true
+  }
+  const rows = /^grid-rows-(\d+)$/.exec(className)
+  if (rows) {
+    style.gridRows = Number(rows[1])
+    return true
+  }
+
+  // `col-span-N`, `col-span-full`, `col-start-N`, `col-end-N`
+  if (className === 'col-span-full') {
+    style.gridColumnStart = 1
+    style.gridColumnEnd = -1
+    return true
+  }
+  const colSpan = /^col-span-(\d+)$/.exec(className)
+  if (colSpan) { style.gridColumnSpan = Number(colSpan[1]); return true }
+  const colStart = /^col-start-(\d+)$/.exec(className)
+  if (colStart) { style.gridColumnStart = Number(colStart[1]); return true }
+  const colEnd = /^col-end-(\d+)$/.exec(className)
+  if (colEnd) { style.gridColumnEnd = Number(colEnd[1]); return true }
+
+  // `row-span-N`, `row-span-full`, `row-start-N`, `row-end-N`
+  if (className === 'row-span-full') {
+    style.gridRowStart = 1
+    style.gridRowEnd = -1
+    return true
+  }
+  const rowSpan = /^row-span-(\d+)$/.exec(className)
+  if (rowSpan) { style.gridRowSpan = Number(rowSpan[1]); return true }
+  const rowStart = /^row-start-(\d+)$/.exec(className)
+  if (rowStart) { style.gridRowStart = Number(rowStart[1]); return true }
+  const rowEnd = /^row-end-(\d+)$/.exec(className)
+  if (rowEnd) { style.gridRowEnd = Number(rowEnd[1]); return true }
+
+  // `justify-items-*` & `place-self-*`
+  const justifyItems = /^justify-items-(start|center|end|stretch)$/.exec(className)
+  if (justifyItems) { style.justifyItems = justifyItems[1] as STXStyle['justifyItems']; return true }
+  const placeSelf = /^place-self-(auto|start|center|end|stretch)$/.exec(className)
+  if (placeSelf) { style.placeSelf = placeSelf[1] as STXStyle['placeSelf']; return true }
+
+  return false
+}
+
+const BACKDROP_BLUR_RADII: Record<string, number> = {
+  'backdrop-blur-none': 0,
+  'backdrop-blur-xs': 4,
+  'backdrop-blur-sm': 8,
+  'backdrop-blur': 12,
+  'backdrop-blur-md': 16,
+  'backdrop-blur-lg': 24,
+  'backdrop-blur-xl': 32,
+  'backdrop-blur-2xl': 40,
+  'backdrop-blur-3xl': 64,
+}
+
+function parseBackdropAndMaterial(className: string, style: STXStyle): boolean {
+  if (Object.hasOwn(BACKDROP_BLUR_RADII, className)) {
+    const radius = BACKDROP_BLUR_RADII[className]!
+    style.backdropBlur = radius
+    if (radius > 0 && !style.material) style.material = 'ultraThin'
+    return true
+  }
+  const mat = /^material-(glass|ultraThin|thin|regular|thick|hud|sidebar|header|popover)$/.exec(className)
+  if (mat) {
+    style.material = mat[1] as STXStyle['material']
+    return true
+  }
+  return false
+}
+
+const NATIVE_ANIMATIONS: Record<string, STXAnimationSpec> = {
+  'animate-pulse': { name: 'pulse', durationMs: 2000, iterationCount: 'infinite', easing: 'easeInOut' },
+  'animate-spin': { name: 'spin', durationMs: 1000, iterationCount: 'infinite', easing: 'linear' },
+  'animate-ping': { name: 'ping', durationMs: 1200, iterationCount: 'infinite', easing: 'easeInOut' },
+  'animate-bounce': { name: 'bounce', durationMs: 1000, iterationCount: 'infinite', easing: 'spring' },
+  'animate-shimmer': { name: 'shimmer', durationMs: 1600, iterationCount: 'infinite', easing: 'linear' },
+}
+
+function parseNativeAnimation(className: string, style: STXStyle): boolean {
+  if (Object.hasOwn(NATIVE_ANIMATIONS, className)) {
+    style.animation = { ...NATIVE_ANIMATIONS[className]! }
+    return true
+  }
+  return false
 }
 
 /** `size-5` is `w-5 h-5`. */
@@ -1109,6 +1212,8 @@ export interface ClassStyles {
   focus?: { style: STXStyle, dark?: STXStyle }
   /** Focus reported by this node or a descendant text input. */
   focusWithin?: { style: STXStyle, dark?: STXStyle }
+  /** Platform-specific style layers (`tvos:`, `macos:`, `ios:`, `android:`, `native:`). */
+  platforms?: Partial<Record<'ios' | 'android' | 'macos' | 'tvos' | 'native', { style: STXStyle, dark?: STXStyle }>>
   /** Classes nothing understood, for a compile warning. */
   unknown: string[]
   /**
@@ -1182,7 +1287,7 @@ const POINTER_ONLY_VARIANTS = new Set(['hover', 'group-hover', 'peer-hover', 'ac
  * (a skeleton's pulse; natively the shape stays and the keyframes go),
  * cursors, scrolling and scroll anchoring, outline resets.
  */
-const WEB_ONLY_UTILITY = /^(?:transition(?:-[a-z]+)?|animate-\S+|scroll-[mp][trblxyse]?-\S+|snap-\S+|overscroll-\S+|duration-\S+|ease-\S+|delay-\S+|will-change-\S+|cursor-\S+|select-(?:none|text|all|auto)|outline-none|outline-0|appearance-none|scroll-smooth|scroll-auto|antialiased|subpixel-antialiased|touch-\S+|resize(?:-\S+)?|backdrop-blur(?:-\S+)?|isolate|contain-\S+)$/
+const WEB_ONLY_UTILITY = /^(?:transition(?:-[a-z]+)?|animate-(?!pulse$|spin$|ping$|bounce$|shimmer$)\S+|scroll-[mp][trblxyse]?-\S+|snap-\S+|overscroll-\S+|duration-\S+|ease-\S+|delay-\S+|will-change-\S+|cursor-\S+|select-(?:none|text|all|auto)|outline-none|outline-0|appearance-none|scroll-smooth|scroll-auto|antialiased|subpixel-antialiased|touch-\S+|resize(?:-\S+)?|isolate|contain-\S+)$/
 
 /** A focus ring is the browser's keyboard cue; native controls draw the platform's own focus. */
 function isFocusRing(parts: string[], utility: string): boolean {
@@ -1552,6 +1657,7 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
     focus: { classes: [] as string[], originals: new Map<string, string[]>() },
     focusWithin: { classes: [] as string[], originals: new Map<string, string[]>() },
   }
+  const platformLayers: Partial<Record<'ios' | 'android' | 'macos' | 'tvos' | 'native', { classes: string[], originals: Map<string, string[]> }>> = {}
   const originals = new Map<string, Set<string>>()
   function roleClasses(name: string, scheme: 'light' | 'dark'): string[] | undefined {
     // The app's theme colours (`bg-hq-action`), as the arbitrary value the
@@ -1609,6 +1715,15 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
     if (focused && options[focusKey] && !(focused[1] && focused[3])) {
       const translated = `${focused[1] || focused[3] ? 'dark:' : ''}${focused[4]}`
       const layer = focusLayers[focusKey]
+      layer.classes.push(translated)
+      layer.originals.set(translated, [...layer.originals.get(translated) ?? [], name])
+      continue
+    }
+    const plat = /^(dark:)?(tvos|macos|ios|android|native):(dark:)?(.+)$/.exec(name)
+    if (plat && !(plat[1] && plat[3])) {
+      const platKey = plat[2] as 'ios' | 'android' | 'macos' | 'tvos' | 'native'
+      const translated = `${plat[1] || plat[3] ? 'dark:' : ''}${plat[4]}`
+      const layer = (platformLayers[platKey] ??= { classes: [], originals: new Map<string, string[]>() })
       layer.classes.push(translated)
       layer.originals.set(translated, [...layer.originals.get(translated) ?? [], name])
       continue
@@ -1672,6 +1787,13 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
       if (/^(?:dark:)?(?:truncate|line-clamp-\d+|i-[a-z0-9]+-.+)$/.test(name))
         result.unknown.push(...layer.originals.get(name)!)
     }
+  }
+  for (const [platKey, layer] of Object.entries(platformLayers) as Array<['ios' | 'android' | 'macos' | 'tvos' | 'native', { classes: string[], originals: Map<string, string[]> }]>) {
+    if (!layer || !layer.classes.length) continue
+    const compiled = compileLayer(layer.classes.join(' '), variables, { appearance: options.appearance, focus: options.focus, focusWithin: options.focusWithin })
+    result.platforms ??= {}
+    result.platforms[platKey] = { style: compiled.style, ...(compiled.dark ? { dark: compiled.dark } : {}) }
+    result.unknown = [...new Set([...result.unknown, ...compiled.unknown.flatMap(name => layer.originals.get(name) ?? [name])])]
   }
   return result
 }
@@ -1821,7 +1943,9 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
       }
       if (parseSize(className, style)) return
       if (parseMinMax(className, style)) return
-      if (parseGridColumns(className, style)) return
+      if (parseGridUtilities(className, style)) return
+      if (parseBackdropAndMaterial(className, style)) return
+      if (parseNativeAnimation(className, style)) return
       // `aspect-[16/9]`, `aspect-[4/3]`: the ratio, as `aspect-square` is one.
       const ratio = /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/.exec(className)
       if (ratio && Number(ratio[2]) > 0) { style.aspectRatio = Number(ratio[1]) / Number(ratio[2]); return }

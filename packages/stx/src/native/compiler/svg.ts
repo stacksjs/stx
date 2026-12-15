@@ -45,6 +45,11 @@ export const SVG_TYPES: Record<string, string> = {
   text: 'SvgText',
   tspan: 'SvgText',
   animate: 'Animate',
+  defs: 'Defs',
+  lineargradient: 'LinearGradient',
+  radialgradient: 'RadialGradient',
+  stop: 'Stop',
+  clippath: 'ClipPath',
 }
 
 /** Every IR type a vector drawing is made of. */
@@ -59,8 +64,8 @@ export const SVG_SHAPE_TYPES = new Set(['Path', 'Line', 'Rect', 'Circle', 'Ellip
  * subtree is dropped and reported, rather than drawn wrong.
  */
 export const SVG_DROPPED = new Set([
-  'defs', 'title', 'desc', 'metadata', 'style', 'symbol', 'use', 'clippath', 'mask',
-  'lineargradient', 'radialgradient', 'stop', 'pattern', 'marker', 'filter', 'foreignobject',
+  'title', 'desc', 'metadata', 'style', 'symbol', 'use', 'mask',
+  'pattern', 'marker', 'filter', 'foreignobject',
 ])
 
 /**
@@ -73,6 +78,7 @@ export const SVG_PROP_NAMES = [
   'strokeLinecap', 'strokeLinejoin', 'strokeMiterlimit', 'strokeOpacity', 'fillOpacity',
   'fillRule', 'vectorEffect', 'textAnchor', 'dominantBaseline', 'fontSize', 'fontWeight',
   'attributeName', 'keyTimes', 'repeatCount',
+  'stopColor', 'stopOpacity', 'gradientUnits', 'clipPath', 'fillGradientId', 'clipPathId',
 ] as const
 
 /** The attributes `geometry` is read from, per shape. */
