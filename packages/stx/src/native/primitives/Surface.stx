@@ -1,0 +1,14 @@
+{{-- Surface: Elevated / Liquid Glass card container (Web + macOS NSGlassEffectView/NSVisualEffectView + tvOS UIGlassEffect). --}}
+<script server>
+const variant = $props.variant ?? 'solid'
+const material = $props.material ?? (variant === 'glass' ? 'glass' : undefined)
+const variantClasses = variant === 'glass'
+  ? 'backdrop-blur-md border border-white/10'
+  : variant === 'elevated'
+    ? 'shadow-lg border border-black/5 dark:border-white/10'
+    : variant === 'outlined'
+      ? 'border border-black/10 dark:border-white/10'
+      : ''
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" material="{{ material ?? '' }}" class="rounded-2xl overflow-hidden {{ variantClasses }} {{ extraClass }}"><slot /></div>

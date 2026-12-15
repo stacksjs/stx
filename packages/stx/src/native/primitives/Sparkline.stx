@@ -1,0 +1,51 @@
+{{-- Sparkline: Pure SVG + LinearGradient sparkline (crisp native CAShapeLayer on macOS/iOS/tvOS & SVG on Web). --}}
+<script server>
+const values: number[] = Array.isArray($props.values) && $props.values.length > 1
+  ? $props.values.map(Number).filter(Number.isFinite)
+  : [10, 14, 12, 18, 16, 22, 24]
+const width = Number($props.width ?? 220)
+const height = Number($props.height ?? 56)
+const pad = Number($props.padding ?? 4)
+const color = $props.color ?? '#6366f1'
+const strokeWidth = Number($props.strokeWidth ?? 2.2)
+const showArea = $props.showArea !== false
+const showLiveDot = $props.showLiveDot !== false
+const gradId = `spark-${String($props.id ?? 'default').replace(/[^a-zA-Z0-9_-]/g, '')}`
+
+const minVal = $props.min !== undefined ? Number($props.min) : Math.min(...values)
+const maxVal = $props.max !== undefined ? Number($props.max) : Math.max(...values)
+const span = maxVal - minVal || 1
+const innerW = Math.max(1, width - pad * 2)
+const innerH = Math.max(1, height - pad * 2)
+
+const pts = values.map((v, i) => ({
+  x: Number((pad + (i / Math.max(1, values.length - 1)) * innerW).toFixed(2)),
+  y: Number((pad + (1 - (v - minVal) / span) * innerH).toFixed(2)),
+}))
+
+let lineD = `M ${pts[0].x} ${pts[0].y}`
+for (let i = 1; i < pts.length; i++) {
+  const prev = pts[i - 1]
+  const curr = pts[i]
+  const cx = Number(((prev.x + curr.x) / 2).toFixed(2))
+  lineD += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`
+}
+const last = pts[pts.length - 1]
+const areaD = `${lineD} L ${last.x} ${height - pad} L ${pts[0].x} ${height - pad} Z`
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<svg class="w-full {{ extraClass }}" viewBox="0 0 {{ width }} {{ height }}" preserveAspectRatio="none" width="{{ width }}" height="{{ height }}">
+  @if(showArea)
+    <defs>
+      <linearGradient id="{{ gradId }}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="{{ color }}" stop-opacity="0.32" />
+        <stop offset="100%" stop-color="{{ color }}" stop-opacity="0.0" />
+      </linearGradient>
+    </defs>
+    <path d="{{ areaD }}" fill="url(#{{ gradId }})" stroke="none" />
+  @endif
+  <path d="{{ lineD }}" fill="none" stroke="{{ color }}" stroke-width="{{ strokeWidth }}" stroke-linecap="round" stroke-linejoin="round" />
+  @if(showLiveDot)
+    <circle cx="{{ last.x }}" cy="{{ last.y }}" r="3.5" fill="{{ color }}" />
+  @endif
+</svg>

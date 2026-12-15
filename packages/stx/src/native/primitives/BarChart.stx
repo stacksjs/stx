@@ -1,0 +1,30 @@
+{{-- BarChart: Pure native SVG mini bar chart (Web + macOS/iOS/tvOS). --}}
+<script server>
+const values: number[] = Array.isArray($props.values) && $props.values.length
+  ? $props.values.map(Number).filter(Number.isFinite)
+  : [24, 38, 31, 49, 44, 62, 58]
+const width = Number($props.width ?? 220)
+const height = Number($props.height ?? 56)
+const gap = Number($props.gap ?? 4)
+const color = $props.color ?? '#334155'
+const activeColor = $props.activeColor ?? '#6366f1'
+const radius = Number($props.radius ?? 3)
+const maxVal = Math.max(1, ...values)
+const barWidth = Math.max(2, (width - gap * (values.length - 1)) / values.length)
+const bars = values.map((v, i) => {
+  const h = Math.max(3, (v / maxVal) * (height - 4))
+  return {
+    x: Number((i * (barWidth + gap)).toFixed(2)),
+    y: Number((height - h).toFixed(2)),
+    w: Number(barWidth.toFixed(2)),
+    h: Number(h.toFixed(2)),
+    fill: i === values.length - 1 ? activeColor : color,
+  }
+})
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<svg class="w-full {{ extraClass }}" viewBox="0 0 {{ width }} {{ height }}" preserveAspectRatio="none" width="{{ width }}" height="{{ height }}">
+  @foreach(bars as bar)
+    <rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" rx="{{ radius }}" ry="{{ radius }}" fill="{{ bar.fill }}" />
+  @endforeach
+</svg>

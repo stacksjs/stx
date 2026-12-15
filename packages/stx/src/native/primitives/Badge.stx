@@ -1,0 +1,22 @@
+{{-- Badge: Universal semantic status pill. --}}
+<script server>
+const tone = $props.tone ?? 'muted'
+const label = $props.label ?? ''
+const toneClasses: Record<string, string> = {
+  operational: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
+  degraded: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
+  outage: 'bg-rose-500/15 text-rose-400 border-rose-500/25',
+  info: 'bg-sky-500/15 text-sky-400 border-sky-500/25',
+  accent: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/25',
+  muted: 'bg-slate-500/15 text-slate-300 border-slate-500/20',
+}
+const chosen = toneClasses[tone] ?? toneClasses.muted
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" class="inline-flex flex-row items-center px-2.5 py-0.5 rounded-full border {{ chosen }} {{ extraClass }}">
+  @if(label)
+    <span data-native="Text" class="text-xs font-semibold tracking-wide">{{ label }}</span>
+  @else
+    <slot />
+  @endif
+</div>

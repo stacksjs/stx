@@ -1,0 +1,28 @@
+{{-- StatValue: Tabular-nums hero metric + delta trend badge. --}}
+<script server>
+const value = $props.value ?? '—'
+const label = $props.label ?? ''
+const unit = $props.unit ?? ''
+const delta = $props.delta ?? ''
+const trend = $props.trend ?? 'flat'
+const deltaClass = trend === 'up'
+  ? 'bg-emerald-500/15 text-emerald-400'
+  : trend === 'down'
+    ? 'bg-rose-500/15 text-rose-400'
+    : 'bg-slate-500/15 text-slate-400'
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" class="flex flex-col gap-1 {{ extraClass }}">
+  @if(label)
+    <span data-native="Text" class="text-xs font-medium uppercase tracking-wider text-slate-400">{{ label }}</span>
+  @endif
+  <div data-native="View" class="flex flex-row items-baseline gap-2">
+    <span data-native="Text" class="text-3xl font-bold font-mono tabular-nums tracking-tight">{{ value }}</span>
+    @if(unit)
+      <span data-native="Text" class="text-sm font-medium text-slate-400">{{ unit }}</span>
+    @endif
+    @if(delta)
+      <span data-native="Text" class="px-2 py-0.5 rounded-full text-xs font-semibold font-mono tabular-nums {{ deltaClass }}">{{ delta }}</span>
+    @endif
+  </div>
+</div>

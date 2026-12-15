@@ -1,0 +1,17 @@
+{{-- Grid: 2D CSS Grid container (Web + Craft Zig 2D Grid on macOS/iOS/tvOS/Android). --}}
+<script server>
+const columns = $props.columns ?? 5
+const rows = $props.rows
+const gap = $props.gap ?? 16
+const colTracks = $props.colTracks ?? `repeat(${columns}, minmax(0, 1fr))`
+const rowTracks = $props.rowTracks ?? (rows ? `repeat(${rows}, minmax(0, 1fr))` : undefined)
+const extraClass = $props.class ?? $props.className ?? ''
+const inlineStyle = [
+  'display: grid',
+  `grid-template-columns: ${colTracks}`,
+  rowTracks ? `grid-template-rows: ${rowTracks}` : '',
+  `gap: ${typeof gap === 'number' ? `${gap}px` : gap}`,
+  $props.style ?? '',
+].filter(Boolean).join('; ')
+</script>
+<div data-native="View" class="{{ extraClass }}" style="{{ inlineStyle }}"><slot /></div>

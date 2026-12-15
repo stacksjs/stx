@@ -1,0 +1,5 @@
+{{-- TVSafeArea: 60pt vertical / 80pt horizontal overscan safe area on Apple TV, adaptive padding on desktop/web. --}}
+<script server>
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="SafeAreaView" class="flex-1 p-4 lg:p-6 {{ extraClass }}"><slot /></div>

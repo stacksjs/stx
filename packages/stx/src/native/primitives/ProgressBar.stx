@@ -1,0 +1,13 @@
+{{-- ProgressBar: Accessible universal horizontal meter. --}}
+<script server>
+const value = Number($props.value ?? 0)
+const max = Math.max(1, Number($props.max ?? 100))
+const pct = Math.max(0, Math.min(100, Math.round((value / max) * 100)))
+const height = Number($props.height ?? 6)
+const color = $props.color ?? '#6366f1'
+const trackColor = $props.trackColor ?? 'rgba(148,163,184,0.18)'
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100" class="w-full rounded-full overflow-hidden {{ extraClass }}" style="height: {{ height }}px; background-color: {{ trackColor }}">
+  <div data-native="View" class="h-full rounded-full" style="width: {{ pct }}%; background-color: {{ color }}"></div>
+</div>

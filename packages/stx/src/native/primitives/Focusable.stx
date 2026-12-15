@@ -1,0 +1,16 @@
+{{-- Focusable: Apple TV Focus Engine & keyboard-focusable card/control wrapper. --}}
+<script server>
+const extraClass = $props.class ?? $props.className ?? ''
+const focusScale = $props.focusScale ?? 1.035
+const hasPreferred = $props.hasTVPreferredFocus ? 'true' : undefined
+const tvParallax = $props.tvParallax === false ? 'false' : 'true'
+</script>
+<div
+  data-native="Pressable"
+  tabindex="0"
+  focusable="true"
+  focus-scale="{{ focusScale }}"
+  tv-parallax="{{ tvParallax }}"
+  has-tv-preferred-focus="{{ hasPreferred ?? '' }}"
+  class="focus:outline-none {{ extraClass }}"
+><slot /></div>

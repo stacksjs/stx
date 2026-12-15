@@ -1,0 +1,9 @@
+{{-- Stack: Ergonomic flex stack (Web + Craft native). --}}
+<script server>
+const direction = $props.direction === 'row' ? 'flex-row' : 'flex-col'
+const gap = $props.gap !== undefined ? `gap: ${typeof $props.gap === 'number' ? `${$props.gap}px` : $props.gap}` : ''
+const wrap = $props.wrap ? 'flex-wrap' : ''
+const extraClass = $props.class ?? $props.className ?? ''
+const inlineStyle = [gap, $props.style ?? ''].filter(Boolean).join('; ')
+</script>
+<div data-native="View" class="flex {{ direction }} {{ wrap }} {{ extraClass }}" style="{{ inlineStyle }}"><slot /></div>

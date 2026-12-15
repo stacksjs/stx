@@ -1,0 +1,6 @@
+{{-- TVFocusGuide: Declarative UIFocusGuide bridge on tvOS; inert on Web/macOS. --}}
+<script server>
+const destinations = Array.isArray($props.destinations) ? $props.destinations.join(',') : ($props.destinations ?? '')
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="FocusGuide" destinations="{{ destinations }}" class="{{ extraClass }}"><slot /></div>

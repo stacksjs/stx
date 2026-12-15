@@ -1,0 +1,8 @@
+{{-- Spacer: Flexible or fixed-size layout spacer. --}}
+<script server>
+const size = $props.size
+const style = size !== undefined
+  ? `width: ${typeof size === 'number' ? `${size}px` : size}; height: ${typeof size === 'number' ? `${size}px` : size}`
+  : 'flex: 1'
+</script>
+<div data-native="View" aria-hidden="true" style="{{ style }}"></div>

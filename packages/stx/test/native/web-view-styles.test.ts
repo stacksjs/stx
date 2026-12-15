@@ -55,7 +55,10 @@ describe('web view classes on a native host', () => {
     // shape stays and the keyframes go. Scroll margins only offset a
     // browser's jump to an anchor, which a native screen never makes.
     const compiled = compileClassStyles('h-4 animate-pulse motion-safe:animate-spin scroll-mt-20 scroll-pt-4 scroll-mx-2 snap-x snap-center overscroll-contain')
-    expect(compiled.style).toEqual({ height: 16 })
+    expect(compiled.style).toEqual({
+      height: 16,
+      animation: { name: 'pulse', durationMs: 2000, iterationCount: 'infinite', easing: 'easeInOut' },
+    })
     expect(compiled.unknown).toEqual([])
   })
 
@@ -98,7 +101,14 @@ describe('web view classes on a native host', () => {
     expect(compileClassStyles('absolute inset-x-3 top-2 -left-1').style).toEqual({ position: 'absolute', left: -4, right: 12, top: 8 })
     expect(compileClassStyles('fixed inset-0').style).toEqual({ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 })
     expect(compileClassStyles('max-w-md mx-auto').style).toMatchObject({ alignSelf: 'center' })
-    expect(compileClassStyles('grid grid-cols-[1.35fr_1fr]').style).toEqual({ display: 'grid', gridColumns: 2 })
+    expect(compileClassStyles('grid grid-cols-[1.35fr_1fr]').style).toEqual({
+      display: 'grid',
+      gridColumns: 2,
+      gridColumnTracks: [
+        { kind: 'fr', value: 1.35 },
+        { kind: 'fr', value: 1 },
+      ],
+    })
     expect(compileClassStyles('border border-slate-900/[0.04]').style).toEqual({ borderWidth: 1, borderColor: '#0f172a0a' })
     expect(compileClassStyles('sr-only').style).toEqual({ position: 'absolute', width: 1, height: 1, overflow: 'hidden' })
     const image = compileClassStyles('w-full object-cover')
@@ -106,8 +116,9 @@ describe('web view classes on a native host', () => {
     expect(compileClassStyles('whitespace-nowrap').numberOfLines).toBe(1)
     for (const name of ['inline-block', 'align-middle', 'whitespace-pre-line', 'break-words', 'focus:ring-2', 'focus-visible:ring-accent', 'group-focus-within:ring-blue-500/60', 'focus:outline-none'])
       expect([name, compileClassStyles(name).unknown]).toEqual([name, []])
-    // Auto margins and column spans need the hosts first: still reported.
-    expect(compileClassStyles('ml-auto col-span-2').unknown).toEqual(['ml-auto', 'col-span-2'])
+    // Auto margins still need the hosts; column spans now lower directly to gridColumnSpan.
+    expect(compileClassStyles('ml-auto col-span-2').unknown).toEqual(['ml-auto'])
+    expect(compileClassStyles('col-span-2').style.gridColumnSpan).toBe(2)
   })
 
   it('draws an <i> or <span> icon class as an Icon', async () => {

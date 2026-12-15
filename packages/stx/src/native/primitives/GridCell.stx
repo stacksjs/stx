@@ -1,0 +1,30 @@
+{{-- GridCell: 2D Grid item supporting Spatie `position="a1:b2"` or explicit col/row spans. --}}
+<script server>
+import { parseGridPosition } from '../compiler/grid-position'
+
+const extraClass = $props.class ?? $props.className ?? ''
+let gridColumn = ''
+let gridRow = ''
+
+if (typeof $props.position === 'string' && $props.position.trim()) {
+  const parsed = parseGridPosition($props.position)
+  gridColumn = parsed.css.gridColumn
+  gridRow = parsed.css.gridRow
+}
+else {
+  if ($props.colStart && $props.colEnd) gridColumn = `${$props.colStart} / ${$props.colEnd}`
+  else if ($props.colStart && $props.colSpan) gridColumn = `${$props.colStart} / span ${$props.colSpan}`
+  else if ($props.colSpan) gridColumn = `span ${$props.colSpan}`
+
+  if ($props.rowStart && $props.rowEnd) gridRow = `${$props.rowStart} / ${$props.rowEnd}`
+  else if ($props.rowStart && $props.rowSpan) gridRow = `${$props.rowStart} / span ${$props.rowSpan}`
+  else if ($props.rowSpan) gridRow = `span ${$props.rowSpan}`
+}
+
+const inlineStyle = [
+  gridColumn ? `grid-column: ${gridColumn}` : '',
+  gridRow ? `grid-row: ${gridRow}` : '',
+  $props.style ?? '',
+].filter(Boolean).join('; ')
+</script>
+<div data-native="View" class="min-w-0 min-h-0 {{ extraClass }}" style="{{ inlineStyle }}"><slot /></div>

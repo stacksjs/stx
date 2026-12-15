@@ -1,0 +1,22 @@
+{{-- StatusDot: Live GPU-pulsing semantic status indicator. --}}
+<script server>
+const status = $props.status ?? 'operational'
+const pulse = $props.pulse !== false
+const size = Number($props.size ?? 8)
+const colorMap: Record<string, string> = {
+  operational: '#10b981',
+  degraded: '#f59e0b',
+  outage: '#f43f5e',
+  info: '#0ea5e9',
+  accent: '#6366f1',
+  muted: '#64748b',
+}
+const color = colorMap[status] ?? colorMap.muted
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" class="relative items-center justify-center {{ extraClass }}" style="width: {{ size }}px; height: {{ size }}px">
+  @if(pulse)
+    <div data-native="View" class="absolute inset-0 rounded-full animate-ping opacity-60" style="background-color: {{ color }}"></div>
+  @endif
+  <div data-native="View" class="rounded-full" style="width: {{ size }}px; height: {{ size }}px; background-color: {{ color }}"></div>
+</div>

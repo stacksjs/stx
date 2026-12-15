@@ -1,0 +1,10 @@
+{{-- Skeleton: Native GPU shimmer loading placeholder. --}}
+<script server>
+const width = $props.width ?? '100%'
+const height = $props.height ?? 16
+const radius = Number($props.radius ?? 8)
+const extraClass = $props.class ?? $props.className ?? ''
+const w = typeof width === 'number' ? `${width}px` : width
+const h = typeof height === 'number' ? `${height}px` : height
+</script>
+<div data-native="View" class="bg-slate-500/15 animate-shimmer {{ extraClass }}" style="width: {{ w }}; height: {{ h }}; border-radius: {{ radius }}px"></div>

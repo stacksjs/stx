@@ -1,0 +1,22 @@
+{{-- ProgressRing: Native SVG circular gauge with centered content slot. --}}
+<script server>
+const value = Number($props.value ?? 0)
+const max = Math.max(1, Number($props.max ?? 100))
+const pct = Math.max(0, Math.min(1, value / max))
+const size = Number($props.size ?? 72)
+const strokeWidth = Number($props.strokeWidth ?? 7)
+const color = $props.color ?? '#6366f1'
+const trackColor = $props.trackColor ?? 'rgba(148,163,184,0.2)'
+const r = (size - strokeWidth) / 2
+const cx = size / 2
+const circumference = Number((2 * Math.PI * r).toFixed(2))
+const dashOffset = Number((circumference * (1 - pct)).toFixed(2))
+const extraClass = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" class="relative items-center justify-center {{ extraClass }}" style="width: {{ size }}px; height: {{ size }}px">
+  <svg viewBox="0 0 {{ size }} {{ size }}" width="{{ size }}" height="{{ size }}">
+    <circle cx="{{ cx }}" cy="{{ cx }}" r="{{ r }}" fill="none" stroke="{{ trackColor }}" stroke-width="{{ strokeWidth }}" />
+    <circle cx="{{ cx }}" cy="{{ cx }}" r="{{ r }}" fill="none" stroke="{{ color }}" stroke-width="{{ strokeWidth }}" stroke-linecap="round" stroke-dasharray="{{ circumference }}" stroke-dashoffset="{{ dashOffset }}" />
+  </svg>
+  <div data-native="View" class="absolute inset-0 items-center justify-center"><slot /></div>
+</div>
