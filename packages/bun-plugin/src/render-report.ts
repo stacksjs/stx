@@ -40,12 +40,22 @@ interface ClassTotals {
   expired: number
   aborted: number
   ran: number[]
+  ranSeen: number
   waitedMax: number
   slowest: { label: string, ms: number } | null
 }
 
+const MAX_REPORT_SAMPLES = 4096
+
 function emptyTotals(): ClassTotals {
-  return { rendered: 0, failed: 0, refused: 0, expired: 0, aborted: 0, ran: [], waitedMax: 0, slowest: null }
+  return { rendered: 0, failed: 0, refused: 0, expired: 0, aborted: 0, ran: [], ranSeen: 0, waitedMax: 0, slowest: null }
+}
+
+function percentileFromSorted(sorted: readonly number[], fraction: number): number {
+  if (sorted.length === 0)
+    return 0
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1))
+  return sorted[idx]!
 }
 
 /** The value below which `fraction` of the samples fall. */
@@ -53,7 +63,7 @@ export function percentile(samples: readonly number[], fraction: number): number
   if (samples.length === 0)
     return 0
   const sorted = [...samples].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)]!
+  return percentileFromSorted(sorted, fraction)
 }
 
 /** A request's path, without the query string. */
@@ -83,8 +93,10 @@ export function createRenderReport(options: RenderReportOptions = {}) {
     if (t.refused) parts.push(`${t.refused} refused`)
     if (t.expired) parts.push(`${t.expired} expired waiting`)
     if (t.aborted) parts.push(`${t.aborted} abandoned`)
-    if (t.ran.length)
-      parts.push(`run p50 ${Math.round(percentile(t.ran, 0.5))}ms p95 ${Math.round(percentile(t.ran, 0.95))}ms`)
+    if (t.ran.length) {
+      const sorted = [...t.ran].sort((a, b) => a - b)
+      parts.push(`run p50 ${Math.round(percentileFromSorted(sorted, 0.5))}ms p95 ${Math.round(percentileFromSorted(sorted, 0.95))}ms`)
+    }
     if (t.waitedMax > 0)
       parts.push(`longest wait ${Math.round(t.waitedMax)}ms`)
     if (t.slowest)
@@ -118,7 +130,17 @@ export function createRenderReport(options: RenderReportOptions = {}) {
       t[entry.outcome]++
       t.waitedMax = Math.max(t.waitedMax, entry.waitedMs)
       if (entry.outcome === 'rendered' || entry.outcome === 'failed') {
-        t.ran.push(entry.ranMs)
+        t.ranSeen++
+        if (t.ran.length < MAX_REPORT_SAMPLES) {
+          t.ran.push(entry.ranMs)
+        }
+        else {
+          // Reservoir sampling keeps percentile estimates unbiased while capping
+          // memory even when `flush()` is never called (e.g. `slowMs`-only mode).
+          const slot = Math.floor(Math.random() * t.ranSeen)
+          if (slot < MAX_REPORT_SAMPLES)
+            t.ran[slot] = entry.ranMs
+        }
         if (!t.slowest || entry.ranMs > t.slowest.ms)
           t.slowest = { label: entry.label, ms: entry.ranMs }
         if (slowMs !== undefined && entry.ranMs >= slowMs)

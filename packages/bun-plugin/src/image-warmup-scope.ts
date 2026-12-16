@@ -96,8 +96,10 @@ export async function servedTemplatesUseImageBuiltins(root: string, scope: Image
           const current = pending.pop()!
           if (current.depth >= 8)
             continue
-          const entries = await readdir(current.dir, { withFileTypes: true }).catch(() => [])
-          for (const entry of entries) {
+          const listed = await listing(current.dir)
+          if (!listed)
+            continue
+          for (const entry of listed.exact.values()) {
             if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
               const child = path.join(current.dir, entry.name)
               result.push(child)
