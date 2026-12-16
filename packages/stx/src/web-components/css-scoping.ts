@@ -80,6 +80,7 @@ export function scopeCss(
   const keyframeMap = new Map<string, string>()
 
   // First pass: collect keyframe names for renaming
+  const keyframeReplacements: Array<{ regex: RegExp, scoped: string }> = []
   if (scopeKeyframes) {
     for (const rule of rules) {
       const keyframeMatch = rule.selector.match(/@keyframes\s+([a-z_-][a-z0-9_-]*)/i)
@@ -87,13 +88,17 @@ export function scopeCss(
         const originalName = keyframeMatch[1]
         const scopedName = `${componentId}_${originalName}`
         keyframeMap.set(originalName, scopedName)
+        keyframeReplacements.push({
+          regex: new RegExp(`\\b${originalName}\\b`, 'g'),
+          scoped: scopedName,
+        })
       }
     }
   }
 
   // Second pass: scope rules
   for (const rule of rules) {
-    const scopedRule = scopeRule(rule, componentId, prefix, preserveHost, keyframeMap, scopeCustomProperties)
+    const scopedRule = scopeRule(rule, componentId, prefix, preserveHost, keyframeMap, keyframeReplacements, scopeCustomProperties)
     scopedRules.push(scopedRule)
   }
 
@@ -107,31 +112,31 @@ function parseCssRules(css: string): CssRule[] {
   const rules: CssRule[] = []
 
   // Remove CSS comments
-  const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const cleanCss = css.includes('/*') ? css.replace(/\/\*[\s\S]*?\*\//g, '') : css
 
-  // Handle @-rules and regular rules
+  // Handle @-rules and regular rules using slice offsets instead of char-by-char concatenation
   let depth = 0
-  let currentRule = ''
+  let blockStart = 0
   let inAtRule = false
-  let atRuleContent = ''
+  const len = cleanCss.length
 
-  for (let i = 0; i < cleanCss.length; i++) {
-    const char = cleanCss[i]
+  for (let i = 0; i < len; i++) {
+    const code = cleanCss.charCodeAt(i)
 
-    if (char === '@' && depth === 0) {
+    if (code === 64 && depth === 0) { // '@'
       inAtRule = true
+      blockStart = i
     }
-
-    if (char === '{') {
+    else if (code === 123) { // '{'
       depth++
     }
-    else if (char === '}') {
+    else if (code === 125) { // '}'
       depth--
 
       if (depth === 0) {
         if (inAtRule) {
           // End of @-rule block
-          atRuleContent += char
+          const atRuleContent = cleanCss.slice(blockStart, i + 1)
           const atRuleMatch = atRuleContent.match(/@([a-z-]+)\s*([^{]*)\{([\s\S]*)\}/i)
 
           if (atRuleMatch) {
@@ -161,33 +166,25 @@ function parseCssRules(css: string): CssRule[] {
             }
           }
 
-          atRuleContent = ''
           inAtRule = false
+          blockStart = i + 1
         }
-        else if (currentRule.trim()) {
+        else {
           // End of regular rule
-          currentRule += char
-          const ruleMatch = currentRule.match(/([^{]+)\{([^}]*)\}/)
+          const currentRule = cleanCss.slice(blockStart, i + 1)
+          if (currentRule.trim()) {
+            const ruleMatch = currentRule.match(/([^{]+)\{([^}]*)\}/)
 
-          if (ruleMatch) {
-            rules.push({
-              selector: ruleMatch[1].trim(),
-              declarations: ruleMatch[2].trim(),
-            })
+            if (ruleMatch) {
+              rules.push({
+                selector: ruleMatch[1].trim(),
+                declarations: ruleMatch[2].trim(),
+              })
+            }
           }
-
-          currentRule = ''
+          blockStart = i + 1
         }
-
-        continue
       }
-    }
-
-    if (inAtRule) {
-      atRuleContent += char
-    }
-    else {
-      currentRule += char
     }
   }
 
@@ -203,6 +200,7 @@ function scopeRule(
   prefix: string,
   preserveHost: boolean,
   keyframeMap: Map<string, string>,
+  keyframeReplacements: readonly { regex: RegExp, scoped: string }[],
   scopeCustomProperties: boolean,
 ): string {
   const { selector, declarations } = rule
@@ -217,9 +215,9 @@ function scopeRule(
 
     if (selector.startsWith('@media') || selector.startsWith('@supports') || selector.startsWith('@container')) {
       // Recursively scope nested rules
-      const nestedRules = parseCssRules(`x { ${declarations} }`.replace(/x \{ /, '').replace(/ \}$/, ''))
+      const nestedRules = parseCssRules(declarations)
       const scopedNested = nestedRules
-        .map(r => scopeRule(r, componentId, prefix, preserveHost, keyframeMap, scopeCustomProperties))
+        .map(r => scopeRule(r, componentId, prefix, preserveHost, keyframeMap, keyframeReplacements, scopeCustomProperties))
         .join('\n  ')
       return `${selector} {\n  ${scopedNested}\n}`
     }
@@ -234,12 +232,10 @@ function scopeRule(
   // Process declarations for keyframe and custom property references
   let processedDeclarations = declarations
 
-  // Replace keyframe references
-  for (const [original, scoped] of keyframeMap) {
-    processedDeclarations = processedDeclarations.replace(
-      new RegExp(`\\b${original}\\b`, 'g'),
-      scoped,
-    )
+  // Replace keyframe references using precompiled patterns
+  for (let i = 0; i < keyframeReplacements.length; i++) {
+    const { regex, scoped } = keyframeReplacements[i]
+    processedDeclarations = processedDeclarations.replace(regex, scoped)
   }
 
   // Optionally scope custom properties

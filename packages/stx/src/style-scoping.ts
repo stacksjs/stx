@@ -40,6 +40,8 @@ const SCOPED_ATTR_EVERYWHERE = new RegExp(SCOPED_STYLE_ATTR, 'gi')
 const RENDERED_SCOPED_STYLE = /<style\b[^>]*\bdata-stx-scoped(?:=(?:"[^"]*"|'[^']*'|[^\s>]+))?[^>]*>[\s\S]*?<\/style>\s*/gi
 
 function hasScopedStyleTag(template: string): boolean {
+  if (!template.includes('scoped') || !template.includes('<'))
+    return false
   STYLE_OPEN_TAG.lastIndex = 0
   let tag = STYLE_OPEN_TAG.exec(template)
   while (tag !== null) {
@@ -169,6 +171,9 @@ export function processScopedStyles(template: string, filePath: string): ScopedS
   return { html: output, hasScoped: true }
 }
 
+const SCOPED_CSS_CACHE_LIMIT = 500
+const scopedCssCache = new Map<string, string>()
+
 /**
  * Scope CSS selectors using an attribute selector instead of a class.
  *
@@ -176,15 +181,25 @@ export function processScopedStyles(template: string, filePath: string): ScopedS
  * `[data-v-hash]` attribute selectors for Vue-style scoping.
  */
 function scopeCssWithAttribute(css: string, scopeAttr: string): string {
+  const cacheKey = `${scopeAttr}\u0000${css}`
+  const cached = scopedCssCache.get(cacheKey)
+  if (cached !== undefined)
+    return cached
+
   // Use the existing scopeCss with a class-based approach, then transform
   // the class selector to an attribute selector
   const tempId = `__SCOPE_PLACEHOLDER__`
   const scoped = scopeCss(css, tempId, { preserveHost: false })
   // Replace `.__SCOPE_PLACEHOLDER__ ` with `[data-v-hash] ` in selectors
   // and `.__SCOPE_PLACEHOLDER__` (without trailing space, for :host replacements) with `[data-v-hash]`
-  return scoped
+  const result = scoped
     .replace(/\.(__SCOPE_PLACEHOLDER__) /g, `[${scopeAttr}] `)
     .replace(/\.(__SCOPE_PLACEHOLDER__)/g, `[${scopeAttr}]`)
+
+  if (scopedCssCache.size >= SCOPED_CSS_CACHE_LIMIT)
+    scopedCssCache.clear()
+  scopedCssCache.set(cacheKey, result)
+  return result
 }
 
 /**
@@ -231,6 +246,11 @@ function addScopeAttribute(html: string, scopeAttr: string): string {
   return injected.replace(MASK_TOKEN_PATTERN, (_match, index) => masked.tokens[Number(index)])
 }
 
+const SCOPE_ATTR_SKIP_TAGS = new Set([
+  'script', 'style', 'template', 'html', 'head', 'body', 'meta',
+  'link', 'title', 'base', '!doctype', '!DOCTYPE',
+])
+
 /** Inject the scope attribute into every content tag in a markup-only region. */
 function injectScopeAttribute(html: string, scopeAttr: string): string {
   // Strategy: add the attribute to every HTML element tag that is NOT
@@ -240,10 +260,7 @@ function injectScopeAttribute(html: string, scopeAttr: string): string {
   // For SFC components, the template content is typically just the component's
   // HTML fragment — all elements need the scope attribute.
 
-  const skipTags = new Set([
-    'script', 'style', 'template', 'html', 'head', 'body', 'meta',
-    'link', 'title', 'base', '!doctype', '!DOCTYPE',
-  ])
+  const skipTags = SCOPE_ATTR_SKIP_TAGS
 
   // Match opening HTML tags (not self-closing void elements handled separately)
   return html.replace(/<([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*)?\/?>/g, (match, tagName: string, attrs: string) => {

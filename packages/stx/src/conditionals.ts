@@ -250,7 +250,7 @@ function restoreScripts(output: string, scripts: string[]): string {
 export function processConditionals(template: string, context: Record<string, any>, filePath: string): string {
   // Skip masking and restoring all <script> blocks when no conditional
   // directive exists anywhere in the document (#1945).
-  if (!HAS_CONDITIONAL_DIRECTIVE.test(template))
+  if (!template.includes('@') || !HAS_CONDITIONAL_DIRECTIVE.test(template))
     return template
 
   const { masked, scripts } = maskScripts(template)
@@ -270,13 +270,14 @@ function processConditionalsIn(template: string, context: Record<string, any>, f
   let output = template
 
   // Process @switch statements first
-  output = processSwitchStatements(output, context, filePath)
+  if (output.includes('@switch'))
+    output = processSwitchStatements(output, context, filePath)
 
   // Process @unless directives with @else support
   // @unless is the inverse of @if - renders content when condition is FALSE
   // Supports @else for content when condition is TRUE
   // Uses balanced parsing to handle nested @unless blocks
-  {
+  if (output.includes('@unless')) {
     let processedAny = true
     while (processedAny) {
       processedAny = false
@@ -299,7 +300,7 @@ function processConditionalsIn(template: string, context: Record<string, any>, f
 
       // Find top-level @else using event scanning (O(n) instead of O(n²) slicing)
       let elsePos = -1
-      {
+      if (content.includes('@else')) {
         let depth = 0
         const openRe = /@(?:if|unless)\s*\(/g
         const closeRe = /@(?:endif|endunless)(?![a-z])/g
@@ -333,13 +334,16 @@ function processConditionalsIn(template: string, context: Record<string, any>, f
   }
 
   // Process @isset and @empty directives separately
-  output = processIssetEmptyDirectives(output, context, filePath)
+  if (output.includes('@isset') || output.includes('@empty'))
+    output = processIssetEmptyDirectives(output, context, filePath)
 
   // Process @env directives separately
-  output = processEnvDirective(output, context, filePath)
+  if (output.includes('@env') || output.includes('@production') || output.includes('@development') || output.includes('@staging') || output.includes('@testing'))
+    output = processEnvDirective(output, context, filePath)
 
   // Process @auth and @guest directives separately
-  output = processAuthDirectives(output, context)
+  if (output.includes('@auth') || output.includes('@guest') || output.includes('@can'))
+    output = processAuthDirectives(output, context)
 
   // Process @if, @else, @elseif directives using the new parser
   const processIfStatements = () => {
@@ -430,7 +434,7 @@ function processConditionalsIn(template: string, context: Record<string, any>, f
   // no change, the next pass is guaranteed to make no change either, so we
   // stop and leave the unprocessed @if in the output as a visible signal —
   // the same fail-loud fallback the per-block error handling above uses.
-  while (true) {
+  while (output.includes('@if')) {
     const before = output
     const found = processIfStatements()
     if (!found)
@@ -563,6 +567,9 @@ function parseQuotedGuard(src: string): { value: string, consumed: number } | nu
  * @see Authentication Directive Documentation above for required context shapes
  */
 export function processAuthDirectives(template: string, context: Record<string, any>): string {
+  if (!template.includes('@auth') && !template.includes('@guest') && !template.includes('@can'))
+    return template
+
   let output = template
 
   // Helper: find matching end tag for directives that may or may not have parens
@@ -615,7 +622,7 @@ else if (nextClose < Infinity) {
   }
 
   // Process @auth/@endauth using balanced parsing
-  {
+  if (output.includes('@auth')) {
     let processedAny = true
     while (processedAny) {
       processedAny = false
@@ -676,7 +683,7 @@ else {
   }
 
   // Process @guest/@endguest using balanced parsing
-  {
+  if (output.includes('@guest')) {
     let processedAny = true
     while (processedAny) {
       processedAny = false
@@ -763,6 +770,8 @@ else {
   // Process @can/@endcan and @cannot/@endcannot using balanced parsing
   // Supports @elsecan/@elsecannot intermediate conditions
   for (const directive of ['can', 'cannot'] as const) {
+    if (!output.includes(`@${directive}`))
+      continue
     const endDirective = `end${directive}`
     const elseDirective = directive === 'can' ? 'elsecan' : 'elsecannot'
     let processedAny = true
@@ -894,6 +903,9 @@ else {
  * Process @isset and @empty directives
  */
 export function processIssetEmptyDirectives(template: string, context: Record<string, any>, _filePath?: string): string {
+  if (!template.includes('@isset') && !template.includes('@empty'))
+    return template
+
   let result = template
 
   // Helper: process a balanced @directive(expr)...@else...@enddirective block
@@ -964,18 +976,22 @@ export function processIssetEmptyDirectives(template: string, context: Record<st
   }
 
   // Process @isset directive with balanced parsing
-  result = processBalancedDirective(result, 'isset', 'endisset', (variable) => {
-    const value = evaluateAuthExpression(variable, context)
-    return value !== undefined && value !== null
-  }, 'Isset')
+  if (result.includes('@isset')) {
+    result = processBalancedDirective(result, 'isset', 'endisset', (variable) => {
+      const value = evaluateAuthExpression(variable, context)
+      return value !== undefined && value !== null
+    }, 'Isset')
+  }
 
   // Process @empty directive with balanced parsing (Blade semantics: 0, false, '', null, undefined, [], {} are all "empty")
-  result = processBalancedDirective(result, 'empty', 'endempty', (variable) => {
-    const value = evaluateAuthExpression(variable, context)
-    return value === undefined || value === null || value === '' || value === 0 || value === false
-      || (Array.isArray(value) && value.length === 0)
-      || (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
-  }, 'Empty')
+  if (result.includes('@empty')) {
+    result = processBalancedDirective(result, 'empty', 'endempty', (variable) => {
+      const value = evaluateAuthExpression(variable, context)
+      return value === undefined || value === null || value === '' || value === 0 || value === false
+        || (Array.isArray(value) && value.length === 0)
+        || (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
+    }, 'Empty')
+  }
 
   return result
 }
