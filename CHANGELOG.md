@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1040...v0.2.1041)
+
+## 🐛 Bug Fixes
+
+- **stx**: end a server-script function at its own brace when its body holds a regex with a quote ([84311a0](https://github.com/stacksjs/stx/commit/84311a0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1041 ([33ad644](https://github.com/stacksjs/stx/commit/33ad644)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1039...v0.2.1040)
 
 ## ✨ Features
