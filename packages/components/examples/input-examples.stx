@@ -194,6 +194,7 @@ const description = 'Complete examples of input components including TextInput, 
         placeholder="John Doe"
         required={true}
         id="fullName"
+        ref="fullName"
       />
 
       <EmailInput
@@ -201,6 +202,7 @@ const description = 'Complete examples of input components including TextInput, 
         placeholder="john@example.com"
         required={true}
         id="email"
+        ref="email"
       />
 
       <PasswordInput
@@ -209,6 +211,7 @@ const description = 'Complete examples of input components including TextInput, 
         required={true}
         showStrength={true}
         id="password"
+        ref="password"
       />
 
       <NumberInput
@@ -217,6 +220,7 @@ const description = 'Complete examples of input components including TextInput, 
         max={120}
         showControls={true}
         id="age"
+        ref="age"
       />
 
       <Button type="submit" variant="primary" fullWidth>
@@ -263,7 +267,7 @@ const description = 'Complete examples of input components including TextInput, 
   </section>
 </div>
 
-<script>
+<script client>
 function handleSearch(query) {
   console.log('Searching for:', query)
 }
@@ -271,10 +275,10 @@ function handleSearch(query) {
 function handleFormSubmit(event) {
   event.preventDefault()
   const formData = {
-    fullName: document.getElementById('fullName').value,
-    email: document.getElementById('email').value,
-    password: document.getElementById('password').value,
-    age: document.getElementById('age').value
+    fullName: useRef('fullName').current?.value ?? '',
+    email: useRef('email').current?.value ?? '',
+    password: useRef('password').current?.value ?? '',
+    age: useRef('age').current?.value ?? '',
   }
   console.log('Form submitted:', formData)
   alert('Form submitted successfully! Check console for data.')

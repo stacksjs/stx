@@ -35,7 +35,7 @@ let currentThemeName = 'default'
       </Button>
     </div>
     <p class="text-sm" style="color: var(--color-gray)">
-      Current theme: <span id="currentTheme" class="font-semibold">{{ currentThemeName }}</span>
+      Current theme: <span id="currentTheme" class="font-semibold" :text="activeTheme()">{{ currentThemeName }}</span>
     </p>
   </section>
 
@@ -243,11 +243,11 @@ let currentThemeName = 'default'
       <div class="grid grid-cols-2 gap-4">
         <div>
           <label class="block text-sm font-medium mb-2">Primary Color</label>
-          <input type="color" id="primaryColor" value="#3b82f6" class="w-full h-10 rounded cursor-pointer">
+          <input type="color" id="primaryColor" ref="primaryColor" value="#3b82f6" class="w-full h-10 rounded cursor-pointer">
         </div>
         <div>
           <label class="block text-sm font-medium mb-2">Secondary Color</label>
-          <input type="color" id="secondaryColor" value="#8b5cf6" class="w-full h-10 rounded cursor-pointer">
+          <input type="color" id="secondaryColor" ref="secondaryColor" value="#8b5cf6" class="w-full h-10 rounded cursor-pointer">
         </div>
       </div>
       <Button onClick="applyCustomTheme()" variant="primary" fullWidth>
@@ -290,11 +290,12 @@ applyTheme(myTheme)
   </section>
 </div>
 
-<script>
+<script client>
+const activeTheme = state('default')
+
 // Import theme system (this would be from @stacksjs/components in a real app)
 function switchTheme(themeName) {
-  currentThemeName = themeName
-  document.getElementById('currentTheme').textContent = themeName
+  activeTheme.set(themeName)
 
   // In a real implementation, this would call:
   // import { themePresets, applyTheme } from '@stacksjs/components'
@@ -305,8 +306,8 @@ function switchTheme(themeName) {
 }
 
 function applyCustomTheme() {
-  const primary = document.getElementById('primaryColor').value
-  const secondary = document.getElementById('secondaryColor').value
+  const primary = useRef('primaryColor').current?.value ?? '#3b82f6'
+  const secondary = useRef('secondaryColor').current?.value ?? '#8b5cf6'
 
   // In a real implementation:
   // const customTheme = createTheme({

@@ -43,13 +43,30 @@ function thirds() {
   </div>
 
   <div class="border border-line rounded-panel overflow-hidden" style="height: 60vh">
-    <SplitPane id="demo-outer" storageKey="demo-outer" sizes="28,72" minSize="160" label="Resize sidebar and workspace" @resize="onResize('Outer', $event)" @resize-end="onResizeEnd('Outer', $event)">
+    <SplitPane
+      id="demo-outer"
+      storageKey="demo-outer"
+      sizes="28,72"
+      minSize="160"
+      label="Resize sidebar and workspace"
+      @resize="onResize('Outer', $event)"
+      @resize-end="onResizeEnd('Outer', $event)"
+    >
       <div class="p-4 text-sm text-fg-muted bg-surface">
         <p class="font-semibold text-fg">Sidebar</p>
         <p>Never narrower than 160 pixels. Double click the separator to go back to the starting layout.</p>
       </div>
       <div>
-        <SplitPane id="demo-inner" direction="vertical" storageKey="demo-inner" sizes="60,40" minSize="80" label="Resize editor and output" @resize="onResize('Inner', $event)" @resize-end="onResizeEnd('Inner', $event)">
+        <SplitPane
+          id="demo-inner"
+          direction="vertical"
+          storageKey="demo-inner"
+          sizes="60,40"
+          minSize="80"
+          label="Resize editor and output"
+          @resize="onResize('Inner', $event)"
+          @resize-end="onResizeEnd('Inner', $event)"
+        >
           <div class="p-4 text-sm text-fg-muted">
             <p class="font-semibold text-fg">Editor</p>
             <p>Home and End send the separator as far as it goes. Shift with an arrow key moves five steps.</p>
