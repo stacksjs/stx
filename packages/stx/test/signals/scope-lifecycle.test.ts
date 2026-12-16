@@ -88,7 +88,7 @@ describe('Signal scope isolation', () => {
 
     it('should merge componentScope with elementScope', () => {
       const runtime = generateSignalsRuntimeDev()
-      expect(runtime).toContain('mergeTemplateScopes(globalHelpers, componentScope,')
+      expect(runtime).toContain('layerTemplateScopes(globalHelpers, componentScope,')
       expect(runtime).toContain('elementScope')
     })
 
