@@ -48,6 +48,11 @@ const INLINE_BLOB = /<(script|style)\b([^>]*)>([\s\S]*?)<\/\1>/gi
  * which the browser only honours inline. Anything not on this list stays put.
  */
 const JS_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascript', 'module/javascript'])
+const INLINE_GUARD_RE = /(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard)\b/i
+const SRC_OR_HREF_RE = /\b(?:src|href)\s*=/i
+const TYPE_ATTR_RE = /\btype\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i
+const TEMPLATE_OPEN_TEST_RE = /<template\b/i
+const TEMPLATE_BLOCK_RE = /<template\b[^>]*>[\s\S]*?<\/template>/gi
 
 function contentHash(source: string): string {
   return Bun.hash(source).toString(16).slice(0, 8)
@@ -69,8 +74,8 @@ function listHtmlFiles(dir: string): string[] {
   return found
 }
 
-function attrValue(attrs: string, name: string): string | undefined {
-  const match = attrs.match(new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))
+function typeAttrValue(attrs: string): string | undefined {
+  const match = TYPE_ATTR_RE.exec(attrs)
   if (!match)
     return undefined
   return match[2] ?? match[3] ?? match[4] ?? ''
@@ -85,17 +90,17 @@ function attrValue(attrs: string, name: string): string | undefined {
  */
 function isExternalizable(tag: string, attrs: string, body: string): boolean {
   // Critical CSS and preferences must remain available before the first paint.
-  if (/(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard)\b/i.test(attrs))
-    return false
   if (body.length < MIN_BLOB_BYTES)
+    return false
+  if (INLINE_GUARD_RE.test(attrs))
     return false
 
   // Already a reference, so there is no inline body to lift.
-  if (/\b(?:src|href)\s*=/i.test(attrs))
+  if (SRC_OR_HREF_RE.test(attrs))
     return false
 
   if (tag.toLowerCase() === 'script') {
-    if (!JS_TYPES.has((attrValue(attrs, 'type') ?? '').trim().toLowerCase()))
+    if (!JS_TYPES.has((typeAttrValue(attrs) ?? '').trim().toLowerCase()))
       return false
 
     // A closing tag inside a string literal is written `<\/script>` by the
@@ -112,16 +117,20 @@ function isExternalizable(tag: string, attrs: string, body: string): boolean {
 
 /** Ranges of the document covered by `<template>` elements. */
 function templateRanges(html: string): Array<[number, number]> {
+  if (!TEMPLATE_OPEN_TEST_RE.test(html))
+    return []
   const ranges: Array<[number, number]> = []
-  for (const match of html.matchAll(/<template\b[^>]*>[\s\S]*?<\/template>/gi))
+  TEMPLATE_BLOCK_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = TEMPLATE_BLOCK_RE.exec(html)) !== null)
     ranges.push([match.index, match.index + match[0].length])
   return ranges
 }
 
 interface Occurrence {
   file: string
-  /** Whole matched tag, used as the literal to replace. */
-  whole: string
+  start: number
+  end: number
   tag: string
   attrs: string
   body: string
@@ -148,31 +157,42 @@ export function externalizeRepeatedAssets(outDir: string): ExternalizeResult {
     sources.set(file, html)
     const templates = templateRanges(html)
 
-    for (const match of html.matchAll(INLINE_BLOB)) {
+    INLINE_BLOB.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = INLINE_BLOB.exec(html)) !== null) {
       const [whole, tag, attrs, body] = match
       if (!isExternalizable(tag, attrs, body))
         continue
-      if (templates.some(([start, end]) => match.index >= start && match.index < end))
+      if (templates.length > 0 && templates.some(([start, end]) => match!.index >= start && match!.index < end))
         continue
 
       const key = `${tag.toLowerCase()}\u0000${body}`
+      const occ: Occurrence = { file, start: match.index, end: match.index + whole.length, tag, attrs, body }
       const list = occurrences.get(key)
       if (list)
-        list.push({ file, whole, tag, attrs, body })
+        list.push(occ)
       else
-        occurrences.set(key, [{ file, whole, tag, attrs, body }])
+        occurrences.set(key, [occ])
     }
   }
 
   // Only blobs on two or more distinct pages. A blob repeated twice within one
   // page is already one download.
-  const shared = [...occurrences.values()].filter(list => new Set(list.map(o => o.file)).size > 1)
+  const shared: Occurrence[][] = []
+  for (const list of occurrences.values()) {
+    const firstFile = list[0].file
+    for (let i = 1; i < list.length; i++) {
+      if (list[i].file !== firstFile) {
+        shared.push(list)
+        break
+      }
+    }
+  }
   if (shared.length === 0)
     return result
 
   const assetDir = path.join(outDir, EXTERNALIZED_ASSET_DIR)
-  const rewrites = new Map<string, string>(sources)
-  const bytesPerFile = new Map<string, number>()
+  const editsByFile = new Map<string, Array<{ start: number, end: number, replacement: string, bodyLen: number }>>()
   const assets: ExternalizedAsset[] = []
 
   for (const list of shared) {
@@ -194,14 +214,17 @@ export function externalizeRepeatedAssets(outDir: string): ExternalizeResult {
         ? `<script${occurrence.attrs} src="${href}"></script>`
         : `<link${occurrence.attrs} rel="stylesheet" href="${href}">`
 
-      // Function form, not a string: attributes can contain `$`, and a string
-      // replacement would read `$&` and friends as substitution patterns.
-      const current = rewrites.get(occurrence.file)!
-      const next = current.replace(occurrence.whole, () => replacement)
-      if (next === current)
-        continue
-      rewrites.set(occurrence.file, next)
-      bytesPerFile.set(occurrence.file, (bytesPerFile.get(occurrence.file) ?? 0) + occurrence.body.length)
+      let fileEdits = editsByFile.get(occurrence.file)
+      if (!fileEdits) {
+        fileEdits = []
+        editsByFile.set(occurrence.file, fileEdits)
+      }
+      fileEdits.push({
+        start: occurrence.start,
+        end: occurrence.end,
+        replacement,
+        bodyLen: occurrence.body.length,
+      })
     }
   }
 
@@ -211,12 +234,25 @@ export function externalizeRepeatedAssets(outDir: string): ExternalizeResult {
     result.assets++
   }
 
-  for (const [file, html] of rewrites) {
-    if (html === sources.get(file))
-      continue
-    fs.writeFileSync(file, html)
+  // Rebuild each modified HTML file in one linear pass using exact match spans
+  for (const [file, edits] of editsByFile) {
+    const original = sources.get(file)!
+    edits.sort((a, b) => a.start - b.start)
+    const parts: string[] = []
+    let cursor = 0
+    let bytesSaved = 0
+    for (let i = 0; i < edits.length; i++) {
+      const edit = edits[i]
+      if (edit.start < cursor)
+        continue
+      parts.push(original.slice(cursor, edit.start), edit.replacement)
+      cursor = edit.end
+      bytesSaved += edit.bodyLen
+    }
+    parts.push(original.slice(cursor))
+    fs.writeFileSync(file, parts.join(''))
     result.pages++
-    result.bytesInlined += bytesPerFile.get(file) ?? 0
+    result.bytesInlined += bytesSaved
   }
 
   return result

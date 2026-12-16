@@ -110,11 +110,17 @@ interface StreamChunk {
   priority?: number
 }
 
+const SCRIPT_TAG_RE = /<script\b[^>]*>[\s\S]*?<\/script>/gi
+
 /**
  * Parse template into streamable chunks.
  * Separates the shell (before any suspense) from suspense boundaries.
  */
 function parseStreamableChunks(content: string): StreamChunk[] {
+  if (!content.includes('<!-- @suspense:')) {
+    return [{ type: 'shell', content }]
+  }
+
   const chunks: StreamChunk[] = []
   let lastIndex = 0
   let match
@@ -208,7 +214,9 @@ export async function streamTemplate(
 
         // Extract only <script server> content for variable extraction
         const scriptContent = firstServerScript(content)
-        const templateContent = content.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        const templateContent = content.includes('<script') || content.includes('<SCRIPT')
+          ? content.replace(SCRIPT_TAG_RE, '')
+          : content
 
         // Create context with data
         const context: Record<string, any> = {
@@ -231,10 +239,17 @@ export async function streamTemplate(
 
         if (!hasSuspense) {
           const strategy = fullOptions.streaming?.strategy || 'auto'
-          const sectionTestRegex = new RegExp(SECTION_PATTERN.source, 'g')
-          const hasSections = strategy !== 'manual' && sectionTestRegex.test(templateContent)
+          const sections: { name: string, content: string, start: number, end: number }[] = []
+          if (strategy !== 'manual' && templateContent.includes('<!-- @section:')) {
+            SECTION_PATTERN.lastIndex = 0
+            let match
+            // eslint-disable-next-line no-cond-assign
+            while ((match = SECTION_PATTERN.exec(templateContent)) !== null) {
+              sections.push({ name: match[1], content: match[2], start: match.index, end: match.index + match[0].length })
+            }
+          }
 
-          if (!hasSections) {
+          if (sections.length === 0) {
             // No sections — process entirely, byte-chunk as before
             const output = await processDirectives(templateContent, context, templatePath, fullOptions, dependencies)
 
@@ -245,14 +260,6 @@ export async function streamTemplate(
           }
           else {
             // Has sections — process and flush each independently
-            const sections: { name: string, content: string, start: number, end: number }[] = []
-            const sectionRegex = new RegExp(SECTION_PATTERN.source, 'g')
-            let match
-            // eslint-disable-next-line no-cond-assign
-            while ((match = sectionRegex.exec(templateContent)) !== null) {
-              sections.push({ name: match[1], content: match[2], start: match.index, end: match.index + match[0].length })
-            }
-
             let lastEnd = 0
             for (const section of sections) {
               // Flush shell content before this section
@@ -557,7 +564,9 @@ export async function streamTemplateSimple(
       try {
         const content = await Bun.file(templatePath).text()
         const scriptContent = firstServerScript(content)
-        const templateContent = content.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        const templateContent = content.includes('<script') || content.includes('<SCRIPT')
+          ? content.replace(SCRIPT_TAG_RE, '')
+          : content
 
         const context: Record<string, any> = {
           ...data,
@@ -571,10 +580,17 @@ export async function streamTemplateSimple(
 
         const dependencies = new Set<string>()
         const strategy = fullOptions.streaming?.strategy || 'auto'
-        const sectionTestRegex = new RegExp(SECTION_PATTERN.source, 'g')
-        const hasSections = strategy !== 'manual' && sectionTestRegex.test(templateContent)
+        const sections: { name: string, content: string, start: number, end: number }[] = []
+        if (strategy !== 'manual' && templateContent.includes('<!-- @section:')) {
+          SECTION_PATTERN.lastIndex = 0
+          let match
+          // eslint-disable-next-line no-cond-assign
+          while ((match = SECTION_PATTERN.exec(templateContent)) !== null) {
+            sections.push({ name: match[1], content: match[2], start: match.index, end: match.index + match[0].length })
+          }
+        }
 
-        if (!hasSections) {
+        if (sections.length === 0) {
           // No sections — process entirely, byte-chunk as before
           const output = await processDirectives(templateContent, context, templatePath, fullOptions, dependencies)
 
@@ -584,14 +600,6 @@ export async function streamTemplateSimple(
         }
         else {
           // Has sections — process and flush each independently
-          const sections: { name: string, content: string, start: number, end: number }[] = []
-          const sectionRegex = new RegExp(SECTION_PATTERN.source, 'g')
-          let match
-          // eslint-disable-next-line no-cond-assign
-          while ((match = sectionRegex.exec(templateContent)) !== null) {
-            sections.push({ name: match[1], content: match[2], start: match.index, end: match.index + match[0].length })
-          }
-
           let lastEnd = 0
           for (const section of sections) {
             if (section.start > lastEnd) {

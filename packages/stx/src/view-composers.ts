@@ -92,13 +92,13 @@ interface ComposerStore {
   }>
 
   // Exact composers only match on the exact view name
-  exact: Record<string, ViewComposerCallback[]>
+  exact: Map<string, ViewComposerCallback[]>
 }
 
 // Store for all registered view composers
 const composers: ComposerStore = {
   patterns: [],
-  exact: {},
+  exact: new Map(),
 }
 
 /**
@@ -124,10 +124,12 @@ const composers: ComposerStore = {
  * ```
  */
 export function composer(view: string, callback: ViewComposerCallback): void {
-  if (!composers.exact[view]) {
-    composers.exact[view] = []
+  let list = composers.exact.get(view)
+  if (!list) {
+    list = []
+    composers.exact.set(view, list)
   }
-  composers.exact[view].push(callback)
+  list.push(callback)
 }
 
 /**
@@ -179,24 +181,41 @@ export function composerPattern(pattern: string | RegExp, callback: ViewComposer
  * @internal
  */
 export async function runComposers(filePath: string, context: Record<string, any>): Promise<void> {
-  const viewName = filePath.split('/').pop()?.split('.')[0] || ''
+  if (composers.exact.size === 0 && composers.patterns.length === 0) {
+    return
+  }
+
+  const slashIdx = filePath.lastIndexOf('/')
+  const baseStart = slashIdx + 1
+  const dotIdx = filePath.indexOf('.', baseStart)
+  const viewName = dotIdx === -1 ? filePath.slice(baseStart) : filePath.slice(baseStart, dotIdx)
 
   // Run exact match composers
-  if (composers.exact[filePath]) {
-    for (const callback of composers.exact[filePath]) {
+  const exactByPath = composers.exact.get(filePath)
+  if (exactByPath) {
+    for (const callback of exactByPath) {
       await Promise.resolve(callback(context, filePath))
     }
   }
 
-  if (composers.exact[viewName]) {
-    for (const callback of composers.exact[viewName]) {
+  const exactByName = composers.exact.get(viewName)
+  if (exactByName) {
+    for (const callback of exactByName) {
       await Promise.resolve(callback(context, filePath))
     }
   }
 
   // Run pattern match composers
   for (const { pattern, callback } of composers.patterns) {
-    if (pattern.test(filePath) || pattern.test(viewName)) {
+    if (pattern.global || pattern.sticky)
+      pattern.lastIndex = 0
+    let matched = pattern.test(filePath)
+    if (!matched) {
+      if (pattern.global || pattern.sticky)
+        pattern.lastIndex = 0
+      matched = pattern.test(viewName)
+    }
+    if (matched) {
       await Promise.resolve(callback(context, filePath))
     }
   }
@@ -226,5 +245,5 @@ export async function runComposers(filePath: string, context: Record<string, any
  */
 export function clearComposers(): void {
   composers.patterns = []
-  composers.exact = {}
+  composers.exact.clear()
 }
