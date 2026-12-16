@@ -41,6 +41,43 @@ const CONTEXT_RESERVED_BINDINGS = new Set(['props', '$props', 'defineProps'])
  * is not treated as interchangeable with the runtime.
  */
 const STX_RUNTIME_SPECIFIERS = new Set(['stx', '@stacksjs/stx'])
+const NODE_BUILTIN_SPECIFIERS = new Set([
+  'fs', 'path', 'os', 'child_process', 'crypto', 'http', 'https', 'url',
+  'util', 'stream', 'events', 'buffer', 'net', 'querystring', 'zlib', 'tls',
+])
+const SERVER_REQUIRE_RE = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+const RUNTIME_CONFIG_CALL_RE = /\buse(?:Server)?RuntimeConfig\b/
+const PAGE_META_CACHE_FALSE_RE = /\bcache\s*:\s*false\s*[,}]/
+const PAGE_META_FIELD_RES: Array<[string, RegExp]> = [
+  ['title', /\btitle\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/],
+  ['description', /\bdescription\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/],
+]
+const DECL_WITH_INIT_RE = /(?:const|let|var)\s+(\w+)\s*=/
+const DECL_BARE_RE = /^\s*(?:const|let|var)\s+\w+\s*;?\s*$/
+const packageEntryCache = new Map<string, string>()
+
+function resolveCachedPackageEntry(pkgDir: string): string {
+  const cached = packageEntryCache.get(pkgDir)
+  if (cached !== undefined)
+    return cached
+  const pkgJsonPath = path.join(pkgDir, 'package.json')
+  const pkgJson = JSON.parse(require('fs').readFileSync(pkgJsonPath, 'utf8'))
+  let entry = pkgJson.main || 'index.js'
+  if (pkgJson.exports) {
+    const exp = typeof pkgJson.exports === 'string' ? pkgJson.exports : pkgJson.exports['.']
+    if (typeof exp === 'string') entry = exp
+    else if (exp?.bun) entry = exp.bun
+    else if (exp?.import) entry = exp.import
+    else if (exp?.default) entry = exp.default
+  }
+  const resolved = path.resolve(pkgDir, entry)
+  if (packageEntryCache.size >= 256) {
+    const oldest = packageEntryCache.keys().next().value
+    if (oldest !== undefined) packageEntryCache.delete(oldest)
+  }
+  packageEntryCache.set(pkgDir, resolved)
+  return resolved
+}
 
 /**
  * Variable Extraction
@@ -142,33 +179,34 @@ function extractDeclaredVariableNames(script: string): string[] {
     const depthAtLineStart = depth
 
     // Track brace depth — count braces outside of strings/comments
-    let inString: string | null = null
+    let inString = 0
     let escaped = false
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]
+    const lineLen = line.length
+    for (let i = 0; i < lineLen; i++) {
+      const ch = line.charCodeAt(i)
       if (escaped) { escaped = false; continue }
-      if (ch === '\\') { escaped = true; continue }
-      if (inString) {
-        if (ch === inString) inString = null
+      if (ch === 92) { escaped = true; continue } // '\\'
+      if (inString !== 0) {
+        if (ch === inString) inString = 0
         continue
       }
-      if (ch === '\'' || ch === '"' || ch === '`') { inString = ch; continue }
+      if (ch === 39 || ch === 34 || ch === 96) { inString = ch; continue } // '\'' | '"' | '`'
       // Skip line comments
-      if (ch === '/' && i + 1 < line.length && line[i + 1] === '/') break
-      if (ch === '{') depth++
-      else if (ch === '}') depth--
+      if (ch === 47 && i + 1 < lineLen && line.charCodeAt(i + 1) === 47) break // '//'
+      if (ch === 123) depth++ // '{'
+      else if (ch === 125) depth-- // '}'
     }
 
     // Only match declarations that start at top level (depth 0)
     if (depthAtLineStart === 0) {
-      const match = line.match(/(?:const|let|var)\s+(\w+)\s*=/)
+      const match = DECL_WITH_INIT_RE.exec(line)
       if (match) {
         names.push(match[1])
       }
       // Declaration without an initializer (e.g. hoisted `var row;`). Capture
       // the name so the final reSync still exports its value if it is assigned
       // later in the script.
-      else if (/^\s*(?:const|let|var)\s+\w+\s*;?\s*$/.test(line)) {
+      else if (DECL_BARE_RE.test(line)) {
         const declOnly = line.match(/(?:const|let|var)\s+(\w+)/)
         if (declOnly)
           names.push(declOnly[1])
@@ -597,54 +635,38 @@ export async function extractVariables(
   // node_modules (different resolution root), so we resolve and load them
   // here, then provide them through a custom require function.
   const projectRoot = process.cwd()
-  const preloaded: Record<string, unknown> = {}
-
-  const serverRequires = [...(jsContent.matchAll(/require\s*\(\s*['"]([^'"]+)['"]\s*\)/g) || [])]
-    .map(m => m[1])
-    .filter(id => !id.startsWith('node:')
-      && !['fs', 'path', 'os', 'child_process', 'crypto', 'http', 'https', 'url', 'util', 'stream', 'events', 'buffer', 'net', 'querystring', 'zlib', 'tls'].includes(id))
-
-  // A relative specifier means "next to this template", which is the one thing
-  // the bundled runtime's own `require` cannot know: it resolves against stx's
-  // module, so `require('../lib/analyze.ts')` in a page looked for a file
-  // inside stx and quietly handed back an object with every export undefined.
-  // Nothing threw, so the page rendered with every value blank — a whole UI of
-  // empty stat cards and no error anywhere (pantry's inspector shipped like
-  // that). Resolve them against the template instead, and record the failures
-  // so `requireFn` can throw a specifier the author can act on.
+  const preloaded = new Map<string, unknown>()
   const unresolvable = new Map<string, string>()
 
-  for (const id of serverRequires) {
-    try {
-      if (id.startsWith('.')) {
-        preloaded[id] = await import(path.resolve(path.dirname(filePath), id))
+  if (jsContent.includes('require')) {
+    const seenRequires = new Set<string>()
+    SERVER_REQUIRE_RE.lastIndex = 0
+    let reqMatch: RegExpExecArray | null
+    while ((reqMatch = SERVER_REQUIRE_RE.exec(jsContent)) !== null) {
+      const id = reqMatch[1]
+      if (seenRequires.has(id) || id.startsWith('node:') || NODE_BUILTIN_SPECIFIERS.has(id))
         continue
+      seenRequires.add(id)
+      try {
+        if (id.startsWith('.')) {
+          preloaded.set(id, await import(path.resolve(path.dirname(filePath), id)))
+          continue
+        }
+        const pkgDir = path.resolve(projectRoot, 'node_modules', id)
+        preloaded.set(id, await import(resolveCachedPackageEntry(pkgDir)))
       }
-
-      const pkgDir = path.resolve(projectRoot, 'node_modules', id)
-      const pkgJsonPath = path.join(pkgDir, 'package.json')
-      const pkgJson = JSON.parse(require('fs').readFileSync(pkgJsonPath, 'utf8'))
-      let entry = pkgJson.main || 'index.js'
-      if (pkgJson.exports) {
-        const exp = typeof pkgJson.exports === 'string' ? pkgJson.exports : pkgJson.exports['.']
-        if (typeof exp === 'string') entry = exp
-        else if (exp?.bun) entry = exp.bun
-        else if (exp?.import) entry = exp.import
-        else if (exp?.default) entry = exp.default
+      catch (error) {
+        // Bare specifiers fall through to the runtime's own require, which can
+        // still find them (builtins, packages hoisted above the project). A
+        // relative one has nowhere else to look, so remember why it failed.
+        if (id.startsWith('.'))
+          unresolvable.set(id, error instanceof Error ? error.message : String(error))
       }
-      preloaded[id] = await import(path.resolve(pkgDir, entry))
-    }
-    catch (error) {
-      // Bare specifiers fall through to the runtime's own require, which can
-      // still find them (builtins, packages hoisted above the project). A
-      // relative one has nowhere else to look, so remember why it failed.
-      if (id.startsWith('.'))
-        unresolvable.set(id, error instanceof Error ? error.message : String(error))
     }
   }
 
   const requireFn = (id: string) => {
-    if (preloaded[id]) return preloaded[id]
+    if (preloaded.has(id)) return preloaded.get(id)
     const reason = unresolvable.get(id)
     if (reason !== undefined) {
       throw new Error(
@@ -1219,7 +1241,9 @@ catch {
     if (!compiled) {
       // Expose props as bare identifiers unless the source already declares
       // that name. Conversion may move declarations into the same scope.
-      const propArgNames = eligiblePropNames.filter(key => {
+      const propArgNames = eligiblePropNames.filter((key) => {
+        if (!convertedScript.includes(key))
+          return true
         const redeclareRegex = new RegExp(`(?:^|[\\s;{])(?:const|let|var|function)\\s+${key}\\b`)
         return !redeclareRegex.test(convertedScript)
       })
@@ -1239,7 +1263,7 @@ catch {
     const { run: scriptFn, propArgNames } = compiled
     const propArgValues = propArgNames.map(key => propsObj[key])
     const hostRuntimeConfig = (context.__stx_options as StxOptions | undefined)?.runtimeConfig
-    if (hostRuntimeConfig || /\buse(?:Server)?RuntimeConfig\b/.test(jsContent))
+    if (hostRuntimeConfig || (jsContent.includes('RuntimeConfig') && RUNTIME_CONFIG_CALL_RE.test(jsContent)))
       await prepareRuntimeConfig(context, filePath, hostRuntimeConfig)
     const result = await withRuntimeConfig((context.__stx_runtime_config as ResolvedRuntimeConfig | undefined) ?? currentRuntimeConfig() ?? resolveRuntimeConfig(), () => withServerData(context, () => scriptFn(
       module, exports, requireFn, propsObj, $props, $bool, $num, defineProps, withDefaults,
@@ -1552,11 +1576,12 @@ export function convertToCommonJS(scriptContent: string, filePath?: string): str
       // Lift supported literals into the sandbox without evaluating the rest
       // of the metadata object.
       const callText = lines.slice(callStart, i).join('\n')
-      if (/\bcache\s*:\s*false\s*[,}]/.test(callText))
+      if (PAGE_META_CACHE_FALSE_RE.test(callText))
         convertedLines.push('definePageMeta({ cache: false });')
       const lifted: string[] = []
-      for (const key of ['title', 'description']) {
-        const match = new RegExp(`\\b${key}\\s*:\\s*(['"\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`).exec(callText)
+      for (let k = 0; k < PAGE_META_FIELD_RES.length; k++) {
+        const [key, fieldRe] = PAGE_META_FIELD_RES[k]
+        const match = fieldRe.exec(callText)
         if (match)
           lifted.push(`${key}: ${JSON.stringify(match[2])}`)
       }
