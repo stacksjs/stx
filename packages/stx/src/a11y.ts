@@ -88,13 +88,20 @@ export function isPresentationalRole(role: string | null | undefined): boolean {
     return false
   // The attribute takes a space-separated list of fallbacks, and the first
   // recognised token wins — so `role="presentation table"` is presentational.
-  return role.trim().split(/\s+/)[0]?.toLowerCase() === 'presentation'
-    || role.trim().split(/\s+/)[0]?.toLowerCase() === 'none'
+  const first = role.trim().split(/\s+/, 1)[0]?.toLowerCase()
+  return first === 'presentation' || first === 'none'
 }
+
+const attrValueRegexCache = new Map<string, RegExp>()
 
 /** Read one attribute out of a raw tag's attribute text. */
 export function attributeValue(attrs: string, name: string): string | null {
-  const match = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attrs)
+  let re = attrValueRegexCache.get(name)
+  if (!re) {
+    re = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')
+    attrValueRegexCache.set(name, re)
+  }
+  const match = re.exec(attrs)
   if (!match)
     return null
   return match[2] ?? match[3] ?? match[4] ?? null
@@ -103,6 +110,17 @@ export function attributeValue(attrs: string, name: string): string | null {
 // =============================================================================
 // Directive Processing
 // =============================================================================
+
+const A11Y_HINTS: Record<string, string> = {
+  'aria-label': 'Ensure interactive elements have accessible labels',
+  'alt-text': 'Provide alternative text for images',
+  'focus': 'Ensure the element can receive keyboard focus',
+  'landmark': 'Use appropriate landmark roles',
+  'heading-order': 'Maintain proper heading hierarchy',
+  'color-contrast': 'Ensure sufficient color contrast',
+  'keyboard-nav': 'Make sure element is keyboard navigable',
+  'screen-reader': 'Optimize for screen reader users',
+}
 
 /**
  * Process accessibility directives.
@@ -114,46 +132,47 @@ export function processA11yDirectives(
   _filePath: string,
   _options: StxOptions,
 ): string {
+  const hasA11y = template.includes('@a11y')
+  const hasScreenReader = template.includes('@screenReader')
+  const hasAriaDescribe = template.includes('@ariaDescribe')
+  if (!hasA11y && !hasScreenReader && !hasAriaDescribe)
+    return template
+
   let output = template
 
   // Process @a11y directive for accessibility hints
-  output = output.replace(
-    /@a11y\(\s*['"]([^'"]+)['"]\s*(?:,\s*['"]([^'"]+)['"]\s*)?\)/g,
-    (_, hintType, customMessage) => {
-      const hints: Record<string, string> = {
-        'aria-label': 'Ensure interactive elements have accessible labels',
-        'alt-text': 'Provide alternative text for images',
-        'focus': 'Ensure the element can receive keyboard focus',
-        'landmark': 'Use appropriate landmark roles',
-        'heading-order': 'Maintain proper heading hierarchy',
-        'color-contrast': 'Ensure sufficient color contrast',
-        'keyboard-nav': 'Make sure element is keyboard navigable',
-        'screen-reader': 'Optimize for screen reader users',
-      }
+  if (hasA11y) {
+    output = output.replace(
+      /@a11y\(\s*['"]([^'"]+)['"]\s*(?:,\s*['"]([^'"]+)['"]\s*)?\)/g,
+      (_, hintType, customMessage) => {
+        const hint = A11Y_HINTS[hintType] || 'Make this element accessible'
+        const message = customMessage || hint
 
-      const hint = hints[hintType] || 'Make this element accessible'
-      const message = customMessage || hint
-
-      // Add an HTML comment with the accessibility hint
-      return `<!-- a11y-hint: ${message} -->`
-    },
-  )
+        // Add an HTML comment with the accessibility hint
+        return `<!-- a11y-hint: ${message} -->`
+      },
+    )
+  }
 
   // Process @screenReader directive for screen reader only content
   // This pattern matches: @screenReader(content)@endScreenReader
-  const screenReaderRegex = /@screenReader\(([^@]*)\)@endScreenReader/g
-  output = output.replace(screenReaderRegex, (_, content) => {
-    return `<span class="sr-only">${content.trim()}</span>`
-  })
+  if (hasScreenReader) {
+    const screenReaderRegex = /@screenReader\(([^@]*)\)@endScreenReader/g
+    output = output.replace(screenReaderRegex, (_, content) => {
+      return `<span class="sr-only">${content.trim()}</span>`
+    })
+  }
 
   // Process @ariaDescribe directive to connect elements with descriptions
-  output = output.replace(
-    /@ariaDescribe\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/g,
-    (_, elementId, description) => {
-      const descId = `desc-${elementId}`
-      return `<span id="${descId}" class="sr-only">${description}</span>`
-    },
-  )
+  if (hasAriaDescribe) {
+    output = output.replace(
+      /@ariaDescribe\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/g,
+      (_, elementId, description) => {
+        const descId = `desc-${elementId}`
+        return `<span id="${descId}" class="sr-only">${description}</span>`
+      },
+    )
+  }
 
   return output
 }

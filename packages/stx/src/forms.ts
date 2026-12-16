@@ -229,41 +229,50 @@ export function processForms(
  * Process basic form directives (@csrf, @method)
  */
 export function processBasicFormDirectives(template: string, context: Record<string, any>): string {
+  const hasCsrf = template.includes('@csrf')
+  const hasMethod = template.includes('@method')
+  if (!hasCsrf && !hasMethod)
+    return template
+
   let result = template
 
   // Process @csrf directive
-  result = result.replace(/@csrf/g, () => {
-    // Generate a token if not provided
-    if (!context.csrf || typeof context.csrf !== 'object') {
-      const token = genId()
-      context.csrf = { token }
-    }
+  if (hasCsrf) {
+    result = result.replace(/@csrf/g, () => {
+      // Generate a token if not provided
+      if (!context.csrf || typeof context.csrf !== 'object') {
+        const token = genId()
+        context.csrf = { token }
+      }
 
-    // Check if field is provided directly
-    if (context.csrf.field) {
-      return context.csrf.field
-    }
+      // Check if field is provided directly
+      if (context.csrf.field) {
+        return context.csrf.field
+      }
 
-    // Use token if available
-    if (context.csrf.token) {
-      return `<input type="hidden" name="_token" value="${escapeAttr(context.csrf.token)}">`
-    }
+      // Use token if available
+      if (context.csrf.token) {
+        return `<input type="hidden" name="_token" value="${escapeAttr(context.csrf.token)}">`
+      }
 
-    // Default fallback with empty token
-    return '<input type="hidden" name="_token" value="">'
-  })
+      // Default fallback with empty token
+      return '<input type="hidden" name="_token" value="">'
+    })
+  }
 
   // Process @method directive
-  result = result.replace(/@method\(['"]([^'"]+)['"]\)/g, (match, method) => {
-    // Method spoofing for non-GET/POST methods (any method other than GET/POST needs spoofing)
-    const upperMethod = method.toUpperCase()
-    if (method && !['GET', 'POST'].includes(upperMethod)) {
-      return `<input type="hidden" name="_method" value="${escapeAttr(upperMethod)}">`
-    }
+  if (hasMethod) {
+    result = result.replace(/@method\(['"]([^'"]+)['"]\)/g, (match, method) => {
+      // Method spoofing for non-GET/POST methods (any method other than GET/POST needs spoofing)
+      const upperMethod = method.toUpperCase()
+      if (method && !['GET', 'POST'].includes(upperMethod)) {
+        return `<input type="hidden" name="_method" value="${escapeAttr(upperMethod)}">`
+      }
 
-    // Return unchanged if GET or POST (no spoofing needed)
-    return match
-  })
+      // Return unchanged if GET or POST (no spoofing needed)
+      return match
+    })
+  }
 
   return result
 }
@@ -281,241 +290,270 @@ export function processFormInputDirectives(
   context: Record<string, any>,
   classes: FormClassConfig = defaultFormClasses,
 ): string {
+  const hasForm = template.includes('@form')
+  const hasEndForm = template.includes('@endform')
+  const hasInput = template.includes('@input')
+  const hasTextarea = template.includes('@textarea')
+  const hasSelect = template.includes('@select')
+  const hasCheckbox = template.includes('@checkbox')
+  const hasRadio = template.includes('@radio')
+  const hasFile = template.includes('@file')
+  const hasLabel = template.includes('@label')
+  if (!hasForm && !hasEndForm && !hasInput && !hasTextarea && !hasSelect && !hasCheckbox && !hasRadio && !hasFile && !hasLabel)
+    return template
+
   let result = template
 
   // Process @form directive
-  result = result.replace(
-    /@form\(\s*(?:(?:'([^']+)'|"([^"]+)")\s*)?(?:,\s*(?:'([^']+)'|"([^"]+)")?)?\s*(?:,\s*\{([^}]+)\}\s*)?\)/g,
-    (_match, singleQuoteMethod, doubleQuoteMethod, singleQuoteAction, doubleQuoteAction, attributes = '') => {
-      const method = singleQuoteMethod || doubleQuoteMethod || 'POST'
-      const action = singleQuoteAction || doubleQuoteAction || ''
+  if (hasForm) {
+    result = result.replace(
+      /@form\(\s*(?:(?:'([^']+)'|"([^"]+)")\s*)?(?:,\s*(?:'([^']+)'|"([^"]+)")?)?\s*(?:,\s*\{([^}]+)\}\s*)?\)/g,
+      (_match, singleQuoteMethod, doubleQuoteMethod, singleQuoteAction, doubleQuoteAction, attributes = '') => {
+        const method = singleQuoteMethod || doubleQuoteMethod || 'POST'
+        const action = singleQuoteAction || doubleQuoteAction || ''
 
-      const attrs = parseAttributes(attributes)
-      const methodStr = method.toUpperCase()
-      const htmlMethod = ['GET', 'POST'].includes(methodStr) ? methodStr : 'POST'
+        const attrs = parseAttributes(attributes)
+        const methodStr = method.toUpperCase()
+        const htmlMethod = ['GET', 'POST'].includes(methodStr) ? methodStr : 'POST'
 
-      let formHtml = `<form method="${escapeAttr(htmlMethod)}" action="${escapeAttr(action)}"${attrs ? ` ${attrs}` : ''}>`
+        let formHtml = `<form method="${escapeAttr(htmlMethod)}" action="${escapeAttr(action)}"${attrs ? ` ${attrs}` : ''}>`
 
-      // Add CSRF token for all forms
-      formHtml += `\n  ${processBasicFormDirectives('@csrf', context)}`
+        // Add CSRF token for all forms
+        formHtml += `\n  ${processBasicFormDirectives('@csrf', context)}`
 
-      // Add method spoofing for non-GET/POST methods
-      if (!['GET', 'POST'].includes(methodStr)) {
-        formHtml += `\n  ${processBasicFormDirectives(`@method('${methodStr}')`, context)}`
-      }
+        // Add method spoofing for non-GET/POST methods
+        if (!['GET', 'POST'].includes(methodStr)) {
+          formHtml += `\n  ${processBasicFormDirectives(`@method('${methodStr}')`, context)}`
+        }
 
-      return formHtml
-    },
-  )
+        return formHtml
+      },
+    )
+  }
 
   // Close form tag
-  result = result.replace(/@endform/g, '</form>')
+  if (hasEndForm)
+    result = result.replace(/@endform/g, '</form>')
 
   // Process @input directive
-  result = result.replace(
-    /@input\(\s*(?:'([^']+)'|"([^"]+)")\s*(?:,\s*(?:(?:'([^']*)'|"([^"]*)")\s*)?)?(?:,\s*\{([^}]+)\})?\s*\)/g,
-    (_match, singleQuoteName, doubleQuoteName, singleQuoteValue, doubleQuoteValue, attributes = '') => {
-      const name = singleQuoteName || doubleQuoteName || ''
-      const value = singleQuoteValue || doubleQuoteValue || ''
+  if (hasInput) {
+    result = result.replace(
+      /@input\(\s*(?:'([^']+)'|"([^"]+)")\s*(?:,\s*(?:(?:'([^']*)'|"([^"]*)")\s*)?)?(?:,\s*\{([^}]+)\})?\s*\)/g,
+      (_match, singleQuoteName, doubleQuoteName, singleQuoteValue, doubleQuoteValue, attributes = '') => {
+        const name = singleQuoteName || doubleQuoteName || ''
+        const value = singleQuoteValue || doubleQuoteValue || ''
 
-      const attrs = parseAttributes(attributes)
-      const rawOldValue = getOldValue(name, context)
-      const oldValue = rawOldValue !== undefined && rawOldValue !== null ? rawOldValue : (value || '')
+        const attrs = parseAttributes(attributes)
+        const rawOldValue = getOldValue(name, context)
+        const oldValue = rawOldValue !== undefined && rawOldValue !== null ? rawOldValue : (value || '')
 
-      // Get type from attributes or default to text
-      const typeMatch = attrs.match(/type=['"]([^'"]+)['"]/i)
-      const type = typeMatch ? typeMatch[1] : 'text'
+        // Get type from attributes or default to text
+        const typeMatch = attrs.match(/type=['"]([^'"]+)['"]/i)
+        const type = typeMatch ? typeMatch[1] : 'text'
 
-      // Check if this field has an error and build class string
-      const hasError = hasFieldError(name, context)
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
+        // Check if this field has an error and build class string
+        const hasError = hasFieldError(name, context)
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
 
-      // Remove existing class and type to avoid duplication
-      let attrsWithoutClassAndType = attrs.replace(/class=['"][^'"]+['"]/i, '')
-      attrsWithoutClassAndType = attrsWithoutClassAndType.replace(/type=['"][^'"]+['"]/i, '')
+        // Remove existing class and type to avoid duplication
+        let attrsWithoutClassAndType = attrs.replace(/class=['"][^'"]+['"]/i, '')
+        attrsWithoutClassAndType = attrsWithoutClassAndType.replace(/type=['"][^'"]+['"]/i, '')
 
-      return `<input type="${escapeAttr(type)}" name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))} value="${escapeAttr(oldValue)}" class="${className}"${errorAria(name, hasError, attrs)}${attrsWithoutClassAndType ? ` ${attrsWithoutClassAndType}` : ''}>`
-    },
-  )
+        return `<input type="${escapeAttr(type)}" name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))} value="${escapeAttr(oldValue)}" class="${className}"${errorAria(name, hasError, attrs)}${attrsWithoutClassAndType ? ` ${attrsWithoutClassAndType}` : ''}>`
+      },
+    )
+  }
 
   // Process @textarea directive
-  result = result.replace(
-    /@textarea\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)([\s\S]*?)@endtextarea/g,
-    (_match, name, attributes = '', content = '') => {
-      const attrs = parseAttributes(attributes)
-      const oldValue = getOldValue(name, context) || content.trim()
+  if (hasTextarea) {
+    result = result.replace(
+      /@textarea\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)([\s\S]*?)@endtextarea/g,
+      (_match, name, attributes = '', content = '') => {
+        const attrs = parseAttributes(attributes)
+        const oldValue = getOldValue(name, context) || content.trim()
 
-      // Check if this field has an error and build class string
-      const hasError = hasFieldError(name, context)
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
+        // Check if this field has an error and build class string
+        const hasError = hasFieldError(name, context)
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
 
-      // Remove existing class to avoid duplication
-      const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
+        // Remove existing class to avoid duplication
+        const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
 
-      return `<textarea name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))} class="${className}"${errorAria(name, hasError, attrs)}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>${escapeAttr(oldValue)}</textarea>`
-    },
-  )
+        return `<textarea name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))} class="${className}"${errorAria(name, hasError, attrs)}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>${escapeAttr(oldValue)}</textarea>`
+      },
+    )
+  }
 
   // Process @select directive
-  result = result.replace(
-    /@select\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)([\s\S]*?)@endselect/g,
-    (_match, name, attributes = '', content) => {
-      const attrs = parseAttributes(attributes)
-      const oldValue = getOldValue(name, context)
+  if (hasSelect) {
+    result = result.replace(
+      /@select\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)([\s\S]*?)@endselect/g,
+      (_match, name, attributes = '', content) => {
+        const attrs = parseAttributes(attributes)
+        const oldValue = getOldValue(name, context)
 
-      // Check if this field has an error and build class string
-      const hasError = hasFieldError(name, context)
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
+        // Check if this field has an error and build class string
+        const hasError = hasFieldError(name, context)
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
 
-      // Remove existing class to avoid duplication
-      const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
+        // Remove existing class to avoid duplication
+        const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
 
-      // Mark options as selected if they match the old value
-      let processedContent = content
-      if (oldValue !== undefined) {
-        processedContent = content.replace(
-          /(<option[^>]*value=['"]([^'"]+)['"][^>]*>)/gi,
-          (optionMatch: string, optionTag: string, optionValue: string) => {
-            // Handle both string and array old values (use loose equality for type coercion: number 1 == string "1")
-            const isSelected = Array.isArray(oldValue)
-              ? oldValue.some(v => String(v) === optionValue)
-              : String(oldValue) === optionValue
+        // Mark options as selected if they match the old value
+        let processedContent = content
+        if (oldValue !== undefined) {
+          processedContent = content.replace(
+            /(<option[^>]*value=['"]([^'"]+)['"][^>]*>)/gi,
+            (optionMatch: string, optionTag: string, optionValue: string) => {
+              // Handle both string and array old values (use loose equality for type coercion: number 1 == string "1")
+              const isSelected = Array.isArray(oldValue)
+                ? oldValue.some(v => String(v) === optionValue)
+                : String(oldValue) === optionValue
 
-            if (isSelected && !optionTag.includes('selected')) {
-              return optionTag.replace(/(<option)/, '$1 selected')
-            }
-            return optionMatch
-          },
-        )
-      }
+              if (isSelected && !optionTag.includes('selected')) {
+                return optionTag.replace(/(<option)/, '$1 selected')
+              }
+              return optionMatch
+            },
+          )
+        }
 
-      return `<select name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))} class="${className}"${errorAria(name, hasError, attrs)}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>${processedContent}</select>`
-    },
-  )
+        return `<select name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))} class="${className}"${errorAria(name, hasError, attrs)}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>${processedContent}</select>`
+      },
+    )
+  }
 
   // Process @checkbox directive
-  result = result.replace(
-    /@checkbox\(\s*['"]([^'"]+)['"]\s*(?:,\s*['"]([^'"]+)['"]\s*)?(?:,\s*\{([^}]+)\})?\)/g,
-    (_match, name, rawValue, attributes = '') => {
-      // A checkbox group shares one name, so its ids must be distinguished by
-      // value. A lone `@checkbox('terms')` has no value of its own and keeps
-      // the bare field id, which is what `@label('terms')` points at.
-      const value = rawValue === undefined ? '1' : rawValue
-      const controlId = rawValue === undefined
-        ? fieldId(name)
-        : `${fieldId(name)}-${fieldId(value)}`
-      const attrs = parseAttributes(attributes)
-      const oldValues = getOldValue(name, context)
+  if (hasCheckbox) {
+    result = result.replace(
+      /@checkbox\(\s*['"]([^'"]+)['"]\s*(?:,\s*['"]([^'"]+)['"]\s*)?(?:,\s*\{([^}]+)\})?\)/g,
+      (_match, name, rawValue, attributes = '') => {
+        // A checkbox group shares one name, so its ids must be distinguished by
+        // value. A lone `@checkbox('terms')` has no value of its own and keeps
+        // the bare field id, which is what `@label('terms')` points at.
+        const value = rawValue === undefined ? '1' : rawValue
+        const controlId = rawValue === undefined
+          ? fieldId(name)
+          : `${fieldId(name)}-${fieldId(value)}`
+        const attrs = parseAttributes(attributes)
+        const oldValues = getOldValue(name, context)
 
-      // Check if checkbox should be checked (use String() for type coercion: number 1 matches string "1")
-      const isChecked = oldValues !== undefined && (
-        Array.isArray(oldValues)
-          ? oldValues.some(v => String(v) === value)
-          : oldValues === true || String(oldValues) === value
-      )
+        // Check if checkbox should be checked (use String() for type coercion: number 1 matches string "1")
+        const isChecked = oldValues !== undefined && (
+          Array.isArray(oldValues)
+            ? oldValues.some(v => String(v) === value)
+            : oldValues === true || String(oldValues) === value
+        )
 
-      // Parse existing class attribute
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = classMatch ? classMatch[1] : classes.checkInput
+        // Parse existing class attribute
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = classMatch ? classMatch[1] : classes.checkInput
 
-      // Remove existing class to avoid duplication
-      const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
+        // Remove existing class to avoid duplication
+        const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
 
-      return `<input type="checkbox" name="${escapeAttr(name)}"${idAttr(attrs, controlId)} value="${escapeAttr(value)}" class="${className}"${isChecked ? ' checked' : ''}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>`
-    },
-  )
+        return `<input type="checkbox" name="${escapeAttr(name)}"${idAttr(attrs, controlId)} value="${escapeAttr(value)}" class="${className}"${isChecked ? ' checked' : ''}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>`
+      },
+    )
+  }
 
   // Process @radio directive
-  result = result.replace(
-    /@radio\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)/g,
-    (_match, name, value, attributes = '') => {
-      const attrs = parseAttributes(attributes)
-      const oldValue = getOldValue(name, context)
+  if (hasRadio) {
+    result = result.replace(
+      /@radio\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)/g,
+      (_match, name, value, attributes = '') => {
+        const attrs = parseAttributes(attributes)
+        const oldValue = getOldValue(name, context)
 
-      // Check if radio should be checked
-      const isChecked = oldValue !== undefined && oldValue === value
+        // Check if radio should be checked
+        const isChecked = oldValue !== undefined && oldValue === value
 
-      // Parse existing class attribute
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = classMatch ? classMatch[1] : classes.checkInput
+        // Parse existing class attribute
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = classMatch ? classMatch[1] : classes.checkInput
 
-      // Remove existing class to avoid duplication
-      const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
+        // Remove existing class to avoid duplication
+        const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
 
-      return `<input type="radio" name="${escapeAttr(name)}"${idAttr(attrs, `${fieldId(name)}-${fieldId(value)}`)} value="${escapeAttr(value)}" class="${className}"${isChecked ? ' checked' : ''}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>`
-    },
-  )
+        return `<input type="radio" name="${escapeAttr(name)}"${idAttr(attrs, `${fieldId(name)}-${fieldId(value)}`)} value="${escapeAttr(value)}" class="${className}"${isChecked ? ' checked' : ''}${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>`
+      },
+    )
+  }
 
   // Process @file directive
-  result = result.replace(
-    /@file\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)/g,
-    (_match, name, attributes = '') => {
-      const attrs = parseAttributes(attributes)
+  if (hasFile) {
+    result = result.replace(
+      /@file\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)/g,
+      (_match, name, attributes = '') => {
+        const attrs = parseAttributes(attributes)
 
-      // Extract accept attribute for file types
-      const acceptMatch = attrs.match(/accept=['"]([^'"]+)['"]/i)
-      const accept = acceptMatch ? acceptMatch[1] : ''
+        // Extract accept attribute for file types
+        const acceptMatch = attrs.match(/accept=['"]([^'"]+)['"]/i)
+        const accept = acceptMatch ? acceptMatch[1] : ''
 
-      // Extract multiple attribute
-      const isMultiple = attrs.includes('multiple')
+        // Extract multiple attribute
+        const isMultiple = attrs.includes('multiple')
 
-      // Check if this field has an error and build class string
-      const hasError = hasFieldError(name, context)
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
+        // Check if this field has an error and build class string
+        const hasError = hasFieldError(name, context)
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = buildClassString(classMatch ? classMatch[1] : '', classes.input, hasError, classes.inputError)
 
-      // Remove handled attributes to avoid duplication
-      const attrsWithoutHandled = attrs
-        .replace(/class=['"][^'"]+['"]/gi, '')
-        .replace(/accept=['"][^'"]+['"]/gi, '')
-        .replace(/\bmultiple\b/gi, '')
-        .trim()
+        // Remove handled attributes to avoid duplication
+        const attrsWithoutHandled = attrs
+          .replace(/class=['"][^'"]+['"]/gi, '')
+          .replace(/accept=['"][^'"]+['"]/gi, '')
+          .replace(/\bmultiple\b/gi, '')
+          .trim()
 
-      // Build the file input element
-      const parts = [
-        `<input type="file" name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))}`,
-        `class="${className}"`,
-      ]
+        // Build the file input element
+        const parts = [
+          `<input type="file" name="${escapeAttr(name)}"${idAttr(attrs, fieldId(name))}`,
+          `class="${className}"`,
+        ]
 
-      if (accept) {
-        parts.push(`accept="${escapeAttr(accept)}"`)
-      }
+        if (accept) {
+          parts.push(`accept="${escapeAttr(accept)}"`)
+        }
 
-      if (isMultiple) {
-        parts.push('multiple')
-      }
+        if (isMultiple) {
+          parts.push('multiple')
+        }
 
-      if (attrsWithoutHandled) {
-        parts.push(attrsWithoutHandled)
-      }
+        if (attrsWithoutHandled) {
+          parts.push(attrsWithoutHandled)
+        }
 
-      return `${parts.join(' ')}>`
-    },
-  )
+        return `${parts.join(' ')}>`
+      },
+    )
+  }
 
   // Process @label directive
-  result = result.replace(
-    /@label\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)([\s\S]*?)@endlabel/g,
-    (_match, forAttr, attributes = '', content) => {
-      const attrs = parseAttributes(attributes)
+  if (hasLabel) {
+    result = result.replace(
+      /@label\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]+)\})?\)([\s\S]*?)@endlabel/g,
+      (_match, forAttr, attributes = '', content) => {
+        const attrs = parseAttributes(attributes)
 
-      // Parse existing class attribute
-      const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
-      const className = classMatch ? classMatch[1] : classes.label
+        // Parse existing class attribute
+        const classMatch = attrs.match(/class=['"]([^'"]+)['"]/i)
+        const className = classMatch ? classMatch[1] : classes.label
 
-      // Remove existing class to avoid duplication
-      const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
+        // Remove existing class to avoid duplication
+        const attrsWithoutClass = attrs.replace(/class=['"][^'"]+['"]/i, '')
 
-      // Normalised the same way the control's id is, so a field name that is
-      // not a legal bare id — `user[email]`, `tags[]` — still pairs up. A label
-      // written against an explicit id the author set on the control passes
-      // through unchanged, since it will already be in normal form.
-      return `<label for="${escapeAttr(fieldId(forAttr))}" class="${className}"${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>${content}</label>`
-    },
-  )
+        // Normalised the same way the control's id is, so a field name that is
+        // not a legal bare id — `user[email]`, `tags[]` — still pairs up. A label
+        // written against an explicit id the author set on the control passes
+        // through unchanged, since it will already be in normal form.
+        return `<label for="${escapeAttr(fieldId(forAttr))}" class="${className}"${attrsWithoutClass ? ` ${attrsWithoutClass}` : ''}>${content}</label>`
+      },
+    )
+  }
 
   return result
 }
@@ -540,6 +578,8 @@ export function processErrorDirective(
   context: Record<string, any>,
   _classes: FormClassConfig = defaultFormClasses,
 ): string {
+  if (!template.includes('@error'))
+    return template
   // Process @error('field') directives
   return template.replace(/@error\(['"]([^'"]+)['"]\)([\s\S]*?)@enderror/g, (match, field, content) => {
     try {

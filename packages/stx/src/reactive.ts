@@ -1444,5 +1444,5 @@ function finalizeTemplate(template: string, scopes: ReactiveScope[]): string {
  * Check if a template contains reactive directives
  */
 export function hasReactiveDirectives(template: string): boolean {
-  return /\bx-data(?:\s*=\s*["']|[\s>\/])/.test(template)
+  return template.includes('x-data') && /\bx-data(?:\s*=\s*["']|[\s>\/])/.test(template)
 }

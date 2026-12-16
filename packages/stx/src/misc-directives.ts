@@ -14,6 +14,8 @@ import { contentKey, renderMemo } from './render-memo'
  * Process @json directive to output JSON
  */
 export function processJsonDirective(template: string, context: Record<string, any>): string {
+  if (!template.includes('@json'))
+    return template
   // Handle @json(data) and @json(data, pretty) directives using balanced paren matching
   let result = template
   const jsonPat = /@json\s*\(/g
@@ -103,6 +105,8 @@ catch (error) {
  * This function only strips remaining @once/@endonce tags, keeping content.
  */
 export function processOnceDirective(template: string): string {
+  if (!template.includes('@once'))
+    return template
   return template.replace(/@once\s*([\s\S]*?)@endonce/g, '$1')
 }
 
@@ -126,6 +130,8 @@ export function processOnceDirective(template: string): string {
  *    are stripped from the output.
  */
 export function processMemoDirective(template: string): string {
+  if (!template.includes('@memo'))
+    return template
   // 1) Block form first — `@memo(deps)...@endmemo`. Paren-balanced so a deps
   //    expression like `[count(), name()]` works correctly. We do this
   //    before the attribute replacement because after attribute rewriting

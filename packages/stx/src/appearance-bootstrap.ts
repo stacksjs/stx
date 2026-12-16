@@ -416,6 +416,8 @@ export function processAppearanceBootstrapDirective(
   template: string,
   context: Record<string, unknown>,
 ): string {
+  if (!template.includes('@appearanceBootstrap'))
+    return template
   let output = template
   const pattern = /@appearanceBootstrap\s*\(/g
   let match: RegExpExecArray | null

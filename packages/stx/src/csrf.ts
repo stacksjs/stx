@@ -66,6 +66,8 @@ export function csrfField(inputName: string = DEFAULT_INPUT_NAME): string {
  * Process @csrf directives in templates
  */
 export function processCsrfDirectives(template: string): string {
+  if (!template.includes('@csrf'))
+    return template
   // Replace @csrf with a hidden input field
   // eslint-disable-next-line pickier/no-unused-vars
   return template.replace(/@csrf(?:\((['"])([^'"]*)\1\))?/g, (_, quote, inputName) => {

@@ -45,16 +45,67 @@ export function validateRouteRules(rules: RouteRules): void {
 export function createRouteRuleResolver(rules: RouteRules = {}): (pathname: string) => RouteRule {
   validateRouteRules(rules)
   const score = (part: string): number => part === '**' ? 0 : part === '*' ? 1 : part.startsWith(':') ? 2 : 3
-  const entries = Object.entries(rules).map(([pattern, rule]) => ({ pattern, parts: segments(pattern), rule }))
-  entries.sort((a, b) => {
+  const exactRules = new Map<string, RouteRule>()
+  const dynamicEntries: Array<{ pattern: string, parts: string[], rule: RouteRule, hasCatchAll: boolean }> = []
+
+  for (const [pattern, rule] of Object.entries(rules)) {
+    const parts = segments(pattern)
+    let isDynamic = false
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!
+      if (part === '*' || part === '**' || part.charCodeAt(0) === 58) {
+        isDynamic = true
+        break
+      }
+    }
+    if (!isDynamic) {
+      exactRules.set(pattern, rule)
+    }
+    else {
+      dynamicEntries.push({ pattern, parts, rule, hasCatchAll: parts[parts.length - 1] === '**' })
+    }
+  }
+
+  if (exactRules.size === 0 && dynamicEntries.length === 0)
+    return () => ({})
+
+  dynamicEntries.sort((a, b) => {
     for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) {
-      const diff = (b.parts[i] === undefined ? 4 : score(b.parts[i])) - (a.parts[i] === undefined ? 4 : score(a.parts[i]))
+      const diff = (b.parts[i] === undefined ? 4 : score(b.parts[i]!)) - (a.parts[i] === undefined ? 4 : score(a.parts[i]!))
       if (diff) return diff
     }
     return a.pattern.localeCompare(b.pattern)
   })
+
   return (pathname) => {
-    const input = pathname === '/' ? [] : pathname.replace(/\/$/, '').slice(1).split('/')
-    return entries.find(({ parts }) => parts.every((part, i) => part === '**' || (input[i] !== undefined && (part === '*' || part.startsWith(':') || part === input[i]))) && (parts.at(-1) === '**' || parts.length === input.length))?.rule ?? {}
+    const normalized = pathname.length > 1 && pathname.charCodeAt(pathname.length - 1) === 47
+      ? pathname.slice(0, -1)
+      : pathname
+    const exact = exactRules.get(normalized)
+    if (exact !== undefined)
+      return exact
+    if (dynamicEntries.length === 0)
+      return {}
+    const input = normalized === '/' ? [] : normalized.slice(1).split('/')
+    const inputLen = input.length
+    for (let e = 0; e < dynamicEntries.length; e++) {
+      const entry = dynamicEntries[e]!
+      const parts = entry.parts
+      if (!entry.hasCatchAll && parts.length !== inputLen)
+        continue
+      let matched = true
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i]!
+        if (part === '**')
+          break
+        if (i >= inputLen || (part !== '*' && part.charCodeAt(0) !== 58 && part !== input[i])) {
+          matched = false
+          break
+        }
+      }
+      if (matched)
+        return entry.rule
+    }
+    return {}
   }
 }

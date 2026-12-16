@@ -9,6 +9,8 @@ import { safeEvaluateObject } from './safe-evaluator'
  * (Kept in core stx because it depends on safe-evaluator)
  */
 export function processRouteDirectives(template: string): string {
+  if (!template.includes('@route'))
+    return template
   return template.replace(/@route\(\s*(['"])([^'"]+)\1(?:\s*,\s*(\{[^}]+\}))?\s*(?:,\s*(true|false)\s*)?\)/g, (_, _quote, routeName, paramsJson, absolute) => {
     try {
       // Parse the params object if provided using safe evaluation

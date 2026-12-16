@@ -477,24 +477,28 @@ export function processCspDirectives(
 
   const cspConfig = options.csp
 
-  // Process @csp directive - insert CSP meta tag
-  output = output.replace(/@csp\b/g, () => {
-    if (!cspConfig?.enabled || !cspConfig.directives) {
-      return '<!-- CSP not configured -->'
-    }
+  if (output.includes('@csp')) {
+    // Process @csp directive - insert CSP meta tag
+    output = output.replace(/@csp\b/g, () => {
+      if (!cspConfig?.enabled || !cspConfig.directives) {
+        return '<!-- CSP not configured -->'
+      }
 
-    if (cspConfig.useHashes) return '<!--stx:csp-hashes-->'
-    const nonce = cspConfig.useNonce ? getNonce(context, cspConfig as CspConfig) : undefined
-    return generateCspMetaTag(cspConfig.directives, nonce)
-  })
+      if (cspConfig.useHashes) return '<!--stx:csp-hashes-->'
+      const nonce = cspConfig.useNonce ? getNonce(context, cspConfig as CspConfig) : undefined
+      return generateCspMetaTag(cspConfig.directives, nonce)
+    })
 
-  // Process @cspNonce directive - output nonce value
-  output = output.replace(/@cspNonce\b/g, () => {
-    if (!cspConfig?.enabled || !cspConfig.useNonce) {
-      return ''
+    // Process @cspNonce directive - output nonce value
+    if (output.includes('@cspNonce')) {
+      output = output.replace(/@cspNonce\b/g, () => {
+        if (!cspConfig?.enabled || !cspConfig.useNonce) {
+          return ''
+        }
+        return getNonce(context, cspConfig as CspConfig)
+      })
     }
-    return getNonce(context, cspConfig as CspConfig)
-  })
+  }
 
   // Inject nonce into context for use in expressions like {{ cspNonce }}
   if (cspConfig?.enabled && cspConfig.useNonce) {
