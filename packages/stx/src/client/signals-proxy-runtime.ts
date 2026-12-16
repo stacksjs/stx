@@ -76,29 +76,30 @@ export const SIGNALS_PROXY_RUNTIME = `  // =====================================
   // raw object, so a signal held there gets REPLACED by the typed value rather
   // than set (#1883). Descending through a write proxy instead keeps set-trap
   // semantics all the way down, so the signal at the end of any path is set.
-  function createModelWriteProxy(target) {
-    return new Proxy(target, {
-      get(t, prop) {
-        var val = t[prop];
-        if (val && typeof val === 'function' && (val._isSignal || val._isDerived)) {
-          // Descend INTO the signal's value: x-model="form.email" over
-          // state({email}) must reach the object, not stamp a property onto
-          // the signal function itself.
-          var inner = val();
-          return (inner && typeof inner === 'object') ? createModelWriteProxy(inner) : inner;
-        }
-        if (val && typeof val === 'object') return createModelWriteProxy(val);
-        return val;
-      },
-      set(t, prop, value) {
-        var cur = t[prop];
-        if (cur && typeof cur === 'function' && cur._isSignal && typeof cur.set === 'function') {
-          cur.set(value);
-          return true;
-        }
-        t[prop] = value;
+  const __stxModelWriteHandler = {
+    get(t, prop) {
+      var val = t[prop];
+      if (val && typeof val === 'function' && (val._isSignal || val._isDerived)) {
+        // Descend INTO the signal's value: x-model="form.email" over
+        // state({email}) must reach the object, not stamp a property onto
+        // the signal function itself.
+        var inner = val();
+        return (inner && typeof inner === 'object') ? createModelWriteProxy(inner) : inner;
+      }
+      if (val && typeof val === 'object') return createModelWriteProxy(val);
+      return val;
+    },
+    set(t, prop, value) {
+      var cur = t[prop];
+      if (cur && typeof cur === 'function' && cur._isSignal && typeof cur.set === 'function') {
+        cur.set(value);
         return true;
-      },
-    });
+      }
+      t[prop] = value;
+      return true;
+    },
+  };
+  function createModelWriteProxy(target) {
+    return new Proxy(target, __stxModelWriteHandler);
   }
 `

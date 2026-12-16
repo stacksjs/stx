@@ -217,11 +217,7 @@ ${loadingEmpty ? `    let loadingElement = null;
       try {
         if (/^__[A-Z_]+__$/.test(expression.trim())) return expression;
         var scope = layerTemplateScopes(globalHelpers, passedScope, (capturedScope || {}), extraScope);
-        const unwrapScope = createAutoUnwrapProxy(scope, function(prop) {
-          if (typeof prop !== 'string') return false;
-          return expressionCallsSignal(expression, prop)
-            || expressionUsesSignalApi(expression, prop);
-        });
+        const unwrapScope = createExpressionUnwrapProxy(scope, expression);
         const fn = __stxCompileScoped(lazy ? unwrapScope : scope, [], 'return ' + expression);
         return fn(...__stxArgs(fn, unwrapScope));
       }

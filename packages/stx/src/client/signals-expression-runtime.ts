@@ -178,18 +178,14 @@ export function signalsExpressionRuntime(pipes = true): string {
       }
       // First try component-level scope
       const elementScope = findElementScope(el || currentElement);
-      var baseScope = mergeTemplateScopes(globalHelpers, componentScope, (elementScope || {}), extraScope);
+      var baseScope = layerTemplateScopes(globalHelpers, componentScope, (elementScope || {}), extraScope);
 
 ${pipes ? `      // Check for pipe syntax (Feature #2)
       const pipeResult = parsePipeExpression(expr, baseScope);
       if (pipeResult) {
         // Use auto-unwrap proxy for pipe expressions
         const unwrapScope = enableAutoUnwrap
-          ? createAutoUnwrapProxy(baseScope, function(prop) {
-              if (typeof prop !== 'string') return false;
-              return expressionCallsSignal(expr, prop)
-                || expressionUsesSignalApi(expr, prop);
-            })
+          ? createExpressionUnwrapProxy(baseScope, expr)
           : baseScope;
         const piped = executePipeExpression(pipeResult.valueExpr, pipeResult.pipes, unwrapScope);
         return (piped && typeof piped === 'function' && (piped._isSignal || piped._isDerived)) ? piped() : piped;
@@ -197,11 +193,7 @@ ${pipes ? `      // Check for pipe syntax (Feature #2)
 
       // Use auto-unwrap proxy if enabled (Feature #1)
       const scope = enableAutoUnwrap
-        ? createAutoUnwrapProxy(baseScope, function(prop) {
-            if (typeof prop !== 'string') return false;
-            return expressionCallsSignal(expr, prop)
-              || expressionUsesSignalApi(expr, prop);
-          })
+        ? createExpressionUnwrapProxy(baseScope, expr)
         : baseScope;
       const fn = __stxCompileScoped(baseScope, [], 'return ' + expr);
       const result = fn(...__stxArgs(fn, scope));
