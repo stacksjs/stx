@@ -9,10 +9,20 @@
     </p>
 
     <div class="flex gap-4 justify-center flex-wrap mb-6">
-      <a href="https://github.com/sponsors/chrisbbreuer" target="_blank" rel="noopener" class="bg-pink-500 text-white px-12 py-4 font-semibold tracking-wider hover:bg-pink-600 border-2 border-pink-500 hover:border-pink-600 transition-all">
+      <a
+        href="https://github.com/sponsors/chrisbbreuer"
+        target="_blank"
+        rel="noopener"
+        class="bg-pink-500 text-white px-12 py-4 font-semibold tracking-wider hover:bg-pink-600 border-2 border-pink-500 hover:border-pink-600 transition-all"
+      >
         > BECOME A SPONSOR
       </a>
-      <a href="https://github.com/stacksjs/stacks" target="_blank" rel="noopener" class="bg-transparent text-white px-12 py-4 font-semibold tracking-wider border-2 border-gray-700 hover:border-white transition-all">
+      <a
+        href="https://github.com/stacksjs/stacks"
+        target="_blank"
+        rel="noopener"
+        class="bg-transparent text-white px-12 py-4 font-semibold tracking-wider border-2 border-gray-700 hover:border-white transition-all"
+      >
         > STAR ON GITHUB
       </a>
     </div>

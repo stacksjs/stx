@@ -102,7 +102,9 @@ const size = 'medium'
 <div class="demo-container">
   <button
     class="button button--{{ variant }} @if(size === 'small') button--small @elseif(size === 'large') button--large @endif"
-    @if(disabled) disabled @endif
+    @if(disabled)
+    disabled
+    @endif
   >
     {{ label }}
   </button>
