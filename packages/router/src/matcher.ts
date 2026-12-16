@@ -1,11 +1,18 @@
 import path from 'node:path'
 import { FILE_SEGMENT_GUARD } from './file-requests'
 
+const PAGE_EXT_RE = /\.(stx|md)$/
+const OPTIONAL_BRACKET_RE = /\[\[([^\]]+)\]\]/g
+const REQUIRED_BRACKET_RE = /\[([^\]]+)\]/g
+const CATCH_ALL_SPREAD_RE = /:\.\.\.([^/]+)/g
+
 export function filePathToPattern(filePath: string, pagesDir: string): string {
   const relativePath = path.relative(pagesDir, filePath)
-  let route = relativePath.replace(/\.(stx|md)$/, '')
+  let route = relativePath.replace(PAGE_EXT_RE, '')
 
-  route = route.split(path.sep).join('/')
+  if (path.sep !== '/' && route.includes(path.sep)) {
+    route = route.split(path.sep).join('/')
+  }
 
   if (route === 'index') {
     return '/'
@@ -14,14 +21,18 @@ export function filePathToPattern(filePath: string, pagesDir: string): string {
     route = route.slice(0, -6)
   }
 
-  // Convert [[param]] to :param? (optional) — BEFORE required params
-  route = route.replace(/\[\[([^\]]+)\]\]/g, ':$1?')
+  if (route.includes('[')) {
+    // Convert [[param]] to :param? (optional) — BEFORE required params
+    route = route.replace(OPTIONAL_BRACKET_RE, ':$1?')
 
-  // Convert [param] to :param
-  route = route.replace(/\[([^\]]+)\]/g, ':$1')
+    // Convert [param] to :param
+    route = route.replace(REQUIRED_BRACKET_RE, ':$1')
 
-  // Convert [...param] to :param* (catch-all)
-  route = route.replace(/:\.\.\.([^/]+)/g, ':$1*')
+    // Convert [...param] to :param* (catch-all)
+    if (route.includes(':...')) {
+      route = route.replace(CATCH_ALL_SPREAD_RE, ':$1*')
+    }
+  }
 
   return `/${route}`
 }
@@ -157,10 +168,15 @@ export function matchRoute(pathname: string, routes: { pattern: string, regex: R
 export function bracketPathToRegex(routePath: string, options: PatternToRegexOptions = {}): { regex: RegExp, params: string[] } {
   // Reuse the one compiler rather than adding a fourth dialect: convert the
   // bracket spelling to the `:name` spelling, then hand it over.
-  const pattern = routePath
-    .replace(/\[\[([^\]]+)\]\]/g, ':$1?')
-    .replace(/\[([^\]]+)\]/g, ':$1')
-    .replace(/:\.\.\.([^/]+)/g, ':$1*')
+  let pattern = routePath
+  if (pattern.includes('[')) {
+    pattern = pattern
+      .replace(OPTIONAL_BRACKET_RE, ':$1?')
+      .replace(REQUIRED_BRACKET_RE, ':$1')
+    if (pattern.includes(':...')) {
+      pattern = pattern.replace(CATCH_ALL_SPREAD_RE, ':$1*')
+    }
+  }
 
   return patternToRegex(pattern, options)
 }

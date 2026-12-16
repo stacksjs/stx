@@ -69,10 +69,38 @@ function parseCookies(cookieHeader: string): Record<string, string> {
   return cookies
 }
 
+function getCookieValue(cookieHeader: string, targetName: string): string | undefined {
+  if (!cookieHeader || !targetName || targetName === '__proto__' || targetName === 'constructor' || targetName === 'prototype')
+    return undefined
+
+  let pos = 0
+  const len = cookieHeader.length
+  while (pos < len) {
+    let semi = cookieHeader.indexOf(';', pos)
+    if (semi === -1) semi = len
+    const eqIdx = cookieHeader.indexOf('=', pos)
+    const keyEnd = eqIdx !== -1 && eqIdx < semi ? eqIdx : semi
+    const key = cookieHeader.slice(pos, keyEnd).trim()
+    if (key === targetName) {
+      if (eqIdx === -1 || eqIdx >= semi) return ''
+      const rawValue = cookieHeader.slice(eqIdx + 1, semi).trim()
+      if (!rawValue.includes('%')) return rawValue
+      try {
+        return decodeURIComponent(rawValue)
+      }
+      catch {
+        return rawValue
+      }
+    }
+    pos = semi + 1
+  }
+  return undefined
+}
+
 function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
   let cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}`
 
-  if (options.expires) {
+  if (options.expires !== undefined) {
     const expires
      = typeof options.expires === 'number'
       ? new Date(Date.now() + options.expires * 1000)
@@ -98,14 +126,18 @@ export function createServerCookieManager(
 
   return {
     get(name: string): string | undefined {
-      return cookies[name]
+      return Object.hasOwn(cookies, name) ? cookies[name] : undefined
     },
     set(name: string, value: string, options: CookieOptions = {}): void {
-      cookies[name] = value
+      if (name !== '__proto__' && name !== 'constructor' && name !== 'prototype') {
+        cookies[name] = value
+      }
       responseHeaders.append('Set-Cookie', serializeCookie(name, value, options))
     },
     delete(name: string): void {
-      delete cookies[name]
+      if (Object.hasOwn(cookies, name)) {
+        delete cookies[name]
+      }
       responseHeaders.append(
         'Set-Cookie',
         serializeCookie(name, '', { expires: new Date(0), path: '/' }),
@@ -121,8 +153,7 @@ export function createClientCookieManager(): CookieManager {
   return {
     get(name: string): string | undefined {
       if (typeof document === 'undefined') return undefined
-      const cookies = parseCookies(document.cookie)
-      return cookies[name]
+      return getCookieValue(document.cookie, name)
     },
     set(name: string, value: string, options: CookieOptions = {}): void {
       if (typeof document === 'undefined') return
@@ -199,38 +230,56 @@ export function getMiddlewareNames(): string[] {
 // Middleware Loading
 // =============================================================================
 
+const MIDDLEWARE_EXT_RE = /\.(ts|js)$/
+
 export async function loadMiddlewareFromDirectory(
   baseDir: string,
   middlewareDir: string = 'middleware',
 ): Promise<void> {
   const fullPath = path.resolve(baseDir, middlewareDir)
 
-  if (!fs.existsSync(fullPath)) {
+  let files: string[]
+  try {
+    files = await fs.promises.readdir(fullPath)
+  }
+  catch {
     return
   }
 
-  const files = fs.readdirSync(fullPath)
-
-  for (const file of files) {
+  const candidates: Array<{ name: string, filePath: string }> = []
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
     if (!file.endsWith('.ts') && !file.endsWith('.js')) continue
     if (file.includes('.test.') || file.includes('.spec.')) continue
 
-    const name = file.replace(/\.(ts|js)$/, '')
-    const filePath = path.join(fullPath, file)
+    candidates.push({
+      name: file.replace(MIDDLEWARE_EXT_RE, ''),
+      filePath: path.join(fullPath, file),
+    })
+  }
 
-    try {
-      const mod = await import(filePath)
-      const mw = mod.default
+  const loaded = await Promise.all(
+    candidates.map(async ({ name, filePath }) => {
+      try {
+        const mod = await import(filePath)
+        return { name, mw: mod.default }
+      }
+      catch (error) {
+        console.warn(`Failed to load middleware '${name}' from ${filePath}:`, error)
+        return null
+      }
+    }),
+  )
 
-      if (mw && typeof mw.handler === 'function') {
-        registerMiddleware(name, mw)
-      }
-      else if (typeof mw === 'function') {
-        registerMiddleware(name, { handler: mw, mode: 'universal' })
-      }
+  for (let i = 0; i < loaded.length; i++) {
+    const entry = loaded[i]
+    if (!entry) continue
+    const { name, mw } = entry
+    if (mw && typeof mw.handler === 'function') {
+      registerMiddleware(name, mw)
     }
-    catch (error) {
-      console.warn(`Failed to load middleware '${name}' from ${filePath}:`, error)
+    else if (typeof mw === 'function') {
+      registerMiddleware(name, { handler: mw, mode: 'universal' })
     }
   }
 }
@@ -245,6 +294,7 @@ function parseQuery(search: string): Record<string, string> {
 
   const params = new URLSearchParams(search)
   for (const [key, value] of params) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
     query[key] = value
   }
   return query
@@ -256,11 +306,12 @@ export function createRouteLocation(
   meta: Record<string, unknown>,
   search: string = '',
 ): RouteLocation {
+  const normalizedSearch = search.startsWith('?') ? search.slice(1) : search
   return {
     path: pathname,
     params,
-    query: parseQuery(search),
-    fullPath: search ? `${pathname}?${search}` : pathname,
+    query: parseQuery(normalizedSearch),
+    fullPath: normalizedSearch ? `${pathname}?${normalizedSearch}` : pathname,
     meta,
   }
 }

@@ -7,17 +7,33 @@ import { resolveLayoutChain } from './nested-layouts'
 import { NON_PAGE_DIRS } from './page-routes'
 
 const NON_PAGE_DIR_SET = new Set(NON_PAGE_DIRS)
+const CATCH_ALL_ROUTE_RE = /:\w+\*/
+const OPTIONAL_ROUTE_RE = /:\w+\?/
+const PARAM_IDENTITY_RE = /:\w+/g
+const RESOLVE_PARAM_RE = /(\/?):([^/?*]+)([?*])?/g
 
-function scanDirectory(dir: string, extensionSet: ReadonlySet<string>): string[] {
+function countSlashes(str: string): number {
+  let count = 0
+  for (let i = 0; i < str.length; i++) {
+    if (str.charCodeAt(i) === 47) count++
+  }
+  return count
+}
+
+function scanDirectory(dir: string, extensionSet: ReadonlySet<string>, layoutDirs?: Map<string, boolean>): string[] {
   const files: string[] = []
 
-  if (!fs.existsSync(dir)) {
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  }
+  catch {
     return files
   }
 
-  const entries = fs.readdirSync(dir, { withFileTypes: true })
-
-  for (const entry of entries) {
+  let hasLayout = false
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
     const fullPath = path.join(dir, entry.name)
 
     if (entry.isDirectory()) {
@@ -30,22 +46,26 @@ function scanDirectory(dir: string, extensionSet: ReadonlySet<string>): string[]
       if (NON_PAGE_DIR_SET.has(entry.name)) {
         continue
       }
-      files.push(...scanDirectory(fullPath, extensionSet))
+      files.push(...scanDirectory(fullPath, extensionSet, layoutDirs))
     }
     else if (entry.isFile()) {
+      if (entry.name === '_layout.stx') {
+        hasLayout = true
+        continue
+      }
       const ext = path.extname(entry.name)
       if (extensionSet.has(ext)) {
-        // Skip layout files from being routes themselves
-        if (entry.name.startsWith('_') && entry.name !== '_layout.stx') {
-          continue
-        }
-        // Don't register _layout.stx as a route
-        if (entry.name === '_layout.stx') {
+        // Skip underscore-prefixed files from being routes themselves
+        if (entry.name.startsWith('_')) {
           continue
         }
         files.push(fullPath)
       }
     }
+  }
+
+  if (layoutDirs) {
+    layoutDirs.set(dir, hasLayout)
   }
 
   return files
@@ -55,18 +75,18 @@ function compareRoutes(a: Route, b: Route): number {
   if (!a.isDynamic && b.isDynamic) return -1
   if (a.isDynamic && !b.isDynamic) return 1
 
-  const aCatchAll = /:\w+\*/.test(a.pattern)
-  const bCatchAll = /:\w+\*/.test(b.pattern)
+  const aCatchAll = a.pattern.includes('*') && CATCH_ALL_ROUTE_RE.test(a.pattern)
+  const bCatchAll = b.pattern.includes('*') && CATCH_ALL_ROUTE_RE.test(b.pattern)
   if (!aCatchAll && bCatchAll) return -1
   if (aCatchAll && !bCatchAll) return 1
 
-  const aOptional = /:\w+\?/.test(a.pattern)
-  const bOptional = /:\w+\?/.test(b.pattern)
+  const aOptional = a.pattern.includes('?') && OPTIONAL_ROUTE_RE.test(a.pattern)
+  const bOptional = b.pattern.includes('?') && OPTIONAL_ROUTE_RE.test(b.pattern)
   if (!aOptional && bOptional) return -1
   if (aOptional && !bOptional) return 1
 
-  const aSegments = a.pattern.split('/').length
-  const bSegments = b.pattern.split('/').length
+  const aSegments = countSlashes(a.pattern)
+  const bSegments = countSlashes(b.pattern)
   if (aSegments !== bSegments) return bSegments - aSegments
   return a.pattern.localeCompare(b.pattern)
 }
@@ -74,6 +94,7 @@ function compareRoutes(a: Route, b: Route): number {
 export class Router {
   routes: Route[]
   private staticRoutes = new Map<string, Route>()
+  private routesByPattern = new Map<string, Route>()
   private dynamicRoutes: Route[] = []
   private pagesDir: string
   private pagesDirs: string[]
@@ -121,13 +142,16 @@ export class Router {
     // Earlier roots win, so a user's `resources/views/cart.stx` shadows
     // the framework's `storage/framework/defaults/resources/views/cart.stx`.
     const seenPatterns = new Set<string>()
+    const layoutDirs = new Map<string, boolean>()
     this.routes = []
     for (const dir of this.pagesDirs) {
-      const files = scanDirectory(dir, extensionSet).filter(file => !isExcluded(file))
+      const scanned = scanDirectory(dir, extensionSet, layoutDirs)
+      const files = excluded.length > 0 ? scanned.filter(file => !isExcluded(file)) : scanned
       const localPatterns = new Map<string, string>()
-      for (const filePath of files) {
+      for (let i = 0; i < files.length; i++) {
+        const filePath = files[i]
         const pattern = filePathToPattern(filePath, dir)
-        const identity = config.pagesDirs ? pattern.replace(/:[\w]+/g, ':param') : pattern
+        const identity = config.pagesDirs ? pattern.replace(PARAM_IDENTITY_RE, ':param') : pattern
         if (config.pagesDirs && localPatterns.has(identity))
           throw new Error(`Conflicting layer pages for ${pattern}: ${localPatterns.get(identity)} and ${filePath}`)
         localPatterns.set(identity, filePath)
@@ -136,7 +160,7 @@ export class Router {
         seenPatterns.add(identity)
 
         const { regex, params } = patternToRegex(pattern, { page: true })
-        const layouts = config.layouts !== false ? resolveLayoutChain(filePath, dir) : []
+        const layouts = config.layouts !== false ? resolveLayoutChain(filePath, dir, layoutDirs) : []
 
         this.routes.push({
           pattern,
@@ -164,9 +188,13 @@ export class Router {
 
   private rebuildRouteIndex(): void {
     this.staticRoutes.clear()
+    this.routesByPattern.clear()
     this.dynamicRoutes = []
     for (let i = 0; i < this.routes.length; i++) {
       const route = this.routes[i]
+      if (!this.routesByPattern.has(route.pattern)) {
+        this.routesByPattern.set(route.pattern, route)
+      }
       if (!route.isDynamic && route.params.length === 0 && route.regex.flags === '' && route.regex.test(route.pattern)) {
         if (!this.staticRoutes.has(route.pattern))
           this.staticRoutes.set(route.pattern, route)
@@ -203,13 +231,13 @@ export class Router {
   }
 
   resolve(name: string, params?: Record<string, string>): string {
-    const route = this.routes.find(r => r.pattern === name || r.filePath.includes(name))
+    const route = this.routesByPattern.get(name) ?? this.routes.find(r => r.filePath.includes(name))
     if (!route) return '#not-found'
 
     if (!params)
       return route.pattern
 
-    const resolved = route.pattern.replace(/(\/?):([^/?*]+)([?*])?/g, (full, leadingSlash: string, paramName: string, modifier?: string) => {
+    const resolved = route.pattern.replace(RESOLVE_PARAM_RE, (full, leadingSlash: string, paramName: string, modifier?: string) => {
       if (!Object.prototype.hasOwnProperty.call(params, paramName))
         return modifier === '?' ? '' : full
       const value = params[paramName]

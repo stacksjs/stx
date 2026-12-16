@@ -57,8 +57,11 @@ export function generateRouteTypes(routes: Route[], outputDir: string): void {
 
   try {
     // Idempotent: an unchanged rewrite would look like an edit to a watcher.
-    if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === contents)
-      return
+    try {
+      if (fs.readFileSync(target, 'utf8') === contents)
+        return
+    }
+    catch { /* target does not exist yet */ }
     fs.mkdirSync(outputDir, { recursive: true })
     fs.writeFileSync(target, contents)
   }
@@ -104,8 +107,11 @@ export function generateRouteManifest(routes: Route[], outputDir: string, pagesD
 
   const contents = lines.join('\n')
   const target = path.join(outputDir, 'routes.ts')
-  if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === contents)
-    return
+  try {
+    if (fs.readFileSync(target, 'utf8') === contents)
+      return
+  }
+  catch { /* target does not exist yet */ }
   fs.mkdirSync(outputDir, { recursive: true })
   fs.writeFileSync(target, contents)
 }
