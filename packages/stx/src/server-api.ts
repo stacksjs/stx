@@ -119,34 +119,114 @@ export async function buildServerApi(root: string, outputDir: string, options: S
 
 type Handler = (request: Request, context: ApiHandlerContext) => unknown
 
+const CANONICAL_PARAM_RE = /:\w+/g
+
+interface CompiledApiPathGroup {
+  canonical: string
+  pattern: string
+  isStatic: boolean
+  regex: RegExp
+  params: string[]
+  methods: Map<string, { route: ServerApiRoute, params: string[], regex: RegExp }>
+  allowHeader: string
+}
+
 /** Shared dispatcher used by development, production and embedded hosts. */
 export function createApiDispatcher(routes: ServerApiRoute[], load: (route: ServerApiRoute) => Promise<Handler>): (request: Request) => Promise<Response | null> {
-  const compiled = routes.map(route => ({ route, ...patternToRegex(route.pattern) }))
+  if (routes.length === 0)
+    return async () => null
+
+  // Group routes by canonical path preserving route priority order, so each
+  // unique path tests its regex at most once per request regardless of method count.
+  const groups: CompiledApiPathGroup[] = []
+  const groupByCanonical = new Map<string, CompiledApiPathGroup>()
+  const staticGroups = new Map<string, CompiledApiPathGroup>()
+  let hasDynamicBeforeStatic = false
+
+  for (const route of routes) {
+    const canonical = route.pattern.replace(CANONICAL_PARAM_RE, ':param')
+    const compiled = patternToRegex(route.pattern)
+    const isStatic = compiled.params.length === 0 && !route.pattern.includes('*')
+    let group = groupByCanonical.get(canonical)
+    if (!group) {
+      if (!isStatic)
+        hasDynamicBeforeStatic = true
+      group = {
+        canonical,
+        pattern: route.pattern,
+        isStatic,
+        regex: compiled.regex,
+        params: compiled.params,
+        methods: new Map(),
+        allowHeader: '',
+      }
+      groupByCanonical.set(canonical, group)
+      groups.push(group)
+      if (isStatic && !hasDynamicBeforeStatic)
+        staticGroups.set(route.pattern, group)
+    }
+    if (!group.methods.has(route.method)) {
+      group.methods.set(route.method, { route, params: compiled.params, regex: compiled.regex })
+    }
+  }
+
+  for (const group of groups) {
+    const allow = new Set<string>(group.methods.keys())
+    if (allow.has('GET')) allow.add('HEAD')
+    allow.add('OPTIONS')
+    group.allowHeader = Array.from(allow).sort().join(', ')
+  }
+
   return async (request) => {
     const pathname = new URL(request.url).pathname
-    const matches = compiled.filter(entry => entry.regex.test(pathname))
-    if (!matches.length) return null
-    // Resolve the path first, THEN the method. POST /users/new must not fall
-    // through to a lower-priority POST /users/:id when /users/new is GET-only.
-    const pattern = matches[0].route.pattern
-    const canonical = (value: string): string => value.replace(/:\w+/g, ':param')
-    const candidates = matches.filter(entry => canonical(entry.route.pattern) === canonical(pattern))
+    let matchedGroup: CompiledApiPathGroup | undefined = staticGroups.get(pathname)
+    let match: RegExpExecArray | null = null
+
+    if (!matchedGroup) {
+      for (let i = 0; i < groups.length; i++) {
+        const group = groups[i]
+        if (group.isStatic) {
+          if (group.pattern === pathname) {
+            matchedGroup = group
+            break
+          }
+          continue
+        }
+        const exec = group.regex.exec(pathname)
+        if (exec) {
+          matchedGroup = group
+          match = exec
+          break
+        }
+      }
+    }
+
+    if (!matchedGroup) return null
+
     const method = request.method
-    const matched = candidates.find(entry => entry.route.method === method) ?? (method === 'HEAD' ? candidates.find(entry => entry.route.method === 'GET') : undefined)
+    const matched = matchedGroup.methods.get(method)
+      ?? (method === 'HEAD' ? matchedGroup.methods.get('GET') : undefined)
     if (!matched) {
-      const allow = new Set(candidates.map(entry => entry.route.method as string))
-      if (allow.has('GET')) allow.add('HEAD')
-      allow.add('OPTIONS')
-      return new Response(null, { status: method === 'OPTIONS' ? 204 : 405, headers: { Allow: Array.from(allow).sort().join(', ') } })
+      return new Response(null, {
+        status: method === 'OPTIONS' ? 204 : 405,
+        headers: { Allow: matchedGroup.allowHeader },
+      })
     }
-    const match = matched.regex.exec(pathname)!
+
     const params: Record<string, string> = Object.create(null)
-    try {
-      matched.params.forEach((name, i) => { params[name] = decodeURIComponent(match[i + 1]) })
+    if (matched.params.length > 0) {
+      const exec = match ?? matched.regex.exec(pathname)!
+      try {
+        for (let i = 0; i < matched.params.length; i++) {
+          const raw = exec[i + 1]
+          params[matched.params[i]] = raw.includes('%') ? decodeURIComponent(raw) : raw
+        }
+      }
+      catch {
+        return new Response('Invalid URL parameter encoding', { status: 400 })
+      }
     }
-    catch {
-      return new Response('Invalid URL parameter encoding', { status: 400 })
-    }
+
     try {
       const handler = await load(matched.route)
       if (typeof handler !== 'function')
@@ -158,7 +238,7 @@ export function createApiDispatcher(routes: ServerApiRoute[], load: (route: Serv
       return response
     }
     catch (error) {
-      console.error(`[stx] API error for ${method} ${pattern}:`, error)
+      console.error(`[stx] API error for ${method} ${matchedGroup.pattern}:`, error)
       return Response.json({ error: 'Internal Server Error' }, { status: 500 })
     }
   }

@@ -498,15 +498,19 @@ function createDenoKVAdapter(): KVNamespace {
   }
 }
 
+const MAX_IN_MEMORY_KV_ENTRIES = 10_000
+const MAX_IN_MEMORY_CACHE_ENTRIES = 1024
+const MAX_AGE_RE = /max-age=(\d+)/
+const FORBIDDEN_COOKIE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 /**
  * Create an in-memory KV store for development.
  */
 function createInMemoryKV(): KVNamespace {
   const store = new Map<string, { value: string, metadata?: Record<string, unknown>, expiration?: number }>()
 
-  const cleanup = () => {
-    const now = Date.now()
-    for (const [key, data] of store.entries()) {
+  const cleanup = (now = Date.now()) => {
+    for (const [key, data] of store) {
       if (data.expiration && data.expiration < now) {
         store.delete(key)
       }
@@ -515,7 +519,6 @@ function createInMemoryKV(): KVNamespace {
 
   return {
     async get(key: string): Promise<string | null> {
-      cleanup()
       const data = store.get(key)
       if (!data)
         return null
@@ -527,7 +530,6 @@ function createInMemoryKV(): KVNamespace {
     },
 
     async getWithMetadata<T>(key: string): Promise<{ value: string | null, metadata: T | null }> {
-      cleanup()
       const data = store.get(key)
       if (!data)
         return { value: null, metadata: null }
@@ -539,10 +541,19 @@ function createInMemoryKV(): KVNamespace {
     },
 
     async put(key: string, value: string, options?: KVPutOptions): Promise<void> {
+      const now = Date.now()
+      if (!store.has(key) && store.size >= MAX_IN_MEMORY_KV_ENTRIES) {
+        cleanup(now)
+        while (store.size >= MAX_IN_MEMORY_KV_ENTRIES) {
+          const oldest = store.keys().next().value
+          if (oldest === undefined) break
+          store.delete(oldest)
+        }
+      }
       const expiration = options?.expiration
         ? options.expiration * 1000
         : options?.expirationTtl
-          ? Date.now() + options.expirationTtl * 1000
+          ? now + options.expirationTtl * 1000
           : undefined
 
       store.set(key, { value, metadata: options?.metadata, expiration })
@@ -556,7 +567,7 @@ function createInMemoryKV(): KVNamespace {
       cleanup()
       const keys: KVListResult['keys'] = []
 
-      for (const [name, data] of store.entries()) {
+      for (const [name, data] of store) {
         if (options?.prefix && !name.startsWith(options.prefix))
           continue
         keys.push({ name, expiration: data.expiration, metadata: data.metadata })
@@ -639,11 +650,24 @@ function createInMemoryCache(): EdgeCache {
 
     async put(request: Request, response: Response): Promise<void> {
       const key = request.url
+      const now = Date.now()
+      if (!cache.has(key) && cache.size >= MAX_IN_MEMORY_CACHE_ENTRIES) {
+        for (const [entryKey, entry] of cache) {
+          if (now > entry.expiration) {
+            cache.delete(entryKey)
+          }
+        }
+        while (cache.size >= MAX_IN_MEMORY_CACHE_ENTRIES) {
+          const oldest = cache.keys().next().value
+          if (oldest === undefined) break
+          cache.delete(oldest)
+        }
+      }
       const cacheControl = response.headers.get('Cache-Control')
       let ttl = DEFAULT_TTL
 
       if (cacheControl) {
-        const maxAgeMatch = cacheControl.match(/max-age=(\d+)/)
+        const maxAgeMatch = MAX_AGE_RE.exec(cacheControl)
         if (maxAgeMatch) {
           ttl = Number.parseInt(maxAgeMatch[1], 10) * 1000
         }
@@ -651,7 +675,7 @@ function createInMemoryCache(): EdgeCache {
 
       cache.set(key, {
         response: response.clone(),
-        expiration: Date.now() + ttl,
+        expiration: now + ttl,
       })
     },
 
@@ -701,8 +725,14 @@ function extractGeoInfo(request: Request, runtime: RuntimeInfo): GeoInfo | undef
     const lat = request.headers.get('x-vercel-ip-latitude')
     const lng = request.headers.get('x-vercel-ip-longitude')
 
-    if (city)
-      geo.city = decodeURIComponent(city)
+    if (city) {
+      try {
+        geo.city = city.includes('%') ? decodeURIComponent(city) : city
+      }
+      catch {
+        geo.city = city
+      }
+    }
     if (country)
       geo.countryCode = country
     if (region)
@@ -1046,12 +1076,31 @@ export function parseCookies(request: Request): Record<string, string> {
     return {}
 
   const cookies: Record<string, string> = {}
+  let start = 0
+  const len = cookieHeader.length
 
-  for (const pair of cookieHeader.split(';')) {
-    const [key, value] = pair.split('=').map(s => s.trim())
-    if (key && value) {
-      cookies[key] = decodeURIComponent(value)
+  while (start < len) {
+    let end = cookieHeader.indexOf(';', start)
+    if (end === -1) end = len
+    const eq = cookieHeader.indexOf('=', start)
+    if (eq !== -1 && eq < end) {
+      const key = cookieHeader.slice(start, eq).trim()
+      const rawValue = cookieHeader.slice(eq + 1, end).trim()
+      if (key && rawValue && !FORBIDDEN_COOKIE_KEYS.has(key)) {
+        if (rawValue.includes('%')) {
+          try {
+            cookies[key] = decodeURIComponent(rawValue)
+          }
+          catch {
+            cookies[key] = rawValue
+          }
+        }
+        else {
+          cookies[key] = rawValue
+        }
+      }
     }
+    start = end + 1
   }
 
   return cookies

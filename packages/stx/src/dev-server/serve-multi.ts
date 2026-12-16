@@ -540,11 +540,12 @@ export async function serveMultipleStxFiles(filePaths: string[], options: DevSer
       }
 
       // First, try to match the pathname exactly to a route
-      let routeMatched = routes[url.pathname]
+      let routeMatched = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined
 
       // If no match, try to find a index match (for cases like /about -> /about/index)
       if (!routeMatched && !url.pathname.endsWith('/')) {
-        routeMatched = routes[`${url.pathname}/`]
+        const trailing = `${url.pathname}/`
+        routeMatched = Object.hasOwn(routes, trailing) ? routes[trailing] : undefined
       }
 
       // If still no match, try dynamic routes (e.g., /vehicles/[vin])
@@ -553,16 +554,24 @@ export async function serveMultipleStxFiles(filePaths: string[], options: DevSer
           const match = url.pathname.match(dynRoute.pattern)
           if (match) {
             // Get the template content
-            const templateRoute = routes[dynRoute.routeTemplate]
+            const templateRoute = Object.hasOwn(routes, dynRoute.routeTemplate) ? routes[dynRoute.routeTemplate] : undefined
             if (templateRoute) {
               // Inject route params into the page content as a script block
               const params: Record<string, string> = {}
               for (let i = 0; i < dynRoute.paramNames.length; i++) {
-                params[dynRoute.paramNames[i]] = decodeURIComponent(match[i + 1])
+                const raw = match[i + 1]
+                try {
+                  params[dynRoute.paramNames[i]] = raw.includes('%') ? decodeURIComponent(raw) : raw
+                }
+                catch {
+                  params[dynRoute.paramNames[i]] = raw
+                }
               }
               let content = templateRoute.content
               // Inject params as a global variable before </head> or at start of <body>
-              const paramScript = `<script>window.__routeParams = ${JSON.stringify(params)};</script>`
+              // Escape `<` to prevent `</script>` breakout from route parameter values.
+              const serializedParams = JSON.stringify(params).replace(/</g, '\\u003c')
+              const paramScript = `<script>window.__routeParams = ${serializedParams};</script>`
               if (content.includes('</head>')) {
                 content = insertBeforeHeadClose(content, paramScript)
               }
