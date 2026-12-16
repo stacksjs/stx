@@ -44,7 +44,7 @@
   <h2>Strings (implicit type inference)</h2>
   <p>{{ message }}</p>      <!-- Expected: const message: string = "Hello World" -->
   <p>{{ singleQuote }}</p>  <!-- Expected: const singleQuote: string = 'Single quoted' -->
-  <p>{{ template }}</p>     <!-- Expected: const template: string = `Template literal` -->
+  <p>{{ template }}</p>     <!-- Expected: const template: string = "Template literal" (template literal) -->
   <p>{{ empty }}</p>        <!-- Expected: const empty: string = "" -->
 </div>
 

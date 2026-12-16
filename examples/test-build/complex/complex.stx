@@ -12,10 +12,10 @@ const count = items.length;
   `).join("")}
 </ul>
 
-<button id="btn">Click me</button>
+<button id="btn" @click="handleClick()">Click me</button>
 
-<script>
-  document.getElementById("btn").addEventListener("click", () => {
+<script client>
+  function handleClick() {
     alert("Button clicked!");
-  });
+  }
 </script>
