@@ -178,6 +178,8 @@ function resolveExportsSubpath(exports: any, request: string): string | null {
  * expand at the time of writing. Reads the package's own `package.json`,
  * runs the exports request against it, and returns an absolute path.
  */
+const pkgExportsCache = new Map<string, unknown>()
+
 function resolveByPackageExports(spec: string, fromDir: string): string | null {
   const split = splitBareSpecifier(spec)
   if (!split || !split.subpath) return null
@@ -185,17 +187,30 @@ function resolveByPackageExports(spec: string, fromDir: string): string | null {
   const pkgDir = findPackageDir(split.pkg, fromDir)
   if (!pkgDir) return null
 
-  let manifest: any
-  try {
-    manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
+  let exportsField: unknown
+  if (pkgExportsCache.has(pkgDir)) {
+    exportsField = pkgExportsCache.get(pkgDir)
   }
-  catch {
-    return null
+  else {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
+      exportsField = manifest.exports ?? null
+    }
+    catch {
+      exportsField = null
+    }
+    if (pkgExportsCache.size >= 256) {
+      const oldest = pkgExportsCache.keys().next().value
+      if (oldest !== undefined) pkgExportsCache.delete(oldest)
+    }
+    pkgExportsCache.set(pkgDir, exportsField)
   }
+
+  if (!exportsField) return null
 
   // Request is `./<subpath>` against the exports map
   const request = `.${split.subpath}`
-  const target = resolveExportsSubpath(manifest.exports, request)
+  const target = resolveExportsSubpath(exportsField, request)
   if (!target) return null
 
   const abs = path.resolve(pkgDir, target)
@@ -311,7 +326,23 @@ export function extractAndStripCssImports(
  * package specifiers, never user-controlled data.
  */
 function escapeAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const len = value.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    const ch = value.charCodeAt(i)
+    let esc: string
+    if (ch === 38) esc = '&amp;'
+    else if (ch === 34) esc = '&quot;'
+    else if (ch === 60) esc = '&lt;'
+    else if (ch === 62) esc = '&gt;'
+    else continue
+    if (i > last) out += value.slice(last, i)
+    out += esc
+    last = i + 1
+  }
+  if (last === 0) return value
+  return last < len ? out + value.slice(last) : out
 }
 
 /**
@@ -808,25 +839,76 @@ export function referencesName(code: string, name: string, call = false): boolea
   return referencesAnalyzed(parameterAnalysis(code), name, call)
 }
 
+const CALL_FOLLOW_RE = /\s*(?:<[^>]*>)?\s*\(/y
+
+function isWordCharCode(code: number): boolean {
+  return (code >= 48 && code <= 57) // 0-9
+    || (code >= 65 && code <= 90) // A-Z
+    || (code >= 97 && code <= 122) // a-z
+    || code === 95 // _
+}
+
+function isSpaceCharCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+}
+
 function referencesAnalyzed(analysis: ReturnType<typeof parameterAnalysis>, name: string, call = false): boolean {
   const code = analysis.code
-  const pattern = new RegExp(`\\b${name.replace(/[$]/g, '\\$')}\\b`, 'g')
-  for (const match of code.matchAll(pattern)) {
-    const start = match.index ?? 0
+  if (!code.includes(name))
+    return false
+  const nameLen = name.length
+  const codeLen = code.length
+  // Preserve `\b` word-boundary semantics: `\b` checks word char `[A-Za-z0-9_]`
+  // (note: `$` is not a `\w` char, so a leading/trailing `$` in `name` requires
+  // checking boundary against the first/last char of `name` just like `\b`).
+  const firstIsWord = isWordCharCode(name.charCodeAt(0))
+  const lastIsWord = isWordCharCode(name.charCodeAt(nameLen - 1))
+  let pos = 0
+
+  while (pos <= codeLen - nameLen) {
+    const start = code.indexOf(name, pos)
+    if (start === -1)
+      return false
+    const end = start + nameLen
+    pos = end
+
+    if (firstIsWord && start > 0 && isWordCharCode(code.charCodeAt(start - 1)))
+      continue
+    if (!firstIsWord && (start === 0 || !isWordCharCode(code.charCodeAt(start - 1)))) {
+      // `\b` before a non-word char (`$`) only matches if preceded by a word char — wait:
+      // in JS regex `\b$` matches only after `\w`, so for `$`-prefixed names fall back to regex.
+      break
+    }
+    if (lastIsWord && end < codeLen && isWordCharCode(code.charCodeAt(end)))
+      continue
+
     if (analysis.shadows(name, start)) continue
-    const end = start + name.length
     let before = start - 1
-    while (before >= 0 && /\s/.test(code[before]!)) before--
+    while (before >= 0) {
+      const c = code.charCodeAt(before)
+      if (isSpaceCharCode(c) || (c > 127 && /\s/.test(code[before]!))) before--
+      else break
+    }
+    const beforeCode = before >= 0 ? code.charCodeAt(before) : -1
     // `x.name`, `x?.name` — a property, not the binding. (A spread, `...name`,
     // is three dots and the binding itself.)
-    if (code[before] === '.' && code.slice(Math.max(0, before - 2), before + 1) !== '...') continue
+    if (beforeCode === 46 && !(before >= 2 && code.charCodeAt(before - 1) === 46 && code.charCodeAt(before - 2) === 46))
+      continue
     let after = end
-    while (after < code.length && /\s/.test(code[after]!)) after++
+    while (after < codeLen) {
+      const c = code.charCodeAt(after)
+      if (isSpaceCharCode(c) || (c > 127 && /\s/.test(code[after]!))) after++
+      else break
+    }
     // `{ name: value }` / `, name: value` — a key. A ternary's `? name :` is not.
-    if (code[after] === ':' && code[after + 1] !== ':' && (code[before] === '{' || code[before] === ','))
+    if (after < codeLen && code.charCodeAt(after) === 58 && (after + 1 >= codeLen || code.charCodeAt(after + 1) !== 58)
+      && (beforeCode === 123 || beforeCode === 44))
       continue
-    if (call && !/^\s*(?:<[^>]*>)?\s*\(/.test(code.slice(end)))
-      continue
+    if (call) {
+      CALL_FOLLOW_RE.lastIndex = end
+      if (!CALL_FOLLOW_RE.test(code))
+        continue
+    }
     // `name(a, b) {` -- a method of a class or object literal being defined,
     // not a call: bughq's `retry(e, t, r, s = false) {` in a bundled client
     // made every page that shipped it destructure `retry` off
@@ -834,6 +916,31 @@ function referencesAnalyzed(analysis: ReturnType<typeof parameterAnalysis>, name
     if (definesMethod(code, end))
       continue
     return true
+  }
+
+  // Fallback for rare `$`-prefixed/suffixed names where `\b` semantics differ
+  if (!firstIsWord || !lastIsWord) {
+    const pattern = new RegExp(`\\b${name.replace(/[$]/g, '\\$')}\\b`, 'g')
+    for (const match of code.matchAll(pattern)) {
+      const start = match.index ?? 0
+      if (analysis.shadows(name, start)) continue
+      const end = start + nameLen
+      let before = start - 1
+      while (before >= 0 && /\s/.test(code[before]!)) before--
+      if (code[before] === '.' && code.slice(Math.max(0, before - 2), before + 1) !== '...') continue
+      let after = end
+      while (after < codeLen && /\s/.test(code[after]!)) after++
+      if (code[after] === ':' && code[after + 1] !== ':' && (code[before] === '{' || code[before] === ','))
+        continue
+      if (call) {
+        CALL_FOLLOW_RE.lastIndex = end
+        if (!CALL_FOLLOW_RE.test(code))
+          continue
+      }
+      if (definesMethod(code, end))
+        continue
+      return true
+    }
   }
   return false
 }
@@ -1301,29 +1408,34 @@ function extractTopLevelDeclarations(code: string): string[] {
   let depth = 0
   const len = cleaned.length
   let i = 0
+  const simpleDeclRe = /(?:const|let|var)\s+([a-zA-Z_$]\w*)\s*(?::[^=]*)?=/y
+  const destructDeclRe = /(?:const|let|var)\s+\{([^}]+)\}\s*=/y
+  const fnDeclRe = /(?:async\s+)?function\s+([a-zA-Z_$]\w*)/y
+  const splitSpaceEqRe = /[\s=]/
 
   while (i < len) {
-    const ch = cleaned[i]
+    const code = cleaned.charCodeAt(i)
 
     // Skip string literals
-    if (ch === '\'' || ch === '"' || ch === '`') {
-      const quote = ch
+    if (code === 39 || code === 34 || code === 96) { // '\'' | '"' | '`'
       i++
-      if (quote === '`') {
+      if (code === 96) {
         // Template literal with nested expressions
         let tplDepth = 0
         while (i < len) {
-          if (cleaned[i] === '\\') { i += 2; continue }
-          if (cleaned[i] === '`' && tplDepth === 0) { i++; break }
-          if (cleaned[i] === '$' && cleaned[i + 1] === '{') { tplDepth++; i += 2; continue }
-          if (cleaned[i] === '}' && tplDepth > 0) { tplDepth--; i++; continue }
+          const c = cleaned.charCodeAt(i)
+          if (c === 92) { i += 2; continue } // '\\'
+          if (c === 96 && tplDepth === 0) { i++; break } // '`'
+          if (c === 36 && i + 1 < len && cleaned.charCodeAt(i + 1) === 123) { tplDepth++; i += 2; continue } // '${'
+          if (c === 125 && tplDepth > 0) { tplDepth--; i++; continue } // '}'
           i++
         }
       }
       else {
         while (i < len) {
-          if (cleaned[i] === '\\') { i += 2; continue }
-          if (cleaned[i] === quote) { i++; break }
+          const c = cleaned.charCodeAt(i)
+          if (c === 92) { i += 2; continue }
+          if (c === code) { i++; break }
           i++
         }
       }
@@ -1331,55 +1443,63 @@ function extractTopLevelDeclarations(code: string): string[] {
     }
 
     // Skip comments
-    if (ch === '/' && cleaned[i + 1] === '/') {
-      while (i < len && cleaned[i] !== '\n') i++
-      continue
-    }
-    if (ch === '/' && cleaned[i + 1] === '*') {
-      i += 2
-      while (i < len - 1 && !(cleaned[i] === '*' && cleaned[i + 1] === '/')) i++
-      i += 2
-      continue
+    if (code === 47 && i + 1 < len) { // '/'
+      const next = cleaned.charCodeAt(i + 1)
+      if (next === 47) { // '//'
+        const nl = cleaned.indexOf('\n', i + 2)
+        i = nl === -1 ? len : nl
+        continue
+      }
+      if (next === 42) { // '/*'
+        const endComment = cleaned.indexOf('*/', i + 2)
+        i = endComment === -1 ? len : endComment + 2
+        continue
+      }
     }
 
     // Track brace depth
-    if (ch === '{') { depth++; i++; continue }
-    if (ch === '}') { depth--; i++; continue }
+    if (code === 123) { depth++; i++; continue } // '{'
+    if (code === 125) { depth--; i++; continue } // '}'
 
-    // Only extract declarations at depth 0
-    if (depth === 0) {
-      const rest = cleaned.slice(i)
+    // Only extract declarations at depth 0, dispatching on keyword start char
+    // without slicing the remainder of the script on every character.
+    if (depth === 0 && (code === 99 || code === 108 || code === 118 || code === 102 || code === 97)) {
+      if (code === 99 || code === 108 || code === 118) { // 'c' | 'l' | 'v'
+        // Simple declarations: const x = ..., let x = ..., var x = ...
+        simpleDeclRe.lastIndex = i
+        const simpleMatch = simpleDeclRe.exec(cleaned)
+        if (simpleMatch) {
+          const name = simpleMatch[1]
+          if (!name.startsWith('_') && !seen.has(name)) { names.push(name); seen.add(name) }
+          i += simpleMatch[0].length
+          continue
+        }
 
-      // Simple declarations: const x = ..., let x = ..., var x = ...
-      const simpleMatch = rest.match(/^(?:const|let|var)\s+([a-zA-Z_$]\w*)\s*(?::[^=]*)?=/)
-      if (simpleMatch) {
-        const name = simpleMatch[1]
-        if (!name.startsWith('_') && !seen.has(name)) { names.push(name); seen.add(name) }
-        i += simpleMatch[0].length
-        continue
+        // Destructured: const { a, b: alias } = ...
+        destructDeclRe.lastIndex = i
+        const destructMatch = destructDeclRe.exec(cleaned)
+        if (destructMatch) {
+          for (const s of destructMatch[1].split(',')) {
+            const trimmed = s.trim()
+            // Handle rename: "data: stats" -> use "stats", "loading" -> use "loading"
+            const colonIdx = trimmed.indexOf(':')
+            const name = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim().split(splitSpaceEqRe)[0] : trimmed.split(splitSpaceEqRe)[0]
+            if (name && !name.startsWith('_') && !seen.has(name)) { names.push(name); seen.add(name) }
+          }
+          i += destructMatch[0].length
+          continue
+        }
       }
-
-      // Destructured: const { a, b: alias } = ...
-      const destructMatch = rest.match(/^(?:const|let|var)\s+\{([^}]+)\}\s*=/)
-      if (destructMatch) {
-        destructMatch[1].split(',').forEach(s => {
-          const trimmed = s.trim()
-          // Handle rename: "data: stats" -> use "stats", "loading" -> use "loading"
-          const colonIdx = trimmed.indexOf(':')
-          const name = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim().split(/[\s=]/)[0] : trimmed.split(/[\s=]/)[0]
-          if (name && !name.startsWith('_') && !seen.has(name)) { names.push(name); seen.add(name) }
-        })
-        i += destructMatch[0].length
-        continue
-      }
-
-      // Function declarations: function x() { ... }
-      const fnMatch = rest.match(/^(?:async\s+)?function\s+([a-zA-Z_$]\w*)/)
-      if (fnMatch) {
-        const name = fnMatch[1]
-        if (!name.startsWith('_') && !seen.has(name)) { names.push(name); seen.add(name) }
-        i += fnMatch[0].length
-        continue
+      else { // 'f' | 'a'
+        // Function declarations: function x() { ... }
+        fnDeclRe.lastIndex = i
+        const fnMatch = fnDeclRe.exec(cleaned)
+        if (fnMatch) {
+          const name = fnMatch[1]
+          if (!name.startsWith('_') && !seen.has(name)) { names.push(name); seen.add(name) }
+          i += fnMatch[0].length
+          continue
+        }
       }
     }
 

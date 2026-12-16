@@ -706,7 +706,7 @@ function probeModuleFile(basePath: string): string | undefined {
 
   for (const candidate of candidates) {
     try {
-      if (fs.existsSync(candidate) && fs.statSync(candidate, { throwIfNoEntry: false })?.isFile())
+      if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile())
         return candidate
     }
     catch {}
@@ -962,7 +962,7 @@ function createBundlePlugin(
           path.join(resolved, 'index.mjs'),
         ]
         for (const candidate of candidates) {
-          if (fs.existsSync(candidate) && fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+          if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
             const registered = toRegistry(args.importer, candidate, args.path, args.kind)
             if (registered)
               return registered
@@ -1050,7 +1050,7 @@ function createBundlePlugin(
         if (!isEntry(args.path))
           inputFiles.add(args.path)
         try {
-          if (fs.existsSync(args.path) && fs.statSync(args.path, { throwIfNoEntry: false })?.isFile()) {
+          if (fs.statSync(args.path, { throwIfNoEntry: false })?.isFile()) {
             return {
               contents: fs.readFileSync(args.path, 'utf8'),
               loader: 'css',
