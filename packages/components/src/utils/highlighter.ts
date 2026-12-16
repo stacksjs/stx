@@ -37,9 +37,13 @@ function loadHighlighter(): Promise<BrowserEntry | null> {
 }
 
 let highlighterInstance: TSHighlighter | null = null
+let highlighterPromise: Promise<TSHighlighter> | null = null
 
 const LIGHT = 'github-light'
 const DARK = 'github-dark'
+const CRLF_RE = /\r\n?/g
+const cssCache = new Map<'light' | 'dark' | 'auto', string>()
+const tokenClassCache = new WeakMap<object, Map<string, string>>()
 
 export interface HighlighterOptions {
   theme?: 'light' | 'dark' | 'auto'
@@ -63,10 +67,22 @@ export interface HighlightResult {
 }
 
 function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
+  const len = text.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    const ch = text.charCodeAt(i)
+    let esc: string
+    if (ch === 38) esc = '&amp;' // '&'
+    else if (ch === 60) esc = '&lt;' // '<'
+    else if (ch === 62) esc = '&gt;' // '>'
+    else continue
+    if (i > last) out += text.slice(last, i)
+    out += esc
+    last = i + 1
+  }
+  if (last === 0) return text
+  return last < len ? out + text.slice(last) : out
 }
 
 /** The code itself, escaped, for when highlighting is unavailable. */
@@ -81,13 +97,18 @@ function plainCodeHtml(code: string): string {
  * not use it.
  */
 export async function getHighlighter(): Promise<TSHighlighter> {
-  if (!highlighterInstance) {
-    const { createHighlighter } = await import('ts-syntax-highlighter')
-    highlighterInstance = await createHighlighter({
-      theme: 'github-light',
+  if (highlighterInstance) return highlighterInstance
+  highlighterPromise ??= import('ts-syntax-highlighter')
+    .then(({ createHighlighter }) => createHighlighter({ theme: 'github-light' }))
+    .then((instance) => {
+      highlighterInstance = instance
+      return instance
     })
-  }
-  return highlighterInstance
+    .catch((error) => {
+      highlighterPromise = null
+      throw error
+    })
+  return highlighterPromise
 }
 
 /**
@@ -122,58 +143,81 @@ export async function highlightToHtml(
       tokenizer = new highlighter.Tokenizer(grammar)
       tokenizerCache.set(grammar, tokenizer)
     }
-    lines = tokenizer.tokenizeLinesFrom(code.replace(/\r\n?/g, '\n').split('\n')).lines
+    const rawLines = code.includes('\r') ? code.replace(CRLF_RE, '\n').split('\n') : code.split('\n')
+    lines = tokenizer.tokenizeLinesFrom(rawLines).lines
   }
   catch {
     return null
   }
 
-  const html = lines.map((line) => {
+  let classMap = tokenClassCache.get(highlighter)
+  if (!classMap) {
+    classMap = new Map<string, string>()
+    tokenClassCache.set(highlighter, classMap)
+  }
+
+  const lineHtml = new Array<string>(lines.length)
+  for (let i = 0; i < lines.length; i++) {
+    const tokens = lines[i].tokens
     let out = ''
     let run = ''
     let runClass = ''
 
-    const flush = (): void => {
-      if (run !== '')
-        out += runClass === '' ? escapeHtml(run) : `<span class="tok-${runClass}">${escapeHtml(run)}</span>`
-      run = ''
-    }
-
     // Neighbours of one class are one span.
-    for (const token of line.tokens) {
-      const cls = highlighter.tokenClass(token.type)
+    for (let j = 0; j < tokens.length; j++) {
+      const token = tokens[j]
+      let cls = classMap.get(token.type)
+      if (cls === undefined) {
+        cls = highlighter.tokenClass(token.type)
+        classMap.set(token.type, cls)
+      }
       if (cls !== runClass) {
-        flush()
+        if (run !== '') {
+          out += runClass === '' ? escapeHtml(run) : `<span class="tok-${runClass}">${escapeHtml(run)}</span>`
+          run = ''
+        }
         runClass = cls
       }
       run += token.content
     }
-    flush()
+    if (run !== '') {
+      out += runClass === '' ? escapeHtml(run) : `<span class="tok-${runClass}">${escapeHtml(run)}</span>`
+    }
 
-    return `<span class="line">${out}</span>`
-  }).join('\n')
+    lineHtml[i] = `<span class="line">${out}</span>`
+  }
+  const html = lineHtml.join('\n')
 
-  const attributes = [
-    'class="syntax"',
-    options.theme === 'light' || options.theme === 'dark' ? `data-syntax-theme="${options.theme}"` : '',
-    options.lineNumbers ? 'data-line-numbers' : '',
-  ].filter(Boolean).join(' ')
+  let attributes = 'class="syntax"'
+  if (options.theme === 'light' || options.theme === 'dark') {
+    attributes += ` data-syntax-theme="${options.theme}"`
+  }
+  if (options.lineNumbers) {
+    attributes += ' data-line-numbers'
+  }
 
   return `<pre ${attributes}><code>${html}</code></pre>`
 }
 
 /** The stylesheet for one result: every palette for `auto`, one for a pinned theme. */
 function cssFor(theme: 'light' | 'dark' | 'auto'): string {
-  if (theme === 'auto')
-    return codeBlockCss()
+  const cached = cssCache.get(theme)
+  if (cached !== undefined) return cached
 
-  const palette = theme === 'dark' ? SYNTAX_DARK : SYNTAX_LIGHT
-
-  return [
-    `[data-syntax-theme="${theme}"] {\n${syntaxVariables(palette)}\n}`,
-    syntaxTokenRules(),
-    syntaxPanelCss(),
-  ].join('\n')
+  let css: string
+  if (theme === 'auto') {
+    css = codeBlockCss()
+  }
+  else {
+    const palette = theme === 'dark' ? SYNTAX_DARK : SYNTAX_LIGHT
+    css = [
+      `[data-syntax-theme="${theme}"] {\n${syntaxVariables(palette)}\n}`,
+      syntaxTokenRules(),
+      syntaxPanelCss(),
+    ].join('\n')
+  }
+  cssCache.set(theme, css)
+  return css
 }
 
 /**
