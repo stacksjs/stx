@@ -55,6 +55,7 @@ export interface CookieOptions {
 
 const defaultEncode = encodeURIComponent
 const defaultDecode = decodeURIComponent
+const FORBIDDEN_COOKIE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 /**
  * Parse all cookies from `document.cookie` into a plain object.
@@ -64,18 +65,31 @@ export function parseCookies(): Record<string, string> {
     return {}
 
   const cookies: Record<string, string> = {}
-  const pairs = document.cookie.split(';')
+  const raw = document.cookie
+  const len = raw.length
+  let start = 0
 
-  for (const pair of pairs) {
-    const [key, ...valueParts] = pair.trim().split('=')
-    if (key) {
-      try {
-        cookies[key] = defaultDecode(valueParts.join('='))
+  while (start < len) {
+    let end = raw.indexOf(';', start)
+    if (end === -1) end = len
+    const eq = raw.indexOf('=', start)
+    const keyEnd = eq !== -1 && eq < end ? eq : end
+    const key = raw.slice(start, keyEnd).trim()
+    if (key && !FORBIDDEN_COOKIE_KEYS.has(key)) {
+      const value = eq !== -1 && eq < end ? raw.slice(eq + 1, end).trim() : ''
+      if (value.includes('%')) {
+        try {
+          cookies[key] = defaultDecode(value)
+        }
+        catch {
+          cookies[key] = value
+        }
       }
-      catch {
-        cookies[key] = valueParts.join('=')
+      else {
+        cookies[key] = value
       }
     }
+    start = end + 1
   }
 
   return cookies
@@ -85,8 +99,38 @@ export function parseCookies(): Record<string, string> {
  * Read a single cookie's value. Returns `null` when missing.
  */
 export function getCookie(name: string): string | null {
-  const cookies = parseCookies()
-  return cookies[name] ?? null
+  if (typeof document === 'undefined' || !name)
+    return null
+
+  const raw = document.cookie
+  const len = raw.length
+  let start = 0
+  let found: string | null = null
+
+  while (start < len) {
+    let end = raw.indexOf(';', start)
+    if (end === -1) end = len
+    const eq = raw.indexOf('=', start)
+    const keyEnd = eq !== -1 && eq < end ? eq : end
+    const key = raw.slice(start, keyEnd).trim()
+    if (key === name) {
+      const value = eq !== -1 && eq < end ? raw.slice(eq + 1, end).trim() : ''
+      if (value.includes('%')) {
+        try {
+          found = defaultDecode(value)
+        }
+        catch {
+          found = value
+        }
+      }
+      else {
+        found = value
+      }
+    }
+    start = end + 1
+  }
+
+  return found
 }
 
 /**
@@ -191,7 +235,14 @@ export function useCookie(name: string, options: CookieOptions = {}): Signal<str
     if (typeof document === 'undefined')
       return defaultValue
     const m = document.cookie.match(nameRe)
-    return m ? decode(m[1]) : defaultValue
+    if (!m)
+      return defaultValue
+    try {
+      return decode(m[1])
+    }
+    catch {
+      return m[1]
+    }
   }
 
   const s = state<string>(read())

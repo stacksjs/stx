@@ -157,11 +157,23 @@ interface FetchCacheEntry {
   status: number
   statusText: string
 }
+const MAX_FETCH_CACHE_ENTRIES = 500
 const fetchCache = new Map<string, FetchCacheEntry>()
 const cacheWriters = new Map<string, { group: string }>()
 const parserIds = new WeakMap<NonNullable<FetchOptions['parseResponse']>, number>()
 let nextParserId = 0
 const readJSON = (response: Response): Promise<unknown> => response.json()
+
+function setBoundedFetchCache(cacheKey: string, entry: FetchCacheEntry): void {
+  if (fetchCache.has(cacheKey)) {
+    fetchCache.delete(cacheKey)
+  }
+  else if (fetchCache.size >= MAX_FETCH_CACHE_ENTRIES) {
+    const oldest = fetchCache.keys().next().value
+    if (oldest !== undefined) fetchCache.delete(oldest)
+  }
+  fetchCache.set(cacheKey, entry)
+}
 
 function requestBody(body: FetchOptions['body'], headers: Headers): BodyInit | null | undefined {
   if (body == null || typeof body === 'string') return body
@@ -384,7 +396,7 @@ function createFetch<T>(url: string | (() => string), options: FetchOptions<T>) 
           const payload = transform ? transform(raw) : raw as T
           if (!ownsState()) return
           if (reusable && cacheKey !== undefined && writer && cacheWriters.get(cacheKey) === writer)
-            fetchCache.set(cacheKey, { group: writer.group, data: raw, timestamp: Date.now(), status: response.status, statusText: response.statusText })
+            setBoundedFetchCache(cacheKey, { group: writer.group, data: raw, timestamp: Date.now(), status: response.status, statusText: response.statusText })
           finish(() => {
             data.set(payload)
             error.set(null)
@@ -684,7 +696,21 @@ export function createAsyncData<T, S>(
     const bucket = key ? cache.keyed.get(key) : cache.loaders.get(fetcher)
     const entries = bucket || new Map<unknown, AsyncDataEntry>()
     if (!bucket) {
-      if (key) cache.keyed.set(key, entries)
+      if (key) {
+        if (cache.keyed.size >= 500) {
+          for (const [oldKey, oldEntries] of cache.keyed) {
+            let hasActive = false
+            for (const entry of oldEntries.values()) {
+              if (!entry.settled) { hasActive = true; break }
+            }
+            if (!hasActive) {
+              cache.keyed.delete(oldKey)
+              if (cache.keyed.size < 500) break
+            }
+          }
+        }
+        cache.keyed.set(key, entries)
+      }
       else cache.loaders.set(fetcher, entries)
     }
 

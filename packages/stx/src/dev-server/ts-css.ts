@@ -147,9 +147,7 @@ function setLruCache(key: string, value: string): void {
 async function readDiskCache(key: string, root: string | null = diskCacheRoot): Promise<string | null> {
   if (!root) return null
   try {
-    const file = Bun.file(path.join(root, `cw-${shortHash(key)}.css`))
-    if (!(await file.exists())) return null
-    return await file.text()
+    return await Bun.file(path.join(root, `cw-${shortHash(key)}.css`)).text()
   }
   catch {
     return null
