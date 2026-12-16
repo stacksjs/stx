@@ -104,22 +104,57 @@ function formatBadgeClass(format) {
           <p class="text-sm mt-1" style="color: var(--text-muted)">Revenue trends, cycle time analysis, and performance metrics</p>
         </div>
         <div class="flex items-center gap-3 flex-wrap">
-          <select id="dateRangeSelect" class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem" onchange="handleDateRangeChange(this)">
+          <select
+            id="dateRangeSelect"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            onchange="handleDateRangeChange(this)"
+          >
             <option>Last 6 Months</option>
             <option>Last 3 Months</option>
             <option>This Quarter</option>
             <option>Year to Date</option>
           </select>
           <button class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)" onclick="openGenerateReport()">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4.5v15m7.5-7.5h-15"
+            /></svg>
             Generate Report
           </button>
           <button class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)" onclick="showToast('Generating PDF report...', 'info')">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"
+            /></svg>
             Export PDF
           </button>
           <button class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 border" style="background: var(--bg-subtle); border-color: var(--border-input); color: var(--text-tertiary)" onclick="showToast('Exporting CSV data...', 'info')">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"
+            /></svg>
             Export CSV
           </button>
         </div>
@@ -235,7 +270,13 @@ function formatBadgeClass(format) {
               </thead>
               <tbody>
                 @foreach (technicians as idx => tech)
-                  <tr class="clickable" style="border-bottom: 1px solid var(--row-border)" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'" onclick="openTechDetail('{{ tech.name }}')">
+                  <tr
+                    class="clickable"
+                    style="border-bottom: 1px solid var(--row-border)"
+                    onmouseover="this.style.background='var(--row-hover)'"
+                    onmouseout="this.style.background='transparent'"
+                    onclick="openTechDetail('{{ tech.name }}')"
+                  >
                     <td class="px-5 py-3.5 font-medium" style="color: var(--text-secondary)">
                       <span class="flex items-center gap-2">
                         <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold" style="background: var(--rank-bg); color: var(--text-muted)">{{ idx + 1 }}</span>
@@ -389,7 +430,12 @@ function formatBadgeClass(format) {
                 </td>
                 <td class="px-5 py-3.5 text-right tabular-nums" style="color: var(--text-muted)">{{ report.size }}</td>
                 <td class="px-5 py-3.5 text-right">
-                  <a href="#" class="text-sm font-medium" style="color: var(--text-accent)" onclick="event.preventDefault(); showToast('Downloading {{ report.name }}...', 'success')">Download</a>
+                  <a
+                    href="#"
+                    class="text-sm font-medium"
+                    style="color: var(--text-accent)"
+                    onclick="event.preventDefault(); showToast('Downloading {{ report.name }}...', 'success')"
+                  >Download</a>
                 </td>
               </tr>
             @endforeach

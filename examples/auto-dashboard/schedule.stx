@@ -162,12 +162,37 @@ const monthApptSamples = {
         </div>
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-1 p-1 rounded-lg" style="background: var(--bg-subtle); border: 1px solid var(--border-input)">
-            <button id="btnDay" class="view-toggle-btn" onclick="switchView('day')">Day</button>
-            <button id="btnWeek" class="view-toggle-btn active" onclick="switchView('week')">Week</button>
-            <button id="btnMonth" class="view-toggle-btn" onclick="switchView('month')">Month</button>
+            <button
+              id="btnDay"
+              class="view-toggle-btn"
+              :class="{ active: currentView() === 'day' }"
+              onclick="switchView('day')"
+            >Day</button>
+            <button
+              id="btnWeek"
+              class="view-toggle-btn"
+              :class="{ active: currentView() === 'week' }"
+              onclick="switchView('week')"
+            >Week</button>
+            <button
+              id="btnMonth"
+              class="view-toggle-btn"
+              :class="{ active: currentView() === 'month' }"
+              onclick="switchView('month')"
+            >Month</button>
           </div>
           <button onclick="openNewAppointmentForm()" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            /></svg>
             New Appointment
           </button>
         </div>
@@ -185,11 +210,31 @@ const monthApptSamples = {
       <div class="flex items-center justify-between mb-4">
         <div class="flex items-center gap-3">
           <button onclick="navigateWeek(-1)" class="p-2 rounded-lg" style="background: var(--bg-subtle); border: 1px solid var(--border-input); color: var(--text-tertiary); cursor: pointer">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M15 19l-7-7 7-7"
+            /></svg>
           </button>
           <h2 class="text-base font-semibold" style="color: var(--text-primary)">March 9 – 15, 2026</h2>
           <button onclick="navigateWeek(1)" class="p-2 rounded-lg" style="background: var(--bg-subtle); border: 1px solid var(--border-input); color: var(--text-tertiary); cursor: pointer">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M9 5l7 7-7 7"
+            /></svg>
           </button>
           <button onclick="showToast('Jumped to today', 'info')" class="px-3 py-1.5 rounded-lg text-xs font-medium" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text); cursor: pointer">Today</button>
         </div>
@@ -206,7 +251,7 @@ const monthApptSamples = {
       <div class="grid grid-cols-1 xl:grid-cols-4 gap-6 mb-8">
 
         {{-- Week Calendar View (3/4 width) --}}
-        <div id="weekView" class="xl:col-span-3 glass rounded-xl overflow-hidden fade-in">
+        <div id="weekView" :show="currentView() === 'week'" class="xl:col-span-3 glass rounded-xl overflow-hidden fade-in">
           <div class="overflow-x-auto">
             <div class="cal-grid" style="min-width: 700px">
               {{-- Header row --}}
@@ -215,11 +260,17 @@ const monthApptSamples = {
                 <div class="cal-header-cell{{ idx === 0 ? ' today' : '' }}">{{ day }}</div>
               @endforeach
 
-              {{-- Time rows - rendered via JS for appointment placement --}}
+              {{-- Time rows - rendered reactively from appointmentsState --}}
               @foreach (timeSlots as tIdx => time)
                 <div class="cal-time-label">{{ time }}</div>
                 @foreach (weekDays as dIdx => day)
-                  <div class="cal-cell" data-day="{{ dIdx }}" data-hour="{{ tIdx + 7 }}" onclick="onCellClick({{ dIdx }}, {{ tIdx + 7 }})"></div>
+                  <div
+                    class="cal-cell"
+                    data-day="{{ dIdx }}"
+                    data-hour="{{ tIdx + 7 }}"
+                    :html="getWeekCellHtml({{ dIdx }}, {{ tIdx + 7 }})"
+                    onclick="onCellClick({{ dIdx }}, {{ tIdx + 7 }})"
+                  ></div>
                 @endforeach
               @endforeach
             </div>
@@ -227,19 +278,24 @@ const monthApptSamples = {
         </div>
 
         {{-- Day View (hidden by default) --}}
-        <div id="dayView" class="xl:col-span-3 glass rounded-xl overflow-hidden fade-in" style="display: none">
+        <div id="dayView" :show="currentView() === 'day'" class="xl:col-span-3 glass rounded-xl overflow-hidden fade-in">
           <div class="px-5 py-4 flex items-center justify-between" style="border-bottom: 1px solid var(--border-main)">
-            <h2 class="text-base font-semibold" style="color: var(--text-primary)">Monday, March 9, 2026</h2>
+            <h2 class="text-base font-semibold" style="color: var(--text-primary)" :text="dayViewTitle()">Monday, March 9, 2026</h2>
             <span class="text-xs" style="color: var(--text-muted)">8 appointments</span>
           </div>
           <div class="overflow-x-auto">
-            <div id="dayGrid" class="day-grid" style="min-width: 400px">
+            <div
+              id="dayGrid"
+              class="day-grid"
+              style="min-width: 400px"
+              :html="dayGridHtml()"
+            >
             </div>
           </div>
         </div>
 
         {{-- Month View (hidden by default) --}}
-        <div id="monthView" class="xl:col-span-3 glass rounded-xl overflow-hidden fade-in" style="display: none">
+        <div id="monthView" :show="currentView() === 'month'" class="xl:col-span-3 glass rounded-xl overflow-hidden fade-in">
           <div class="px-5 py-4 flex items-center justify-between" style="border-bottom: 1px solid var(--border-main)">
             <h2 class="text-base font-semibold" style="color: var(--text-primary)">March 2026</h2>
             <span class="text-xs" style="color: var(--text-muted)">31 days</span>
@@ -257,7 +313,7 @@ const monthApptSamples = {
                       <span class="month-appt-count" style="background: var(--badge-blue-bg); color: var(--badge-blue-text)">{{ md.appointments }}</span>
                     @endif
                   </div>
-                  <div id="monthDayAppts{{ md.day }}" class="month-appt-list"></div>
+                  <div id="monthDayAppts{{ md.day }}" class="month-appt-list" :html="getMonthDayHtml({{ md.day }})"></div>
                 </div>
               @endforeach
               <div class="month-day-cell month-empty"></div>
@@ -274,7 +330,7 @@ const monthApptSamples = {
           {{-- Today's Schedule --}}
           <div class="glass rounded-xl p-5 fade-in">
             <h3 class="text-base font-semibold mb-4" style="color: var(--text-primary)">Today's Schedule</h3>
-            <div id="todayScheduleList" class="space-y-2"></div>
+            <div id="todayScheduleList" class="space-y-2" :html="todayScheduleHtml()"></div>
           </div>
 
           {{-- Upcoming Pickups --}}
@@ -284,7 +340,18 @@ const monthApptSamples = {
               @foreach (upcomingPickups as pickup)
                 <div class="flex items-start gap-3 p-2.5 rounded-lg" style="background: var(--bg-subtle)">
                   <div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style="background: var(--badge-emerald-bg)">
-                    <svg class="w-4 h-4" style="color: var(--badge-emerald-text)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                    <svg
+                      class="w-4 h-4"
+                      style="color: var(--badge-emerald-text)"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    ><path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M5 13l4 4L19 7"
+                    /></svg>
                   </div>
                   <div class="flex-1 min-w-0">
                     <p class="text-sm font-medium truncate" style="color: var(--text-primary)">{{ pickup.customer }}</p>
@@ -310,7 +377,7 @@ const monthApptSamples = {
           {{-- Staff Availability --}}
           <div class="glass rounded-xl p-5 fade-in">
             <h3 class="text-base font-semibold mb-4" style="color: var(--text-primary)">Staff Availability</h3>
-            <div id="staffList" class="space-y-2.5"></div>
+            <div id="staffList" class="space-y-2.5" :html="staffListHtml()"></div>
           </div>
 
         </div>
@@ -362,52 +429,58 @@ const monthApptSamples = {
       { name: 'Carlos Reyes', initials: 'CR', role: 'Detailer', status: 'busy', note: 'Vehicle prep — until 2 PM' },
     ]
 
-    // Render appointments on the week calendar
-    function renderWeekCalendar() {
-      // Clear existing appointments
-      var cells = document.querySelectorAll('.cal-cell')
-      cells.forEach(function(cell) {
-        var existing = cell.querySelectorAll('.cal-appt')
-        existing.forEach(function(a) { a.remove() })
-      })
+    const appointmentsState = state(appointments)
+    const currentView = state('week')
+    const dayViewTitle = state('Monday, March 9, 2026')
+    const newApptForm = state({
+      customer: '',
+      phone: '',
+      email: '',
+      vehicle: '',
+      estimate: '',
+      day: 0,
+      hour: 7,
+      type: 'Drop-off',
+      staff: 'Mike Torres',
+      notes: ''
+    })
 
-      appointments.forEach(function(appt) {
-        var cell = document.querySelector('.cal-cell[data-day="' + appt.day + '"][data-hour="' + appt.startHour + '"]')
-        if (!cell) return
-        var el = document.createElement('div')
-        el.className = 'cal-appt cal-appt-' + appt.color
-        el.style.top = '1px'
-        el.style.height = (appt.duration * 60 - 4) + 'px'
-        el.innerHTML = '<div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + appt.customer.split(' ')[0] + '</div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0.8">' + appt.type + '</div>'
-        el.onclick = function(e) {
-          e.stopPropagation()
-          openAppointmentDetail(appt)
-        }
-        cell.appendChild(el)
-      })
+    function openAppointmentDetailById(id) {
+      var appt = appointmentsState().find(function(a) { return a.id === id })
+      if (appt) openAppointmentDetail(appt)
     }
 
-    // Render today's schedule sidebar
-    function renderTodaySchedule() {
-      var list = document.getElementById('todayScheduleList')
-      var todayAppts = appointments.filter(function(a) { return a.day === 0 })
+    // Reactive week calendar cell HTML
+    function getWeekCellHtml(day, hour) {
+      var matching = appointmentsState().filter(function(a) { return a.day === day && a.startHour === hour })
+      if (!matching.length) return ''
+      return matching.map(function(appt) {
+        return '<div class="cal-appt cal-appt-' + appt.color + '" style="top:1px;height:' + (appt.duration * 60 - 4) + 'px" onclick="event.stopPropagation();openAppointmentDetailById(' + appt.id + ')">'
+          + '<div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + appt.customer.split(' ')[0] + '</div>'
+          + '<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0.8">' + appt.type + '</div>'
+          + '</div>'
+      }).join('')
+    }
+
+    // Reactive today's schedule sidebar HTML
+    const todayScheduleHtml = computed(function() {
+      var todayAppts = appointmentsState().filter(function(a) { return a.day === 0 }).slice()
       todayAppts.sort(function(a, b) { return a.startHour - b.startHour })
       var html = ''
       todayAppts.forEach(function(appt) {
         var timeStr = formatHour(appt.startHour) + ' – ' + formatHour(appt.startHour + appt.duration)
-        html += '<div class="flex items-center gap-3 p-2 rounded-lg cursor-pointer" style="background: var(--bg-subtle)" onclick="openAppointmentDetail(appointments.find(function(a){return a.id===' + appt.id + '}))">'
+        html += '<div class="flex items-center gap-3 p-2 rounded-lg cursor-pointer" style="background: var(--bg-subtle)" onclick="openAppointmentDetailById(' + appt.id + ')">'
         html += '<div class="w-1 h-8 rounded-full" style="background: var(--bar-' + appt.color + ')"></div>'
         html += '<div class="flex-1 min-w-0">'
         html += '<p class="text-xs font-medium truncate" style="color: var(--text-primary)">' + appt.customer + '</p>'
         html += '<p class="text-xs" style="color: var(--text-muted)">' + timeStr + ' — ' + appt.type + '</p>'
         html += '</div></div>'
       })
-      list.innerHTML = html
-    }
+      return html
+    })
 
-    // Render staff availability sidebar
-    function renderStaffList() {
-      var list = document.getElementById('staffList')
+    // Reactive staff availability sidebar HTML
+    const staffListHtml = state((function() {
       var html = ''
       staffSchedule.forEach(function(s) {
         var dotClass = s.status === 'available' ? 'staff-available' : s.status === 'busy' ? 'staff-busy' : 'staff-off'
@@ -420,14 +493,13 @@ const monthApptSamples = {
         html += '<div class="staff-dot ' + dotClass + '"></div>'
         html += '</div>'
       })
-      list.innerHTML = html
-    }
+      return html
+    })())
 
-    // Render the day view (30-minute granularity)
-    function renderDayView() {
-      var grid = document.getElementById('dayGrid')
+    // Reactive day view HTML (30-minute granularity)
+    const dayGridHtml = computed(function() {
       var html = ''
-      var todayAppts = appointments.filter(function(a) { return a.day === 0 })
+      var todayAppts = appointmentsState().filter(function(a) { return a.day === 0 })
 
       // Header
       html += '<div class="cal-header-cell" style="border-right: 1px solid var(--bg-glass-border)">Time</div>'
@@ -445,7 +517,7 @@ const monthApptSamples = {
           if (m === 0) {
             var appt = todayAppts.find(function(a) { return a.startHour === h })
             if (appt) {
-              html += '<div class="day-appt cal-appt-' + appt.color + '" style="height:' + (appt.duration * 72 - 4) + 'px;z-index:2" onclick="event.stopPropagation();openAppointmentDetail(appointments.find(function(a){return a.id===' + appt.id + '}))">'
+              html += '<div class="day-appt cal-appt-' + appt.color + '" style="height:' + (appt.duration * 72 - 4) + 'px;z-index:2" onclick="event.stopPropagation();openAppointmentDetailById(' + appt.id + ')">'
               html += '<div class="w-1 h-full rounded-full flex-shrink-0" style="background: var(--bar-' + appt.color + ')"></div>'
               html += '<div class="flex-1 min-w-0">'
               html += '<span class="font-semibold">' + appt.customer + '</span>'
@@ -457,8 +529,8 @@ const monthApptSamples = {
           html += '</div>'
         }
       }
-      grid.innerHTML = html
-    }
+      return html
+    })
 
     // Format hour number to display string
     function formatHour(h) {
@@ -468,20 +540,6 @@ const monthApptSamples = {
       return (h - 12) + ':00 PM'
     }
 
-    // View switching (signal)
-    var currentView = state('week')
-    effect(function() {
-      var view = currentView()
-      document.getElementById('btnDay').classList.toggle('active', view === 'day')
-      document.getElementById('btnWeek').classList.toggle('active', view === 'week')
-      document.getElementById('btnMonth').classList.toggle('active', view === 'month')
-      document.getElementById('weekView').style.display = view === 'week' ? '' : 'none'
-      document.getElementById('dayView').style.display = view === 'day' ? '' : 'none'
-      document.getElementById('monthView').style.display = view === 'month' ? '' : 'none'
-      if (view === 'month') {
-        renderMonthApptSamples()
-      }
-    })
     function switchView(view) {
       currentView.set(view)
     }
@@ -554,11 +612,32 @@ const monthApptSamples = {
       stx.detail.open(html)
     }
 
+    function setApptField(key, val) {
+      newApptForm.update(function(curr) {
+        var next = Object.assign({}, curr)
+        next[key] = val
+        return next
+      })
+    }
+
     // New appointment form
     function openNewAppointmentForm(day, hour) {
       var dayNames = ['Monday, Mar 9', 'Tuesday, Mar 10', 'Wednesday, Mar 11', 'Thursday, Mar 12', 'Friday, Mar 13', 'Saturday, Mar 14', 'Sunday, Mar 15']
-      var preDay = (typeof day === 'number') ? day : ''
-      var preHour = (typeof hour === 'number') ? hour : ''
+      var preDay = (typeof day === 'number') ? day : 0
+      var preHour = (typeof hour === 'number') ? hour : 7
+
+      newApptForm.set({
+        customer: '',
+        phone: '',
+        email: '',
+        vehicle: '',
+        estimate: '',
+        day: preDay,
+        hour: preHour,
+        type: 'Drop-off',
+        staff: 'Mike Torres',
+        notes: ''
+      })
 
       var html = ''
       html += '<div class="detail-section" style="display:flex;align-items:center;justify-content:space-between">'
@@ -567,30 +646,30 @@ const monthApptSamples = {
 
       // Customer
       html += '<div class="detail-section"><div class="detail-label">Customer</div>'
-      html += apptField('Customer Name', 'apptCustomer', 'text', 'Search customer...')
+      html += apptField('Customer Name', 'apptCustomer', 'text', 'Search customer...', 'customer')
       html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">'
-      html += apptField('Phone', 'apptPhone', 'tel', '(555) 555-0000')
-      html += apptField('Email', 'apptEmail', 'email', 'customer@email.com')
+      html += apptField('Phone', 'apptPhone', 'tel', '(555) 555-0000', 'phone')
+      html += apptField('Email', 'apptEmail', 'email', 'customer@email.com', 'email')
       html += '</div></div>'
 
       // Vehicle
       html += '<div class="detail-section"><div class="detail-label">Vehicle</div>'
-      html += apptField('Vehicle', 'apptVehicle', 'text', '2024 Tesla Model Y')
-      html += apptField('Estimate #', 'apptEstimate', 'text', 'EST-XXXX (optional)')
+      html += apptField('Vehicle', 'apptVehicle', 'text', '2024 Tesla Model Y', 'vehicle')
+      html += apptField('Estimate #', 'apptEstimate', 'text', 'EST-XXXX (optional)', 'estimate')
       html += '</div>'
 
       // Scheduling
       html += '<div class="detail-section"><div class="detail-label">Scheduling</div>'
       html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">'
       html += '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">Date</label>'
-      html += '<select id="apptDay" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
+      html += '<select id="apptDay" onchange="setApptField(\'day\', parseInt(this.value))" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
       for (var i = 0; i < dayNames.length; i++) {
         html += '<option value="' + i + '"' + (i === preDay ? ' selected' : '') + '>' + dayNames[i] + '</option>'
       }
       html += '</select></div>'
 
       html += '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">Time</label>'
-      html += '<select id="apptHour" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
+      html += '<select id="apptHour" onchange="setApptField(\'hour\', parseInt(this.value))" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
       for (var t = 7; t <= 17; t++) {
         html += '<option value="' + t + '"' + (t === preHour ? ' selected' : '') + '>' + formatHour(t) + '</option>'
       }
@@ -599,7 +678,7 @@ const monthApptSamples = {
 
       html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">'
       html += '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">Type</label>'
-      html += '<select id="apptType" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
+      html += '<select id="apptType" onchange="setApptField(\'type\', this.value)" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
       html += '<option value="Drop-off">Drop-off</option>'
       html += '<option value="Estimate Appointment">Estimate Appointment</option>'
       html += '<option value="Pickup">Pickup</option>'
@@ -608,7 +687,7 @@ const monthApptSamples = {
       html += '</select></div>'
 
       html += '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">Assigned Staff</label>'
-      html += '<select id="apptStaff" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
+      html += '<select id="apptStaff" onchange="setApptField(\'staff\', this.value)" style="width:100%;padding:0.5rem;padding-left:0.75rem;padding-right:2rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">'
       html += '<option value="Mike Torres">Mike Torres</option>'
       html += '<option value="Sarah Mitchell">Sarah Mitchell</option>'
       html += '<option value="Jake Wilson">Jake Wilson</option>'
@@ -619,7 +698,7 @@ const monthApptSamples = {
 
       // Notes
       html += '<div class="detail-section"><div class="detail-label">Notes</div>'
-      html += '<textarea id="apptNotes" rows="3" placeholder="Additional details..." style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem;resize:vertical;font-family:inherit"></textarea></div>'
+      html += '<textarea id="apptNotes" rows="3" oninput="setApptField(\'notes\', this.value)" placeholder="Additional details..." style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem;resize:vertical;font-family:inherit"></textarea></div>'
 
       // Actions
       html += '<div class="detail-section" style="display:flex;gap:0.75rem">'
@@ -630,42 +709,34 @@ const monthApptSamples = {
       stx.detail.open(html)
     }
 
-    function apptField(label, id, type, placeholder) {
-      return '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><input id="' + id + '" type="' + type + '" placeholder="' + placeholder + '" style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem" /></div>'
+    function apptField(label, id, type, placeholder, fieldKey) {
+      return '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><input id="' + id + '" type="' + type + '" placeholder="' + placeholder + '" oninput="setApptField(\'' + fieldKey + '\', this.value)" style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem" /></div>'
     }
 
     function submitNewAppointment() {
-      var customer = document.getElementById('apptCustomer')
-      var vehicle = document.getElementById('apptVehicle')
-      if (!customer || !customer.value || !vehicle || !vehicle.value) {
+      var form = newApptForm()
+      if (!form.customer || !form.vehicle) {
         showToast('Please fill in customer name and vehicle', 'warn')
         return
       }
-      var typeEl = document.getElementById('apptType')
-      var hourEl = document.getElementById('apptHour')
-      var dayEl = document.getElementById('apptDay')
-      var staffEl = document.getElementById('apptStaff')
       var typeColors = { 'Drop-off': 'blue', 'Estimate Appointment': 'amber', 'Pickup': 'emerald', 'Follow-up': 'violet', 'Insurance Inspection': 'red' }
       var newAppt = {
-        id: appointments.length + 1,
-        day: parseInt(dayEl.value),
-        startHour: parseInt(hourEl.value),
+        id: appointmentsState().length + 1,
+        day: parseInt(form.day) || 0,
+        startHour: parseInt(form.hour) || 7,
         duration: 1,
-        type: typeEl.value,
-        color: typeColors[typeEl.value] || 'blue',
-        customer: customer.value,
-        vehicle: vehicle.value,
-        staff: staffEl.value,
-        notes: document.getElementById('apptNotes').value || '',
-        phone: document.getElementById('apptPhone').value || '',
-        email: document.getElementById('apptEmail').value || '',
-        estimate: document.getElementById('apptEstimate').value || 'N/A'
+        type: form.type,
+        color: typeColors[form.type] || 'blue',
+        customer: form.customer,
+        vehicle: form.vehicle,
+        staff: form.staff,
+        notes: form.notes || '',
+        phone: form.phone || '',
+        email: form.email || '',
+        estimate: form.estimate || 'N/A'
       }
-      appointments.push(newAppt)
-      renderWeekCalendar()
-      renderTodaySchedule()
-      renderDayView()
-      showToast('Appointment created for ' + customer.value, 'success')
+      appointmentsState.update(function(list) { return list.concat([newAppt]) })
+      showToast('Appointment created for ' + form.customer, 'success')
       closeSlideOver()
     }
 
@@ -707,25 +778,18 @@ const monthApptSamples = {
       return 'type-drop'
     }
 
-    function renderMonthApptSamples() {
-      for (var day = 1; day <= 31; day++) {
-        var container = document.getElementById('monthDayAppts' + day)
-        if (!container) continue
-        var samples = monthApptSamples[day]
-        if (!samples || samples.length === 0) {
-          container.innerHTML = ''
-          continue
-        }
-        var html = ''
-        var show = Math.min(samples.length, 2)
-        for (var i = 0; i < show; i++) {
-          html += '<div class="month-appt-item ' + getApptTypeClass(samples[i]) + '">' + samples[i] + '</div>'
-        }
-        if (samples.length > 2) {
-          html += '<div class="month-more">+' + (samples.length - 2) + ' more</div>'
-        }
-        container.innerHTML = html
+    function getMonthDayHtml(day) {
+      var samples = monthApptSamples[day]
+      if (!samples || samples.length === 0) return ''
+      var html = ''
+      var show = Math.min(samples.length, 2)
+      for (var i = 0; i < show; i++) {
+        html += '<div class="month-appt-item ' + getApptTypeClass(samples[i]) + '">' + samples[i] + '</div>'
       }
+      if (samples.length > 2) {
+        html += '<div class="month-more">+' + (samples.length - 2) + ' more</div>'
+      }
+      return html
     }
 
     // Month day click handler
@@ -734,13 +798,9 @@ const monthApptSamples = {
       if (day >= 9 && day <= 15) {
         // Map month day to weekday index (9=Mon=0, 10=Tue=1, etc.)
         var dayIndex = day - 9
-        switchView('day')
-        // Update the day view header to show the selected day
-        var dayViewHeader = document.querySelector('#dayView h2')
         var dayFullNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-        if (dayViewHeader) {
-          dayViewHeader.textContent = dayFullNames[dayIndex] + ', March ' + day + ', 2026'
-        }
+        dayViewTitle.set(dayFullNames[dayIndex] + ', March ' + day + ', 2026')
+        switchView('day')
         showToast('Showing appointments for March ' + day, 'info')
       } else {
         var samples = monthApptSamples[day]
@@ -751,10 +811,4 @@ const monthApptSamples = {
         }
       }
     }
-
-    // Initialize all views
-    renderWeekCalendar()
-    renderTodaySchedule()
-    renderStaffList()
-    renderDayView()
 </script>

@@ -127,14 +127,29 @@ function scheduleTypeBadge(type) {
           <p class="text-sm mt-1" style="color: var(--text-muted)">March 2026 — Performance overview and estimate tracking</p>
         </div>
         <div class="flex items-center gap-3">
-          <select id="dateRangeSelect" class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem" onchange="showToast('Filter updated to ' + this.value, 'info')">
+          <select
+            id="dateRangeSelect"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            onchange="showToast('Filter updated to ' + this.value, 'info')"
+          >
             <option>Last 30 Days</option>
             <option>Last 7 Days</option>
             <option>This Quarter</option>
             <option>Year to Date</option>
           </select>
           <a href="/estimates" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            /></svg>
             New Estimate
           </a>
         </div>
@@ -263,17 +278,39 @@ function scheduleTypeBadge(type) {
               </thead>
               <tbody>
                 @foreach (recentEstimates as estimate)
-                  <tr class="clickable" style="border-bottom: 1px solid var(--row-border)" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'" onclick="openEstimateDetail('{{ estimate.id }}')">
+                  <tr
+                    class="clickable"
+                    style="border-bottom: 1px solid var(--row-border)"
+                    onmouseover="this.style.background='var(--row-hover)'"
+                    onmouseout="this.style.background='transparent'"
+                    onclick="openEstimateDetail('{{ estimate.id }}')"
+                  >
                     <td class="px-5 py-3.5">
-                      <a href="#" onclick="openEstimateDetail('{{ estimate.id }}'); return false;" class="font-medium" style="color: var(--text-accent)" title="{{ estimate.id }}">{{ estimate.id }}</a>
+                      <a
+                        href="#"
+                        onclick="openEstimateDetail('{{ estimate.id }}'); return false;"
+                        class="font-medium"
+                        style="color: var(--text-accent)"
+                        title="{{ estimate.id }}"
+                      >{{ estimate.id }}</a>
                       <p class="text-xs mt-0.5" style="color: var(--text-muted)">{{ estimate.date }}</p>
                     </td>
                     <td class="px-5 py-3.5">
-                      <a href="/vehicles" onclick="event.stopPropagation()" style="color: var(--text-secondary); text-decoration: none;" title="{{ estimate.vehicle }}">{{ estimate.vehicle }}</a>
+                      <a
+                        href="/vehicles"
+                        onclick="event.stopPropagation()"
+                        style="color: var(--text-secondary); text-decoration: none;"
+                        title="{{ estimate.vehicle }}"
+                      >{{ estimate.vehicle }}</a>
                       <p class="text-xs mt-0.5" style="color: var(--text-muted)" title="{{ estimate.owner }}">{{ estimate.owner }}</p>
                     </td>
                     <td class="px-5 py-3.5">
-                      <a href="/insurers" onclick="event.stopPropagation()" style="color: var(--text-tertiary); text-decoration: none;" title="{{ estimate.insurance }}">{{ estimate.insurance }}</a>
+                      <a
+                        href="/insurers"
+                        onclick="event.stopPropagation()"
+                        style="color: var(--text-tertiary); text-decoration: none;"
+                        title="{{ estimate.insurance }}"
+                      >{{ estimate.insurance }}</a>
                     </td>
                     <td class="px-5 py-3.5">
                       <span class="inline-flex px-2 py-0.5 rounded text-[11px] font-medium border capitalize {{ severityBadge(estimate.severity) }}">{{ estimate.severity }}</span>
@@ -347,7 +384,12 @@ function scheduleTypeBadge(type) {
             </thead>
             <tbody>
               @foreach (topInsurers as idx => insurer)
-                <tr class="clickable" style="border-bottom: 1px solid var(--row-border)" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'">
+                <tr
+                  class="clickable"
+                  style="border-bottom: 1px solid var(--row-border)"
+                  onmouseover="this.style.background='var(--row-hover)'"
+                  onmouseout="this.style.background='transparent'"
+                >
                   <td class="px-5 py-3.5"><span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium" style="background: var(--rank-bg); color: var(--text-muted)">{{ idx + 1 }}</span></td>
                   <td class="px-5 py-3.5 font-medium"><a href="/insurers" style="color: var(--text-secondary)" title="{{ insurer.name }}">{{ insurer.name }}</a></td>
                   <td class="px-5 py-3.5 text-right tabular-nums" style="color: var(--text-tertiary)">{{ insurer.estimates }}</td>
@@ -363,23 +405,78 @@ function scheduleTypeBadge(type) {
           <h3 class="text-base font-semibold mb-4" style="color: var(--text-primary)">Quick Actions</h3>
           <div class="space-y-2">
             <a href="/estimates" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg border text-sm font-medium" style="background: var(--btn-action-bg); border-color: var(--btn-action-border); color: var(--btn-action-text)">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 4v16m8-8H4"
+              /></svg>
               Create New Estimate
             </a>
             <a href="/estimates" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg border text-sm" style="background: var(--bg-subtle); border-color: var(--border-input); color: var(--text-tertiary)">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+              /></svg>
               Search Estimates
             </a>
-            <a href="#" onclick="showToast('Generating March 2026 report...', 'info'); return false;" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg border text-sm" style="background: var(--bg-subtle); border-color: var(--border-input); color: var(--text-tertiary)">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+            <a
+              href="#"
+              onclick="showToast('Generating March 2026 report...', 'info'); return false;"
+              class="w-full flex items-center gap-3 px-4 py-3 rounded-lg border text-sm"
+              style="background: var(--bg-subtle); border-color: var(--border-input); color: var(--text-tertiary)"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"
+              /></svg>
               Export Monthly Report
             </a>
             <a href="/vehicles" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg border text-sm" style="background: var(--bg-subtle); border-color: var(--border-input); color: var(--text-tertiary)">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0H6.375m11.25 0h3.375a1.125 1.125 0 001.125-1.125v-2.25M3 7.5l2.474 4.117a1.125 1.125 0 001.036.633h12.49a1.125 1.125 0 001.036-.633L22.5 7.5"/></svg>
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0H6.375m11.25 0h3.375a1.125 1.125 0 001.125-1.125v-2.25M3 7.5l2.474 4.117a1.125 1.125 0 001.036.633h12.49a1.125 1.125 0 001.036-.633L22.5 7.5"
+              /></svg>
               Vehicle Database
             </a>
             <a href="/insurers" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg border text-sm" style="background: var(--bg-subtle); border-color: var(--border-input); color: var(--text-tertiary)">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21"/></svg>
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21"
+              /></svg>
               Insurer Directory
             </a>
           </div>

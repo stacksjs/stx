@@ -88,7 +88,17 @@ const ROWS_PER_PAGE = 10
         </div>
         <div class="flex items-center gap-3">
           <button onclick="openNewEstimateForm()" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            /></svg>
             New Estimate
           </button>
         </div>
@@ -99,15 +109,50 @@ const ROWS_PER_PAGE = 10
         <div class="flex flex-wrap items-center gap-3">
           <span class="text-xs font-semibold uppercase tracking-wider" style="color: var(--text-muted)">AI Tools</span>
           <button onclick="openAIPhotoEstimate()" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: linear-gradient(135deg, #2563eb, #7c3aed)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"
+            /><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"
+            /></svg>
             AI Photo Estimate
           </button>
           <button onclick="openAIReview()" class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"
+            /></svg>
             AI Review
           </button>
           <button onclick="openVoiceTextEstimate()" class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"
+            /></svg>
             Voice/Text Estimate
           </button>
         </div>
@@ -118,26 +163,68 @@ const ROWS_PER_PAGE = 10
         <div class="flex flex-wrap items-center gap-3">
           <div class="flex-1 min-w-[200px]">
             <div class="relative">
-              <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-              <input id="searchInput" type="text" placeholder="Search by estimate #, vehicle, owner, VIN..." oninput="filterEstimates()" class="w-full pl-10 pr-4 py-2 rounded-lg text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)">
+              <svg
+                class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4"
+                style="color: var(--text-muted)"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+              /></svg>
+              <input
+                ref="searchInput"
+                id="searchInput"
+                type="text"
+                placeholder="Search by estimate #, vehicle, owner, VIN..."
+                oninput="filterEstimates()"
+                class="w-full pl-10 pr-4 py-2 rounded-lg text-sm focus:outline-none"
+                style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)"
+              >
             </div>
           </div>
-          <select id="statusFilter" onchange="filterEstimates()" class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="statusFilter"
+            id="statusFilter"
+            onchange="filterEstimates()"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             @foreach (statusOptions as opt)
               <option>{{ opt === 'All' ? 'All Statuses' : opt }}</option>
             @endforeach
           </select>
-          <select id="severityFilter" onchange="filterEstimates()" class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="severityFilter"
+            id="severityFilter"
+            onchange="filterEstimates()"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             @foreach (severityOptions as opt)
               <option>{{ opt === 'All' ? 'All Severities' : opt }}</option>
             @endforeach
           </select>
-          <select id="insurerFilter" onchange="filterEstimates()" class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="insurerFilter"
+            id="insurerFilter"
+            onchange="filterEstimates()"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             @foreach (insurerOptions as opt)
               <option>{{ opt === 'All' ? 'All Insurers' : opt }}</option>
             @endforeach
           </select>
-          <select id="dateRangeFilter" onchange="filterEstimates()" class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            id="dateRangeFilter"
+            onchange="filterEstimates()"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             @foreach (dateRangeOptions as opt)
               <option>{{ opt }}</option>
             @endforeach
@@ -158,7 +245,7 @@ const ROWS_PER_PAGE = 10
       {{-- Estimates Table --}}
       <div class="glass rounded-xl overflow-hidden fade-in">
         <div class="overflow-x-auto">
-          <table id="estimatesTable" class="w-full text-sm">
+          <table ref="estimatesTable" id="estimatesTable" class="w-full text-sm">
             <thead>
               <tr class="text-left text-xs uppercase tracking-wider" style="color: var(--text-muted); border-bottom: 1px solid var(--border-main)">
                 <th class="px-5 py-3 font-medium">Estimate #</th>
@@ -176,9 +263,23 @@ const ROWS_PER_PAGE = 10
             </thead>
             <tbody>
               @foreach (estimates as est)
-                <tr class="clickable" data-status="{{ est.status }}" data-severity="{{ est.severity }}" data-insurer="{{ est.insurer }}" style="border-bottom: 1px solid var(--row-border)" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'" onclick="openEstimateDetail('{{ est.id }}')">
+                <tr
+                  class="clickable"
+                  data-status="{{ est.status }}"
+                  data-severity="{{ est.severity }}"
+                  data-insurer="{{ est.insurer }}"
+                  style="border-bottom: 1px solid var(--row-border)"
+                  onmouseover="this.style.background='var(--row-hover)'"
+                  onmouseout="this.style.background='transparent'"
+                  onclick="openEstimateDetail('{{ est.id }}')"
+                >
                   <td class="px-5 py-3.5">
-                    <a href="#" onclick="openEstimateDetail('{{ est.id }}'); return false;" class="font-medium" style="color: var(--text-accent)">{{ est.id }}</a>
+                    <a
+                      href="#"
+                      onclick="openEstimateDetail('{{ est.id }}'); return false;"
+                      class="font-medium"
+                      style="color: var(--text-accent)"
+                    >{{ est.id }}</a>
                   </td>
                   <td class="px-5 py-3.5" style="color: var(--text-muted)">{{ est.date }}</td>
                   <td class="px-5 py-3.5">
@@ -209,7 +310,18 @@ const ROWS_PER_PAGE = 10
 
         {{-- Empty State --}}
         <div id="emptyState" class="px-5 py-16 text-center" style="display: none">
-          <svg class="w-12 h-12 mx-auto mb-4" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+          <svg
+            class="w-12 h-12 mx-auto mb-4"
+            style="color: var(--text-muted)"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          ><path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.5"
+            d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+          /></svg>
           <p class="text-sm font-medium" style="color: var(--text-tertiary)">No estimates match your filters</p>
           <p class="text-xs mt-1" style="color: var(--text-muted)">Try adjusting your search or filter criteria</p>
         </div>
@@ -223,6 +335,17 @@ const ROWS_PER_PAGE = 10
 @endsection
 
 <script client>
+    const searchInputRef = useRef('searchInput')
+    const statusFilterRef = useRef('statusFilter')
+    const severityFilterRef = useRef('severityFilter')
+    const insurerFilterRef = useRef('insurerFilter')
+    const estimatesTableRef = useRef('estimatesTable')
+
+    // Reactive slide-over form states
+    const newEstimateForm = state({ vin: '', year: '', make: '', model: '', color: '', decoding: false, decoded: false })
+    const aiPhotoState = state({ vin: '', status: 'idle' })
+    const voiceEstimateState = state({ text: '', status: 'idle' })
+
     // Pagination state
     var currentPage = state(1)
     var perPage = state(10)
@@ -265,19 +388,17 @@ const ROWS_PER_PAGE = 10
       if (page < 1 || page > totalPages) return;
       currentPage.set(page);
       applyPagination();
-      document.getElementById('estimatesTable').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (estimatesTableRef.current) estimatesTableRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     function filterByStatus(status) {
-      var sel = document.getElementById('statusFilter');
-      if (!status) {
-        sel.value = 'All Statuses';
-      } else {
-        sel.value = status;
+      var sel = statusFilterRef.current;
+      if (sel) {
+        sel.value = status ? status : 'All Statuses';
       }
-      document.getElementById('searchInput').value = '';
-      document.getElementById('severityFilter').selectedIndex = 0;
-      document.getElementById('insurerFilter').selectedIndex = 0;
+      if (searchInputRef.current) searchInputRef.current.value = '';
+      if (severityFilterRef.current) severityFilterRef.current.selectedIndex = 0;
+      if (insurerFilterRef.current) insurerFilterRef.current.selectedIndex = 0;
       filterEstimates();
     }
 
@@ -443,7 +564,20 @@ const ROWS_PER_PAGE = 10
       if (html) stx.detail.open(html);
     }
 
-    function openNewEstimateForm() {
+    function escapeAttr(val) {
+      return String(val || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    function setNewEstimateField(key, val) {
+      newEstimateForm.update(function(curr) {
+        var next = Object.assign({}, curr);
+        next[key] = val;
+        return next;
+      });
+    }
+
+    function renderNewEstimateFormHtml() {
+      var form = newEstimateForm();
       var h = '';
       h += '<div class="detail-section" style="display:flex;align-items:center;justify-content:space-between">';
       h += '<h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">New Estimate</h2>';
@@ -451,17 +585,22 @@ const ROWS_PER_PAGE = 10
       // Vehicle info
       h += '<div class="detail-section"><div class="detail-label">Vehicle Information</div>';
       h += '<div style="display:flex;gap:0.5rem;align-items:flex-end">';
-      h += '<div style="flex:1">' + formField('VIN', 'newVin', 'text', 'e.g. 5YJ3E1EA8RF109186') + '</div>';
-      h += '<button id="decodeVinBtn" onclick="decodeVIN()" style="margin-bottom:0.75rem;padding:0.5rem 1rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;color:var(--btn-action-text);background:var(--btn-action-bg);border:1px solid var(--btn-action-border);cursor:pointer;white-space:nowrap">Decode VIN</button>';
+      h += '<div style="flex:1">' + formField('VIN', 'newVin', 'text', 'e.g. 5YJ3E1EA8RF109186', 'vin', form.vin) + '</div>';
+      h += '<button id="decodeVinBtn" onclick="decodeVIN()"' + (form.decoding ? ' disabled' : '') + ' style="margin-bottom:0.75rem;padding:0.5rem 1rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;color:var(--btn-action-text);background:var(--btn-action-bg);border:1px solid var(--btn-action-border);cursor:pointer;white-space:nowrap">' + (form.decoding ? 'Decoding...' : 'Decode VIN') + '</button>';
       h += '</div>';
-      h += '<div id="vinDecodedInfo" style="display:none"></div>';
+      if (form.decoded) {
+        h += '<div id="vinDecodedInfo"><div style="margin-bottom:0.75rem;padding:0.75rem;border-radius:0.5rem;background:var(--alert-ok-bg);border:1px solid var(--alert-ok-border)">' +
+          '<div style="font-size:0.75rem;font-weight:600;color:var(--alert-ok-text);margin-bottom:0.25rem">Decoded: 2024 Toyota RAV4 XLE Premium</div>' +
+          '<div style="font-size:0.6875rem;color:var(--alert-ok-text)">Build Sheet: XLE Premium Package, Panoramic Roof, JBL Audio, BSM, RCTA</div>' +
+          '</div></div>';
+      }
       h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">';
-      h += formField('Year', 'newYear', 'number', '2024');
-      h += formField('Make', 'newMake', 'text', 'e.g. Tesla');
+      h += formField('Year', 'newYear', 'number', '2024', 'year', form.year);
+      h += formField('Make', 'newMake', 'text', 'e.g. Tesla', 'make', form.make);
       h += '</div>';
       h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">';
-      h += formField('Model', 'newModel', 'text', 'e.g. Model Y');
-      h += formField('Color', 'newColor', 'text', 'e.g. Pearl White');
+      h += formField('Model', 'newModel', 'text', 'e.g. Model Y', 'model', form.model);
+      h += formField('Color', 'newColor', 'text', 'e.g. Pearl White', 'color', form.color);
       h += '</div>';
       h += formField('Mileage', 'newMileage', 'text', 'e.g. 12,480 mi');
       h += '</div>';
@@ -495,11 +634,20 @@ const ROWS_PER_PAGE = 10
       h += '<button onclick="submitNewEstimate(\'draft\')" style="flex:1;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;background:var(--bg-subtle);border:1px solid var(--border-input);color:var(--text-tertiary);cursor:pointer">Save as Draft</button>';
       h += '<button onclick="submitNewEstimate(\'submit\')" style="flex:1;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:var(--btn-primary-bg);border:none;cursor:pointer">Create &amp; Submit</button>';
       h += '</div>';
-      openSlideOver(h);
+      return h;
     }
 
-    function formField(label, id, type, placeholder) {
-      return '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><input id="' + id + '" type="' + type + '" placeholder="' + placeholder + '" style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem" /></div>';
+    function openNewEstimateForm() {
+      newEstimateForm.set({ vin: '', year: '', make: '', model: '', color: '', decoding: false, decoded: false });
+      openSlideOver(renderNewEstimateFormHtml());
+    }
+
+    function formField(label, id, type, placeholder, stateKey, value, onInputExpr) {
+      var bindAttr = '';
+      if (stateKey) {
+        bindAttr = ' value="' + escapeAttr(value) + '" oninput="' + (onInputExpr || ('setNewEstimateField(\'' + stateKey + '\', this.value)')) + '"';
+      }
+      return '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><input id="' + id + '" type="' + type + '" placeholder="' + placeholder + '"' + bindAttr + ' style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem" /></div>';
     }
     function formSelect(label, id, options) {
       var h = '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><select id="' + id + '" style="width:100%;padding:0.5rem 2rem 0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">';
@@ -515,39 +663,35 @@ const ROWS_PER_PAGE = 10
 
     // Decode VIN in New Estimate form
     function decodeVIN() {
-      var vinInput = document.getElementById('newVin');
-      if (!vinInput || !vinInput.value) {
+      var form = newEstimateForm();
+      if (!form.vin) {
         showToast('Please enter a VIN first', 'warn');
         return;
       }
-      var btnEl = document.getElementById('decodeVinBtn');
-      btnEl.textContent = 'Decoding...';
-      btnEl.disabled = true;
+      newEstimateForm.update(function(curr) { return Object.assign({}, curr, { decoding: true }); });
+      openSlideOver(renderNewEstimateFormHtml());
       setTimeout(function() {
-        var yearEl = document.getElementById('newYear');
-        var makeEl = document.getElementById('newMake');
-        var modelEl = document.getElementById('newModel');
-        var colorEl = document.getElementById('newColor');
-        if (yearEl) yearEl.value = '2024';
-        if (makeEl) makeEl.value = 'Toyota';
-        if (modelEl) modelEl.value = 'RAV4';
-        if (colorEl) colorEl.value = 'Magnetic Gray';
-        var infoEl = document.getElementById('vinDecodedInfo');
-        if (infoEl) {
-          infoEl.style.display = 'block';
-          infoEl.innerHTML = '<div style="margin-bottom:0.75rem;padding:0.75rem;border-radius:0.5rem;background:var(--alert-ok-bg);border:1px solid var(--alert-ok-border)">' +
-            '<div style="font-size:0.75rem;font-weight:600;color:var(--alert-ok-text);margin-bottom:0.25rem">Decoded: 2024 Toyota RAV4 XLE Premium</div>' +
-            '<div style="font-size:0.6875rem;color:var(--alert-ok-text)">Build Sheet: XLE Premium Package, Panoramic Roof, JBL Audio, BSM, RCTA</div>' +
-            '</div>';
-        }
-        btnEl.textContent = 'Decode VIN';
-        btnEl.disabled = false;
+        newEstimateForm.update(function(curr) {
+          return Object.assign({}, curr, {
+            year: '2024',
+            make: 'Toyota',
+            model: 'RAV4',
+            color: 'Magnetic Gray',
+            decoding: false,
+            decoded: true
+          });
+        });
+        openSlideOver(renderNewEstimateFormHtml());
         showToast('VIN decoded successfully', 'success');
       }, 1000);
     }
 
-    // AI Photo Estimate
-    function openAIPhotoEstimate() {
+    function setAiPhotoVin(val) {
+      aiPhotoState.update(function(curr) { return Object.assign({}, curr, { vin: val }); });
+    }
+
+    function renderAIPhotoEstimateHtml() {
+      var st = aiPhotoState();
       var h = '';
       h += '<div class="detail-section" style="display:flex;align-items:center;justify-content:space-between">';
       h += '<h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">AI Photo Estimate</h2>';
@@ -558,25 +702,11 @@ const ROWS_PER_PAGE = 10
       h += '<p style="font-size:0.875rem;font-weight:500;color:var(--text-secondary)">Drop damage photos here or click to upload</p>';
       h += '<p style="font-size:0.75rem;color:var(--text-muted);margin-top:0.25rem">Supports JPG, PNG up to 20MB each</p>';
       h += '</div>';
-      h += formField('Vehicle VIN', 'aiPhotoVin', 'text', 'e.g. 5YJ3E1EA8RF109186');
-      h += '<button id="aiAnalyzeBtn" onclick="runAIPhotoAnalysis()" style="width:100%;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:linear-gradient(135deg,#2563eb,#7c3aed);border:none;cursor:pointer">Analyze &amp; Generate Estimate</button>';
-      h += '<div id="aiPhotoResults" style="display:none;margin-top:1rem"></div>';
-      h += '</div>';
-      openSlideOver(h);
-    }
-
-    function runAIPhotoAnalysis() {
-      var btn = document.getElementById('aiAnalyzeBtn');
-      btn.textContent = 'Analyzing damage with AI...';
-      btn.disabled = true;
-      btn.style.opacity = '0.7';
-      var resultsEl = document.getElementById('aiPhotoResults');
-      resultsEl.style.display = 'block';
-      resultsEl.innerHTML = '<div style="text-align:center;padding:1.5rem"><div style="display:inline-block;width:2rem;height:2rem;border:3px solid var(--border-input);border-top-color:var(--text-accent);border-radius:50%;animation:spin 0.8s linear infinite"></div><p style="font-size:0.8125rem;color:var(--text-muted);margin-top:0.75rem">Analyzing 4 photos with AI vision model...</p></div><style>@keyframes spin{to{transform:rotate(360deg)}}</style>';
-      setTimeout(function() {
-        btn.textContent = 'Analyze & Generate Estimate';
-        btn.disabled = false;
-        btn.style.opacity = '1';
+      h += formField('Vehicle VIN', 'aiPhotoVin', 'text', 'e.g. 5YJ3E1EA8RF109186', 'vin', st.vin, 'setAiPhotoVin(this.value)');
+      h += '<button id="aiAnalyzeBtn" onclick="runAIPhotoAnalysis()"' + (st.status === 'analyzing' ? ' disabled' : '') + ' style="width:100%;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:linear-gradient(135deg,#2563eb,#7c3aed);border:none;cursor:pointer' + (st.status === 'analyzing' ? ';opacity:0.7' : '') + '">' + (st.status === 'analyzing' ? 'Analyzing damage with AI...' : 'Analyze &amp; Generate Estimate') + '</button>';
+      if (st.status === 'analyzing') {
+        h += '<div id="aiPhotoResults" style="margin-top:1rem"><div style="text-align:center;padding:1.5rem"><div style="display:inline-block;width:2rem;height:2rem;border:3px solid var(--border-input);border-top-color:var(--text-accent);border-radius:50%;animation:spin 0.8s linear infinite"></div><p style="font-size:0.8125rem;color:var(--text-muted);margin-top:0.75rem">Analyzing 4 photos with AI vision model...</p></div><style>@keyframes spin{to{transform:rotate(360deg)}}</style></div>';
+      } else if (st.status === 'done') {
         var lines = [
           ['R&R front bumper cover', '$1,280.00', 95],
           ['R&R hood panel', '$2,340.00', 92],
@@ -596,7 +726,24 @@ const ROWS_PER_PAGE = 10
         rh += '</tbody></table></div>';
         rh += '<div class="detail-row" style="padding-top:0.5rem;border-top:1px solid var(--border-main)"><span class="detail-row-label" style="font-weight:600">Estimated Total</span><span class="detail-row-value" style="color:var(--text-accent)">$' + total.toLocaleString('en-US', {minimumFractionDigits:2}) + '</span></div>';
         rh += '<button onclick="showToast(\'Estimate created from AI analysis\', \'success\'); closeSlideOver();" style="width:100%;margin-top:1rem;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:var(--btn-primary-bg);border:none;cursor:pointer">Accept &amp; Create Estimate</button>';
-        resultsEl.innerHTML = rh;
+        h += '<div id="aiPhotoResults" style="margin-top:1rem">' + rh + '</div>';
+      }
+      h += '</div>';
+      return h;
+    }
+
+    // AI Photo Estimate
+    function openAIPhotoEstimate() {
+      aiPhotoState.set({ vin: '', status: 'idle' });
+      openSlideOver(renderAIPhotoEstimateHtml());
+    }
+
+    function runAIPhotoAnalysis() {
+      aiPhotoState.update(function(curr) { return Object.assign({}, curr, { status: 'analyzing' }); });
+      openSlideOver(renderAIPhotoEstimateHtml());
+      setTimeout(function() {
+        aiPhotoState.update(function(curr) { return Object.assign({}, curr, { status: 'done' }); });
+        openSlideOver(renderAIPhotoEstimateHtml());
       }, 3000);
     }
 
@@ -625,38 +772,23 @@ const ROWS_PER_PAGE = 10
       openSlideOver(h);
     }
 
-    // Voice/Text Estimate
-    function openVoiceTextEstimate() {
+    function setVoiceEstimateText(val) {
+      voiceEstimateState.update(function(curr) { return Object.assign({}, curr, { text: val }); });
+    }
+
+    function renderVoiceTextEstimateHtml() {
+      var st = voiceEstimateState();
       var h = '';
       h += '<div class="detail-section" style="display:flex;align-items:center;justify-content:space-between">';
       h += '<h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">Voice/Text Estimate</h2>';
       h += '<button onclick="closeSlideOver()" style="color:var(--text-muted);font-size:1.5rem;background:none;border:none;cursor:pointer;line-height:1">&times;</button></div>';
       h += '<div class="detail-section">';
       h += '<div class="detail-label">Describe the Damage</div>';
-      h += '<textarea id="voiceTextInput" rows="6" placeholder="Front bumper cracked and displaced, hood buckled with 3-inch crease, both headlamps shattered, radiator support bent, airbags deployed" style="width:100%;padding:0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem;resize:vertical;font-family:inherit;margin-bottom:1rem"></textarea>';
-      h += '<button id="voiceGenBtn" onclick="generateFromText()" style="width:100%;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:var(--btn-primary-bg);border:none;cursor:pointer">Generate Estimate</button>';
-      h += '<div id="voiceTextResults" style="display:none;margin-top:1rem"></div>';
-      h += '</div>';
-      openSlideOver(h);
-    }
-
-    function generateFromText() {
-      var input = document.getElementById('voiceTextInput');
-      if (!input || !input.value.trim()) {
-        showToast('Please describe the damage first', 'warn');
-        return;
-      }
-      var btn = document.getElementById('voiceGenBtn');
-      btn.textContent = 'Generating estimate from description...';
-      btn.disabled = true;
-      btn.style.opacity = '0.7';
-      var resultsEl = document.getElementById('voiceTextResults');
-      resultsEl.style.display = 'block';
-      resultsEl.innerHTML = '<div style="text-align:center;padding:1.5rem"><div style="display:inline-block;width:2rem;height:2rem;border:3px solid var(--border-input);border-top-color:var(--text-accent);border-radius:50%;animation:spin 0.8s linear infinite"></div><p style="font-size:0.8125rem;color:var(--text-muted);margin-top:0.75rem">Parsing damage description with AI...</p></div>';
-      setTimeout(function() {
-        btn.textContent = 'Generate Estimate';
-        btn.disabled = false;
-        btn.style.opacity = '1';
+      h += '<textarea id="voiceTextInput" rows="6" oninput="setVoiceEstimateText(this.value)" placeholder="Front bumper cracked and displaced, hood buckled with 3-inch crease, both headlamps shattered, radiator support bent, airbags deployed" style="width:100%;padding:0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem;resize:vertical;font-family:inherit;margin-bottom:1rem">' + escapeAttr(st.text) + '</textarea>';
+      h += '<button id="voiceGenBtn" onclick="generateFromText()"' + (st.status === 'generating' ? ' disabled' : '') + ' style="width:100%;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:var(--btn-primary-bg);border:none;cursor:pointer' + (st.status === 'generating' ? ';opacity:0.7' : '') + '">' + (st.status === 'generating' ? 'Generating estimate from description...' : 'Generate Estimate') + '</button>';
+      if (st.status === 'generating') {
+        h += '<div id="voiceTextResults" style="margin-top:1rem"><div style="text-align:center;padding:1.5rem"><div style="display:inline-block;width:2rem;height:2rem;border:3px solid var(--border-input);border-top-color:var(--text-accent);border-radius:50%;animation:spin 0.8s linear infinite"></div><p style="font-size:0.8125rem;color:var(--text-muted);margin-top:0.75rem">Parsing damage description with AI...</p></div></div>';
+      } else if (st.status === 'done') {
         var lines = [
           ['R&R front bumper cover', 'Part', '$1,480.00'],
           ['R&R hood panel', 'Labor', '$890.00'],
@@ -679,7 +811,29 @@ const ROWS_PER_PAGE = 10
         rh += '</tbody></table>';
         rh += '<div class="detail-row" style="margin-top:0.5rem;padding-top:0.5rem;border-top:1px solid var(--border-main)"><span class="detail-row-label" style="font-weight:600">Total</span><span class="detail-row-value" style="color:var(--text-accent)">$' + total.toLocaleString('en-US', {minimumFractionDigits:2}) + '</span></div>';
         rh += '<button onclick="showToast(\'Estimate created from text description\', \'success\'); closeSlideOver();" style="width:100%;margin-top:1rem;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:var(--btn-primary-bg);border:none;cursor:pointer">Create Estimate</button>';
-        resultsEl.innerHTML = rh;
+        h += '<div id="voiceTextResults" style="margin-top:1rem">' + rh + '</div>';
+      }
+      h += '</div>';
+      return h;
+    }
+
+    // Voice/Text Estimate
+    function openVoiceTextEstimate() {
+      voiceEstimateState.set({ text: '', status: 'idle' });
+      openSlideOver(renderVoiceTextEstimateHtml());
+    }
+
+    function generateFromText() {
+      var st = voiceEstimateState();
+      if (!st.text || !st.text.trim()) {
+        showToast('Please describe the damage first', 'warn');
+        return;
+      }
+      voiceEstimateState.update(function(curr) { return Object.assign({}, curr, { status: 'generating' }); });
+      openSlideOver(renderVoiceTextEstimateHtml());
+      setTimeout(function() {
+        voiceEstimateState.update(function(curr) { return Object.assign({}, curr, { status: 'done' }); });
+        openSlideOver(renderVoiceTextEstimateHtml());
       }, 2500);
     }
 
@@ -710,15 +864,13 @@ const ROWS_PER_PAGE = 10
     }
 
     function submitNewEstimate(action) {
-      var vin = document.getElementById('newVin');
-      var make = document.getElementById('newMake');
-      var model = document.getElementById('newModel');
-      if (!vin || !vin.value || !make || !make.value || !model || !model.value) {
+      var form = newEstimateForm();
+      if (!form.vin || !form.make || !form.model) {
         showToast('Please fill in VIN, Make, and Model', 'warn');
         return;
       }
-      var year = document.getElementById('newYear').value || '2024';
-      var vehicle = year + ' ' + make.value + ' ' + model.value;
+      var year = form.year || '2024';
+      var vehicle = year + ' ' + form.make + ' ' + form.model;
       if (action === 'draft') {
         showToast('Draft estimate saved for ' + vehicle, 'success');
       } else {
