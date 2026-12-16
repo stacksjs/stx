@@ -119,8 +119,18 @@ function stageIndex(stageId) {
         </div>
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-1 p-0.5 rounded-lg" style="background: var(--bg-subtle)">
-            <button id="btnBoardView" class="view-toggle-btn active" onclick="setView('board')">Board</button>
-            <button id="btnListView" class="view-toggle-btn" onclick="setView('list')">List</button>
+            <button
+              id="btnBoardView"
+              class="view-toggle-btn"
+              :class="{ active: currentView() === 'board' }"
+              onclick="setView('board')"
+            >Board</button>
+            <button
+              id="btnListView"
+              class="view-toggle-btn"
+              :class="{ active: currentView() === 'list' }"
+              onclick="setView('list')"
+            >List</button>
           </div>
         </div>
       </div>
@@ -136,45 +146,90 @@ function stageIndex(stageId) {
       {{-- Filters --}}
       <div class="glass rounded-xl p-4 mb-8 fade-in">
         <div class="flex flex-col md:flex-row gap-3">
-          <select id="filterTech" onchange="applyFilters()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="filterTech"
+            id="filterTech"
+            onchange="applyFilters()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="">All Technicians</option>
             @foreach (technicians as tech)
               <option value="{{ tech }}">{{ tech }}</option>
             @endforeach
           </select>
-          <select id="filterPriority" onchange="applyFilters()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="filterPriority"
+            id="filterPriority"
+            onchange="applyFilters()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="">All Priorities</option>
             <option value="Rush">Rush</option>
             <option value="Normal">Normal</option>
             <option value="Low">Low</option>
           </select>
-          <select id="filterInsurer" onchange="applyFilters()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="filterInsurer"
+            id="filterInsurer"
+            onchange="applyFilters()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="">All Insurers</option>
             @foreach (insurers as ins)
               <option value="{{ ins }}">{{ ins }}</option>
             @endforeach
           </select>
           <button onclick="clearFilters()" class="px-4 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M6 18L18 6M6 6l12 12"
+            /></svg>
             Clear
           </button>
         </div>
       </div>
 
       {{-- Board View --}}
-      <div id="boardView" class="fade-in">
+      <div
+        ref="boardView"
+        id="boardView"
+        :show="currentView() === 'board'"
+        class="fade-in"
+      >
         <div class="kanban-scroll">
           <div class="kanban-board" id="kanbanBoard">
             @foreach (stages as stage)
               <div class="kanban-column" data-stage="{{ stage.id }}">
                 <div class="kanban-column-header" style="background: linear-gradient(135deg, var(--bar-{{ stage.color }}), var(--bar-{{ stage.color }}))">
                   <span class="text-sm font-semibold text-white">{{ stage.label }}</span>
-                  <span class="text-xs font-bold text-white px-2 py-0.5 rounded-full" style="background: rgba(255,255,255,0.25)" data-count="{{ stage.id }}">{{ vehicles.filter(function(v) { return v.stage === stage.id }).length }}</span>
+                  <span
+                    class="text-xs font-bold text-white px-2 py-0.5 rounded-full"
+                    style="background: rgba(255,255,255,0.25)"
+                    data-count="{{ stage.id }}"
+                    :text="stageCounts()['{{ stage.id }}']"
+                  >{{ vehicles.filter(function(v) { return v.stage === stage.id }).length }}</span>
                 </div>
                 <div class="kanban-column-body glass" data-column="{{ stage.id }}">
                   @foreach (vehicles as v)
                     @if (v.stage === stage.id)
-                      <div class="kanban-card" data-vehicle-id="{{ v.id }}" data-tech="{{ v.tech }}" data-priority="{{ v.priority }}" data-insurer="{{ v.insurer }}" onclick="openVehicleDetail({{ v.id }})">
+                      <div
+                        class="kanban-card"
+                        data-vehicle-id="{{ v.id }}"
+                        data-tech="{{ v.tech }}"
+                        data-priority="{{ v.priority }}"
+                        data-insurer="{{ v.insurer }}"
+                        onclick="openVehicleDetail({{ v.id }})"
+                      >
                         <div class="flex items-start justify-between gap-2 mb-2">
                           <span class="text-sm font-semibold leading-tight" style="color: var(--text-primary)">{{ v.year }} {{ v.make }} {{ v.model }}</span>
                           <span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold flex-shrink-0 {{ stx.badgeClass(v.priority, 'priority') }}">{{ v.priority }}</span>
@@ -210,10 +265,15 @@ function stageIndex(stageId) {
       </div>
 
       {{-- List View --}}
-      <div id="listView" class="fade-in glass rounded-xl overflow-hidden" style="display: none">
+      <div id="listView" :show="currentView() === 'list'" class="fade-in glass rounded-xl overflow-hidden">
         <div class="px-5 py-4 flex items-center justify-between" style="border-bottom: 1px solid var(--border-main)">
           <h2 class="text-base font-semibold" style="color: var(--text-primary)">All Vehicles in Production</h2>
-          <span id="listCount" class="text-xs" style="color: var(--text-muted)">19 vehicles</span>
+          <span
+            id="listCount"
+            :text="listCountLabel()"
+            class="text-xs"
+            style="color: var(--text-muted)"
+          >19 vehicles</span>
         </div>
         <div class="overflow-x-auto">
           <table class="list-view-table" id="listTable">
@@ -229,9 +289,15 @@ function stageIndex(stageId) {
                 <th>Priority</th>
               </tr>
             </thead>
-            <tbody id="listTableBody">
+            <tbody ref="listTableBody" id="listTableBody">
               @foreach (vehicles as v)
-                <tr data-vehicle-id="{{ v.id }}" data-tech="{{ v.tech }}" data-priority="{{ v.priority }}" data-insurer="{{ v.insurer }}" onclick="openVehicleDetail({{ v.id }})">
+                <tr
+                  data-vehicle-id="{{ v.id }}"
+                  data-tech="{{ v.tech }}"
+                  data-priority="{{ v.priority }}"
+                  data-insurer="{{ v.insurer }}"
+                  onclick="openVehicleDetail({{ v.id }})"
+                >
                   <td>
                     <span class="font-medium" style="color: var(--text-secondary)">{{ v.year }} {{ v.make }} {{ v.model }}</span>
                   </td>
@@ -242,10 +308,10 @@ function stageIndex(stageId) {
                   <td style="color: var(--text-muted)">{{ v.insurer }}</td>
                   <td style="color: var(--text-tertiary)">{{ v.tech }}</td>
                   <td>
-                    <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium badge-{{ stages.find(function(s) { return s.id === v.stage }).color }}">{{ stages.find(function(s) { return s.id === v.stage }).label }}</span>
+                    <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium" :class="'badge-' + getVehicleStageColor({{ v.id }}, '{{ stages.find(function(s) { return s.id === v.stage }).color }}')" :text="getVehicleStageLabel({{ v.id }}, '{{ stages.find(function(s) { return s.id === v.stage }).label }}')">{{ stages.find(function(s) { return s.id === v.stage }).label }}</span>
                   </td>
                   <td>
-                    <span class="inline-flex px-1.5 py-0.5 rounded text-xs font-semibold {{ v.days < 2 ? 'badge-emerald' : v.days <= 4 ? 'badge-amber' : 'badge-red' }}">{{ v.days }}d</span>
+                    <span class="inline-flex px-1.5 py-0.5 rounded text-xs font-semibold" :class="getVehicleDaysBadge({{ v.id }}, {{ v.days }})" :text="getVehicleDaysText({{ v.id }}, {{ v.days }})">{{ v.days }}d</span>
                   </td>
                   <td>
                     <span class="inline-flex px-2 py-0.5 rounded text-xs font-semibold {{ stx.badgeClass(v.priority, 'priority') }}">{{ v.priority }}</span>
@@ -302,37 +368,52 @@ function stageIndex(stageId) {
       { id: 19, year: 2022, make: 'Jeep', model: 'Grand Cherokee', estimate: 'EST-4610', owner: 'Greg Lawson', insurer: 'USAA', tech: 'Mike Torres', days: 0, priority: 'Low', stage: 'ready', vin: '1C4RJKBG5N8789012', color: 'Sting-Gray', phone: '(480) 555-0356', damage: 'Rear-end minor — bumper and tailgate', notes: 'Complete. Customer picking up this afternoon.' }
     ]
 
-    // View toggle (signal)
-    var currentView = state('board')
-    effect(function() {
-      var v = currentView()
-      var boardEl = document.getElementById('boardView')
-      var listEl = document.getElementById('listView')
-      var btnBoard = document.getElementById('btnBoardView')
-      var btnList = document.getElementById('btnListView')
-      if (!boardEl || !listEl) return
-      if (v === 'board') {
-        boardEl.style.display = ''
-        listEl.style.display = 'none'
-        if (btnBoard) btnBoard.classList.add('active')
-        if (btnList) btnList.classList.remove('active')
-      } else {
-        boardEl.style.display = 'none'
-        listEl.style.display = ''
-        if (btnBoard) btnBoard.classList.remove('active')
-        if (btnList) btnList.classList.add('active')
-      }
+    const filterTechRef = useRef('filterTech')
+    const filterPriorityRef = useRef('filterPriority')
+    const filterInsurerRef = useRef('filterInsurer')
+    const boardViewRef = useRef('boardView')
+    const listTableBodyRef = useRef('listTableBody')
+
+    // View toggle & reactive counts (signals)
+    const currentView = state('board')
+    const listCountLabel = state(vehicleData.length + ' vehicles')
+    const vehicleOverrides = state({})
+    const initialStageCounts = {}
+    stageOrder.forEach(function(stageId) {
+      initialStageCounts[stageId] = vehicleData.filter(function(v) { return v.stage === stageId }).length
     })
+    const stageCounts = state(initialStageCounts)
+
     function setView(view) { currentView.set(view) }
+
+    function getVehicleStageColor(id, fallback) {
+      var ov = vehicleOverrides()[id]
+      return ov ? stageColors[ov.stage] : fallback
+    }
+    function getVehicleStageLabel(id, fallback) {
+      var ov = vehicleOverrides()[id]
+      return ov ? stageLabels[ov.stage] : fallback
+    }
+    function getVehicleDaysBadge(id, fallbackDays) {
+      var ov = vehicleOverrides()[id]
+      var d = ov ? ov.days : fallbackDays
+      return d < 2 ? 'badge-emerald' : d <= 4 ? 'badge-amber' : 'badge-red'
+    }
+    function getVehicleDaysText(id, fallbackDays) {
+      var ov = vehicleOverrides()[id]
+      var d = ov ? ov.days : fallbackDays
+      return d + 'd'
+    }
 
     // Filtering
     function applyFilters() {
-      var tech = document.getElementById('filterTech').value
-      var priority = document.getElementById('filterPriority').value
-      var insurer = document.getElementById('filterInsurer').value
+      var tech = (filterTechRef.current && filterTechRef.current.value) || ''
+      var priority = (filterPriorityRef.current && filterPriorityRef.current.value) || ''
+      var insurer = (filterInsurerRef.current && filterInsurerRef.current.value) || ''
 
       // Filter board cards
-      var cards = document.querySelectorAll('.kanban-card')
+      var board = boardViewRef.current
+      var cards = board ? board.querySelectorAll('.kanban-card') : []
       cards.forEach(function(card) {
         var matchTech = !tech || card.getAttribute('data-tech') === tech
         var matchPriority = !priority || card.getAttribute('data-priority') === priority
@@ -341,7 +422,8 @@ function stageIndex(stageId) {
       })
 
       // Filter list rows
-      var rows = document.querySelectorAll('#listTableBody tr')
+      var tbody = listTableBodyRef.current
+      var rows = tbody ? tbody.querySelectorAll('tr') : []
       var visibleCount = 0
       rows.forEach(function(row) {
         var matchTech = !tech || row.getAttribute('data-tech') === tech
@@ -353,22 +435,14 @@ function stageIndex(stageId) {
       })
 
       // Update column counts
-      stageOrder.forEach(function(stageId) {
-        var col = document.querySelector('[data-column="' + stageId + '"]')
-        if (col) {
-          var visibleCards = col.querySelectorAll('.kanban-card:not([style*="display: none"])')
-          var countEl = document.querySelector('[data-count="' + stageId + '"]')
-          if (countEl) countEl.textContent = visibleCards.length
-        }
-      })
-
-      document.getElementById('listCount').textContent = visibleCount + ' vehicles'
+      updateColumnCounts()
+      listCountLabel.set(visibleCount + ' vehicles')
     }
 
     function clearFilters() {
-      document.getElementById('filterTech').value = ''
-      document.getElementById('filterPriority').value = ''
-      document.getElementById('filterInsurer').value = ''
+      if (filterTechRef.current) filterTechRef.current.value = ''
+      if (filterPriorityRef.current) filterPriorityRef.current.value = ''
+      if (filterInsurerRef.current) filterInsurerRef.current.value = ''
       applyFilters()
       showToast('Filters cleared', 'info')
     }
@@ -501,26 +575,21 @@ function stageIndex(stageId) {
       vehicleData[vIdx].stage = nextStage
       vehicleData[vIdx].days = 0
 
-      // Move card in the DOM
-      var card = document.querySelector('.kanban-card[data-vehicle-id="' + id + '"]')
-      var targetColumn = document.querySelector('[data-column="' + nextStage + '"]')
+      // Move card in the board ref
+      var board = boardViewRef.current
+      var card = board ? board.querySelector('.kanban-card[data-vehicle-id="' + id + '"]') : null
+      var targetColumn = board ? board.querySelector('[data-column="' + nextStage + '"]') : null
       if (card && targetColumn) {
         card.remove()
         targetColumn.appendChild(card)
       }
 
-      // Also update the list view row stage badge
-      var row = document.querySelector('#listTableBody tr[data-vehicle-id="' + id + '"]')
-      if (row) {
-        var stageTd = row.querySelectorAll('td')[5]
-        if (stageTd) {
-          stageTd.innerHTML = '<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium badge-' + stageColors[nextStage] + '">' + stageLabels[nextStage] + '</span>'
-        }
-        var daysTd = row.querySelectorAll('td')[6]
-        if (daysTd) {
-          daysTd.innerHTML = '<span class="inline-flex px-1.5 py-0.5 rounded text-xs font-semibold badge-emerald">0d</span>'
-        }
-      }
+      // Reactively update the list view row stage and days badges
+      vehicleOverrides.update(function(curr) {
+        var next = Object.assign({}, curr)
+        next[id] = { stage: nextStage, days: 0 }
+        return next
+      })
 
       // Update column counts
       updateColumnCounts()
@@ -537,11 +606,13 @@ function stageIndex(stageId) {
       if (!v) return
 
       // Remove from board
-      var card = document.querySelector('.kanban-card[data-vehicle-id="' + id + '"]')
+      var board = boardViewRef.current
+      var card = board ? board.querySelector('.kanban-card[data-vehicle-id="' + id + '"]') : null
       if (card) card.remove()
 
       // Remove from list
-      var row = document.querySelector('#listTableBody tr[data-vehicle-id="' + id + '"]')
+      var tbody = listTableBodyRef.current
+      var row = tbody ? tbody.querySelector('tr[data-vehicle-id="' + id + '"]') : null
       if (row) row.remove()
 
       updateColumnCounts()
@@ -550,13 +621,13 @@ function stageIndex(stageId) {
     }
 
     function updateColumnCounts() {
+      var board = boardViewRef.current
+      if (!board) return
+      var nextCounts = {}
       stageOrder.forEach(function(stageId) {
-        var col = document.querySelector('[data-column="' + stageId + '"]')
-        if (col) {
-          var visibleCards = col.querySelectorAll('.kanban-card:not([style*="display: none"])')
-          var countEl = document.querySelector('[data-count="' + stageId + '"]')
-          if (countEl) countEl.textContent = visibleCards.length
-        }
+        var col = board.querySelector('[data-column="' + stageId + '"]')
+        nextCounts[stageId] = col ? col.querySelectorAll('.kanban-card:not([style*="display: none"])').length : 0
       })
+      stageCounts.set(nextCounts)
     }
 </script>

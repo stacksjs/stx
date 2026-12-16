@@ -99,22 +99,52 @@ function availabilityColor(avail) {
         <div class="flex flex-col gap-3">
           <div class="flex flex-col md:flex-row gap-3">
             <div class="flex-1">
-              <input id="partSearch" type="text" placeholder="Search by part name, OEM number, or description..." oninput="filterParts()" class="w-full rounded-lg px-4 py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)" />
+              <input
+                ref="partSearch"
+                id="partSearch"
+                type="text"
+                placeholder="Search by part name, OEM number, or description..."
+                oninput="filterParts()"
+                class="w-full rounded-lg px-4 py-2.5 text-sm focus:outline-none"
+                style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)"
+              />
             </div>
             <button onclick="filterParts()" class="px-5 py-2.5 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+              /></svg>
               Search
             </button>
           </div>
           <div class="flex flex-col sm:flex-row gap-3">
-            <select id="typeFilter" onchange="filterParts()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+            <select
+              ref="typeFilter"
+              id="typeFilter"
+              onchange="filterParts()"
+              class="rounded-lg py-2.5 text-sm focus:outline-none"
+              style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            >
               <option value="">All Part Types</option>
               <option value="OEM">OEM</option>
               <option value="Aftermarket">Aftermarket</option>
               <option value="Recycled">Recycled</option>
               <option value="Reman">Remanufactured</option>
             </select>
-            <select id="makeFilter" onchange="filterParts()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+            <select
+              ref="makeFilter"
+              id="makeFilter"
+              onchange="filterParts()"
+              class="rounded-lg py-2.5 text-sm focus:outline-none"
+              style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            >
               <option value="">All Makes</option>
               <option value="Toyota">Toyota</option>
               <option value="Honda">Honda</option>
@@ -124,7 +154,13 @@ function availabilityColor(avail) {
               <option value="Chevrolet">Chevrolet</option>
               <option value="Nissan">Nissan</option>
             </select>
-            <select id="categoryFilter" onchange="filterParts()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+            <select
+              ref="categoryFilter"
+              id="categoryFilter"
+              onchange="filterParts()"
+              class="rounded-lg py-2.5 text-sm focus:outline-none"
+              style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            >
               <option value="">All Categories</option>
               <option value="Body Panels">Body Panels</option>
               <option value="Lighting">Lighting</option>
@@ -144,11 +180,25 @@ function availabilityColor(avail) {
         <div class="xl:col-span-2">
           <div class="flex items-center justify-between mb-4">
             <h2 class="text-base font-semibold" style="color: var(--text-primary)">Featured Parts</h2>
-            <span id="partsShowingLabel" class="text-xs" style="color: var(--text-muted)"></span>
+            <span
+              id="partsShowingLabel"
+              :text="partsShowingLabel()"
+              class="text-xs"
+              style="color: var(--text-muted)"
+            ></span>
           </div>
-          <div id="partsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div ref="partsGrid" id="partsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
             @foreach (parts as idx => part)
-              <div class="part-card glass rounded-xl p-5 glass-card fade-in" data-idx="{{ idx }}" data-name="{{ part.name }}" data-oem="{{ part.oem }}" data-type="{{ part.type }}" data-make="{{ part.make }}" data-category="{{ part.category }}" onclick="openPartDetail({{ idx }})">
+              <div
+                class="part-card glass rounded-xl p-5 glass-card fade-in"
+                data-idx="{{ idx }}"
+                data-name="{{ part.name }}"
+                data-oem="{{ part.oem }}"
+                data-type="{{ part.type }}"
+                data-make="{{ part.make }}"
+                data-category="{{ part.category }}"
+                onclick="openPartDetail({{ idx }})"
+              >
                 <div class="flex items-start justify-between mb-2">
                   <h3 class="text-sm font-semibold" style="color: var(--text-primary)">{{ part.name }}</h3>
                   <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium {{ stx.badgeClass(part.type, 'type') }}" style="white-space: nowrap">{{ part.type }}</span>
@@ -177,7 +227,17 @@ function availabilityColor(avail) {
                 </div>
 
                 <button onclick="event.stopPropagation(); addToEstimate('{{ part.name }}', '{{ part.oem }}')" class="w-full mt-3 px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-2" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                  <svg
+                    class="w-3.5 h-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  ><path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M12 4v16m8-8H4"
+                  /></svg>
                   Add to Estimate
                 </button>
               </div>
@@ -185,8 +245,19 @@ function availabilityColor(avail) {
           </div>
 
           {{-- Empty state --}}
-          <div id="emptyState" class="glass rounded-xl empty-state" style="display: none;">
-            <svg class="w-12 h-12 mx-auto mb-3" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+          <div id="emptyState" :show="emptyStateVisible()" class="glass rounded-xl empty-state">
+            <svg
+              class="w-12 h-12 mx-auto mb-3"
+              style="color: var(--text-muted)"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.5"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+            /></svg>
             <p class="text-sm font-medium" style="color: var(--text-tertiary)">No parts match your search</p>
             <p class="text-xs mt-1" style="color: var(--text-muted)">Try adjusting your search terms or filter criteria</p>
             <button onclick="clearFilters()" class="mt-3 px-4 py-2 rounded-lg text-xs font-medium" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">Clear Filters</button>
@@ -201,7 +272,13 @@ function availabilityColor(avail) {
             <h3 class="text-base font-semibold mb-4" style="color: var(--text-primary)">Top Suppliers</h3>
             <div class="space-y-3">
               @foreach (suppliers as sIdx => supplier)
-                <div class="p-3 rounded-lg cursor-pointer transition-colors" style="background: var(--bg-subtle)" onmouseover="this.style.background='var(--bg-subtle-hover)'" onmouseout="this.style.background='var(--bg-subtle)'" onclick="openSupplierDetail({{ sIdx }})">
+                <div
+                  class="p-3 rounded-lg cursor-pointer transition-colors"
+                  style="background: var(--bg-subtle)"
+                  onmouseover="this.style.background='var(--bg-subtle-hover)'"
+                  onmouseout="this.style.background='var(--bg-subtle)'"
+                  onclick="openSupplierDetail({{ sIdx }})"
+                >
                   <div class="flex items-center justify-between mb-1">
                     <span class="text-sm font-medium" style="color: var(--text-secondary)">{{ supplier.name }}</span>
                     <div class="flex items-center gap-0.5">
@@ -586,13 +663,22 @@ function availabilityColor(avail) {
       }
     ]
 
+    const partSearchRef = useRef('partSearch')
+    const typeFilterRef = useRef('typeFilter')
+    const makeFilterRef = useRef('makeFilter')
+    const categoryFilterRef = useRef('categoryFilter')
+    const partsGridRef = useRef('partsGrid')
+    const partsShowingLabel = state('')
+    const emptyStateVisible = state(false)
+
     // Filter parts
     function filterParts() {
-      var query = document.getElementById('partSearch').value.toLowerCase().trim()
-      var typeVal = document.getElementById('typeFilter').value
-      var makeVal = document.getElementById('makeFilter').value
-      var catVal = document.getElementById('categoryFilter').value
-      var cards = document.querySelectorAll('#partsGrid .part-card')
+      var query = ((partSearchRef.current && partSearchRef.current.value) || '').toLowerCase().trim()
+      var typeVal = (typeFilterRef.current && typeFilterRef.current.value) || ''
+      var makeVal = (makeFilterRef.current && makeFilterRef.current.value) || ''
+      var catVal = (categoryFilterRef.current && categoryFilterRef.current.value) || ''
+      var grid = partsGridRef.current
+      var cards = grid ? grid.querySelectorAll('.part-card') : []
       var visible = 0
 
       cards.forEach(function(card) {
@@ -613,15 +699,15 @@ function availabilityColor(avail) {
       })
 
       var label = visible === 0 ? 'No results' : 'Showing ' + visible + ' parts'
-      document.getElementById('partsShowingLabel').textContent = label
-      document.getElementById('emptyState').style.display = visible === 0 ? '' : 'none'
+      partsShowingLabel.set(label)
+      emptyStateVisible.set(visible === 0)
     }
 
     function clearFilters() {
-      document.getElementById('partSearch').value = ''
-      document.getElementById('typeFilter').value = ''
-      document.getElementById('makeFilter').value = ''
-      document.getElementById('categoryFilter').value = ''
+      if (partSearchRef.current) partSearchRef.current.value = ''
+      if (typeFilterRef.current) typeFilterRef.current.value = ''
+      if (makeFilterRef.current) makeFilterRef.current.value = ''
+      if (categoryFilterRef.current) categoryFilterRef.current.value = ''
       filterParts()
     }
 

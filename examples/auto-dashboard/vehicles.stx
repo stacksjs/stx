@@ -85,7 +85,17 @@ const repairCategories = [
         </div>
         <div class="flex items-center gap-3">
           <button onclick="openAddVehicleForm()" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            /></svg>
             Add Vehicle
           </button>
         </div>
@@ -95,9 +105,23 @@ const repairCategories = [
       <div class="glass rounded-xl p-4 mb-8 fade-in">
         <div class="flex flex-col md:flex-row gap-3">
           <div class="flex-1">
-            <input id="vinSearch" type="text" placeholder="Search by VIN, owner name, or vehicle..." oninput="filterVehicles()" class="w-full rounded-lg px-4 py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)" />
+            <input
+              ref="vinSearch"
+              id="vinSearch"
+              type="text"
+              placeholder="Search by VIN, owner name, or vehicle..."
+              oninput="filterVehicles()"
+              class="w-full rounded-lg px-4 py-2.5 text-sm focus:outline-none"
+              style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)"
+            />
           </div>
-          <select id="makeFilter" onchange="filterVehicles()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="makeFilter"
+            id="makeFilter"
+            onchange="filterVehicles()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="">All Makes</option>
             <option value="Toyota">Toyota</option>
             <option value="Honda">Honda</option>
@@ -108,7 +132,13 @@ const repairCategories = [
             <option value="Hyundai">Hyundai</option>
             <option value="Nissan">Nissan</option>
           </select>
-          <select id="modelFilter" onchange="filterVehicles()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="modelFilter"
+            id="modelFilter"
+            onchange="filterVehicles()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="">All Models</option>
             <option value="Camry">Camry</option>
             <option value="Civic">Civic</option>
@@ -124,7 +154,17 @@ const repairCategories = [
             <option value="Mustang Mach-E">Mustang Mach-E</option>
           </select>
           <button onclick="filterVehicles()" class="px-4 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+            /></svg>
             Search
           </button>
         </div>
@@ -148,7 +188,7 @@ const repairCategories = [
             <span id="vehicleShowingLabel" class="text-xs" style="color: var(--text-muted)"></span>
           </div>
           <div class="overflow-x-auto">
-            <table id="vehicleTable" class="w-full text-sm">
+            <table ref="vehicleTable" id="vehicleTable" class="w-full text-sm">
               <thead>
                 <tr class="text-left text-xs uppercase tracking-wider" style="color: var(--text-muted); border-bottom: 1px solid var(--border-main)">
                   <th class="px-5 py-3 font-medium">Vehicle</th>
@@ -162,14 +202,29 @@ const repairCategories = [
                   <th class="px-5 py-3 font-medium">ADAS</th>
                 </tr>
               </thead>
-              <tbody id="vehicleTableBody">
+              <tbody ref="vehicleTableBody" id="vehicleTableBody">
                 @foreach (vehicles as idx => vehicle)
-                  <tr class="clickable" data-vin="{{ vehicle.vin.toLowerCase() }}" data-make="{{ vehicle.make }}" data-model="{{ vehicle.model }}" data-owner="{{ vehicle.owner.toLowerCase() }}" style="border-bottom: 1px solid var(--row-border)" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'" onclick="openVehicleDetail({{ idx }})">
+                  <tr
+                    class="clickable"
+                    data-vin="{{ vehicle.vin.toLowerCase() }}"
+                    data-make="{{ vehicle.make }}"
+                    data-model="{{ vehicle.model }}"
+                    data-owner="{{ vehicle.owner.toLowerCase() }}"
+                    style="border-bottom: 1px solid var(--row-border)"
+                    onmouseover="this.style.background='var(--row-hover)'"
+                    onmouseout="this.style.background='transparent'"
+                    onclick="openVehicleDetail({{ idx }})"
+                  >
                     <td class="px-5 py-3.5">
                       <span class="font-medium" style="color: var(--text-secondary)">{{ vehicle.year }} {{ vehicle.make }} {{ vehicle.model }}</span>
                     </td>
                     <td class="px-5 py-3.5">
-                      <a href="/customers" onclick="event.stopPropagation()" class="text-sm" style="color: var(--text-accent); text-decoration: none;">{{ vehicle.owner }}</a>
+                      <a
+                        href="/customers"
+                        onclick="event.stopPropagation()"
+                        class="text-sm"
+                        style="color: var(--text-accent); text-decoration: none;"
+                      >{{ vehicle.owner }}</a>
                     </td>
                     <td class="px-5 py-3.5">
                       <span class="font-mono text-xs px-2 py-1 rounded" style="background: var(--bg-subtle); color: var(--text-muted)">{{ vehicle.vin }}</span>
@@ -184,7 +239,18 @@ const repairCategories = [
                     <td class="px-5 py-3.5">
                       @if (vehicle.adas)
                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium badge-blue">
-                          <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>
+                          <svg
+                            width="12"
+                            height="12"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          ><path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
+                          /></svg>
                           ADAS
                         </span>
                       @endif
@@ -196,7 +262,18 @@ const repairCategories = [
           </div>
           {{-- Empty state --}}
           <div id="emptyState" class="empty-state" style="display: none;">
-            <svg class="w-12 h-12 mx-auto mb-3" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <svg
+              class="w-12 h-12 mx-auto mb-3"
+              style="color: var(--text-muted)"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.5"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+            /></svg>
             <p class="text-sm font-medium" style="color: var(--text-tertiary)">No vehicles match your filters</p>
             <p class="text-xs mt-1" style="color: var(--text-muted)">Try adjusting your search or filter criteria</p>
             <button onclick="clearFilters()" class="mt-3 px-4 py-2 rounded-lg text-xs font-medium" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">Clear Filters</button>
@@ -420,11 +497,20 @@ const repairCategories = [
       if (d && d.vin) vehicleDetailsByVin[d.vin.toUpperCase()] = d
     })
 
-    // Also build a table-row-index → VIN map from the DOM
+    const vinSearchRef = useRef('vinSearch')
+    const makeFilterRef = useRef('makeFilter')
+    const modelFilterRef = useRef('modelFilter')
+    const vehicleTableRef = useRef('vehicleTable')
+    const vehicleTableBodyRef = useRef('vehicleTableBody')
+    const addVehicleForm = state({ vin: '', year: '', make: '', model: '', trim: '', color: '', decoding: false })
+
+    // Also build a table-row-index → VIN map from the table body ref
     var tableRowVins = []
-    document.querySelectorAll('#vehicleTableBody tr').forEach(function(row) {
-      tableRowVins.push((row.getAttribute('data-vin') || '').toUpperCase())
-    })
+    if (vehicleTableBodyRef.current) {
+      vehicleTableBodyRef.current.querySelectorAll('tr').forEach(function(row) {
+        tableRowVins.push((row.getAttribute('data-vin') || '').toUpperCase())
+      })
+    }
 
     function openVehicleDetail(idx) {
       // idx can be a table row index — look up the VIN from that row, then find its detail
@@ -535,21 +621,21 @@ const repairCategories = [
       if (page < 1 || page > totalPages) return
       vPage = page
       applyVehiclePagination()
-      document.getElementById('vehicleTable').scrollIntoView({ behavior: 'smooth', block: 'start' })
+      if (vehicleTableRef.current) vehicleTableRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
 
     function filterByMake(makeName) {
-      document.getElementById('makeFilter').value = makeName
-      document.getElementById('modelFilter').value = ''
-      document.getElementById('vinSearch').value = ''
+      if (makeFilterRef.current) makeFilterRef.current.value = makeName
+      if (modelFilterRef.current) modelFilterRef.current.value = ''
+      if (vinSearchRef.current) vinSearchRef.current.value = ''
       filterVehicles()
       showToast('Filtering by ' + makeName, 'info')
     }
 
     function clearFilters() {
-      document.getElementById('vinSearch').value = ''
-      document.getElementById('makeFilter').value = ''
-      document.getElementById('modelFilter').value = ''
+      if (vinSearchRef.current) vinSearchRef.current.value = ''
+      if (makeFilterRef.current) makeFilterRef.current.value = ''
+      if (modelFilterRef.current) modelFilterRef.current.value = ''
       filterVehicles()
     }
 
@@ -563,8 +649,8 @@ const repairCategories = [
     // Check for ?vin= query parameter
     var urlParams = new URLSearchParams(window.location.search)
     var vinParam = urlParams.get('vin')
-    if (vinParam) {
-      document.getElementById('vinSearch').value = vinParam
+    if (vinParam && vinSearchRef.current) {
+      vinSearchRef.current.value = vinParam
     }
 
     // Initialize pagination on load
@@ -586,7 +672,20 @@ const repairCategories = [
       }
     }
 
-    function openAddVehicleForm() {
+    function setAddVehicleField(field, value) {
+      addVehicleForm.update(function(curr) {
+        var next = Object.assign({}, curr)
+        next[field] = value
+        return next
+      })
+    }
+
+    function escapeAttr(val) {
+      return String(val || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+    }
+
+    function renderAddVehicleFormHtml() {
+      var form = addVehicleForm()
       var h = '';
       h += '<div class="detail-section" style="display:flex;align-items:center;justify-content:space-between">';
       h += '<h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">Add Vehicle</h2>';
@@ -594,17 +693,17 @@ const repairCategories = [
       // VIN
       h += '<div class="detail-section"><div class="detail-label">Vehicle Identification</div>';
       h += '<div style="display:flex;gap:0.75rem;align-items:flex-end">';
-      h += '<div style="flex:1">' + vField('VIN', 'addVin', 'text', '5YJ3E1EA8RF109186') + '</div>';
-      h += '<button onclick="decodeVin()" id="decodeVinBtn" style="margin-bottom:0.75rem;padding:0.5rem 1rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;color:var(--btn-action-text);background:var(--btn-action-bg);border:1px solid var(--btn-action-border);cursor:pointer;white-space:nowrap">Decode VIN</button>';
+      h += '<div style="flex:1">' + vField('VIN', 'addVin', 'text', '5YJ3E1EA8RF109186', 'vin', form.vin) + '</div>';
+      h += '<button onclick="decodeVin()" id="decodeVinBtn"' + (form.decoding ? ' disabled' : '') + ' style="margin-bottom:0.75rem;padding:0.5rem 1rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;color:var(--btn-action-text);background:var(--btn-action-bg);border:1px solid var(--btn-action-border);cursor:pointer;white-space:nowrap">' + (form.decoding ? 'Decoding...' : 'Decode VIN') + '</button>';
       h += '</div>';
       h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.75rem">';
-      h += vField('Year', 'addYear', 'number', '2024');
-      h += vField('Make', 'addMake', 'text', 'Tesla');
-      h += vField('Model', 'addModel', 'text', 'Model Y');
+      h += vField('Year', 'addYear', 'number', '2024', 'year', form.year);
+      h += vField('Make', 'addMake', 'text', 'Tesla', 'make', form.make);
+      h += vField('Model', 'addModel', 'text', 'Model Y', 'model', form.model);
       h += '</div>';
       h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">';
-      h += vField('Trim / Package', 'addTrim', 'text', 'Long Range AWD');
-      h += vField('Color', 'addColor', 'text', 'Pearl White Multi-Coat');
+      h += vField('Trim / Package', 'addTrim', 'text', 'Long Range AWD', 'trim', form.trim);
+      h += vField('Color', 'addColor', 'text', 'Pearl White Multi-Coat', 'color', form.color);
       h += '</div>';
       h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.75rem">';
       h += vSelect('Body Type', 'addBodyType', ['Select...','Sedan','SUV','Truck','Coupe','Hatchback','Van/Minivan','Wagon','Convertible','Crossover']);
@@ -660,11 +759,17 @@ const repairCategories = [
       h += '<button onclick="closeSlideOver()" style="flex:1;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;background:var(--bg-subtle);border:1px solid var(--border-input);color:var(--text-tertiary);cursor:pointer">Cancel</button>';
       h += '<button onclick="submitAddVehicle()" style="flex:1;padding:0.625rem 1rem;border-radius:0.5rem;font-size:0.875rem;font-weight:500;color:#fff;background:var(--btn-primary-bg);border:none;cursor:pointer">Add Vehicle</button>';
       h += '</div>';
-      openSlideOver(h);
+      return h;
     }
 
-    function vField(label, id, type, placeholder) {
-      return '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><input id="' + id + '" type="' + type + '" placeholder="' + placeholder + '" style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem" /></div>';
+    function openAddVehicleForm() {
+      addVehicleForm.set({ vin: '', year: '', make: '', model: '', trim: '', color: '', decoding: false })
+      openSlideOver(renderAddVehicleFormHtml());
+    }
+
+    function vField(label, id, type, placeholder, stateKey, value) {
+      var bindAttr = stateKey ? ' value="' + escapeAttr(value) + '" oninput="setAddVehicleField(\'' + stateKey + '\', this.value)"' : ''
+      return '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><input id="' + id + '" type="' + type + '" placeholder="' + placeholder + '"' + bindAttr + ' style="width:100%;padding:0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem" /></div>';
     }
     function vSelect(label, id, options) {
       var h = '<div style="margin-bottom:0.75rem"><label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-muted);margin-bottom:0.25rem">' + label + '</label><select id="' + id + '" style="width:100%;padding:0.5rem 2rem 0.5rem 0.75rem;border-radius:0.5rem;border:1px solid var(--border-input);background:var(--bg-subtle);color:var(--text-primary);font-size:0.875rem">';
@@ -673,39 +778,37 @@ const repairCategories = [
     }
 
     function decodeVin() {
-      var vinEl = document.getElementById('addVin')
-      if (!vinEl || !vinEl.value.trim()) {
+      var form = addVehicleForm()
+      if (!form.vin || !form.vin.trim()) {
         showToast('Please enter a VIN first', 'warn')
         return
       }
-      var btn = document.getElementById('decodeVinBtn')
-      if (btn) { btn.textContent = 'Decoding...'; btn.disabled = true }
+      addVehicleForm.update(function(curr) { return Object.assign({}, curr, { decoding: true }) })
+      openSlideOver(renderAddVehicleFormHtml())
       setTimeout(function() {
-        var yearEl = document.getElementById('addYear')
-        var makeEl = document.getElementById('addMake')
-        var modelEl = document.getElementById('addModel')
-        var colorEl = document.getElementById('addColor')
-        var trimEl = document.getElementById('addTrim')
-        if (yearEl) yearEl.value = '2024'
-        if (makeEl) makeEl.value = 'Tesla'
-        if (modelEl) modelEl.value = 'Model Y'
-        if (colorEl) colorEl.value = 'Pearl White Multi-Coat'
-        if (trimEl) trimEl.value = 'Long Range AWD'
-        if (btn) { btn.textContent = 'Decode VIN'; btn.disabled = false }
+        addVehicleForm.update(function(curr) {
+          return Object.assign({}, curr, {
+            year: '2024',
+            make: 'Tesla',
+            model: 'Model Y',
+            color: 'Pearl White Multi-Coat',
+            trim: 'Long Range AWD',
+            decoding: false
+          })
+        })
+        openSlideOver(renderAddVehicleFormHtml())
         showToast('VIN decoded successfully — fields auto-filled', 'success')
       }, 1000)
     }
 
     function submitAddVehicle() {
-      var vin = document.getElementById('addVin');
-      var make = document.getElementById('addMake');
-      var model = document.getElementById('addModel');
-      if (!vin || !vin.value || !make || !make.value || !model || !model.value) {
+      var form = addVehicleForm()
+      if (!form.vin || !form.make || !form.model) {
         showToast('Please fill in VIN, Make, and Model', 'warn');
         return;
       }
-      var year = document.getElementById('addYear').value || '2024';
-      showToast(year + ' ' + make.value + ' ' + model.value + ' added to database', 'success');
+      var year = form.year || '2024';
+      showToast(year + ' ' + form.make + ' ' + form.model + ' added to database', 'success');
       closeSlideOver();
     }
 </script>

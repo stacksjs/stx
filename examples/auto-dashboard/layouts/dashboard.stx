@@ -185,13 +185,33 @@
             <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-sm font-bold text-white">A</div>
             <span class="text-lg font-semibold tracking-tight" style="color: var(--text-primary)">{{ companyName }}</span>
           </a>
-          <select id="shopSwitcher" class="rounded-lg py-1.5 text-xs focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem" onchange="switchShop(this)">
+          <select
+            id="shopSwitcher"
+            class="rounded-lg py-1.5 text-xs focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            onchange="switchShop(this)"
+          >
             <option value="Main Shop — Austin, TX" selected>Main Shop — Austin, TX</option>
             <option value="North Branch — Round Rock, TX">North Branch — Round Rock, TX</option>
             <option value="South Location — San Marcos, TX">South Location — San Marcos, TX</option>
           </select>
-          <button class="md:hidden p-2 -ml-2 rounded-lg" style="color: var(--text-nav)" @click="openMobileMenu()" aria-label="Open menu">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+          <button
+            class="md:hidden p-2 -ml-2 rounded-lg"
+            style="color: var(--text-nav)"
+            @click="openMobileMenu()"
+            aria-label="Open menu"
+          >
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+            /></svg>
           </button>
           <div class="hidden md:flex items-center gap-1">
             @foreach (navLinks as link)
@@ -208,35 +228,121 @@
         <div class="flex items-center gap-4">
           <button class="theme-toggle" @click="toggleTheme()" aria-label="Toggle theme">
             <div class="toggle-track"><div class="toggle-knob">
-              <svg class="sun-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:none"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-              <svg class="moon-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:none"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+              <svg
+                class="sun-icon"
+                :show="currentTheme() === 'light'"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+              /></svg>
+              <svg
+                class="moon-icon"
+                :show="currentTheme() === 'dark'"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
+              /></svg>
             </div></div>
           </button>
           <!-- Quick-nav icons -->
-          <a href="/schedule" class="nav-icon-btn relative p-2 rounded-lg transition-colors" style="color: var(--text-nav)" title="Schedule" aria-label="Schedule">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5m-9-6h.008v.008H12v-.008zM12 15h.008v.008H12V15zm0 2.25h.008v.008H12v-.008zM9.75 15h.008v.008H9.75V15zm0 2.25h.008v.008H9.75v-.008zM7.5 15h.008v.008H7.5V15zm0 2.25h.008v.008H7.5v-.008zm6.75-4.5h.008v.008h-.008v-.008zm0 2.25h.008v.008h-.008V15zm0 2.25h.008v.008h-.008v-.008zm2.25-4.5h.008v.008H16.5v-.008zm0 2.25h.008v.008H16.5V15z"/>
+          <a
+            href="/schedule"
+            class="nav-icon-btn relative p-2 rounded-lg transition-colors"
+            style="color: var(--text-nav)"
+            title="Schedule"
+            aria-label="Schedule"
+          >
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5m-9-6h.008v.008H12v-.008zM12 15h.008v.008H12V15zm0 2.25h.008v.008H12v-.008zM9.75 15h.008v.008H9.75V15zm0 2.25h.008v.008H9.75v-.008zM7.5 15h.008v.008H7.5V15zm0 2.25h.008v.008H7.5v-.008zm6.75-4.5h.008v.008h-.008v-.008zm0 2.25h.008v.008h-.008V15zm0 2.25h.008v.008h-.008v-.008zm2.25-4.5h.008v.008H16.5v-.008zm0 2.25h.008v.008H16.5V15z"
+              />
             </svg>
           </a>
 
-          <a href="/customers" class="nav-icon-btn relative p-2 rounded-lg transition-colors" style="color: var(--text-nav)" title="Customers" aria-label="Customers">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"/>
+          <a
+            href="/customers"
+            class="nav-icon-btn relative p-2 rounded-lg transition-colors"
+            style="color: var(--text-nav)"
+            title="Customers"
+            aria-label="Customers"
+          >
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"
+              />
             </svg>
           </a>
 
-          <a href="/reports" class="nav-icon-btn relative p-2 rounded-lg transition-colors" style="color: var(--text-nav)" title="Reports" aria-label="Reports">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+          <a
+            href="/reports"
+            class="nav-icon-btn relative p-2 rounded-lg transition-colors"
+            style="color: var(--text-nav)"
+            title="Reports"
+            aria-label="Reports"
+          >
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"
+              />
             </svg>
           </a>
 
           <div class="relative">
             <button onclick="toggleNotifications()" class="nav-icon-btn relative p-2 rounded-lg transition-colors" style="color: var(--text-nav)">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>
-              <span id="notifBadge" class="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
+              <svg
+                class="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
+              /></svg>
+              <span id="notifBadge" :show="notifCount() > 0" class="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
             </button>
-            <div id="notifDropdown" class="absolute right-0 top-12 w-80 rounded-xl overflow-hidden shadow-lg z-50" style="display: none; border: 1px solid var(--bg-glass-border);">
+            <div
+              ref="notifDropdown"
+              id="notifDropdown"
+              :show="notifOpen()"
+              class="absolute right-0 top-12 w-80 rounded-xl overflow-hidden shadow-lg z-50"
+              style="border: 1px solid var(--bg-glass-border);"
+            >
               <div class="px-4 py-3 flex items-center justify-between" style="background: var(--bg-nav); border-bottom: 1px solid var(--border-main)">
                 <span class="text-sm font-semibold" style="color: var(--text-primary)">Notifications</span>
                 <button onclick="clearNotifications()" class="text-xs" style="color: var(--text-accent); background: none; border: none; cursor: pointer">Mark all read</button>
@@ -315,15 +421,34 @@
   </div>
 
   <!-- Slide-over -->
-  <div id="slideOverBackdrop" class="slide-over-backdrop" @click="closeSlideOver()"></div>
-  <div id="slideOverPanel" class="slide-over-panel"></div>
+  <div
+    id="slideOverBackdrop"
+    class="slide-over-backdrop"
+    :class="{ active: slideOpen() }"
+    @click="closeSlideOver()"
+  ></div>
+  <div
+    id="slideOverPanel"
+    class="slide-over-panel"
+    :class="{ active: slideOpen() }"
+    :html="slideContent()"
+  ></div>
 
   <!-- Toast container -->
-  <div id="toastWrap" class="toast-wrap"></div>
+  <div id="toastWrap" class="toast-wrap">
+    <template :for="t in toasts()">
+      <div :class="'toast toast-' + t.type" :style="t.closing ? 'animation: toastSlideOut 0.3s forwards' : ''" :html="t.msg"></div>
+    </template>
+  </div>
 
   <!-- Mobile menu -->
-  <div id="mobileBackdrop" class="mobile-backdrop" @click="closeMobileMenu()"></div>
-  <nav id="mobileNav" class="mobile-nav">
+  <div
+    id="mobileBackdrop"
+    class="mobile-backdrop"
+    :class="{ active: mobileMenuOpen() }"
+    @click="closeMobileMenu()"
+  ></div>
+  <nav id="mobileNav" class="mobile-nav" :class="{ active: mobileMenuOpen() }">
     <div class="flex items-center gap-3 mb-6 pb-4" style="border-bottom: 1px solid var(--border-main)">
       <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-sm font-bold text-white">A</div>
       <span class="font-semibold" style="color: var(--text-primary)">{{ companyName }}</span>
@@ -331,52 +456,42 @@
     <div class="space-y-1">
       @foreach (navLinks as link)
         @if (link.label === activePage)
-          <a href="{{ link.href }}" onclick="closeMobileMenu()" class="block w-full px-3 py-2.5 rounded-lg text-sm font-medium" style="background: var(--nav-active-bg); color: var(--text-primary)">{{ link.label }}</a>
+          <a
+            href="{{ link.href }}"
+            onclick="closeMobileMenu()"
+            class="block w-full px-3 py-2.5 rounded-lg text-sm font-medium"
+            style="background: var(--nav-active-bg); color: var(--text-primary)"
+          >{{ link.label }}</a>
         @else
-          <a href="{{ link.href }}" onclick="closeMobileMenu()" class="block w-full px-3 py-2.5 rounded-lg text-sm" style="color: var(--text-nav)">{{ link.label }}</a>
+          <a
+            href="{{ link.href }}"
+            onclick="closeMobileMenu()"
+            class="block w-full px-3 py-2.5 rounded-lg text-sm"
+            style="color: var(--text-nav)"
+          >{{ link.label }}</a>
         @endif
       @endforeach
     </div>
   </nav>
 
   <script client>
+    const notifDropdownRef = useRef('notifDropdown')
+    const notifOpen = window._notifOpen || (window._notifOpen = state(false))
+    const notifCount = window._notifCount || (window._notifCount = state(5))
+    const slideOpen = window._slideOpen || (window._slideOpen = state(false))
+    const slideContent = window._slideContent || (window._slideContent = state(''))
+    const mobileMenuOpen = window._mobileMenuOpen || (window._mobileMenuOpen = state(false))
+    const currentTheme = window._currentTheme || (window._currentTheme = state(document.documentElement.getAttribute('data-theme') || 'dark'))
+    const toasts = window._dashboardToasts || (window._dashboardToasts = state([]))
+    let nextToastId = 1
+
     // Layout shell — runs once, persists across SPA navigations
     if (!window.__stxDashboardInit) {
       window.__stxDashboardInit = true;
 
-      // ── Reactive State (STX Signals) ──
-      window._notifOpen = state(false)
-      window._notifCount = state(5)
-      window._slideOpen = state(false)
-      window._slideContent = state('')
-
-      // Notification dropdown effect
+      // Body scroll lock for overlays
       effect(function() {
-        var dd = document.getElementById('notifDropdown')
-        if (dd) dd.style.display = window._notifOpen() ? 'block' : 'none'
-      })
-
-      // Notification badge effect
-      effect(function() {
-        var badge = document.getElementById('notifBadge')
-        if (badge) badge.style.display = window._notifCount() > 0 ? '' : 'none'
-      })
-
-      // Slide-over effect
-      effect(function() {
-        var backdrop = document.getElementById('slideOverBackdrop')
-        var panel = document.getElementById('slideOverPanel')
-        if (!backdrop || !panel) return
-        if (window._slideOpen()) {
-          panel.innerHTML = window._slideContent()
-          backdrop.classList.add('active')
-          panel.classList.add('active')
-          document.body.style.overflow = 'hidden'
-        } else {
-          backdrop.classList.remove('active')
-          panel.classList.remove('active')
-          document.body.style.overflow = ''
-        }
+        document.body.style.overflow = (slideOpen() || mobileMenuOpen()) ? 'hidden' : ''
       })
 
       // ── Theme ──
@@ -385,65 +500,63 @@
         var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'
         html.setAttribute('data-theme', next)
         localStorage.setItem('stx-theme', next)
-        window.updateToggleIcons(next)
+        currentTheme.set(next)
       }
       window.updateToggleIcons = function(theme) {
-        var sun = document.querySelector('.sun-icon')
-        var moon = document.querySelector('.moon-icon')
-        if (sun && moon) { sun.style.display = theme === 'light' ? 'block' : 'none'; moon.style.display = theme === 'dark' ? 'block' : 'none'; }
+        currentTheme.set(theme || 'dark')
       }
-      window.updateToggleIcons(document.documentElement.getAttribute('data-theme') || 'dark')
 
       // ── Slide-over (signal-based) ──
       window.openSlideOver = function(html) {
         batch(function() {
-          window._slideContent.set(html)
-          window._slideOpen.set(true)
+          slideContent.set(html)
+          slideOpen.set(true)
         })
       }
       window.closeSlideOver = function() {
-        window._slideOpen.set(false)
+        slideOpen.set(false)
       }
 
-      // ── Toast ──
+      // ── Toast (signal-based) ──
       window.showToast = function(msg, type) {
         type = type || 'info'
-        var wrap = document.getElementById('toastWrap')
-        if (!wrap) return
-        var t = document.createElement('div')
-        t.className = 'toast toast-' + type
-        t.innerHTML = msg
-        wrap.appendChild(t)
-        setTimeout(function() { t.style.animation = 'toastSlideOut 0.3s forwards'; setTimeout(function() { t.remove() }, 300) }, 3500)
+        var id = nextToastId++
+        toasts.update(function(list) { return list.concat([{ id: id, msg: msg, type: type, closing: false }]) })
+        setTimeout(function() {
+          toasts.update(function(list) {
+            return list.map(function(item) { return item.id === id ? { id: item.id, msg: item.msg, type: item.type, closing: true } : item })
+          })
+          setTimeout(function() {
+            toasts.update(function(list) { return list.filter(function(item) { return item.id !== id }) })
+          }, 300)
+        }, 3500)
       }
 
-      // ── Mobile Menu ──
+      // ── Mobile Menu (signal-based) ──
       window.openMobileMenu = function() {
-        document.getElementById('mobileBackdrop').classList.add('active')
-        document.getElementById('mobileNav').classList.add('active')
-        document.body.style.overflow = 'hidden'
+        mobileMenuOpen.set(true)
       }
       window.closeMobileMenu = function() {
-        document.getElementById('mobileBackdrop').classList.remove('active')
-        document.getElementById('mobileNav').classList.remove('active')
-        document.body.style.overflow = ''
+        mobileMenuOpen.set(false)
       }
 
       // ── Notifications (signal-based) ──
       window.toggleNotifications = function() {
-        window._notifOpen.update(function(v) { return !v })
+        notifOpen.update(function(v) { return !v })
       }
       // Close on outside click
-      document.addEventListener('click', function(e) {
-        if (window._notifOpen() && !e.target.closest('#notifDropdown') && !e.target.closest('[onclick*="toggleNotifications"]')) {
-          window._notifOpen.set(false)
+      useEventListener('click', function(e) {
+        if (notifOpen() && !e.target.closest('#notifDropdown') && !e.target.closest('[onclick*="toggleNotifications"]')) {
+          notifOpen.set(false)
         }
-      })
+      }, { target: document })
       window.clearNotifications = function() {
-        window._notifCount.set(0)
+        notifCount.set(0)
         window.showToast('All notifications marked as read', 'success')
-        var dots = document.querySelectorAll('#notifDropdown .w-2.h-2')
-        dots.forEach(function(d) { d.style.background = 'var(--bar-track)' })
+        var dd = notifDropdownRef.current
+        if (dd) {
+          dd.querySelectorAll('.w-2.h-2').forEach(function(d) { d.style.background = 'var(--bar-track)' })
+        }
       }
 
       // ── Shop Switcher ──
@@ -452,13 +565,13 @@
       }
 
       // ── Keyboard shortcuts ──
-      document.addEventListener('keydown', function(e) {
+      useEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
-          if (window._slideOpen()) window.closeSlideOver()
+          if (slideOpen()) window.closeSlideOver()
           window.closeMobileMenu()
-          window._notifOpen.set(false)
+          notifOpen.set(false)
         }
-      })
+      }, { target: document })
     }
   </script>
 </body>
