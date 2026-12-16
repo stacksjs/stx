@@ -88,11 +88,42 @@
     <div class="max-w-[1280px] mx-auto px-6 h-18 flex items-center justify-between gap-8" style="height: 72px">
       <div class="flex items-center gap-8">
         <StxLink to="/" class="flex items-center gap-2 font-extrabold text-2xl tracking-tight text-[#FF3E54]">
-          <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <rect x="2" y="10" width="28" height="14" rx="4" fill="currentColor"/>
-            <rect x="6" y="6" width="20" height="8" rx="3" fill="currentColor" opacity="0.6"/>
-            <circle cx="9" cy="24" r="3" fill="var(--bg)"/>
-            <circle cx="23" cy="24" r="3" fill="var(--bg)"/>
+          <svg
+            width="28"
+            height="28"
+            viewBox="0 0 32 32"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect
+              x="2"
+              y="10"
+              width="28"
+              height="14"
+              rx="4"
+              fill="currentColor"
+            />
+            <rect
+              x="6"
+              y="6"
+              width="20"
+              height="8"
+              rx="3"
+              fill="currentColor"
+              opacity="0.6"
+            />
+            <circle
+              cx="9"
+              cy="24"
+              r="3"
+              fill="var(--bg)"
+            />
+            <circle
+              cx="23"
+              cy="24"
+              r="3"
+              fill="var(--bg)"
+            />
           </svg>
           drivly
         </StxLink>
@@ -108,15 +139,43 @@
         <!-- Theme toggle — writes to localStorage; a DOM attribute flip is
              still the cleanest way to re-evaluate every [data-theme=...]
              CSS selector, so we do that one side-effect by hand. -->
-        <button class="w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] hover:bg-[color:var(--bg-subtle)] hover:text-[color:var(--text)] transition-colors bg-transparent"
-                @click="toggleTheme()" aria-label="Toggle theme">
-          <svg class="icon-sun w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M2 12h2m16 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-          <svg class="icon-moon w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <button
+          class="w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] hover:bg-[color:var(--bg-subtle)] hover:text-[color:var(--text)] transition-colors bg-transparent"
+          @click="toggleTheme()"
+          aria-label="Toggle theme"
+        >
+          <svg
+            class="icon-sun w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+          ><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M2 12h2m16 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          <svg
+            class="icon-moon w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+          ><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
 
         <!-- Favorites — dot shown when the store has any saved cars -->
-        <StxLink to="/favorites" class="relative w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] hover:bg-[color:var(--bg-subtle)] hover:text-[color:var(--text)] transition-colors" aria-label="Favorites" title="Favorites">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <StxLink
+          to="/favorites"
+          class="relative w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] hover:bg-[color:var(--bg-subtle)] hover:text-[color:var(--text)] transition-colors"
+          aria-label="Favorites"
+          title="Favorites"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linejoin="round"
+          >
             <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
           </svg>
           <span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#FF3E54] border-2 border-[color:var(--bg)]" :show="favCount() > 0"></span>
@@ -126,45 +185,118 @@
              Avatar swaps between a neutral person icon (guest) and the user's
              initials (authed) so the control has a visible identity state. -->
         <div class="relative">
-          <button class="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5 rounded-full bg-[color:var(--bg-subtle)] border border-[color:var(--border)] hover:shadow hover:border-[color:var(--border-strong)] transition-all text-[color:var(--text)] cursor-pointer"
-                  @click.stop="userMenuOpen.set(!userMenuOpen())" :attr:aria-expanded="userMenuOpen() ? 'true' : 'false'" aria-haspopup="true" aria-label="Open user menu">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M3 6h18M3 12h18M3 18h18"/></svg>
+          <button
+            class="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5 rounded-full bg-[color:var(--bg-subtle)] border border-[color:var(--border)] hover:shadow hover:border-[color:var(--border-strong)] transition-all text-[color:var(--text)] cursor-pointer"
+            @click.stop="userMenuOpen.set(!userMenuOpen())"
+            :attr:aria-expanded="userMenuOpen() ? 'true' : 'false'"
+            aria-haspopup="true"
+            aria-label="Open user menu"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path stroke-linecap="round" d="M3 6h18M3 12h18M3 18h18"/></svg>
             <!-- Guest avatar: neutral person icon -->
             <span :show="!isAuthed()" class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[color:var(--bg)] border border-[color:var(--border-strong)] text-[color:var(--text-secondary)]">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
                 <circle cx="12" cy="8" r="4"/>
                 <path stroke-linecap="round" d="M4 21a8 8 0 0 1 16 0"/>
               </svg>
             </span>
             <!-- Authed avatar: user's initials, gradient background -->
-            <span :show="isAuthed()" class="inline-flex items-center justify-center w-8 h-8 rounded-full text-[0.8125rem] font-semibold text-white" style="background: linear-gradient(135deg, #FF3E54 0%, #7c3aed 100%)" :text="avatar"></span>
+            <span
+              :show="isAuthed()"
+              class="inline-flex items-center justify-center w-8 h-8 rounded-full text-[0.8125rem] font-semibold text-white"
+              style="background: linear-gradient(135deg, #FF3E54 0%, #7c3aed 100%)"
+              :text="avatar"
+            ></span>
           </button>
-          <div :show="userMenuOpen()" @click.stop
-               class="absolute top-[calc(100%+0.5rem)] right-0 min-w-[240px] bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-xl p-1.5 z-50"
-               style="box-shadow: 0 24px 48px -12px rgba(0,0,0,0.18)">
+          <div
+            :show="userMenuOpen()"
+            @click.stop
+            class="absolute top-[calc(100%+0.5rem)] right-0 min-w-[240px] bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-xl p-1.5 z-50"
+            style="box-shadow: 0 24px 48px -12px rgba(0,0,0,0.18)"
+          >
             <!-- Guest items -->
             <div :show="!isAuthed()">
-              <StxLink to="/login" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg class="w-4 h-4 text-[color:var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Log in</StxLink>
-              <StxLink to="/signup" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm font-semibold text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg class="w-4 h-4 text-[color:var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM20 8v6M23 11h-6"/></svg>Sign up</StxLink>
+              <StxLink to="/login" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg
+                class="w-4 h-4 text-[color:var(--text-muted)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              ><path stroke-linecap="round" stroke-linejoin="round" d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Log in</StxLink>
+              <StxLink to="/signup" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm font-semibold text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg
+                class="w-4 h-4 text-[color:var(--text-muted)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              ><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM20 8v6M23 11h-6"/></svg>Sign up</StxLink>
               <div class="h-px bg-[color:var(--border)] my-1.5"></div>
               <StxLink to="/host/list" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors">List your car</StxLink>
             </div>
             <!-- Authed items -->
             <div :show="isAuthed()">
-              <StxLink to="/trips" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg class="w-4 h-4 text-[color:var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6l3 13h12l3-13M3 6l-1-3M3 6h18"/></svg>My trips</StxLink>
-              <StxLink to="/favorites" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg class="w-4 h-4 text-[color:var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linejoin="round" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>Favorites</StxLink>
-              <StxLink to="/host/dashboard" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg class="w-4 h-4 text-[color:var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"/></svg>Host dashboard</StxLink>
+              <StxLink to="/trips" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg
+                class="w-4 h-4 text-[color:var(--text-muted)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              ><path stroke-linecap="round" stroke-linejoin="round" d="M3 6l3 13h12l3-13M3 6l-1-3M3 6h18"/></svg>My trips</StxLink>
+              <StxLink to="/favorites" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg
+                class="w-4 h-4 text-[color:var(--text-muted)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              ><path stroke-linejoin="round" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>Favorites</StxLink>
+              <StxLink to="/host/dashboard" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors"><svg
+                class="w-4 h-4 text-[color:var(--text-muted)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              ><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"/></svg>Host dashboard</StxLink>
               <div class="h-px bg-[color:var(--border)] my-1.5"></div>
               <StxLink to="/host/list" class="flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors">List your car</StxLink>
-              <button type="button" class="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors bg-transparent border-0 cursor-pointer" @click="logout()"><svg class="w-4 h-4 text-[color:var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
+              <button type="button" class="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded text-sm text-[color:var(--text)] hover:bg-[color:var(--bg-hover)] transition-colors bg-transparent border-0 cursor-pointer" @click="logout()"><svg
+                class="w-4 h-4 text-[color:var(--text-muted)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              ><path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
             </div>
           </div>
         </div>
 
         <!-- Mobile menu opener — bound to mobileOpen signal -->
-        <button class="lg:hidden w-10 h-10 rounded-lg inline-flex items-center justify-center text-[color:var(--text)] border border-[color:var(--border)] bg-transparent"
-                @click="mobileOpen.set(true)" aria-label="Open menu">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M3 6h18M3 12h18M3 18h18"/></svg>
+        <button
+          class="lg:hidden w-10 h-10 rounded-lg inline-flex items-center justify-center text-[color:var(--text)] border border-[color:var(--border)] bg-transparent"
+          @click="mobileOpen.set(true)"
+          aria-label="Open menu"
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          ><path stroke-linecap="round" d="M3 6h18M3 12h18M3 18h18"/></svg>
         </button>
       </div>
     </div>
@@ -179,9 +311,18 @@
          :class="{ 'translate-x-full': !mobileOpen(), 'translate-x-0': mobileOpen() }">
     <div class="flex items-center justify-between mb-8">
       <span class="flex items-center gap-2 font-extrabold text-2xl tracking-tight text-[#FF3E54]">drivly</span>
-      <button class="w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] bg-transparent"
-              @click="mobileOpen.set(false)" aria-label="Close menu">
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>
+      <button
+        class="w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] bg-transparent"
+        @click="mobileOpen.set(false)"
+        aria-label="Close menu"
+      >
+        <svg
+          class="w-4 h-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        ><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
     <nav class="flex flex-col gap-1">
@@ -205,7 +346,13 @@
   @include('footer.stx')
 
   <!-- Toasts — rendered reactively from the toasts signal via window._toast(). -->
-  <div data-toast-wrap class="fixed bottom-6 right-6 z-[200] flex flex-col-reverse gap-2.5 pointer-events-none" style="max-width: calc(100vw - 3rem)" aria-live="polite" aria-atomic="true">
+  <div
+    data-toast-wrap
+    class="fixed bottom-6 right-6 z-[200] flex flex-col-reverse gap-2.5 pointer-events-none"
+    style="max-width: calc(100vw - 3rem)"
+    aria-live="polite"
+    aria-atomic="true"
+  >
     <template :for="toast in toasts()">
       <div class="toast-anim pointer-events-auto flex items-center gap-3 py-3.5 px-4.5 rounded-lg text-sm font-medium bg-[color:var(--bg-elevated)] text-[color:var(--text)] border border-[color:var(--border)]" :style="toast.style">
         <span style="font-weight:700; color:var(--text-muted)" :text="toast.icon"></span>

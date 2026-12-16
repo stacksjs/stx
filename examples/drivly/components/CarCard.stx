@@ -15,18 +15,36 @@ const thumb = car.image.replace(/[?&]w=\d+/, '') + (car.image.includes('?') ? '&
       <!-- eager loading for the first 4 cards keeps hero + featured-row visible immediately;
            everything else falls back to browser lazy via loading="auto". decoding=async
            lets Safari/Chrome decode off-main-thread. -->
-      <img src="{{ car.image }}" alt="{{ car.year }} {{ car.make }} {{ car.model }}"
-           loading="{{ eager ? 'eager' : 'lazy' }}" decoding="async" fetchpriority="{{ eager ? 'high' : 'auto' }}"
-           class="w-full h-full object-cover block transition-transform duration-[420ms]"
-           onload="this.parentElement && this.parentElement.classList.remove('skeleton')"
-           onmouseenter="this.style.transform='scale(1.03)'" onmouseleave="this.style.transform='scale(1)'">
+      <img
+        src="{{ car.image }}"
+        alt="{{ car.year }} {{ car.make }} {{ car.model }}"
+        loading="{{ eager ? 'eager' : 'lazy' }}"
+        decoding="async"
+        fetchpriority="{{ eager ? 'high' : 'auto' }}"
+        class="w-full h-full object-cover block transition-transform duration-[420ms]"
+        onload="this.parentElement && this.parentElement.classList.remove('skeleton')"
+        onmouseenter="this.style.transform='scale(1.03)'"
+        onmouseleave="this.style.transform='scale(1)'"
+      >
     </StxLink>
 
     <!-- Favorite heart -->
-    <button class="fav-btn absolute top-3 right-3 w-9 h-9 rounded-full border-0 bg-white/90 text-[#0a0a0a] inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110"
-            data-car-id="{{ carId }}" aria-label="Save to favorites"
-            style="backdrop-filter: blur(8px)">
-      <svg class="fav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
+    <button
+      class="fav-btn absolute top-3 right-3 w-9 h-9 rounded-full border-0 bg-white/90 text-[#0a0a0a] inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110"
+      data-car-id="{{ carId }}"
+      aria-label="Save to favorites"
+      style="backdrop-filter: blur(8px)"
+    >
+      <svg
+        class="fav-icon"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linejoin="round"
+      >
         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
       </svg>
     </button>
@@ -40,7 +58,12 @@ const thumb = car.image.replace(/[?&]w=\d+/, '') + (car.image.includes('?') ? '&
         @foreach (car.badges as badge)
           <span class="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium text-[#0a0a0a] bg-white/95">
             @if (badge === 'All-Star Host')
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="#FF3E54"><path d="M12 1.5l2.854 5.78 6.375.927-4.614 4.498 1.089 6.35L12 15.92l-5.704 3.135 1.089-6.35L1.77 8.207l6.375-.927L12 1.5z"/></svg>
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 24 24"
+                fill="#FF3E54"
+              ><path d="M12 1.5l2.854 5.78 6.375.927-4.614 4.498 1.089 6.35L12 15.92l-5.704 3.135 1.089-6.35L1.77 8.207l6.375-.927L12 1.5z"/></svg>
             @endif
             {{ badge }}
           </span>
@@ -50,7 +73,14 @@ const thumb = car.image.replace(/[?&]w=\d+/, '') + (car.image.includes('?') ? '&
 
     @if (car.deliveryAvailable)
       <span class="absolute bottom-3 left-3 inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium text-[#0a0a0a] bg-white/95">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7h-3V4H3a1 1 0 0 0-1 1v11h2M20 7l3 4v5h-2M20 7v9M6 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        ><path stroke-linecap="round" stroke-linejoin="round" d="M20 7h-3V4H3a1 1 0 0 0-1 1v11h2M20 7l3 4v5h-2M20 7v9M6 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
         Delivery
       </span>
     @endif
@@ -78,7 +108,12 @@ const thumb = car.image.replace(/[?&]w=\d+/, '') + (car.image.includes('?') ? '&
       </div>
       @if (car.instantBook)
         <span class="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[0.6875rem] font-medium text-[#10B981] bg-[rgba(16,185,129,0.12)] border border-[rgba(16,185,129,0.25)]">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          ><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           Instant
         </span>
       @endif

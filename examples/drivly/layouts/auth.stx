@@ -20,11 +20,41 @@
     <!-- Form column -->
     <div class="flex flex-col p-8">
       <StxLink to="/" class="flex items-center gap-2 font-extrabold text-2xl tracking-tight text-[#FF3E54]">
-        <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-          <rect x="2" y="10" width="28" height="14" rx="4" fill="currentColor"/>
-          <rect x="6" y="6" width="20" height="8" rx="3" fill="currentColor" opacity="0.6"/>
-          <circle cx="9" cy="24" r="3" fill="var(--bg)"/>
-          <circle cx="23" cy="24" r="3" fill="var(--bg)"/>
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 32 32"
+          fill="none"
+        >
+          <rect
+            x="2"
+            y="10"
+            width="28"
+            height="14"
+            rx="4"
+            fill="currentColor"
+          />
+          <rect
+            x="6"
+            y="6"
+            width="20"
+            height="8"
+            rx="3"
+            fill="currentColor"
+            opacity="0.6"
+          />
+          <circle
+            cx="9"
+            cy="24"
+            r="3"
+            fill="var(--bg)"
+          />
+          <circle
+            cx="23"
+            cy="24"
+            r="3"
+            fill="var(--bg)"
+          />
         </svg>
         drivly
       </StxLink>
