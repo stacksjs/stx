@@ -108,7 +108,12 @@ const stepTitles = {
             <input class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm" x-model="wPlate" placeholder="e.g. ABC-1234">
           </label>
           <label><span class="block text-xs font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1.5">VIN (17 chars) *</span>
-            <input class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm font-mono" x-model="wVin" placeholder="1HGBH41JXMN109186" maxlength="17">
+            <input
+              class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm font-mono"
+              x-model="wVin"
+              placeholder="1HGBH41JXMN109186"
+              maxlength="17"
+            >
           </label>
         </div>
 
@@ -128,10 +133,22 @@ const stepTitles = {
             <label class="relative overflow-hidden rounded-xl cursor-pointer flex flex-col items-center justify-center transition-all bg-[color:var(--bg-subtle)]"
                    :class="{ 'border-2 border-solid border-[#FF3E54]': photos()[{{ idx }}], 'border-2 border-dashed border-[color:var(--border-strong)] text-[color:var(--text-muted)]': !photos()[{{ idx }}] }"
                    style="aspect-ratio: 1">
-              <input type="file" accept="image/*" class="hidden" @change="onPhotoPicked({{ idx }}, $event)">
+              <input
+                type="file"
+                accept="image/*"
+                class="hidden"
+                @change="onPhotoPicked({{ idx }}, $event)"
+              >
               <img class="absolute inset-0 w-full h-full object-cover" :show="photos()[{{ idx }}]" :attr:src="photos()[{{ idx }}] || ''">
               <div class="flex flex-col items-center gap-1.5" :show="!photos()[{{ idx }}]">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" stroke-linejoin="round" d="M14 3h7v7M10 14L21 3M21 14v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/></svg>
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                ><path stroke-linecap="round" stroke-linejoin="round" d="M14 3h7v7M10 14L21 3M21 14v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/></svg>
                 <span class="text-xs">Upload</span>
               </div>
             </label>
@@ -153,20 +170,38 @@ const stepTitles = {
             <label class="block"><span class="block text-xs font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1.5">Daily rate</span>
               <div class="relative">
                 <span class="absolute left-4 top-1/2 -translate-y-1/2 font-semibold text-lg text-[color:var(--text-muted)]">$</span>
-                <input class="w-full py-3 pl-8 pr-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-lg font-semibold"
-                       type="number" x-model="price">
+                <input
+                  class="w-full py-3 pl-8 pr-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-lg font-semibold"
+                  type="number"
+                  x-model="price"
+                >
               </div>
             </label>
             <p class="text-[color:var(--text-muted)] m-0 mt-3 text-[0.8125rem]">Similar cars in your area rent for $72–$108/day. Smart Pricing can auto-adjust your rate for demand.</p>
 
             <label class="flex items-center gap-2 mt-4 text-sm cursor-pointer">
-              <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" x-model="smartPricing"> Enable Smart Pricing
+              <input
+                type="checkbox"
+                class="w-4 h-4"
+                style="accent-color: #FF3E54"
+                x-model="smartPricing"
+              > Enable Smart Pricing
             </label>
             <label class="flex items-center gap-2 mt-2.5 text-sm cursor-pointer">
-              <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" x-model="instantBook"> Enable Instant Book
+              <input
+                type="checkbox"
+                class="w-4 h-4"
+                style="accent-color: #FF3E54"
+                x-model="instantBook"
+              > Enable Instant Book
             </label>
             <label class="flex items-center gap-2 mt-2.5 text-sm cursor-pointer">
-              <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" x-model="offerDelivery"> Offer delivery (+$49/trip)
+              <input
+                type="checkbox"
+                class="w-4 h-4"
+                style="accent-color: #FF3E54"
+                x-model="offerDelivery"
+              > Offer delivery (+$49/trip)
             </label>
           </div>
           <div class="bg-[color:var(--bg-subtle)] rounded-2xl p-6">
@@ -224,8 +259,12 @@ const stepTitles = {
 
         <label class="block mt-6">
           <span class="block text-xs font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1.5">House rules & notes (optional)</span>
-          <textarea class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm"
-                    rows="4" placeholder="e.g. No smoking. Please return with same fuel level." x-model="houseRules"></textarea>
+          <textarea
+            class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm"
+            rows="4"
+            placeholder="e.g. No smoking. Please return with same fuel level."
+            x-model="houseRules"
+          ></textarea>
         </label>
 
         <div class="flex justify-between mt-8">
@@ -240,14 +279,24 @@ const stepTitles = {
       <section class="animate-fade-in" :show="step() === 5">
         <div class="text-center">
           <div class="w-18 h-18 rounded-full bg-[rgba(255,62,84,0.1)] inline-flex items-center justify-center mb-4" style="width: 72px; height: 72px">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#FF3E54" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#FF3E54"
+              stroke-width="2"
+            ><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
           </div>
           <h3 class="serif text-3xl m-0 mb-2">You're all set.</h3>
           <p class="text-[color:var(--text-muted)] m-0 mb-6 max-w-[44ch] mx-auto">We'll verify your info and publish your listing within 24 hours. You can preview it any time from your host dashboard.</p>
           <div class="flex gap-2 justify-center flex-wrap">
-            <button class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                    style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
-                    :disabled="isPublishing()" @click="publish()">
+            <button
+              class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+              :disabled="isPublishing()"
+              @click="publish()"
+            >
               <span :show="!isPublishing()">Publish listing</span>
               <span :show="isPublishing()" class="inline-flex items-center gap-2"><span style="display:inline-block; width: 16px; height: 16px; border: 2px solid white; border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite"></span> Publishing...</span>
             </button>

@@ -104,19 +104,53 @@ const perfMix = [
       </div>
       <svg viewBox="0 0 600 220" class="w-full h-[220px]">
         <defs>
-          <linearGradient id="earnGrad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient
+            id="earnGrad"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2="1"
+          >
             <stop offset="0%" stop-color="#FF3E54" stop-opacity="0.3"/>
             <stop offset="100%" stop-color="#FF3E54" stop-opacity="0"/>
           </linearGradient>
         </defs>
         @foreach (gridLines as y)
-          <line x1="40" y1="{{ y }}" x2="590" y2="{{ y }}" stroke="var(--border)" stroke-dasharray="2 4"/>
+          <line
+            x1="40"
+            y1="{{ y }}"
+            x2="590"
+            y2="{{ y }}"
+            stroke="var(--border)"
+            stroke-dasharray="2 4"
+          />
         @endforeach
         <polygon points="{{ areaPointsStr }}" fill="url(#earnGrad)"/>
-        <polyline points="{{ chartPointsStr }}" fill="none" stroke="#FF3E54" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <polyline
+          points="{{ chartPointsStr }}"
+          fill="none"
+          stroke="#FF3E54"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
         @foreach (chartDots as dot)
-          <circle cx="{{ dot.cx }}" cy="{{ dot.cy }}" r="3.5" fill="white" stroke="#FF3E54" stroke-width="2"/>
-          <text x="{{ dot.cx }}" y="205" text-anchor="middle" font-size="10" fill="var(--text-muted)" font-family="Inter, sans-serif">{{ dot.label }}</text>
+          <circle
+            cx="{{ dot.cx }}"
+            cy="{{ dot.cy }}"
+            r="3.5"
+            fill="white"
+            stroke="#FF3E54"
+            stroke-width="2"
+          />
+          <text
+            x="{{ dot.cx }}"
+            y="205"
+            text-anchor="middle"
+            font-size="10"
+            fill="var(--text-muted)"
+            font-family="Inter, sans-serif"
+          >{{ dot.label }}</text>
         @endforeach
       </svg>
     </div>
