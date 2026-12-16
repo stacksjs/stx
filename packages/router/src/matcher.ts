@@ -52,49 +52,65 @@ export interface PatternToRegexOptions {
   page?: boolean
 }
 
+const OPTIONAL_PARAM_RE = /\/:([^/?*]+)\?/y
+const CATCH_ALL_PARAM_RE = /:([^/?*]+)\*/y
+const REQUIRED_PARAM_RE = /:([^/?*]+)/y
+const LITERAL_ESCAPE_RE = /[.+^${}()|[\]\\*?]/
+
 export function patternToRegex(pattern: string, options: PatternToRegexOptions = {}): { regex: RegExp, params: string[] } {
   const guard = options.page ? FILE_SEGMENT_GUARD : ''
   const params: string[] = []
   let regexStr = ''
   let i = 0
+  const len = pattern.length
 
-  while (i < pattern.length) {
-    const rest = pattern.slice(i)
+  while (i < len) {
+    const ch = pattern.charCodeAt(i)
 
     // An optional parameter swallows the slash in front of it, so `/a/:b?`
     // still matches `/a`.
-    const optional = /^\/:([^/?*]+)\?/.exec(rest)
-    if (optional) {
-      params.push(optional[1]!)
-      const last = i + optional[0].length === pattern.length
-      regexStr += `(?:/${last ? guard : ''}([^/]+))?`
-      i += optional[0].length
-      continue
+    if (ch === 47 && i + 1 < len && pattern.charCodeAt(i + 1) === 58) { // /:
+      OPTIONAL_PARAM_RE.lastIndex = i
+      const optional = OPTIONAL_PARAM_RE.exec(pattern)
+      if (optional) {
+        params.push(optional[1]!)
+        const nextIdx = OPTIONAL_PARAM_RE.lastIndex
+        const last = nextIdx === len
+        regexStr += `(?:/${last ? guard : ''}([^/]+))?`
+        i = nextIdx
+        continue
+      }
     }
 
-    // A catch-all spans separators; everything else stops at one.
-    const catchAll = /^:([^/?*]+)\*/.exec(rest)
-    if (catchAll) {
-      params.push(catchAll[1]!)
-      regexStr += '(.+)'
-      i += catchAll[0].length
-      continue
-    }
+    if (ch === 58) { // :
+      // A catch-all spans separators; everything else stops at one.
+      CATCH_ALL_PARAM_RE.lastIndex = i
+      const catchAll = CATCH_ALL_PARAM_RE.exec(pattern)
+      if (catchAll) {
+        params.push(catchAll[1]!)
+        regexStr += '(.+)'
+        i = CATCH_ALL_PARAM_RE.lastIndex
+        continue
+      }
 
-    // In a page route, a param that ends the pattern never captures a file
-    // name: `/:username` must not render a page for `/favicon.ico` (see
-    // file-requests.ts). A catch-all above is exempt, by design.
-    const required = /^:([^/?*]+)/.exec(rest)
-    if (required) {
-      params.push(required[1]!)
-      const last = i + required[0].length === pattern.length
-      regexStr += `${last ? guard : ''}([^/]+)`
-      i += required[0].length
-      continue
+      // In a page route, a param that ends the pattern never captures a file
+      // name: `/:username` must not render a page for `/favicon.ico` (see
+      // file-requests.ts). A catch-all above is exempt, by design.
+      REQUIRED_PARAM_RE.lastIndex = i
+      const required = REQUIRED_PARAM_RE.exec(pattern)
+      if (required) {
+        params.push(required[1]!)
+        const nextIdx = REQUIRED_PARAM_RE.lastIndex
+        const last = nextIdx === len
+        regexStr += `${last ? guard : ''}([^/]+)`
+        i = nextIdx
+        continue
+      }
     }
 
     // Literal character, escaped so it cannot act as regex syntax.
-    regexStr += pattern[i]!.replace(/[.+^${}()|[\]\\*?]/g, '\\$&')
+    const char = pattern[i]!
+    regexStr += LITERAL_ESCAPE_RE.test(char) ? `\\${char}` : char
     i += 1
   }
 
@@ -104,13 +120,15 @@ export function patternToRegex(pattern: string, options: PatternToRegexOptions =
 export function matchRoute(pathname: string, routes: { pattern: string, regex: RegExp, params: string[] }[]): { route: typeof routes[0], params: Record<string, string> } | null {
   const normalizedPath = pathname === '' ? '/' : pathname
 
-  for (const route of routes) {
-    const match = normalizedPath.match(route.regex)
+  for (let i = 0; i < routes.length; i++) {
+    const route = routes[i]
+    const match = route.regex.exec(normalizedPath)
     if (match) {
       const params: Record<string, string> = {}
-      route.params.forEach((name, index) => {
-        params[name] = match[index + 1]
-      })
+      const routeParams = route.params
+      for (let j = 0; j < routeParams.length; j++) {
+        params[routeParams[j]] = match[j + 1]
+      }
       return { route, params }
     }
   }

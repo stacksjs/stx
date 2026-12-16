@@ -51,14 +51,19 @@ function parseCookies(cookieHeader: string): Record<string, string> {
   if (!cookieHeader) return cookies
 
   const pairs = cookieHeader.split(';')
-  for (const pair of pairs) {
-    const [name, ...rest] = pair.split('=')
-    if (name) {
-      const key = name.trim()
-      const value = rest.join('=').trim()
-      if (key) {
-        cookies[key] = decodeURIComponent(value)
-      }
+  for (let i = 0; i < pairs.length; i++) {
+    const pair = pairs[i]
+    const eqIdx = pair.indexOf('=')
+    const key = (eqIdx === -1 ? pair : pair.slice(0, eqIdx)).trim()
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype')
+      continue
+    const rawValue = eqIdx === -1 ? '' : pair.slice(eqIdx + 1).trim()
+    try {
+      cookies[key] = rawValue.includes('%') ? decodeURIComponent(rawValue) : rawValue
+    }
+    catch {
+      // Malformed percent-encoding in a Cookie header must not throw URIError.
+      cookies[key] = rawValue
     }
   }
   return cookies

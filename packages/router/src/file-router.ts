@@ -6,7 +6,9 @@ import { filePathToPattern, patternToRegex } from './matcher'
 import { resolveLayoutChain } from './nested-layouts'
 import { NON_PAGE_DIRS } from './page-routes'
 
-function scanDirectory(dir: string, extensions: string[]): string[] {
+const NON_PAGE_DIR_SET = new Set(NON_PAGE_DIRS)
+
+function scanDirectory(dir: string, extensionSet: ReadonlySet<string>): string[] {
   const files: string[] = []
 
   if (!fs.existsSync(dir)) {
@@ -25,14 +27,14 @@ function scanDirectory(dir: string, extensions: string[]): string[] {
       // Building blocks, not pages. Skipped at scan time so they are absent
       // from the route table itself — otherwise they get served, statically
       // built to HTML, and listed in sitemap.xml as public URLs (#1866).
-      if (NON_PAGE_DIRS.includes(entry.name)) {
+      if (NON_PAGE_DIR_SET.has(entry.name)) {
         continue
       }
-      files.push(...scanDirectory(fullPath, extensions))
+      files.push(...scanDirectory(fullPath, extensionSet))
     }
     else if (entry.isFile()) {
       const ext = path.extname(entry.name)
-      if (extensions.includes(ext)) {
+      if (extensionSet.has(ext)) {
         // Skip layout files from being routes themselves
         if (entry.name.startsWith('_') && entry.name !== '_layout.stx') {
           continue
@@ -71,6 +73,8 @@ function compareRoutes(a: Route, b: Route): number {
 
 export class Router {
   routes: Route[]
+  private staticRoutes = new Map<string, Route>()
+  private dynamicRoutes: Route[] = []
   private pagesDir: string
   private pagesDirs: string[]
   private config: RouterConfig
@@ -89,7 +93,7 @@ export class Router {
     // first root — that's the user-facing root for codegen output.
     this.pagesDir = this.pagesDirs[0]
 
-    const extensions = config.extensions || ['.stx']
+    const extensionSet = new Set(config.extensions || ['.stx'])
 
     // Resolved against `baseDir` like the roots, compared as real paths so a
     // symlinked spelling of the same directory still matches, and matched as
@@ -119,7 +123,7 @@ export class Router {
     const seenPatterns = new Set<string>()
     this.routes = []
     for (const dir of this.pagesDirs) {
-      const files = scanDirectory(dir, extensions).filter(file => !isExcluded(file))
+      const files = scanDirectory(dir, extensionSet).filter(file => !isExcluded(file))
       const localPatterns = new Map<string, string>()
       for (const filePath of files) {
         const pattern = filePathToPattern(filePath, dir)
@@ -147,6 +151,7 @@ export class Router {
 
     // Sort: static before dynamic, non-catch-all before catch-all, required before optional, more segments first
     this.routes.sort(compareRoutes)
+    this.rebuildRouteIndex()
 
     // Generate type declarations and route manifest into the state directory,
     // unless the caller only came to read the routes.
@@ -157,16 +162,39 @@ export class Router {
     }
   }
 
+  private rebuildRouteIndex(): void {
+    this.staticRoutes.clear()
+    this.dynamicRoutes = []
+    for (let i = 0; i < this.routes.length; i++) {
+      const route = this.routes[i]
+      if (!route.isDynamic && route.params.length === 0 && route.regex.flags === '' && route.regex.test(route.pattern)) {
+        if (!this.staticRoutes.has(route.pattern))
+          this.staticRoutes.set(route.pattern, route)
+      }
+      else {
+        this.dynamicRoutes.push(route)
+      }
+    }
+  }
+
   match(pathname: string): RouteMatch | null {
     const normalizedPath = pathname === '' ? '/' : pathname
 
-    for (const route of this.routes) {
-      const m = normalizedPath.match(route.regex)
+    // O(1) fast path for static routes (compareRoutes always ranks static routes before dynamic routes)
+    const staticRoute = this.staticRoutes.get(normalizedPath)
+    if (staticRoute) {
+      return { route: staticRoute, params: {} }
+    }
+
+    for (let i = 0; i < this.dynamicRoutes.length; i++) {
+      const route = this.dynamicRoutes[i]
+      const m = route.regex.exec(normalizedPath)
       if (m) {
         const params: Record<string, string> = {}
-        route.params.forEach((name, index) => {
-          params[name] = m[index + 1]
-        })
+        const routeParams = route.params
+        for (let j = 0; j < routeParams.length; j++) {
+          params[routeParams[j]] = m[j + 1]
+        }
         return { route, params }
       }
     }
@@ -178,18 +206,25 @@ export class Router {
     const route = this.routes.find(r => r.pattern === name || r.filePath.includes(name))
     if (!route) return '#not-found'
 
-    let resolved = route.pattern
-    if (params) {
-      for (const [key, value] of Object.entries(params)) {
-        resolved = resolved.replace(`:${key}`, encodeURIComponent(value))
+    if (!params)
+      return route.pattern
+
+    const resolved = route.pattern.replace(/(\/?):([^/?*]+)([?*])?/g, (full, leadingSlash: string, paramName: string, modifier?: string) => {
+      if (!Object.prototype.hasOwnProperty.call(params, paramName))
+        return modifier === '?' ? '' : full
+      const value = params[paramName]
+      if (modifier === '*') {
+        return `${leadingSlash}${value.split('/').map(s => encodeURIComponent(s)).join('/')}`
       }
-    }
-    return resolved
+      return `${leadingSlash}${encodeURIComponent(value)}`
+    })
+    return resolved || '/'
   }
 
   addRoute(route: Route): void {
     this.routes.push(route)
     this.routes.sort(compareRoutes)
+    this.rebuildRouteIndex()
   }
 
   getLayout(route: Route): string | null {
