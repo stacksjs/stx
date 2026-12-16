@@ -27,6 +27,8 @@ export type HtmlInterpolationContext = AttributeInterpolationContext | TagInterp
  * fragments (the input used by interpolateScriptAttributes) work too because
  * they simply have no leading `<tag` portion.
  */
+const EMPTY_TAIL_SPAN: TailSpan = Object.freeze({ text: '', start: 0, end: 0, openTag: -1 })
+
 export function classifyHtmlInterpolation(
   source: string,
   offset: number,
@@ -35,6 +37,8 @@ export function classifyHtmlInterpolation(
   const span = attributeFragment
     ? scanFragment(source, offset)
     : documentScanner(source).at(offset)
+  if (span.openTag < 0 && !attributeFragment)
+    return null
   return classifyTail(span.text, span.start, span.end, span.openTag, attributeFragment)
 }
 
@@ -129,48 +133,12 @@ function documentScanner(source: string): DocumentScanner {
 }
 
 function createDocumentScanner(source: string): DocumentScanner {
+  const len = source.length
   let pos = 0
   let openTag = -1
-  let quote: '"' | "'" | null = null
+  let quote = 0
   // Where an expression that never closes begins: everything after it is text.
   let neverClosed = -1
-
-  const step = (index: number, state: { openTag: number, quote: '"' | "'" | null }): void => {
-    const char = source[index]
-    if (state.quote) {
-      if (char === state.quote)
-        state.quote = null
-      return
-    }
-    if (state.openTag >= 0) {
-      if (char === '"' || char === "'") {
-        state.quote = char
-        return
-      }
-      if (char === '>') {
-        state.openTag = -1
-        return
-      }
-    }
-    if (char === '<')
-      state.openTag = index
-  }
-
-  /**
-   * Where an HTML comment starting at `index` ends (just past its `-->`, or
-   * the end of the document), or -1 when none starts there. Only outside a
-   * tag: a comment is not markup, so its text cannot open a tag or a quote.
-   * Read as markup, the apostrophe in `<!-- the device's own setting -->`
-   * opened a quote that swallowed the comment's `>`, and every interpolation
-   * after it was classified as inside that "tag" - text, never an attribute -
-   * at the cost of rescanning back to the comment each time.
-   */
-  const commentEnd = (index: number, state: { openTag: number, quote: '"' | "'" | null }): number => {
-    if (state.openTag >= 0 || !source.startsWith('<!--', index))
-      return -1
-    const close = source.indexOf('-->', index + 4)
-    return close < 0 ? source.length : close + 3
-  }
 
   const findOpeningTagClose = (start: number, limit: number): number => {
     let tagQuote = 0
@@ -195,8 +163,8 @@ function createDocumentScanner(source: string): DocumentScanner {
    * interpolations inside the opening tag's own attributes (e.g. `<style nonce="{{ n }}">`)
    * are not skipped so attribute classification still sees them.
    */
-  const rawElementRange = (index: number, state: { openTag: number, quote: '"' | "'" | null }): { openClose: number, end: number } | null => {
-    if (state.openTag >= 0 || source.charCodeAt(index) !== 60 || (source.charCodeAt(index + 1) | 0x20) !== 0x73)
+  const rawElementRange = (index: number): { openClose: number, end: number } | null => {
+    if ((source.charCodeAt(index + 1) | 0x20) !== 0x73)
       return null
     const third = source.charCodeAt(index + 2) | 0x20
     const end = third === 0x63
@@ -217,13 +185,26 @@ function createDocumentScanner(source: string): DocumentScanner {
       if (offset < pos) {
         pos = 0
         openTag = -1
-        quote = null
+        quote = 0
         neverClosed = -1
       }
-      const committed = { openTag, quote }
+      let curOpenTag = openTag
+      let curQuote = quote
       let inOpaque = false
       while (pos < offset) {
-        if (neverClosed < 0 && source.startsWith('{{', pos)) {
+        if (curOpenTag < 0 && offset - pos > 64) {
+          const nextLt = source.indexOf('<', pos)
+          const nextBrace = neverClosed < 0 ? source.indexOf('{{', pos) : -1
+          let next = offset
+          if (nextLt !== -1 && nextLt < next) next = nextLt
+          if (nextBrace !== -1 && nextBrace < next) next = nextBrace
+          if (next > pos) {
+            pos = next
+            continue
+          }
+        }
+        const code = source.charCodeAt(pos)
+        if (code === 123 && neverClosed < 0 && pos + 1 < len && source.charCodeAt(pos + 1) === 123) {
           const end = findMustacheEnd(source, pos)
           if (end < 0) {
             neverClosed = pos
@@ -236,78 +217,117 @@ function createDocumentScanner(source: string): DocumentScanner {
             break
           }
         }
-        const comment = commentEnd(pos, committed)
-        if (comment >= 0) {
-          if (comment > offset) {
-            inOpaque = true
-            break
-          }
-          pos = comment
+        if (curQuote !== 0) {
+          if (code === curQuote)
+            curQuote = 0
+          pos++
           continue
         }
-        const rawEl = rawElementRange(pos, committed)
-        if (rawEl !== null) {
-          if (rawEl.end <= offset) {
-            pos = rawEl.end
+        if (curOpenTag >= 0) {
+          if (code === 34 || code === 39)
+            curQuote = code
+          else if (code === 62)
+            curOpenTag = -1
+          else if (code === 60)
+            curOpenTag = pos
+          pos++
+          continue
+        }
+        if (code === 60) {
+          if (pos + 3 < len && source.charCodeAt(pos + 1) === 33 && source.charCodeAt(pos + 2) === 45 && source.charCodeAt(pos + 3) === 45) {
+            const close = source.indexOf('-->', pos + 4)
+            const comment = close < 0 ? len : close + 3
+            if (comment > offset) {
+              inOpaque = true
+              break
+            }
+            pos = comment
             continue
           }
-          if (offset > rawEl.openClose) {
-            inOpaque = true
-            break
+          const rawEl = rawElementRange(pos)
+          if (rawEl !== null) {
+            if (rawEl.end <= offset) {
+              pos = rawEl.end
+              continue
+            }
+            if (offset > rawEl.openClose) {
+              inOpaque = true
+              break
+            }
           }
+          curOpenTag = pos
         }
-        step(pos, committed)
         pos++
       }
-      openTag = committed.openTag
-      quote = committed.quote
+      openTag = curOpenTag
+      quote = curQuote
       // Inside a comment or raw script/style body: text, whatever it says.
       if (inOpaque)
-        return { text: '', start: 0, end: 0, openTag: -1 }
+        return EMPTY_TAIL_SPAN
 
       // The rest, up to the offset, read as text for this question only.
       const textFrom = neverClosed >= 0 ? neverClosed : pos
-      const current = { openTag, quote }
-      for (let index = pos; index < offset; index++) {
-        const comment = commentEnd(index, current)
-        if (comment >= 0) {
-          if (comment > offset)
-            return { text: '', start: 0, end: 0, openTag: -1 }
-          index = comment - 1
-          continue
-        }
-        const rawEl = rawElementRange(index, current)
-        if (rawEl !== null) {
-          if (rawEl.end <= offset) {
-            index = rawEl.end - 1
+      let tailOpenTag = openTag
+      let tailQuote = quote
+      if (pos < offset) {
+        for (let index = pos; index < offset; index++) {
+          const code = source.charCodeAt(index)
+          if (tailQuote !== 0) {
+            if (code === tailQuote)
+              tailQuote = 0
             continue
           }
-          if (offset > rawEl.openClose)
-            return { text: '', start: 0, end: 0, openTag: -1 }
+          if (tailOpenTag >= 0) {
+            if (code === 34 || code === 39)
+              tailQuote = code
+            else if (code === 62)
+              tailOpenTag = -1
+            else if (code === 60)
+              tailOpenTag = index
+            continue
+          }
+          if (code === 60) {
+            if (index + 3 < len && source.charCodeAt(index + 1) === 33 && source.charCodeAt(index + 2) === 45 && source.charCodeAt(index + 3) === 45) {
+              const close = source.indexOf('-->', index + 4)
+              const comment = close < 0 ? len : close + 3
+              if (comment > offset)
+                return EMPTY_TAIL_SPAN
+              index = comment - 1
+              continue
+            }
+            const rawEl = rawElementRange(index)
+            if (rawEl !== null) {
+              if (rawEl.end <= offset) {
+                index = rawEl.end - 1
+                continue
+              }
+              if (offset > rawEl.openClose)
+                return EMPTY_TAIL_SPAN
+            }
+            tailOpenTag = index
+          }
         }
-        step(index, current)
       }
 
-      if (current.openTag < 0)
-        return { text: '', start: 0, end: 0, openTag: -1 }
+      if (tailOpenTag < 0)
+        return EMPTY_TAIL_SPAN
       // The open tag's own text, with its closed expressions as holes.
       const holeLimit = Math.min(offset, textFrom)
-      const tailStart = current.openTag + 1
+      const tailStart = tailOpenTag + 1
       const firstHole = source.indexOf('{{', tailStart)
       if (firstHole === -1 || firstHole >= holeLimit)
-        return { text: source, start: tailStart, end: offset, openTag: current.openTag }
+        return { text: source, start: tailStart, end: offset, openTag: tailOpenTag }
       let tail = ''
       let start = tailStart
-      for (let index = firstHole; index < holeLimit; index++) {
-        if (!source.startsWith('{{', index))
-          continue
+      let index = firstHole
+      while (index !== -1 && index < holeLimit) {
         const end = findMustacheEnd(source, index)
         tail += source.slice(start, index) + 'x'
-        index = end + 1
         start = end + 2
+        index = source.indexOf('{{', start)
       }
       tail += source.slice(start, offset)
-      return { text: tail, start: 0, end: tail.length, openTag: current.openTag }
+      return { text: tail, start: 0, end: tail.length, openTag: tailOpenTag }
     },
   }
 }

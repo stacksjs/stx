@@ -160,6 +160,21 @@ function escapeHtmlAttribute(value: string): string {
  * eagerly, which is the safer failure mode — a missing close is loud
  * (output looks broken in dev) while a leaked tail is silent.
  */
+function isScriptBodySpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+}
+
+function isScriptBodyNonRegexPrev(code: number): boolean {
+  return code === 41 // )
+    || code === 93 // ]
+    || code === 46 // .
+    || code === 36 // $
+    || code === 95 // _
+    || (code >= 48 && code <= 57) // 0-9
+    || (code >= 65 && code <= 90) // A-Z
+    || (code >= 97 && code <= 122) // a-z
+}
+
 function findScriptBodyEnd(src: string, from: number): number {
   const len = src.length
   let i = from
@@ -174,76 +189,86 @@ function findScriptBodyEnd(src: string, from: number): number {
 
   const isCloseHere = (pos: number) =>
     pos + 9 <= len
-    && src[pos] === '<'
-    && src[pos + 1] === '/'
-    && (src[pos + 2] === 's' || src[pos + 2] === 'S')
-    && (src[pos + 3] === 'c' || src[pos + 3] === 'C')
-    && (src[pos + 4] === 'r' || src[pos + 4] === 'R')
-    && (src[pos + 5] === 'i' || src[pos + 5] === 'I')
-    && (src[pos + 6] === 'p' || src[pos + 6] === 'P')
-    && (src[pos + 7] === 't' || src[pos + 7] === 'T')
-    && (src[pos + 8] === '>' || /\s/.test(src[pos + 8]))
+    && src.charCodeAt(pos + 1) === 47 // /
+    && (src.charCodeAt(pos + 2) | 32) === 115 // s
+    && (src.charCodeAt(pos + 3) | 32) === 99 // c
+    && (src.charCodeAt(pos + 4) | 32) === 114 // r
+    && (src.charCodeAt(pos + 5) | 32) === 105 // i
+    && (src.charCodeAt(pos + 6) | 32) === 112 // p
+    && (src.charCodeAt(pos + 7) | 32) === 116 // t
+    && (src.charCodeAt(pos + 8) === 62 || isScriptBodySpace(src.charCodeAt(pos + 8)))
 
   while (i < len) {
-    const c = src[i]
+    const code = src.charCodeAt(i)
 
     // Closing tag check — only valid in code context (not inside a
     // string/comment/regex). Reaching this point means we are.
-    if (isCloseHere(i)) return i
+    if (code === 60 && isCloseHere(i)) return i
 
-    // Line comment: // ...\n
-    if (c === '/' && src[i + 1] === '/') {
-      i = src.indexOf('\n', i + 2)
-      if (i === -1) return -1
-      i += 1
-      allowRegex = true
-      continue
-    }
-
-    // Block comment: /* ... */
-    if (c === '/' && src[i + 1] === '*') {
-      const end = src.indexOf('*/', i + 2)
-      if (end === -1) return -1
-      i = end + 2
-      allowRegex = true
-      continue
-    }
-
-    // Regex literal: /.../flags — but only if the previous token
-    // suggests an expression context.
-    if (c === '/' && allowRegex) {
-      let j = i + 1
-      let inClass = false
-      while (j < len) {
-        const cc = src[j]
-        if (cc === '\\') { j += 2; continue }
-        if (cc === '[') inClass = true
-        else if (cc === ']') inClass = false
-        else if (cc === '/' && !inClass) { j++; break }
-        else if (cc === '\n') { j = -1; break }
-        j++
+    if (code === 47) { // '/'
+      const next = i + 1 < len ? src.charCodeAt(i + 1) : 0
+      // Line comment: // ...\n
+      if (next === 47) {
+        i = src.indexOf('\n', i + 2)
+        if (i === -1) return -1
+        i += 1
+        allowRegex = true
+        continue
       }
-      if (j === -1) {
-        // Wasn't actually a regex — fall through and treat as division.
-        i++
+
+      // Block comment: /* ... */
+      if (next === 42) {
+        const end = src.indexOf('*/', i + 2)
+        if (end === -1) return -1
+        i = end + 2
+        allowRegex = true
+        continue
+      }
+
+      // Regex literal: /.../flags — but only if the previous token
+      // suggests an expression context.
+      if (allowRegex) {
+        let j = i + 1
+        let inClass = false
+        while (j < len) {
+          const cc = src.charCodeAt(j)
+          if (cc === 92) { j += 2; continue }
+          if (cc === 91) inClass = true
+          else if (cc === 93) inClass = false
+          else if (cc === 47 && !inClass) { j++; break }
+          else if (cc === 10) { j = -1; break }
+          j++
+        }
+        if (j === -1) {
+          // Wasn't actually a regex — fall through and treat as division.
+          i++
+          allowRegex = false
+          continue
+        }
+        // Skip flags
+        while (j < len) {
+          const fc = src.charCodeAt(j)
+          if (fc < 97 || fc > 122) break
+          j++
+        }
+        i = j
         allowRegex = false
         continue
       }
-      // Skip flags
-      while (j < len && /[a-z]/.test(src[j])) j++
-      i = j
-      allowRegex = false
+
+      allowRegex = true
+      i++
       continue
     }
 
     // String literal: '...' or "..."
-    if (c === '\'' || c === '"') {
-      const quote = c
+    if (code === 39 || code === 34) {
       i++
       while (i < len) {
-        if (src[i] === '\\') { i += 2; continue }
-        if (src[i] === quote) { i++; break }
-        if (src[i] === '\n') break // unterminated — treat as ended for safety
+        const sc = src.charCodeAt(i)
+        if (sc === 92) { i += 2; continue }
+        if (sc === code) { i++; break }
+        if (sc === 10) break // unterminated — treat as ended for safety
         i++
       }
       allowRegex = false
@@ -251,12 +276,13 @@ function findScriptBodyEnd(src: string, from: number): number {
     }
 
     // Template literal
-    if (c === '`') {
+    if (code === 96) {
       i++
       while (i < len) {
-        if (src[i] === '\\') { i += 2; continue }
-        if (src[i] === '`') { i++; break }
-        if (src[i] === '$' && src[i + 1] === '{') {
+        const tc = src.charCodeAt(i)
+        if (tc === 92) { i += 2; continue }
+        if (tc === 96) { i++; break }
+        if (tc === 36 && i + 1 < len && src.charCodeAt(i + 1) === 123) {
           // Enter ${...} expression — recurse via stack
           tmplStack.push(true)
           i += 2
@@ -270,14 +296,15 @@ function findScriptBodyEnd(src: string, from: number): number {
     }
 
     // Closing brace might exit a template `${...}` — check stack
-    if (c === '}' && tmplStack.length > 0) {
+    if (code === 125 && tmplStack.length > 0) {
       tmplStack.pop()
       i++
       // Back to template-literal mode: scan to end of this template
       while (i < len) {
-        if (src[i] === '\\') { i += 2; continue }
-        if (src[i] === '`') { i++; allowRegex = false; break }
-        if (src[i] === '$' && src[i + 1] === '{') {
+        const tc = src.charCodeAt(i)
+        if (tc === 92) { i += 2; continue }
+        if (tc === 96) { i++; allowRegex = false; break }
+        if (tc === 36 && i + 1 < len && src.charCodeAt(i + 1) === 123) {
           tmplStack.push(true)
           i += 2
           allowRegex = true
@@ -289,12 +316,14 @@ function findScriptBodyEnd(src: string, from: number): number {
     }
 
     // Update allowRegex based on this char (rough heuristic — see docstring).
-    if (/\s/.test(c)) {
+    if (isScriptBodySpace(code)) {
       // whitespace doesn't change context
-    } else if (/[)\].\w$]/.test(c)) {
+    }
+    else if (isScriptBodyNonRegexPrev(code)) {
       // identifier-like / closing bracket / number-ish → division comes next
       allowRegex = false
-    } else {
+    }
+    else {
       // most other punctuation → regex comes next
       allowRegex = true
     }
@@ -309,12 +338,21 @@ interface ScriptBlock {
   end: number
 }
 
+const scriptBlockAttrRegexCache = new Map<string, RegExp>()
+
 function findScriptBlockByAttribute(html: string, attribute: string): ScriptBlock | null {
-  const escapedAttribute = attribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const openingTag = new RegExp(
-    `<script\\b(?=[^>]*\\b${escapedAttribute}(?:\\s|=|/?>))[^>]*>`,
-    'i',
-  ).exec(html)
+  if (!html.includes('<script') && !html.includes('<SCRIPT'))
+    return null
+  let pattern = scriptBlockAttrRegexCache.get(attribute)
+  if (!pattern) {
+    const escapedAttribute = attribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    pattern = new RegExp(
+      `<script\\b(?=[^>]*\\b${escapedAttribute}(?:\\s|=|/?>))[^>]*>`,
+      'i',
+    )
+    scriptBlockAttrRegexCache.set(attribute, pattern)
+  }
+  const openingTag = pattern.exec(html)
 
   if (!openingTag)
     return null
@@ -2499,6 +2537,7 @@ async function runViewComposersForTemplate(filePath: string, context: Record<str
  * lets extraction resolve against the view wherever the script ends up.
  */
 const SCRIPT_SOURCE_ATTR = 'data-stx-source'
+const SCRIPT_SOURCE_ATTR_RE = /data-stx-source="([^"]*)"/
 
 function tagServerScriptSource(token: string | undefined, filePath: string): string | undefined {
   if (!token)
@@ -2510,7 +2549,9 @@ function tagServerScriptSource(token: string | undefined, filePath: string): str
 }
 
 function scriptSourceOf(attrs: string): string | undefined {
-  const match = new RegExp(`${SCRIPT_SOURCE_ATTR}="([^"]*)"`).exec(attrs)
+  if (!attrs.includes(SCRIPT_SOURCE_ATTR))
+    return undefined
+  const match = SCRIPT_SOURCE_ATTR_RE.exec(attrs)
   return match ? decodeURIComponent(match[1]) : undefined
 }
 
@@ -2999,7 +3040,8 @@ async function processOtherDirectives(
   // Process STX signals for reactive UI (state, derived, effect, :if, :for, :model, etc.)
   const pageFilePath = (context.__originalFilePath as string | undefined) || filePath
   const hasOutputTags = output.includes('<')
-  const serverData = hasOutputTags ? extractBridgeData(context as Record<string, unknown>) : {}
+  const hasOutputScripts = hasOutputTags && (output.includes('<script') || output.includes('<SCRIPT'))
+  const serverData = hasOutputScripts ? extractBridgeData(context as Record<string, unknown>) : undefined
   const authoredBodies = context.__stxProcessingDepth === 1
     ? context.__stx_authored_page_scripts as Set<string> | undefined
     : undefined

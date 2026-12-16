@@ -18,14 +18,23 @@ import { scanHtmlTags } from './html-masking'
  */
 
 const RAW_TEXT_OR_TAG = /<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>|<\/(head|body)\s*>/gi
+const TAG_WRAPPER_RE = /^<\w+\b|>$/g
+const TAG_ATTR_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
 
 /** Read an opening tag's attributes with lowercased names and first duplicate wins. */
 export function tagAttributes(token: string): Record<string, string> {
   const attrs: Record<string, string> = Object.create(null)
-  const attributes = token.replace(/^<\w+\b|>$/g, '')
-  for (const match of attributes.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+  if (!token)
+    return attrs
+  const attributes = (token.charCodeAt(0) === 60 || token.charCodeAt(token.length - 1) === 62)
+    ? token.replace(TAG_WRAPPER_RE, '')
+    : token
+  TAG_ATTR_RE.lastIndex = 0
+  let match = TAG_ATTR_RE.exec(attributes)
+  while (match !== null) {
     const name = match[1].toLowerCase()
     if (!(name in attrs)) attrs[name] = match[2] ?? match[3] ?? match[4] ?? ''
+    match = TAG_ATTR_RE.exec(attributes)
   }
   return attrs
 }
