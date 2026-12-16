@@ -1,25 +1,18 @@
 import type { AdapterBuildConfig, AdapterBuildResult, DeployAdapter, StaticAdapterConfig } from '../types'
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { join, relative } from 'node:path'
-
-function copyDirSync(src: string, dest: string): void {
-  mkdirSync(dest, { recursive: true })
-  for (const entry of readdirSync(src, { withFileTypes: true })) {
-    const srcPath = join(src, entry.name)
-    const destPath = join(dest, entry.name)
-    if (entry.isDirectory()) {
-      copyDirSync(srcPath, destPath)
-    }
-    else {
-      copyFileSync(srcPath, destPath)
-    }
-  }
-}
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
 
 function collectFiles(dir: string, base: string = dir): string[] {
   const files: string[] = []
-  if (!existsSync(dir)) return files
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  }
+  catch {
+    return files
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
     const full = join(dir, entry.name)
     if (entry.isDirectory()) files.push(...collectFiles(full, base))
     else files.push(relative(base, full))
@@ -37,8 +30,13 @@ export function staticAdapter(config: StaticAdapterConfig = {}): DeployAdapter {
 
       // If fallback page needed for SPA mode
       if (config.fallback) {
-        const fallbackSrc = join(outDir, 'index.html')
-        const fallbackDest = join(outDir, config.fallback)
+        const resolvedOut = resolve(outDir)
+        const outPrefix = resolvedOut.endsWith(sep) ? resolvedOut : `${resolvedOut}${sep}`
+        const fallbackSrc = join(resolvedOut, 'index.html')
+        const fallbackDest = resolve(resolvedOut, config.fallback)
+        if (!fallbackDest.startsWith(outPrefix)) {
+          throw new Error(`Invalid fallback path: ${config.fallback}`)
+        }
         if (existsSync(fallbackSrc) && !existsSync(fallbackDest)) {
           copyFileSync(fallbackSrc, fallbackDest)
         }
@@ -56,7 +54,6 @@ export function staticAdapter(config: StaticAdapterConfig = {}): DeployAdapter {
       // Generate _redirects for Netlify-style hosting
       if (config.fallback) {
         const redirects = `/* /${config.fallback} 200\n`
-        const { writeFileSync } = await import('node:fs')
         writeFileSync(join(outputDir, '_redirects'), redirects)
       }
     },

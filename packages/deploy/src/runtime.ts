@@ -76,6 +76,6 @@ export function detectRuntime(): RuntimeInfo {
 }
 
 export function isEdgeRuntime(): boolean {
-  const rt = detectRuntime()
-  return ['cloudflare', 'deno', 'vercel', 'netlify'].includes(rt.platform)
+  const p = detectRuntime().platform
+  return p === 'cloudflare' || p === 'deno' || p === 'vercel' || p === 'netlify'
 }

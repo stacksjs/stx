@@ -1,6 +1,6 @@
 import type { AdapterBuildConfig, AdapterBuildResult, BunServerConfig, DeployAdapter } from '../types'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { extname, join, relative } from 'node:path'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html',
@@ -20,10 +20,21 @@ const MIME_TYPES: Record<string, string> = {
   '.avif': 'image/avif',
 }
 
+function jsSingleQuoted(value: string): string {
+  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, '\\\'').replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`
+}
+
 function collectFiles(dir: string, base: string = dir): string[] {
   const files: string[] = []
-  if (!existsSync(dir)) return files
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  }
+  catch {
+    return files
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
     const full = join(dir, entry.name)
     if (entry.isDirectory()) files.push(...collectFiles(full, base))
     else files.push(relative(base, full))
@@ -35,38 +46,80 @@ function collectFiles(dir: string, base: string = dir): string[] {
 function generateServerScript(config: BunServerConfig, outDir: string): string {
   const port = config.port ?? 3000
   const hostname = config.hostname ?? '0.0.0.0'
+  const hostnameLiteral = jsSingleQuoted(hostname)
+  const tlsLine = config.tls
+    ? `tls: { cert: Bun.file(${jsSingleQuoted(config.tls.cert)}), key: Bun.file(${jsSingleQuoted(config.tls.key)}) },`
+    : ''
+  const urlLogLiteral = jsSingleQuoted(`Server running at ${config.tls ? 'https' : 'http'}://${hostname}:${port}`)
 
-  return `import { readFileSync, existsSync } from 'node:fs'
-import { join, extname } from 'node:path'
+  return `import { stat } from 'node:fs/promises'
+import { extname, resolve, sep } from 'node:path'
 
-const MIME_TYPES = ${JSON.stringify(MIME_TYPES, null, 2)}
+const MIME_TYPES: Record<string, string> = ${JSON.stringify(MIME_TYPES, null, 2)}
 
-const PUBLIC_DIR = import.meta.dir
+const PUBLIC_DIR = resolve(import.meta.dir)
+const PUBLIC_PREFIX = PUBLIC_DIR.endsWith(sep) ? PUBLIC_DIR : PUBLIC_DIR + sep
+
+async function isRegularFile(filePath: string): Promise<boolean> {
+  try {
+    return (await stat(filePath)).isFile()
+  }
+  catch {
+    return false
+  }
+}
+
+function resolveContainedPath(pathname: string): string | null {
+  const rel = pathname.replace(/^\\/+/, '')
+  const resolved = resolve(PUBLIC_DIR, rel)
+  if (resolved !== PUBLIC_DIR && !resolved.startsWith(PUBLIC_PREFIX)) {
+    return null
+  }
+  return resolved
+}
 
 Bun.serve({
   port: ${port},
-  hostname: '${hostname}',
-  ${config.tls ? `tls: { cert: Bun.file('${config.tls.cert}'), key: Bun.file('${config.tls.key}') },` : ''}
+  hostname: ${hostnameLiteral},
+  ${tlsLine}
   async fetch(request) {
     const url = new URL(request.url)
-    let pathname = url.pathname
-
-    // Try exact file
-    let filePath = join(PUBLIC_DIR, pathname)
-    if (pathname === '/' || !existsSync(filePath)) {
-      filePath = join(PUBLIC_DIR, pathname === '/' ? 'index.html' : \`\${pathname}.html\`)
+    let pathname: string
+    try {
+      pathname = decodeURIComponent(url.pathname)
+    }
+    catch {
+      return new Response('Bad Request', { status: 400 })
+    }
+    if (pathname.includes('\\0')) {
+      return new Response('Bad Request', { status: 400 })
     }
 
-    if (!existsSync(filePath)) {
-      // SPA fallback
-      filePath = join(PUBLIC_DIR, 'index.html')
-      if (!existsSync(filePath)) {
-        return new Response('Not Found', { status: 404 })
+    // Try exact file, then .html suffix, keeping every candidate contained within PUBLIC_DIR
+    let filePath = pathname === '/'
+      ? resolve(PUBLIC_DIR, 'index.html')
+      : resolveContainedPath(pathname)
+
+    if (!filePath) {
+      return new Response('Forbidden', { status: 403 })
+    }
+
+    if (pathname !== '/' && !(await isRegularFile(filePath))) {
+      const htmlCandidate = resolveContainedPath(\`\${pathname}.html\`)
+      if (htmlCandidate && (await isRegularFile(htmlCandidate))) {
+        filePath = htmlCandidate
+      }
+      else {
+        filePath = resolve(PUBLIC_DIR, 'index.html')
       }
     }
 
+    if (!(await isRegularFile(filePath))) {
+      return new Response('Not Found', { status: 404 })
+    }
+
     const ext = extname(filePath)
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream'
+    const contentType = Object.hasOwn(MIME_TYPES, ext) ? MIME_TYPES[ext] : 'application/octet-stream'
     const file = Bun.file(filePath)
 
     const headers = new Headers({ 'Content-Type': contentType })
@@ -81,7 +134,7 @@ Bun.serve({
   },
 })
 
-console.log('Server running at ${config.tls ? 'https' : 'http'}://${hostname}:${port}')
+console.log(${urlLogLiteral})
 `
 }
 

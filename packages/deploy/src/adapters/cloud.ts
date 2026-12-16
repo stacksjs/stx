@@ -1,6 +1,6 @@
 import type { AdapterBuildConfig, AdapterBuildResult, AdapterDeployConfig, DeployAdapter, DeployResult } from '../types'
 import process from 'node:process'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 export type DnsProviderName = 'porkbun' | 'godaddy' | 'route53'
@@ -66,8 +66,15 @@ export interface CloudAdapterConfig {
 
 function collectFiles(dir: string, base: string = dir): string[] {
   const files: string[] = []
-  if (!existsSync(dir)) return files
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  }
+  catch {
+    return files
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
     const full = join(dir, entry.name)
     if (entry.isDirectory()) files.push(...collectFiles(full, base))
     else files.push(relative(base, full))
@@ -193,8 +200,8 @@ export function cloudAdapter(config: CloudAdapterConfig): DeployAdapter {
           duration: Date.now() - startTime,
         }
       }
-      catch (err: any) {
-        logs.push(`Deploy failed: ${err.message}`)
+      catch (err: unknown) {
+        logs.push(`Deploy failed: ${err instanceof Error ? err.message : String(err)}`)
         return {
           success: false,
           logs,
