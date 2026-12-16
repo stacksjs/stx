@@ -195,6 +195,8 @@ export function loopBoundNames(expression: string): string[] {
   return names
 }
 
+const SIMPLE_IDENT_PATH_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/
+
 /**
  * Whether `expression` reads any of `names` as a variable — not as a property
  * after `.`, not as an object-literal key and not inside a string literal.
@@ -203,13 +205,26 @@ export function readsAnyName(expression: string, names: Iterable<string>): boole
   const wanted = names instanceof Set ? names as Set<string> : new Set(names)
   if (wanted.size === 0)
     return false
-  const withoutStrings = expression.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, ' ')
+  const trimmed = expression.trim()
+  if (trimmed && SIMPLE_IDENT_PATH_RE.test(trimmed)) {
+    const dot = trimmed.indexOf('.')
+    return wanted.has(dot === -1 ? trimmed : trimmed.slice(0, dot))
+  }
+  let stripped = expression
+  if (stripped.includes('\'') || stripped.includes('"'))
+    stripped = stripped.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, ' ')
   // A template literal's text is not code, but its `${}` holes are.
-  const withoutTemplateText = withoutStrings.replace(/`(?:[^`\\$]|\\.|\$(?!\{))*`/g, ' ')
-  const withoutMembers = withoutTemplateText.replace(/\??\.\s*[a-zA-Z_$][\w$]*/g, ' ')
-  const withoutKeys = withoutMembers.replace(/([{,]\s*)[a-zA-Z_$][\w$]*(\s*:(?!:))/g, '$1$2')
-  for (const identifier of withoutKeys.match(/[a-zA-Z_$][\w$]*/g) || []) {
-    if (wanted.has(identifier))
+  if (stripped.includes('`'))
+    stripped = stripped.replace(/`(?:[^`\\$]|\\.|\$(?!\{))*`/g, ' ')
+  if (stripped.includes('.'))
+    stripped = stripped.replace(/\??\.\s*[a-zA-Z_$][\w$]*/g, ' ')
+  if (stripped.includes(':'))
+    stripped = stripped.replace(/([{,]\s*)[a-zA-Z_$][\w$]*(\s*:(?!:))/g, '$1$2')
+  const matches = stripped.match(/[a-zA-Z_$][\w$]*/g)
+  if (!matches)
+    return false
+  for (let i = 0; i < matches.length; i++) {
+    if (wanted.has(matches[i]))
       return true
   }
   return false

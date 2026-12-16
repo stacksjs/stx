@@ -80,6 +80,63 @@ function getTranslateRegex(key: string): RegExp {
   return re
 }
 
+// Bounded Intl formatter caches. Constructing Intl.DateTimeFormat and
+// Intl.NumberFormat is expensive (~50-200us each), while templates repeatedly
+// format dates, currencies, and grouped numbers with the same locale/format.
+const INTL_CACHE_LIMIT = 128
+const dateFormatterCache = new Map<string, Intl.DateTimeFormat>()
+const currencyFormatterCache = new Map<string, Intl.NumberFormat>()
+const numberFormatterCache = new Map<string, Intl.NumberFormat>()
+
+const DATE_FORMAT_OPTIONS: Record<string, Intl.DateTimeFormatOptions> = {
+  short: { dateStyle: 'short' },
+  medium: { dateStyle: 'medium' },
+  long: { dateStyle: 'long' },
+  full: { dateStyle: 'full' },
+  time: { timeStyle: 'short' },
+  datetime: { dateStyle: 'short', timeStyle: 'short' },
+  iso: {}, // handled separately
+}
+
+function getDateFormatter(locale: string, format: string): Intl.DateTimeFormat {
+  const normalizedFormat = format in DATE_FORMAT_OPTIONS ? format : 'short'
+  const key = `${locale}\u0000${normalizedFormat}`
+  let formatter = dateFormatterCache.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, DATE_FORMAT_OPTIONS[normalizedFormat])
+    if (dateFormatterCache.size >= INTL_CACHE_LIMIT)
+      dateFormatterCache.clear()
+    dateFormatterCache.set(key, formatter)
+  }
+  return formatter
+}
+
+function getCurrencyFormatter(locale: string, currencyCode: string): Intl.NumberFormat {
+  const key = `${locale}\u0000${currencyCode}`
+  let formatter = currencyFormatterCache.get(key)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: currencyCode,
+    })
+    if (currencyFormatterCache.size >= INTL_CACHE_LIMIT)
+      currencyFormatterCache.clear()
+    currencyFormatterCache.set(key, formatter)
+  }
+  return formatter
+}
+
+function getNumberFormatter(locale: string): Intl.NumberFormat {
+  let formatter = numberFormatterCache.get(locale)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale)
+    if (numberFormatterCache.size >= INTL_CACHE_LIMIT)
+      numberFormatterCache.clear()
+    numberFormatterCache.set(locale, formatter)
+  }
+  return formatter
+}
+
 // =============================================================================
 // Built-in Filters
 // =============================================================================
@@ -120,7 +177,7 @@ export const defaultFilters: Record<string, FilterFunction> = {
       const numValue = Number(value)
       if (Number.isNaN(numValue))
         return String(value)
-      return numValue.toLocaleString(locale)
+      return getNumberFormatter(locale).format(numValue)
     }
     catch {
       return String(value)
@@ -220,22 +277,11 @@ export const defaultFilters: Record<string, FilterFunction> = {
       if (Number.isNaN(date.getTime()))
         return String(value)
 
-      // Support common format presets
-      const formatOptions: Record<string, Intl.DateTimeFormatOptions> = {
-        short: { dateStyle: 'short' },
-        medium: { dateStyle: 'medium' },
-        long: { dateStyle: 'long' },
-        full: { dateStyle: 'full' },
-        time: { timeStyle: 'short' },
-        datetime: { dateStyle: 'short', timeStyle: 'short' },
-        iso: {}, // handled separately
-      }
-
       if (format === 'iso') {
         return date.toISOString()
       }
 
-      return new Intl.DateTimeFormat(locale, formatOptions[format] || formatOptions.short).format(date)
+      return getDateFormatter(locale, format).format(date)
     }
     catch {
       return String(value)
@@ -250,10 +296,7 @@ export const defaultFilters: Record<string, FilterFunction> = {
       const num = Number(value)
       if (Number.isNaN(num))
         return String(value)
-      return new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency: currencyCode,
-      }).format(num)
+      return getCurrencyFormatter(locale, currencyCode).format(num)
     }
     catch {
       return String(value)
@@ -343,14 +386,12 @@ export const defaultFilters: Record<string, FilterFunction> = {
     return value
   },
 
-  // Replace text (escapes search string to prevent regex injection)
+  // Replace text (literal search via replaceAll avoids regex compilation and injection)
   replace: (value: any, _context: Record<string, any>, search: string, replacement: string = '') => {
     if (value === undefined || value === null)
       return ''
-    // Escape special regex characters to treat search as a literal string
-    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     // Use callback to avoid $-interpretation in replacement string
-    return String(value).replace(new RegExp(escapedSearch, 'g'), () => replacement)
+    return String(value).replaceAll(search, () => replacement)
   },
 
   // Strip HTML tags
@@ -869,30 +910,34 @@ export function usesSignalsInScript(template: string, filePath?: string): boolea
   // Check genuine script elements only without building a masked full-document
   // copy (#1945). Tag-like text inside comments, attributes, or style bodies is
   // not executable script.
-  for (const script of scanHtmlScriptElements(template)) {
-    if (/\bserver\b|\bsrc\s*=/.test(script.attrs) || script.bodyEnd <= script.bodyStart)
-      continue
-    const content = template.slice(script.bodyStart, script.bodyEnd)
-    if (/\b(state|derived|effect|ref|reactive|computed|watch|watchEffect|useModel)\s*(?:<[^>]*>)?\s*\(/.test(content) || SIGNAL_COMPOSABLE_CALL.test(content)) {
-      return true
-    }
-    // `const { signal } = makeProbe()` names no signal API, so the scan above
-    // sees a static page and every binding on it silently goes inert. Follow
-    // the import instead of guessing. stacksjs/stacks#2394.
-    if (importsSignalDeclarations(content, filePath)) {
-      return true
+  if (/<script\b/i.test(template)) {
+    for (const script of scanHtmlScriptElements(template)) {
+      if (/\bserver\b|\bsrc\s*=/.test(script.attrs) || script.bodyEnd <= script.bodyStart)
+        continue
+      const content = template.slice(script.bodyStart, script.bodyEnd)
+      if (/\b(state|derived|effect|ref|reactive|computed|watch|watchEffect|useModel)\s*(?:<[^>]*>)?\s*\(/.test(content) || SIGNAL_COMPOSABLE_CALL.test(content)) {
+        return true
+      }
+      // `const { signal } = makeProbe()` names no signal API, so the scan above
+      // sees a static page and every binding on it silently goes inert. Follow
+      // the import instead of guessing. stacksjs/stacks#2394.
+      if (importsSignalDeclarations(content, filePath)) {
+        return true
+      }
     }
   }
 
   // Also check for reactive attributes with function calls like @if="loading()" or @for="item in items()"
   // These indicate the template is using signals even if script blocks were removed
-  if (/@(if|for|show)\s*=\s*["'][^"']*\(\s*\)/.test(template)) {
-    return true
-  }
+  if (template.includes('@')) {
+    if (/@(if|for|show)\s*=\s*["'][^"']*\(\s*\)/.test(template)) {
+      return true
+    }
 
-  // Check for @for with function call in the collection expression: @for="item in items()"
-  if (/@for\s*=\s*["'][^"']*\s+(?:in|of)\s+[^"']*\(\s*\)/.test(template)) {
-    return true
+    // Check for @for with function call in the collection expression: @for="item in items()"
+    if (/@for\s*=\s*["'][^"']*\s+(?:in|of)\s+[^"']*\(\s*\)/.test(template)) {
+      return true
+    }
   }
 
   // The `:` and `x-` prefixed structural/binding directives are ALWAYS
@@ -905,7 +950,7 @@ export function usesSignalsInScript(template: string, filePath?: string): boolea
   // (no `()` call, since `:for`/`x-for` take bare signal refs). Without this,
   // `{{ it.name }}` inside a component loop is evaluated server-side (loop var
   // undefined → empty) instead of preserved. See stacksjs/stx#1748.
-  if (/(?:^|[\s"'])(?::|x-)(?:for|if|else-if|else|show|text|html|model|bind)\b/.test(template)) {
+  if ((template.includes(':') || template.includes('x-')) && /(?:^|[\s"'])(?::|x-)(?:for|if|else-if|else|show|text|html|model|bind)\b/.test(template)) {
     return true
   }
 
@@ -959,18 +1004,36 @@ export function clientLoopScopes(html: string): Array<{ start: number, end: numb
   return scopes
 }
 
+const FREE_SCOPE_IDENT_RE = /(?<![.#\w$])([a-zA-Z_$][\w$]*)(?![\w$])/g
+
+// Operator keywords are listed too. They read like identifiers to the scan
+// below, and `new` in `{{ new Date().getFullYear() }}` was taken for a
+// client-only variable, which shipped the raw mustache to the browser.
+const CONTEXT_CHECK_JS_BUILTINS = new Set([
+  'parseInt', 'parseFloat', 'String', 'Number', 'Boolean', 'Array', 'Object', 'JSON',
+  'Math', 'Date', 'URL', 'URLSearchParams', 'Intl', 'encodeURIComponent',
+  'decodeURIComponent', 'encodeURI', 'decodeURI', 'true', 'false', 'null', 'undefined',
+  'NaN', 'Infinity', 'isNaN', 'isFinite', 'window', 'document', 'console', 'new',
+  'typeof', 'instanceof', 'in', 'void',
+])
+
 /** Whether `expr`, at `offset`, reads a variable of a client loop that encloses it. */
 function readsEnclosingLoopVariable(
   scopes: Array<{ start: number, end: number, names: Set<string> }>,
   offset: number,
   expr: string,
 ): boolean {
-  const searchable = stripCommentsAndLiterals(expr)
-  for (const scope of scopes) {
+  let searchable: string | null = null
+  for (let i = 0; i < scopes.length; i++) {
+    const scope = scopes[i]
     if (offset < scope.start || offset >= scope.end)
       continue
-    for (const name of scope.names) {
-      if (new RegExp(`(?<![.#\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(searchable))
+    if (searchable === null)
+      searchable = stripCommentsAndLiterals(expr)
+    FREE_SCOPE_IDENT_RE.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = FREE_SCOPE_IDENT_RE.exec(searchable)) !== null) {
+      if (scope.names.has(match[1]))
         return true
     }
   }
@@ -982,40 +1045,39 @@ function readsEnclosingLoopVariable(
  * Returns true if ALL identifiers in the expression are in context or are JS built-ins
  */
 function expressionUsesOnlyContextVars(expr: string, context: Record<string, any>): boolean {
-  // Operator keywords are listed too. They read like identifiers to the scan
-  // below, and `new` in `{{ new Date().getFullYear() }}` was taken for a
-  // client-only variable, which shipped the raw mustache to the browser.
-  const jsBuiltins = ['parseInt', 'parseFloat', 'String', 'Number', 'Boolean', 'Array', 'Object', 'JSON', 'Math', 'Date', 'URL', 'URLSearchParams', 'Intl', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'true', 'false', 'null', 'undefined', 'NaN', 'Infinity', 'isNaN', 'isFinite', 'window', 'document', 'console', 'new', 'typeof', 'instanceof', 'in', 'void']
-
   // Extract all identifiers from the expression (words that aren't numbers or inside strings)
   // This is a simplified check - remove strings first, then find identifiers
   // Remove strings/template literals, handling nested ${} in backticks
   let exprWithoutStrings = expr
-    .replace(/'[^']*'/g, '') // Remove single-quoted strings
-    .replace(/"[^"]*"/g, '') // Remove double-quoted strings
+  if (exprWithoutStrings.includes('\''))
+    exprWithoutStrings = exprWithoutStrings.replace(/'[^']*'/g, '') // Remove single-quoted strings
+  if (exprWithoutStrings.includes('"'))
+    exprWithoutStrings = exprWithoutStrings.replace(/"[^"]*"/g, '') // Remove double-quoted strings
   // Remove template literals with balanced ${} handling
-  let tplResult = ''
-  let inTpl = false
-  let tplDepth = 0
-  for (let ti = 0; ti < exprWithoutStrings.length; ti++) {
-    const ch = exprWithoutStrings[ti]
-    if (!inTpl && ch === '`') { inTpl = true; tplDepth = 0; continue }
-    if (inTpl) {
-      if (ch === '`' && tplDepth === 0) { inTpl = false; continue }
-      // Separator so adjacent interpolations `${a}${b}` (or ones split only by
-      // literal text, which we drop) don't fuse into one bogus identifier `ab`.
-      if (ch === '$' && exprWithoutStrings[ti + 1] === '{') { tplDepth++; ti++; tplResult += ' '; continue }
-      if (ch === '}' && tplDepth > 0) { tplDepth--; continue }
-      // Inside a `${ ... }` interpolation we're looking at an EXPRESSION, not string
-      // text — keep it so its identifiers (e.g. a client-only signal `rating` in
-      // `` `${rating}/5` ``) are still detected. Only the literal text between
-      // interpolations (tplDepth === 0) is dropped.
-      if (tplDepth > 0) { tplResult += ch; continue }
-      continue
+  if (exprWithoutStrings.includes('`')) {
+    let tplResult = ''
+    let inTpl = false
+    let tplDepth = 0
+    for (let ti = 0; ti < exprWithoutStrings.length; ti++) {
+      const ch = exprWithoutStrings[ti]
+      if (!inTpl && ch === '`') { inTpl = true; tplDepth = 0; continue }
+      if (inTpl) {
+        if (ch === '`' && tplDepth === 0) { inTpl = false; continue }
+        // Separator so adjacent interpolations `${a}${b}` (or ones split only by
+        // literal text, which we drop) don't fuse into one bogus identifier `ab`.
+        if (ch === '$' && exprWithoutStrings[ti + 1] === '{') { tplDepth++; ti++; tplResult += ' '; continue }
+        if (ch === '}' && tplDepth > 0) { tplDepth--; continue }
+        // Inside a `${ ... }` interpolation we're looking at an EXPRESSION, not string
+        // text — keep it so its identifiers (e.g. a client-only signal `rating` in
+        // `` `${rating}/5` ``) are still detected. Only the literal text between
+        // interpolations (tplDepth === 0) is dropped.
+        if (tplDepth > 0) { tplResult += ch; continue }
+        continue
+      }
+      tplResult += ch
     }
-    tplResult += ch
+    exprWithoutStrings = tplResult
   }
-  exprWithoutStrings = tplResult
 
   // Find all identifiers (variable names at the start of property access chains)
   // A leading `$` is part of the identifier for framework context values such
@@ -1028,13 +1090,14 @@ function expressionUsesOnlyContextVars(expr: string, context: Record<string, any
   while ((identifierMatch = identifierRegex.exec(exprWithoutStrings)) !== null) {
     const identifier = identifierMatch[1]
     // Check if this identifier is a property access (preceded by a dot)
-    const beforeIdentifier = exprWithoutStrings.substring(0, identifierMatch.index)
-    const isPropAccess = beforeIdentifier.trimEnd().endsWith('.')
+    let prevIdx = identifierMatch.index - 1
+    while (prevIdx >= 0 && exprWithoutStrings.charCodeAt(prevIdx) <= 32) prevIdx--
+    const isPropAccess = prevIdx >= 0 && exprWithoutStrings.charCodeAt(prevIdx) === 46 // '.'
 
     // Only check top-level identifiers (not property accesses like .foo)
     if (!isPropAccess) {
       // If this identifier is not a JS built-in and not in context, it's a runtime variable
-      if (!jsBuiltins.includes(identifier) && !(identifier in context)) {
+      if (!CONTEXT_CHECK_JS_BUILTINS.has(identifier) && !(identifier in context)) {
         return false
       }
     }
@@ -1097,11 +1160,12 @@ function expressionReadsServerBinding(expr: string, context: Record<string, any>
     return false
 
   const searchable = stripCommentsAndLiterals(expr)
-
-  for (const name of declared) {
-    // A free identifier, not a property access: `car.range` does not read the
-    // server's `range`.
-    if (new RegExp(`(?<![.#\\w$])${name}(?![\\w$])`).test(searchable))
+  // A free identifier, not a property access: `car.range` does not read the
+  // server's `range`.
+  FREE_SCOPE_IDENT_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = FREE_SCOPE_IDENT_RE.exec(searchable)) !== null) {
+    if (declared.has(match[1]))
       return true
   }
 
@@ -2466,7 +2530,9 @@ export function evaluateExpression(
     // For safe expressions, evaluate using createSafeFunction for consistent safety
     try {
       const keys = Object.keys(context)
-      const values = Object.values(context)
+      const values = new Array<unknown>(keys.length)
+      for (let i = 0; i < keys.length; i++)
+        values[i] = context[keys[i]]
 
       const exprFn = createSafeFunction(trimmedExpr, keys)
       return exprFn(...values)

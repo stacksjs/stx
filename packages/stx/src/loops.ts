@@ -52,7 +52,7 @@ import { splitTopLevelArgs } from './directive-arguments'
 import { ErrorCodes, inlineError } from './error-handling'
 import { escapeInterpolatedHtmlValue, findMustacheEnd, processExpressions, replaceInterpolations } from './expressions'
 import { findDirectiveBlocks, findMatchingDelimiter, findMatchingEndTag } from './parser'
-import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, SANITIZE_CACHE, sanitizeExpression, safeEvaluate, safeEvaluateObject } from './safe-evaluator'
+import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, SANITIZE_CACHE, safeEvaluate, safeEvaluateObject } from './safe-evaluator'
 
 // Default loop configuration
 const DEFAULT_MAX_WHILE_ITERATIONS = 1000
@@ -126,9 +126,15 @@ function preEvaluateIncludeData(content: string, ctx: Record<string, any>): stri
 
     // Only rewrite when the map actually reads something the iteration owns;
     // otherwise leave the author's expression exactly as written.
-    const touchesLoopVar = Object.keys(ctx).some(name =>
-      new RegExp(`(?:^|[^\\w$.])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`).test(varsString),
-    )
+    let touchesLoopVar = false
+    const identRe = /(?:^|[^\w$.])([a-zA-Z_$][\w$]*)(?![\w$])/g
+    let identMatch: RegExpExecArray | null
+    while ((identMatch = identRe.exec(varsString)) !== null) {
+      if (Object.prototype.hasOwnProperty.call(ctx, identMatch[1])) {
+        touchesLoopVar = true
+        break
+      }
+    }
     if (!touchesLoopVar)
       continue
 
@@ -287,14 +293,19 @@ function processPropBindings(content: string, context: Record<string, any>): str
   })
 
   // Now process all :prop="expression" bindings
+  let contextKeys: string[] | null = null
+  let contextValues: unknown[] | null = null
   result = result.replace(/:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g, (match, propName, expression) => {
     try {
       if (readsAnyName(expression, context.__stx_client_signal_names || []))
         return match
       // Evaluate the expression in the loop context using safe evaluation
-      const contextKeys = Object.keys(context)
-      const contextValues = Object.values(context)
-      sanitizeExpression(expression)
+      if (contextKeys === null || contextValues === null) {
+        contextKeys = Object.keys(context)
+        contextValues = new Array<unknown>(contextKeys.length)
+        for (let i = 0; i < contextKeys.length; i++)
+          contextValues[i] = context[contextKeys[i]]
+      }
       let missingBinding = false
       const evaluator = createSafeFunction(expression, contextKeys, () => { missingBinding = true })
       const value = evaluator(...contextValues)

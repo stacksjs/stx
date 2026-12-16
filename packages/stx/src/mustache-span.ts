@@ -20,36 +20,37 @@
  */
 export function findMustacheEnd(input: string, openIndex: number, braces: number = 2): number {
   let depth = 0
-  let quote: string | null = null
+  let quote = 0
+  const len = input.length
 
-  for (let i = openIndex + braces; i < input.length; i++) {
-    const character = input[i]
+  for (let i = openIndex + braces; i < len; i++) {
+    const code = input.charCodeAt(i)
 
-    if (quote) {
-      if (character === '\\') {
+    if (quote !== 0) {
+      if (code === 92) { // \
         i++
         continue
       }
-      if (character === quote)
-        quote = null
+      if (code === quote)
+        quote = 0
       continue
     }
 
-    if (character === '"' || character === '\'' || character === '`') {
-      quote = character
+    if (code === 34 || code === 39 || code === 96) { // ", ', `
+      quote = code
       continue
     }
-    if (character === '{') {
+    if (code === 123) { // {
       depth++
       continue
     }
-    if (character === '}') {
+    if (code === 125) { // }
       if (depth > 0) {
         depth--
         continue
       }
-      let run = 0
-      while (input[i + run] === '}') run++
+      let run = 1
+      while (i + run < len && input.charCodeAt(i + run) === 125) run++
       if (run >= braces)
         return i
     }

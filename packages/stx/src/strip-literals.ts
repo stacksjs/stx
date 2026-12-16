@@ -228,6 +228,8 @@ function isWordCode(unit: number): boolean {
 }
 
 function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { complete: boolean }): string {
+  if (!code.includes('\'') && !code.includes('"') && !code.includes('`') && !code.includes('/'))
+    return code
   // Copy ordinary code in spans. Appending each token made the next reader
   // flatten thousands of rope segments even when most of the script was unchanged.
   const parts: string[] = []
