@@ -61,13 +61,16 @@ export interface ImageDirectiveOptions {
 // Image Cache
 // ============================================================================
 
+const MAX_IMAGE_CACHE = 512
 const imageCache = new Map<string, ProcessedImage>()
+const inFlightImages = new Map<string, Promise<ProcessedImage | null>>()
 
 /**
  * Clear the image cache
  */
 export function clearImageCache(): void {
   imageCache.clear()
+  inFlightImages.clear()
 }
 
 /**
@@ -79,18 +82,36 @@ async function getCachedImage(
 ): Promise<ProcessedImage | null> {
   const cacheKey = `${src}:${JSON.stringify(options)}`
 
-  if (imageCache.has(cacheKey)) {
-    return imageCache.get(cacheKey)!
+  const hit = imageCache.get(cacheKey)
+  if (hit !== undefined) {
+    imageCache.delete(cacheKey)
+    imageCache.set(cacheKey, hit)
+    return hit
   }
 
-  try {
-    const processed = await processImage(src, options)
-    imageCache.set(cacheKey, processed)
-    return processed
+  let pending = inFlightImages.get(cacheKey)
+  if (!pending) {
+    pending = (async () => {
+      try {
+        const processed = await processImage(src, options)
+        if (imageCache.size >= MAX_IMAGE_CACHE) {
+          const oldest = imageCache.keys().next().value
+          if (oldest !== undefined) imageCache.delete(oldest)
+        }
+        imageCache.set(cacheKey, processed)
+        return processed
+      }
+      catch {
+        return null
+      }
+    })()
+    inFlightImages.set(cacheKey, pending)
+    pending.finally(() => {
+      if (inFlightImages.get(cacheKey) === pending)
+        inFlightImages.delete(cacheKey)
+    })
   }
-  catch {
-    return null
-  }
+  return pending
 }
 
 // ============================================================================
@@ -193,7 +214,7 @@ function parseImageArgs(
   let options: ImageDirectiveOptions = {}
 
   // If src is a variable name (no quotes), try to resolve from context
-  if (src && !src.startsWith('/') && !src.startsWith('.') && !src.startsWith('http')) {
+  if (src && !src.startsWith('/') && !src.startsWith('.') && !src.startsWith('http') && Object.hasOwn(context, src)) {
     const contextValue = (context as Record<string, unknown>)[src]
     if (typeof contextValue === 'string') {
       src = contextValue

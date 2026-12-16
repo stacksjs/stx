@@ -57,6 +57,11 @@ const DEFAULT_MAX_DIMENSION = 4096
 const DEFAULT_QUALITY = 80
 const DEFAULT_FIT = 'cover' as const
 
+// Coalesce concurrent cache-miss transforms for the same cache path so traffic
+// bursts don't encode the same image multiple times or race on disk writes.
+const inFlightTransforms = new Map<string, Promise<Buffer>>()
+let processorModulePromise: Promise<typeof import('./processor')> | null = null
+
 // ============================================================================
 // Handler
 // ============================================================================
@@ -91,7 +96,7 @@ export async function handleImageRequest(
   // and the URL remains content-addressable.
   let srcStat: fs.Stats
   try {
-    srcStat = fs.statSync(srcFsPath)
+    srcStat = await fs.promises.stat(srcFsPath)
   }
   catch {
     return new Response(`Source image not found: ${srcUrl}`, {
@@ -105,7 +110,6 @@ export async function handleImageRequest(
   }
 
   const cacheDir = options.cacheDir ?? '.stx/cache/img'
-  await fs.promises.mkdir(cacheDir, { recursive: true })
 
   // Hash inputs: source-file content fingerprint (mtime + size — cheap and
   // stable; full-content hash would re-read the file on every request),
@@ -133,12 +137,33 @@ export async function handleImageRequest(
     return new Response(cached, { headers })
   }
 
-  // Cache miss — generate.
+  // Cache miss — coalesce concurrent transforms and write atomically.
   try {
-    const sourceBuffer = Buffer.from(await Bun.file(srcFsPath).arrayBuffer())
-    const { resizeAndConvert } = await loadResize()
-    const outputBuffer = await resizeAndConvert(sourceBuffer, { width, height, format, quality, fit })
-    await Bun.write(cachePath, outputBuffer)
+    let job = inFlightTransforms.get(cachePath)
+    if (!job) {
+      job = (async () => {
+        await fs.promises.mkdir(cacheDir, { recursive: true })
+        const sourceBuffer = Buffer.from(await Bun.file(srcFsPath).arrayBuffer())
+        const { resizeAndConvert } = await loadResize()
+        const outputBuffer = await resizeAndConvert(sourceBuffer, { width, height, format, quality, fit })
+        const tmpPath = `${cachePath}.${process.pid}.${crypto.randomUUID()}.tmp`
+        try {
+          await Bun.write(tmpPath, outputBuffer)
+          await fs.promises.rename(tmpPath, cachePath)
+        }
+        catch {
+          await fs.promises.unlink(tmpPath).catch(() => {})
+          await Bun.write(cachePath, outputBuffer)
+        }
+        return outputBuffer
+      })()
+      inFlightTransforms.set(cachePath, job)
+      job.finally(() => {
+        if (inFlightTransforms.get(cachePath) === job)
+          inFlightTransforms.delete(cachePath)
+      })
+    }
+    const outputBuffer = await job
     headers['X-Stx-Image-Cache'] = 'MISS'
     return new Response(new Uint8Array(outputBuffer), { headers })
   }
@@ -205,8 +230,8 @@ function parseRequest(url: URL, options: ImageServeOptions): ParseResult {
   if (!srcUrl.startsWith('/')) {
     return { ok: false, error: 'src must be an absolute URL path (start with /)', status: 400 }
   }
-  if (srcUrl.startsWith('//')) {
-    // Protocol-relative — could be hijacked to remote URLs in lenient parsers.
+  if (srcUrl.startsWith('//') || srcUrl.includes('\0')) {
+    // Protocol-relative or NUL byte — reject before any path resolution.
     return { ok: false, error: 'src must be a local path', status: 400 }
   }
 
@@ -284,5 +309,6 @@ async function loadResize(): Promise<{
     options: { width: number, height: number, format: ImageFormat, quality: number, fit: string },
   ) => Promise<Buffer>
 }> {
-  return await import('./processor')
+  processorModulePromise ??= import('./processor')
+  return processorModulePromise
 }

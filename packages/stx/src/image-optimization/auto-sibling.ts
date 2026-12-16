@@ -32,6 +32,9 @@ export interface AutoSiblingOptions {
 }
 
 const RASTER_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif'])
+const IMG_TAG_RE = /<img\b[^>]*?>/gi
+const IMG_SRC_ATTR_RE = /\bsrc=["']([^"']+)["']/i
+const PICTURE_BLOCK_RE = /<picture\b[^>]*>[\s\S]*?<\/picture>/gi
 
 const DEFAULT_FORMATS = [
   { ext: '.avif', mime: 'image/avif' },
@@ -51,8 +54,10 @@ export async function rewriteImagesWithSiblings(
   html: string,
   options: AutoSiblingOptions,
 ): Promise<string> {
+  if (!options.publicDir || (!html.includes('<img') && !html.includes('<IMG')))
+    return html
+
   const formats = options.formats ?? DEFAULT_FORMATS
-  if (!options.publicDir) return html
 
   // First pass: find raw <img> positions and figure out which ones are
   // safely outside an enclosing <picture>. We index <picture> spans so a
@@ -64,26 +69,33 @@ export async function rewriteImagesWithSiblings(
   type Patch = { start: number, end: number, replacement: string }
   const patches: Patch[] = []
 
-  const imgRe = /<img\b[^>]*?>/gi
   const matches: Array<{ idx: number, length: number, src: string, raw: string }> = []
+  IMG_TAG_RE.lastIndex = 0
   let m: RegExpExecArray | null
   // eslint-disable-next-line no-cond-assign
-  while ((m = imgRe.exec(html)) !== null) {
+  while ((m = IMG_TAG_RE.exec(html)) !== null) {
     const raw = m[0]
-    const srcMatch = raw.match(/\bsrc=["']([^"']+)["']/i)
+    const srcMatch = IMG_SRC_ATTR_RE.exec(raw)
     if (!srcMatch) continue
-    if (isInsideRange(m.index, pictureRanges)) continue
+    if (pictureRanges.length > 0 && isInsideRange(m.index, pictureRanges)) continue
     matches.push({ idx: m.index, length: raw.length, src: srcMatch[1], raw })
   }
 
   if (matches.length === 0) return html
 
-  // Probe siblings in parallel — image-heavy pages can have dozens of
-  // <img> tags, each adding 2 stat calls. Parallel keeps it under a
-  // single event-loop tick on cold cache.
+  const resolvedPublic = path.resolve(options.publicDir)
+  const resolvedPublicPrefix = `${resolvedPublic}${path.sep}`
+
+  // Deduplicate repeated `src` values on the same page before probing disk.
+  const probeBySrc = new Map<string, Promise<SiblingSource[]>>()
   const probes = await Promise.all(
     matches.map(async (match) => {
-      const sources = await findSiblings(match.src, options.publicDir, formats)
+      let pending = probeBySrc.get(match.src)
+      if (!pending) {
+        pending = findSiblings(match.src, resolvedPublic, resolvedPublicPrefix, formats)
+        probeBySrc.set(match.src, pending)
+      }
+      const sources = await pending
       return { match, sources }
     }),
   )
@@ -101,15 +113,14 @@ export async function rewriteImagesWithSiblings(
 
   // Stitch the patches into a new string in one pass. Patches are in
   // ascending order because matches were collected in source order.
-  let out = ''
+  const parts: string[] = []
   let cursor = 0
   for (const p of patches) {
-    out += html.slice(cursor, p.start)
-    out += p.replacement
+    parts.push(html.slice(cursor, p.start), p.replacement)
     cursor = p.end
   }
-  out += html.slice(cursor)
-  return out
+  parts.push(html.slice(cursor))
+  return parts.join('')
 }
 
 interface SiblingSource {
@@ -119,7 +130,8 @@ interface SiblingSource {
 
 async function findSiblings(
   srcUrl: string,
-  publicDir: string,
+  resolvedPublic: string,
+  resolvedPublicPrefix: string,
   formats: Array<{ ext: string, mime: string }>,
 ): Promise<SiblingSource[]> {
   if (!shouldProbe(srcUrl)) return []
@@ -131,17 +143,15 @@ async function findSiblings(
   // mean "rooted at publicDir". Relative URLs (no leading slash) are
   // ambiguous without a template-relative base, so we skip them — the
   // caller can opt in by always rooting srcs at `/`.
-  if (!srcUrl.startsWith('/')) return []
+  if (!srcUrl.startsWith('/') || srcUrl.includes('\0')) return []
 
-  const fsBase = path.join(publicDir, srcUrl.slice(1))
+  const fsBase = path.resolve(resolvedPublic, srcUrl.slice(1))
   const fsDir = path.dirname(fsBase)
   const fsBaseName = path.basename(fsBase, ext)
 
-  // Reject absolute escapes (../../etc.) — publicDir + relative path
-  // should never resolve outside publicDir.
-  const resolvedDir = path.resolve(fsDir)
-  const resolvedPublic = path.resolve(publicDir)
-  if (!resolvedDir.startsWith(resolvedPublic)) return []
+  // Reject directory traversal AND sibling-prefix escapes (e.g. `public-secret`).
+  if (fsDir !== resolvedPublic && !fsDir.startsWith(resolvedPublicPrefix))
+    return []
 
   const urlDir = path.posix.dirname(srcUrl)
 
@@ -167,11 +177,13 @@ function shouldProbe(srcUrl: string): boolean {
 }
 
 function collectPictureRanges(html: string): Array<[number, number]> {
+  if (!html.includes('<picture') && !html.includes('<PICTURE'))
+    return []
   const ranges: Array<[number, number]> = []
-  const re = /<picture\b[^>]*>[\s\S]*?<\/picture>/gi
+  PICTURE_BLOCK_RE.lastIndex = 0
   let m: RegExpExecArray | null
   // eslint-disable-next-line no-cond-assign
-  while ((m = re.exec(html)) !== null) {
+  while ((m = PICTURE_BLOCK_RE.exec(html)) !== null) {
     ranges.push([m.index, m.index + m[0].length])
   }
   return ranges
