@@ -18,10 +18,15 @@ export interface PlatformInfo {
 export function usePlatform(): PlatformInfo {
   const craft = getCraft()
   const raw = craft?.platform
-  const platform: PlatformInfo['platform']
-    = raw === 'tvos' || raw === 'macos' || raw === 'ios' || raw === 'android'
-      ? raw
-      : 'web'
+  const platform: PlatformInfo['platform'] = raw === 'tvos'
+    ? 'tvos'
+    : raw === 'macos'
+      ? 'macos'
+      : raw === 'ios'
+        ? 'ios'
+        : raw === 'android'
+          ? 'android'
+          : 'web'
   return {
     platform,
     isWeb: platform === 'web',

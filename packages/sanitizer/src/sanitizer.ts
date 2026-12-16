@@ -164,8 +164,8 @@ export function sanitizeWithInfo(
   const opts: SanitizerOptions = typeof options === 'string'
     ? getPreset(options)
     : options === undefined
-      ? DEFAULT_OPTIONS
-      : { ...DEFAULT_OPTIONS, ...options }
+    ? DEFAULT_OPTIONS
+    : { ...DEFAULT_OPTIONS, ...options }
   const compiled = compileOptions(opts)
 
   let removedTagsSet: Set<string> | null = null
@@ -221,12 +221,12 @@ export function sanitizeWithInfo(
     const sanitizedAttrs = attributesStr.length === 0
       ? ''
       : sanitizeAttributes(
-          attributesStr,
-          lowerTag,
-          opts,
-          compiled,
-          recordRemovedAttr,
-        )
+      attributesStr,
+      lowerTag,
+      opts,
+      compiled,
+      recordRemovedAttr,
+    )
 
     if (sanitizedAttrs !== attributesStr) {
       modified = true
@@ -383,14 +383,14 @@ function isUrlSafe(url: string, options: SanitizerOptions, compiled: CompiledSan
   // schemes (e.g. &#106;avascript:) are caught even when allowedSchemes is empty.
   const decoded = url.includes('&#')
     ? url
-        .replace(HEX_ENTITY_REGEX, (m, hex) => {
-          const code = Number.parseInt(hex, 16)
-          return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
-        })
-        .replace(DEC_ENTITY_REGEX, (m, dec) => {
-          const code = Number.parseInt(dec, 10)
-          return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
-        })
+    .replace(HEX_ENTITY_REGEX, (m, hex) => {
+      const code = Number.parseInt(hex, 16)
+      return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
+    })
+    .replace(DEC_ENTITY_REGEX, (m, dec) => {
+      const code = Number.parseInt(dec, 10)
+      return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
+    })
     : url
 
   // A relative URL with no colon cannot contain a dangerous or disallowed scheme.
@@ -523,22 +523,22 @@ function escapeHtml(text: string): string {
     let entity: string
     switch (text.charCodeAt(i)) {
       case 38: // &
-        entity = '&amp;'
-        break
+      entity = '&amp;'
+      break
       case 60: // <
-        entity = '&lt;'
-        break
+      entity = '&lt;'
+      break
       case 62: // >
-        entity = '&gt;'
-        break
+      entity = '&gt;'
+      break
       case 34: // "
-        entity = '&quot;'
-        break
+      entity = '&quot;'
+      break
       case 39: // '
-        entity = '&#39;'
-        break
+      entity = '&#39;'
+      break
       default:
-        continue
+      continue
     }
     if (last !== i)
       out += text.slice(last, i)

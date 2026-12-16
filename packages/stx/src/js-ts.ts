@@ -101,7 +101,7 @@ async function processCodeBlocks(
       // which let a template mutate the build process and leak values into
       // every template compiled afterwards. Keep the familiar `global.foo`
       // syntax, but bind it to this template's isolated context.
-      const executionContext = {
+      const executionContext: Record<string, any> = {
         ...context,
         global: context,
       }

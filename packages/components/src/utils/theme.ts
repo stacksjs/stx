@@ -238,7 +238,7 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
  * Deep merge two objects (prototype-pollution safe)
  */
 function deepMerge<T extends object>(target: T, source: Partial<T>): T {
-  const output: Record<string, unknown> = { ...target }
+  const output: Record<string, unknown> = { ...(target as Record<string, unknown>) }
 
   for (const key of Object.keys(source)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {

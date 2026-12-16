@@ -81,51 +81,51 @@ export function patternToRegex(pattern: string, options: PatternToRegexOptions =
     // An optional parameter swallows the slash in front of it, so `/a/:b?`
     // still matches `/a`.
     if (ch === 47 && i + 1 < len && pattern.charCodeAt(i + 1) === 58) { // /:
-      OPTIONAL_PARAM_RE.lastIndex = i
-      const optional = OPTIONAL_PARAM_RE.exec(pattern)
-      if (optional) {
-        params.push(optional[1]!)
-        const nextIdx = OPTIONAL_PARAM_RE.lastIndex
-        const last = nextIdx === len
-        regexStr += `(?:/${last ? guard : ''}([^/]+))?`
-        i = nextIdx
-        continue
-      }
+    OPTIONAL_PARAM_RE.lastIndex = i
+    const optional = OPTIONAL_PARAM_RE.exec(pattern)
+    if (optional) {
+      params.push(optional[1]!)
+      const nextIdx = OPTIONAL_PARAM_RE.lastIndex
+      const last = nextIdx === len
+      regexStr += `(?:/${last ? guard : ''}([^/]+))?`
+      i = nextIdx
+      continue
     }
-
-    if (ch === 58) { // :
-      // A catch-all spans separators; everything else stops at one.
-      CATCH_ALL_PARAM_RE.lastIndex = i
-      const catchAll = CATCH_ALL_PARAM_RE.exec(pattern)
-      if (catchAll) {
-        params.push(catchAll[1]!)
-        regexStr += '(.+)'
-        i = CATCH_ALL_PARAM_RE.lastIndex
-        continue
-      }
-
-      // In a page route, a param that ends the pattern never captures a file
-      // name: `/:username` must not render a page for `/favicon.ico` (see
-      // file-requests.ts). A catch-all above is exempt, by design.
-      REQUIRED_PARAM_RE.lastIndex = i
-      const required = REQUIRED_PARAM_RE.exec(pattern)
-      if (required) {
-        params.push(required[1]!)
-        const nextIdx = REQUIRED_PARAM_RE.lastIndex
-        const last = nextIdx === len
-        regexStr += `${last ? guard : ''}([^/]+)`
-        i = nextIdx
-        continue
-      }
-    }
-
-    // Literal character, escaped so it cannot act as regex syntax.
-    const char = pattern[i]!
-    regexStr += LITERAL_ESCAPE_RE.test(char) ? `\\${char}` : char
-    i += 1
   }
 
-  return { regex: new RegExp(`^${regexStr}$`), params }
+  if (ch === 58) { // :
+  // A catch-all spans separators; everything else stops at one.
+  CATCH_ALL_PARAM_RE.lastIndex = i
+  const catchAll = CATCH_ALL_PARAM_RE.exec(pattern)
+  if (catchAll) {
+    params.push(catchAll[1]!)
+    regexStr += '(.+)'
+    i = CATCH_ALL_PARAM_RE.lastIndex
+    continue
+  }
+
+  // In a page route, a param that ends the pattern never captures a file
+  // name: `/:username` must not render a page for `/favicon.ico` (see
+  // file-requests.ts). A catch-all above is exempt, by design.
+  REQUIRED_PARAM_RE.lastIndex = i
+  const required = REQUIRED_PARAM_RE.exec(pattern)
+  if (required) {
+    params.push(required[1]!)
+    const nextIdx = REQUIRED_PARAM_RE.lastIndex
+    const last = nextIdx === len
+    regexStr += `${last ? guard : ''}([^/]+)`
+    i = nextIdx
+    continue
+  }
+}
+
+// Literal character, escaped so it cannot act as regex syntax.
+const char = pattern[i]!
+regexStr += LITERAL_ESCAPE_RE.test(char) ? `\\${char}` : char
+i += 1
+}
+
+return { regex: new RegExp(`^${regexStr}$`), params }
 }
 
 export function matchRoute(pathname: string, routes: { pattern: string, regex: RegExp, params: string[] }[]): { route: typeof routes[0], params: Record<string, string> } | null {
