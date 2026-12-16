@@ -151,14 +151,12 @@ const submitted = false
   <h1>{{ title }}</h1>
 
   <div class="form-container">
-    @if (submitted)
-      <div class="success-message">
-        <p>Form submitted successfully!</p>
-        <p>Thank you, {{ formData.firstName }} {{ formData.lastName }}.</p>
-      </div>
-    @endif
+    <div class="success-message" :show="submitted()">
+      <p>Form submitted successfully!</p>
+      <p :text="'Thank you, ' + formValues().firstName + ' ' + formValues().lastName + '.'"></p>
+    </div>
 
-    <form id="registration-form">
+    <form id="registration-form" :show="!submitted()" @submit="handleSubmit($event)">
       <!-- First Name -->
       <div class="form-group">
         <label for="firstName">
@@ -172,11 +170,10 @@ const submitted = false
           placeholder="Enter your first name"
           value="{{ formData.firstName }}"
           required
-          class="{{ errors.firstName ? 'error-field' : '' }}"
+          :class="{ 'error-field': !!fieldErrors().firstName }"
+          @input="setField('firstName', $event.target.value)"
         >
-        @if (errors.firstName)
-          <div class="error">{{ errors.firstName }}</div>
-        @endif
+        <div class="error" :show="!!fieldErrors().firstName" :text="fieldErrors().firstName"></div>
       </div>
 
       <!-- Last Name -->
@@ -192,11 +189,10 @@ const submitted = false
           placeholder="Enter your last name"
           value="{{ formData.lastName }}"
           required
-          class="{{ errors.lastName ? 'error-field' : '' }}"
+          :class="{ 'error-field': !!fieldErrors().lastName }"
+          @input="setField('lastName', $event.target.value)"
         >
-        @if (errors.lastName)
-          <div class="error">{{ errors.lastName }}</div>
-        @endif
+        <div class="error" :show="!!fieldErrors().lastName" :text="fieldErrors().lastName"></div>
       </div>
 
       <!-- Email -->
@@ -212,11 +208,10 @@ const submitted = false
           placeholder="Enter your email address"
           value="{{ formData.email }}"
           required
-          class="{{ errors.email ? 'error-field' : '' }}"
+          :class="{ 'error-field': !!fieldErrors().email }"
+          @input="setField('email', $event.target.value)"
         >
-        @if (errors.email)
-          <div class="error">{{ errors.email }}</div>
-        @endif
+        <div class="error" :show="!!fieldErrors().email" :text="fieldErrors().email"></div>
       </div>
 
       <!-- Password -->
@@ -233,11 +228,10 @@ const submitted = false
           value="{{ formData.password }}"
           required
           minlength="8"
-          class="{{ errors.password ? 'error-field' : '' }}"
+          :class="{ 'error-field': !!fieldErrors().password }"
+          @input="setField('password', $event.target.value)"
         >
-        @if (errors.password)
-          <div class="error">{{ errors.password }}</div>
-        @endif
+        <div class="error" :show="!!fieldErrors().password" :text="fieldErrors().password"></div>
       </div>
 
       <!-- Confirm Password -->
@@ -253,11 +247,10 @@ const submitted = false
           placeholder="Confirm your password"
           value="{{ formData.confirmPassword }}"
           required
-          class="{{ errors.confirmPassword ? 'error-field' : '' }}"
+          :class="{ 'error-field': !!fieldErrors().confirmPassword }"
+          @input="setField('confirmPassword', $event.target.value)"
         >
-        @if (errors.confirmPassword)
-          <div class="error">{{ errors.confirmPassword }}</div>
-        @endif
+        <div class="error" :show="!!fieldErrors().confirmPassword" :text="fieldErrors().confirmPassword"></div>
       </div>
 
       <!-- Terms Agreement -->
@@ -266,12 +259,17 @@ const submitted = false
           type="checkbox"
           id="agreeTerms"
           name="agreeTerms"
-          {{ formData.agreeTerms ? 'checked' : '' }}
+          {{
+          formData.agreeTerms
+          ?
+          'checked'
+          :
+          ''
+          }}
+          @change="setField('agreeTerms', $event.target.checked)"
         >
         <label for="agreeTerms">I agree to the Terms and Conditions</label>
-        @if (errors.agreeTerms)
-          <div class="error">{{ errors.agreeTerms }}</div>
-        @endif
+        <div class="error" :show="!!fieldErrors().agreeTerms" :text="fieldErrors().agreeTerms"></div>
       </div>
 
       <button type="submit" id="submit-form">Register</button>
@@ -279,199 +277,91 @@ const submitted = false
   </div>
 
   <script client>
-    document.addEventListener('DOMContentLoaded', () => {
-      const form = document.getElementById('registration-form');
-      const formFields = {
-        firstName: document.getElementById('firstName'),
-        lastName: document.getElementById('lastName'),
-        email: document.getElementById('email'),
-        password: document.getElementById('password'),
-        confirmPassword: document.getElementById('confirmPassword'),
-        agreeTerms: document.getElementById('agreeTerms')
-      };
+    const formValues = state({
+      firstName: '',
+      lastName: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      agreeTerms: false,
+    })
+    const fieldErrors = state({})
+    const submitted = state(false)
 
-      // Track form state
-      const formState = {
-        formData: {
-          firstName: "",
-          lastName: "",
-          email: "",
-          password: "",
-          confirmPassword: "",
-          agreeTerms: false
-        },
-        errors: {},
-        submitted: false
-      };
+    function setField(key, value) {
+      formValues.update(curr => ({ ...curr, [key]: value }))
+    }
 
-      // Validation functions
-      const validators = {
-        required: (value, fieldName) => {
-          if (!value.trim()) {
-            return `${fieldName} is required`;
-          }
-          return null;
-        },
-        email: (value) => {
-          const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-          if (!emailRegex.test(value)) {
-            return "Please enter a valid email address";
-          }
-          return null;
-        },
-        minLength: (value, length) => {
-          if (value.length < length) {
-            return `This field must be at least ${length} characters`;
-          }
-          return null;
-        },
-        passwordMatch: (password, confirmPassword) => {
-          if (password !== confirmPassword) {
-            return "Passwords do not match";
-          }
-          return null;
+    // Validation functions
+    const validators = {
+      required: (value, fieldName) => {
+        if (!String(value || '').trim()) {
+          return `${fieldName} is required`
         }
-      };
+        return null
+      },
+      email: (value) => {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+        if (!emailRegex.test(value)) {
+          return 'Please enter a valid email address'
+        }
+        return null
+      },
+      minLength: (value, length) => {
+        if (value.length < length) {
+          return `This field must be at least ${length} characters`
+        }
+        return null
+      },
+      passwordMatch: (password, confirmPassword) => {
+        if (password !== confirmPassword) {
+          return 'Passwords do not match'
+        }
+        return null
+      },
+    }
 
-      // Update form state from inputs
-      function updateFormState() {
-        formState.formData.firstName = formFields.firstName.value;
-        formState.formData.lastName = formFields.lastName.value;
-        formState.formData.email = formFields.email.value;
-        formState.formData.password = formFields.password.value;
-        formState.formData.confirmPassword = formFields.confirmPassword.value;
-        formState.formData.agreeTerms = formFields.agreeTerms.checked;
+    function validateForm() {
+      const data = formValues()
+      const nextErrors = {}
+
+      for (const fieldName of ['firstName', 'lastName', 'email', 'password', 'confirmPassword']) {
+        const requiredError = validators.required(data[fieldName], fieldName)
+        if (requiredError) {
+          nextErrors[fieldName] = requiredError
+        }
       }
 
-      // Clear errors
-      function clearErrors() {
-        formState.errors = {};
-
-        // Remove error styles from inputs
-        Object.values(formFields).forEach(field => {
-          if (field.classList) {
-            field.classList.remove('error-field');
-          }
-        });
-
-        // Remove error messages
-        document.querySelectorAll('.error').forEach(errorElement => {
-          errorElement.remove();
-        });
+      if (data.email && !nextErrors.email) {
+        const emailError = validators.email(data.email)
+        if (emailError) nextErrors.email = emailError
       }
 
-      // Validate the form
-      function validateForm() {
-        clearErrors();
-        updateFormState();
-
-        // Validate required fields
-        Object.entries(formFields).forEach(([fieldName, field]) => {
-          // Skip checkbox
-          if (fieldName === 'agreeTerms') return;
-
-          const value = field.value;
-          const requiredError = validators.required(value, fieldName);
-
-          if (requiredError) {
-            formState.errors[fieldName] = requiredError;
-            field.classList.add('error-field');
-
-            const errorElement = document.createElement('div');
-            errorElement.className = 'error';
-            errorElement.textContent = requiredError;
-            field.parentNode.appendChild(errorElement);
-          }
-        });
-
-        // Email validation
-        if (formFields.email.value && !formState.errors.email) {
-          const emailError = validators.email(formFields.email.value);
-          if (emailError) {
-            formState.errors.email = emailError;
-            formFields.email.classList.add('error-field');
-
-            const errorElement = document.createElement('div');
-            errorElement.className = 'error';
-            errorElement.textContent = emailError;
-            formFields.email.parentNode.appendChild(errorElement);
-          }
-        }
-
-        // Password min length
-        if (formFields.password.value && !formState.errors.password) {
-          const minLengthError = validators.minLength(formFields.password.value, 8);
-          if (minLengthError) {
-            formState.errors.password = minLengthError;
-            formFields.password.classList.add('error-field');
-
-            const errorElement = document.createElement('div');
-            errorElement.className = 'error';
-            errorElement.textContent = minLengthError;
-            formFields.password.parentNode.appendChild(errorElement);
-          }
-        }
-
-        // Password match
-        if (
-          formFields.password.value &&
-          formFields.confirmPassword.value &&
-          !formState.errors.confirmPassword
-        ) {
-          const passwordMatchError = validators.passwordMatch(
-            formFields.password.value,
-            formFields.confirmPassword.value
-          );
-
-          if (passwordMatchError) {
-            formState.errors.confirmPassword = passwordMatchError;
-            formFields.confirmPassword.classList.add('error-field');
-
-            const errorElement = document.createElement('div');
-            errorElement.className = 'error';
-            errorElement.textContent = passwordMatchError;
-            formFields.confirmPassword.parentNode.appendChild(errorElement);
-          }
-        }
-
-        // Terms agreement
-        if (!formFields.agreeTerms.checked) {
-          formState.errors.agreeTerms = "You must agree to the terms and conditions";
-
-          const agreeTermsParent = formFields.agreeTerms.parentNode;
-          const errorElement = document.createElement('div');
-          errorElement.className = 'error';
-          errorElement.textContent = formState.errors.agreeTerms;
-          agreeTermsParent.appendChild(errorElement);
-        }
-
-        return Object.keys(formState.errors).length === 0;
+      if (data.password && !nextErrors.password) {
+        const minLengthError = validators.minLength(data.password, 8)
+        if (minLengthError) nextErrors.password = minLengthError
       }
 
-      // Handle form submission
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
+      if (data.password && data.confirmPassword && !nextErrors.confirmPassword) {
+        const passwordMatchError = validators.passwordMatch(data.password, data.confirmPassword)
+        if (passwordMatchError) nextErrors.confirmPassword = passwordMatchError
+      }
 
-        const isValid = validateForm();
+      if (!data.agreeTerms) {
+        nextErrors.agreeTerms = 'You must agree to the terms and conditions'
+      }
 
-        if (isValid) {
-          // Show success message
-          formState.submitted = true;
+      fieldErrors.set(nextErrors)
+      return Object.keys(nextErrors).length === 0
+    }
 
-          const successMessage = document.createElement('div');
-          successMessage.className = 'success-message';
-          successMessage.innerHTML = `
-            <p>Form submitted successfully!</p>
-            <p>Thank you, ${formState.formData.firstName} ${formState.formData.lastName}.</p>
-          `;
-
-          form.parentNode.insertBefore(successMessage, form);
-          form.style.display = 'none';
-
-          console.log('Form submitted:', formState.formData);
-        }
-      });
-    });
+    function handleSubmit(e) {
+      e.preventDefault()
+      if (validateForm()) {
+        submitted.set(true)
+        console.log('Form submitted:', formValues())
+      }
+    }
   </script>
 </body>
 </html>

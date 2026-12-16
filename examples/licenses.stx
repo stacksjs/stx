@@ -382,7 +382,12 @@
     </div>
 
     <!-- License Manager Window -->
-    <div class="window license-window active" id="license-window">
+    <div
+      ref="licenseWindow"
+      class="window license-window"
+      :class="{ active: !windowMinimized(), minimized: windowMinimized(), maximized: windowMaximized() }"
+      id="license-window"
+    >
       <div class="window-titlebar">
         <div class="window-icon">🔑</div>
         <div class="window-title">STACKS.JS License Manager v2.1</div>
@@ -440,6 +445,7 @@
             class="license-search-input"
             placeholder="Search licenses by key, email, or company..."
             id="license-search"
+            @input="filterLicenses($event.target.value)"
           >
         </div>
 
@@ -461,7 +467,7 @@
         <!-- License Table -->
         <div class="license-section">
           <div class="license-section-title">License Database</div>
-          <table class="license-table">
+          <table ref="licenseTable" class="license-table">
             <thead>
               <tr>
                 <th>License Key</th>
@@ -550,15 +556,27 @@
           <div class="license-form">
             <div class="license-form-row">
               <div class="license-form-label">Customer Name:</div>
-              <input type="text" class="license-form-input" id="customer-name" placeholder="Enter customer name">
+              <input
+                ref="customerName"
+                type="text"
+                class="license-form-input"
+                id="customer-name"
+                placeholder="Enter customer name"
+              >
             </div>
             <div class="license-form-row">
               <div class="license-form-label">Email Address:</div>
-              <input type="email" class="license-form-input" id="customer-email" placeholder="customer@company.com">
+              <input
+                ref="customerEmail"
+                type="email"
+                class="license-form-input"
+                id="customer-email"
+                placeholder="customer@company.com"
+              >
             </div>
             <div class="license-form-row">
               <div class="license-form-label">License Type:</div>
-              <select class="license-form-input" id="license-type">
+              <select ref="licenseType" class="license-form-input" id="license-type">
                 <option value="basic">Basic - $99/year</option>
                 <option value="professional">Professional - $299/year</option>
                 <option value="enterprise">Enterprise - $999/year</option>
@@ -567,7 +585,15 @@
             </div>
             <div class="license-form-row">
               <div class="license-form-label">Duration (months):</div>
-              <input type="number" class="license-form-input" id="license-duration" value="12" min="1" max="60">
+              <input
+                ref="licenseDuration"
+                type="number"
+                class="license-form-input"
+                id="license-duration"
+                value="12"
+                min="1"
+                max="60"
+              >
             </div>
             <div class="license-form-row">
               <button class="license-form-btn primary" onclick="generateNewLicense()">
@@ -583,18 +609,18 @@
     </div>
 
     <!-- License Generation Dialog -->
-    <div class="license-dialog" id="license-dialog">
+    <div class="license-dialog" :class="{ active: dialogOpen() }" id="license-dialog">
       <div class="license-dialog-header">
         🎉 License Generated Successfully!
       </div>
       <div class="license-dialog-content">
         <p><strong>License Key:</strong></p>
         <div class="license-key" style="font-size: 14px; padding: 8px; margin: 8px 0; text-align: center;">
-          STX-2024-<span id="generated-key">NEW123-ABC456</span>
+          STX-2024-<span id="generated-key" :text="generatedKey()">NEW123-ABC456</span>
         </div>
-        <p><strong>Customer:</strong> <span id="generated-customer">New Customer</span></p>
-        <p><strong>Type:</strong> <span id="generated-type">Professional</span></p>
-        <p><strong>Expires:</strong> <span id="generated-expiry">2025-12-31</span></p>
+        <p><strong>Customer:</strong> <span id="generated-customer" :text="generatedCustomer()">New Customer</span></p>
+        <p><strong>Type:</strong> <span id="generated-type" :text="generatedType()">Professional</span></p>
+        <p><strong>Expires:</strong> <span id="generated-expiry" :text="generatedExpiry()">2025-12-31</span></p>
         <br>
         <p style="font-size: 11px; color: #666;">
           This license key has been automatically added to your database and can be sent to the customer.
@@ -606,6 +632,8 @@
         <button class="license-dialog-btn primary" onclick="emailLicense()">📧 Email Customer</button>
       </div>
     </div>
+
+    <a ref="exportLink" style="display: none" aria-hidden="true"></a>
 
     <!-- taskbar -->
     <div class="taskbar">
@@ -619,13 +647,29 @@
           <div class="taskbar-task-label">License Manager</div>
         </div>
       </div>
-      <div class="taskbar-clock" id="clock">12:00 PM</div>
+      <div class="taskbar-clock" id="clock" :text="clockText()">12:00 PM</div>
     </div>
   </div>
 
-  <script>
+  <script client>
     // License Manager JavaScript
     console.log('License Manager script loaded');
+
+    const customerNameRef = useRef('customerName');
+    const customerEmailRef = useRef('customerEmail');
+    const licenseTypeRef = useRef('licenseType');
+    const licenseDurationRef = useRef('licenseDuration');
+    const licenseTableRef = useRef('licenseTable');
+    const exportLinkRef = useRef('exportLink');
+
+    const dialogOpen = state(false);
+    const generatedKey = state('NEW123-ABC456');
+    const generatedCustomer = state('New Customer');
+    const generatedType = state('Professional');
+    const generatedExpiry = state('2025-12-31');
+    const windowMinimized = state(false);
+    const windowMaximized = state(false);
+    const clockText = state('12:00 PM');
 
     let licenses = [
       {
@@ -676,10 +720,10 @@
     ];
 
     function generateNewLicense() {
-      const customer = document.getElementById('customer-name').value;
-      const email = document.getElementById('customer-email').value;
-      const type = document.getElementById('license-type').value;
-      const duration = parseInt(document.getElementById('license-duration').value);
+      const customer = customerNameRef.current?.value || '';
+      const email = customerEmailRef.current?.value || '';
+      const type = licenseTypeRef.current?.value || 'basic';
+      const duration = parseInt(licenseDurationRef.current?.value || '12', 10);
 
       if (!customer || !email) {
         alert('Please fill in customer name and email address.');
@@ -696,14 +740,12 @@
       expiryDate.setMonth(expiryDate.getMonth() + duration);
       const expiryString = expiryDate.toISOString().split('T')[0];
 
-      // Update dialog content
-      document.getElementById('generated-key').textContent = newKey;
-      document.getElementById('generated-customer').textContent = customer;
-      document.getElementById('generated-type').textContent = type.charAt(0).toUpperCase() + type.slice(1);
-      document.getElementById('generated-expiry').textContent = expiryString;
-
-      // Show dialog
-      document.getElementById('license-dialog').classList.add('active');
+      // Update dialog content reactively
+      generatedKey.set(newKey);
+      generatedCustomer.set(customer);
+      generatedType.set(type.charAt(0).toUpperCase() + type.slice(1));
+      generatedExpiry.set(expiryString);
+      dialogOpen.set(true);
 
       // Add to licenses array
       licenses.push({
@@ -718,21 +760,21 @@
     }
 
     function closeDialog() {
-      document.getElementById('license-dialog').classList.remove('active');
+      dialogOpen.set(false);
     }
 
     function copyLicenseKey() {
-      const key = document.getElementById('generated-key').textContent;
+      const key = generatedKey();
       navigator.clipboard.writeText(`STX-2024-${key}`).then(() => {
         alert('License key copied to clipboard!');
       });
     }
 
     function emailLicense() {
-      const customer = document.getElementById('generated-customer').textContent;
-      const key = document.getElementById('generated-key').textContent;
-      const type = document.getElementById('generated-type').textContent;
-      const expiry = document.getElementById('generated-expiry').textContent;
+      const customer = generatedCustomer();
+      const key = generatedKey();
+      const type = generatedType();
+      const expiry = generatedExpiry();
 
       const subject = `Your STACKS.JS License Key - ${type}`;
       const body = `Dear ${customer},\n\nYour STACKS.JS license has been generated successfully!\n\nLicense Key: STX-2024-${key}\nType: ${type}\nExpires: ${expiry}\n\nThank you for choosing STACKS.JS!\n\nBest regards,\nThe STACKS.JS Team`;
@@ -741,14 +783,14 @@
     }
 
     function clearForm() {
-      document.getElementById('customer-name').value = '';
-      document.getElementById('customer-email').value = '';
-      document.getElementById('license-type').value = 'basic';
-      document.getElementById('license-duration').value = '12';
+      if (customerNameRef.current) customerNameRef.current.value = '';
+      if (customerEmailRef.current) customerEmailRef.current.value = '';
+      if (licenseTypeRef.current) licenseTypeRef.current.value = 'basic';
+      if (licenseDurationRef.current) licenseDurationRef.current.value = '12';
     }
 
     function generateLicense() {
-      document.getElementById('customer-name').focus();
+      customerNameRef.current?.focus();
     }
 
     function importLicenses() {
@@ -763,10 +805,12 @@
 
       const blob = new Blob([csv], { type: 'text/csv' });
       const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'stacks-licenses.csv';
-      a.click();
+      const a = exportLinkRef.current;
+      if (a) {
+        a.href = url;
+        a.download = 'stacks-licenses.csv';
+        a.click();
+      }
       window.URL.revokeObjectURL(url);
     }
 
@@ -822,35 +866,30 @@
     }
 
     // Search functionality
-    document.getElementById('license-search').addEventListener('input', function(e) {
-      const searchTerm = e.target.value.toLowerCase();
-      const rows = document.querySelectorAll('.license-table tbody tr');
+    function filterLicenses(value) {
+      const searchTerm = (value || '').toLowerCase();
+      const rows = licenseTableRef.current?.querySelectorAll('tbody tr') || [];
 
       rows.forEach(row => {
-        const text = row.textContent.toLowerCase();
-        if (text.includes(searchTerm)) {
-          row.style.display = '';
-        } else {
-          row.style.display = 'none';
-        }
+        const text = (row.textContent || '').toLowerCase();
+        row.style.display = text.includes(searchTerm) ? '' : 'none';
       });
-    });
+    }
 
     // Window management functions
     function minimizeWindow(windowId) {
       console.log('minimizeWindow called with:', windowId);
-      document.getElementById(windowId).classList.add('minimized');
+      windowMinimized.set(true);
     }
 
     function maximizeWindow(windowId) {
       console.log('maximizeWindow called with:', windowId);
-      const window = document.getElementById(windowId);
-      window.classList.toggle('maximized');
+      windowMaximized.update(v => !v);
     }
 
     function closeWindow(windowId) {
       console.log('closeWindow called with:', windowId);
-      document.getElementById(windowId).classList.add('minimized');
+      windowMinimized.set(true);
     }
 
     // Test if functions are defined
@@ -868,33 +907,30 @@
         minute: '2-digit',
         hour12: true
       });
-      document.getElementById('clock').textContent = timeString;
+      clockText.set(timeString);
     }
 
     setInterval(updateClock, 1000);
     updateClock();
 
     // Desktop icon click handlers
-    document.addEventListener('click', function(e) {
-      if (e.target.closest('.desktop-icon')) {
-        const icon = e.target.closest('.desktop-icon');
-        const iconType = icon.getAttribute('data-icon-type');
+    useEventListener('click', function(e) {
+      const icon = e.target.closest('.desktop-icon');
+      if (!icon) return;
+      const iconType = icon.getAttribute('data-icon-type');
 
-        if (iconType === 'window') {
-          const windowId = icon.getAttribute('data-icon-id') + '-window';
-          const window = document.getElementById(windowId);
-          if (window) {
-            window.classList.remove('minimized');
-            window.classList.add('active');
-          }
-        } else if (iconType === 'link') {
-          const url = icon.getAttribute('data-icon-url');
-          if (url) {
-            window.open(url, '_blank');
-          }
+      if (iconType === 'window') {
+        const windowId = icon.getAttribute('data-icon-id') + '-window';
+        if (windowId === 'license-window') {
+          windowMinimized.set(false);
+        }
+      } else if (iconType === 'link') {
+        const url = icon.getAttribute('data-icon-url');
+        if (url) {
+          window.open(url, '_blank');
         }
       }
-    });
+    }, { target: document });
   </script>
 </body>
 </html>
