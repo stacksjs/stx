@@ -1659,17 +1659,20 @@ else {
     .option('--write', 'Write formatted files back to disk (default)')
     .option('--diff', 'Show diff of changes that would be made')
     .option('--ignore <patterns>', 'Comma-separated patterns to ignore')
+    .option('--max-attributes-per-line <count>', 'Maximum attributes per line on a component or HTML opening tag before wrapping')
     .example('stx format')
     .example('stx format **/*.stx')
     .example('stx format **/*.md')
     .example('stx format **/*.{stx,md}')
     .example('stx format --check')
+    .example('stx format --max-attributes-per-line 3')
     .example('stx format --diff --ignore node_modules/**')
     .action(async (patterns: string[], options: {
       check?: boolean
       write?: boolean
       diff?: boolean
       ignore?: string
+      maxAttributesPerLine?: string | number
     }) => {
       try {
         // Validate mutually exclusive options
@@ -1712,11 +1715,20 @@ else {
         let formattedCount = 0
         let errorCount = 0
 
+        const parsedMaxAttrs = options.maxAttributesPerLine !== undefined
+          ? Number(options.maxAttributesPerLine)
+          : undefined
+        const formatterOpts = parsedMaxAttrs !== undefined && Number.isFinite(parsedMaxAttrs) && parsedMaxAttrs >= 1
+          ? { maxAttributesPerLine: Math.floor(parsedMaxAttrs) }
+          : {}
+
         for (const file of allFiles) {
           try {
             const content = await Bun.file(file).text()
             const isMarkdown = file.endsWith('.md')
-            const formatted = isMarkdown ? formatMarkdownContent(content) : formatStxContent(content)
+            const formatted = isMarkdown
+              ? formatMarkdownContent(content, formatterOpts)
+              : formatStxContent(content, formatterOpts)
 
             if (content !== formatted) {
               if (options.check) {

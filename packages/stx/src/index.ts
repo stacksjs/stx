@@ -404,6 +404,16 @@ export * from './slots'
 export { lintStxStrict } from './strict-lint'
 export type { StxStrictDiagnostic, StxStrictOptions, StxStrictRuleId } from './strict-lint'
 
+// Official Pickier plugin for STX reactivity, DOM-selector, event-listener, and attribute-wrapping rules
+export { createStxPickierPlugin, stxPickierPlugin, stxRecommendedPluginRules } from './pickier-plugin'
+export type {
+  StxPickierLintIssue,
+  StxPickierPlugin,
+  StxPickierRuleContext,
+  StxPickierRuleMeta,
+  StxPickierRuleModule,
+} from './pickier-plugin'
+
 // Types module - note: PropType is also in props, import from stx/props if needed
 export * from './types'
 

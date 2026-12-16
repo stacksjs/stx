@@ -2,6 +2,27 @@
  * stx file formatter for automatically formatting .stx files
  */
 
+export interface MaxAttributesPerLineOptions {
+  /** Maximum attributes allowed on a single-line opening tag (default: 3) */
+  singleline?: number
+  /** Maximum attributes allowed per line on a multi-line opening tag (default: 1) */
+  multiline?: number
+  /** Only enforce on component/custom-element tags (`<MyComponent>`, `<x-*>`, `<stx-*>`) */
+  componentsOnly?: boolean
+}
+
+export interface MaxAttributesViolation {
+  tagName: string
+  attributeCount: number
+  maxAllowed: number
+  multiline: boolean
+  /** 1-based line number */
+  line: number
+  /** 1-based column number */
+  column: number
+  message: string
+}
+
 export interface FormatterOptions {
   /** Number of spaces for indentation (default: 2) */
   indentSize?: number
@@ -15,6 +36,8 @@ export interface FormatterOptions {
   sortAttributes?: boolean
   /** Remove trailing whitespace */
   trimTrailingWhitespace?: boolean
+  /** Wrap component/HTML opening tags that exceed this many attributes on a line */
+  maxAttributesPerLine?: number | MaxAttributesPerLineOptions
 }
 
 const SELF_CLOSING_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'area', 'base', 'col', 'embed', 'source', 'track', 'wbr'])
@@ -29,7 +52,7 @@ const PROTECTED_FINAL_RESTORE_RE = /__STX_FMT_PROTECTED_(\d+)__/g
 const PROTECTED_BLOCK_RESTORE_RE = /__PROTECTED_BLOCK_(\d+)__/g
 const CRLF_NORMALIZE_RE = /\r\n?/g
 
-const DEFAULT_OPTIONS: Required<FormatterOptions> = {
+const DEFAULT_OPTIONS: Required<Omit<FormatterOptions, 'maxAttributesPerLine'>> = {
   indentSize: 2,
   useTabs: false,
   maxLineLength: 120,
@@ -64,6 +87,15 @@ export function formatStxContent(content: string, options: FormatterOptions = {}
 
   // Format attributes if enabled
   formatted = formatAttributes(formatted, opts)
+
+  // Wrap component/element attributes when maxAttributesPerLine is configured
+  if (options.maxAttributesPerLine !== undefined) {
+    formatted = formatMaxAttributesPerLine(formatted, {
+      ...normalizeMaxAttributesOptions(options.maxAttributesPerLine),
+      indentSize: opts.indentSize,
+      useTabs: opts.useTabs,
+    })
+  }
 
   // Normalize directive spacing (but don't modify structure)
   formatted = formatStxDirectives(formatted, opts)
@@ -167,7 +199,7 @@ export function formatMarkdownContent(content: string, options: FormatterOptions
 /**
  * Format script tags within stx files
  */
-function _formatScriptTags(content: string, options: Required<FormatterOptions>): string {
+function _formatScriptTags(content: string, options: Required<Omit<FormatterOptions, 'maxAttributesPerLine'>>): string {
   return content.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, (match, scriptContent) => {
     const trimmed = scriptContent.trim()
 
@@ -312,7 +344,7 @@ function splitInlineTags(content: string): string {
  * Format HTML structure with proper indentation
  * Tracks total indentation level for both HTML and directives
  */
-function formatHtml(content: string, options: Required<FormatterOptions>): string {
+function formatHtml(content: string, options: Required<Omit<FormatterOptions, 'maxAttributesPerLine'>>): string {
   // First, split inline tags onto separate lines
   const preprocessed = splitInlineTags(content)
 
@@ -342,8 +374,9 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
       continue
     }
 
-    // Check if this line is just a closing tag marker (like a lone ">")
-    const isJustClosingBracket = trimmed === '>'
+    // Check if this line is just a closing tag marker (like a lone ">" or "/>")
+    const isJustClosingBracket = trimmed === '>' || trimmed === '/>'
+    const isStandaloneSelfClose = trimmed === '/>'
     const hasCompleteTag = hasCompleteElement(trimmed)
 
     // Handle mixed inline content (text + tags on same line) - keep inline
@@ -362,8 +395,8 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
     const isOpeningTag = trimmed.startsWith('<') && !isClosingTag && !isComment && !isDocType
     const isSelfClosing = trimmed.includes('/>') || isSelfClosingTag(trimmed)
 
-    // Decrease indent BEFORE printing closing tags/directives
-    if (isClosingTag || isClosingDirective) {
+    // Decrease indent BEFORE printing closing tags/directives or standalone `/>`
+    if (isClosingTag || isClosingDirective || isStandaloneSelfClose) {
       indentLevel = Math.max(0, indentLevel - 1)
     }
 
@@ -372,9 +405,9 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
       ? Math.max(0, indentLevel - 1)
       : indentLevel
 
-    // Print the line with proper indentation (unless it's just a closing bracket)
-    if (isJustClosingBracket) {
-      formattedLines.push(line)
+    // Print the line with proper indentation (a lone ">" aligns with its opening tag)
+    if (trimmed === '>') {
+      formattedLines.push(indent.repeat(Math.max(0, currentIndent - 1)) + trimmed)
     }
     else {
       formattedLines.push(indent.repeat(currentIndent) + trimmed)
@@ -400,7 +433,7 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
 /**
  * Format stx directives for better readability
  */
-function formatStxDirectives(content: string, options: Required<FormatterOptions>): string {
+function formatStxDirectives(content: string, options: Required<Omit<FormatterOptions, 'maxAttributesPerLine'>>): string {
   // Format @if, @foreach, @for etc. directives
   // eslint-disable-next-line regexp/optimal-quantifier-concatenation
   // eslint-disable-next-line pickier/no-unused-vars
@@ -480,7 +513,7 @@ function isOpeningDirective(line: string): boolean {
 /**
  * Format attributes in HTML tags
  */
-function formatAttributes(content: string, options: Required<FormatterOptions>): string {
+function formatAttributes(content: string, options: Required<Omit<FormatterOptions, 'maxAttributesPerLine'>>): string {
   if (!options.sortAttributes)
     return content
 
@@ -526,4 +559,360 @@ function formatAttributes(content: string, options: Required<FormatterOptions>):
 
     return `<${tagName}${formattedAttrs ? ` ${formattedAttrs}` : ''}>`
   })
+}
+
+// =============================================================================
+// Max Attributes Per Line (linting + auto-formatting for components & HTML tags)
+// =============================================================================
+
+interface NormalizedMaxAttributesOptions {
+  singleline: number
+  multiline: number
+  componentsOnly: boolean
+}
+
+interface ParsedTagAttribute {
+  raw: string
+  start: number
+  end: number
+}
+
+interface ScannedOpeningTag {
+  tagName: string
+  start: number
+  end: number
+  attrStart: number
+  attrEnd: number
+  selfClosing: boolean
+  attributes: ParsedTagAttribute[]
+}
+
+function normalizeMaxAttributesOptions(
+  options?: number | MaxAttributesPerLineOptions,
+): NormalizedMaxAttributesOptions {
+  if (typeof options === 'number') {
+    return {
+      singleline: Math.max(1, Math.floor(options)),
+      multiline: 1,
+      componentsOnly: false,
+    }
+  }
+  return {
+    singleline: Math.max(1, Math.floor(options?.singleline ?? 3)),
+    multiline: Math.max(1, Math.floor(options?.multiline ?? 1)),
+    componentsOnly: options?.componentsOnly === true,
+  }
+}
+
+function isComponentTagName(tagName: string): boolean {
+  const first = tagName.charCodeAt(0)
+  if (first >= 65 && first <= 90)
+    return true
+  return tagName.includes('-')
+}
+
+function offsetToLineColumn(content: string, offset: number): { line: number, column: number } {
+  let line = 1
+  let lineStart = 0
+  for (let i = 0; i < offset && i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) {
+      line++
+      lineStart = i + 1
+    }
+  }
+  return { line, column: offset - lineStart + 1 }
+}
+
+/**
+ * Parse opening-tag attributes while preserving quoted values, `:bound` / `@event` /
+ * `v-*` / `#slot` directives, mustache expressions, and boolean props.
+ */
+export function parseTagAttributes(attrSource: string): string[] {
+  return scanTagAttributes(attrSource).map(attr => attr.raw)
+}
+
+function scanTagAttributes(attrSource: string): ParsedTagAttribute[] {
+  const attrs: ParsedTagAttribute[] = []
+  const len = attrSource.length
+  let i = 0
+
+  while (i < len) {
+    while (i < len && attrSource.charCodeAt(i) <= 32) i++
+    if (i >= len) break
+
+    const start = i
+    while (i < len) {
+      const ch = attrSource.charCodeAt(i)
+      if (ch <= 32 || ch === 61 /* = */) break
+      i++
+    }
+
+    let afterName = i
+    while (afterName < len && attrSource.charCodeAt(afterName) <= 32) afterName++
+    if (afterName < len && attrSource.charCodeAt(afterName) === 61 /* = */) {
+      let valStart = afterName + 1
+      while (valStart < len && attrSource.charCodeAt(valStart) <= 32) valStart++
+      if (valStart < len) {
+        const quote = attrSource.charCodeAt(valStart)
+        if (quote === 34 /* " */ || quote === 39 /* ' */) {
+          const close = attrSource.indexOf(quote === 34 ? '"' : '\'', valStart + 1)
+          i = close === -1 ? len : close + 1
+        }
+        else {
+          i = valStart
+          while (i < len && attrSource.charCodeAt(i) > 32) i++
+        }
+      }
+      else {
+        i = valStart
+      }
+    }
+
+    if (i > start) {
+      attrs.push({
+        raw: attrSource.slice(start, i),
+        start,
+        end: i,
+      })
+    }
+    else {
+      i++
+    }
+  }
+
+  return attrs
+}
+
+function scanOpeningTags(content: string): ScannedOpeningTag[] {
+  const tags: ScannedOpeningTag[] = []
+  const len = content.length
+  let i = 0
+
+  while (i < len) {
+    const lt = content.indexOf('<', i)
+    const bladeComment = content.indexOf('{{--', i)
+    if (bladeComment !== -1 && (lt === -1 || bladeComment < lt)) {
+      const end = content.indexOf('--}}', bladeComment + 4)
+      i = end === -1 ? len : end + 4
+      continue
+    }
+    if (lt === -1) break
+    i = lt
+
+    if (content.startsWith('<!--', i)) {
+      const end = content.indexOf('-->', i + 4)
+      i = end === -1 ? len : end + 3
+      continue
+    }
+
+    const nextCode = i + 1 < len ? content.charCodeAt(i + 1) : 0
+    if (
+      nextCode === 47 /* / */
+      || nextCode === 33 /* ! */
+      || nextCode === 63 /* ? */
+      || !((nextCode >= 65 && nextCode <= 90) || (nextCode >= 97 && nextCode <= 122))
+    ) {
+      i++
+      continue
+    }
+
+    let nameEnd = i + 1
+    while (nameEnd < len) {
+      const c = content.charCodeAt(nameEnd)
+      if (
+        (c >= 65 && c <= 90)
+        || (c >= 97 && c <= 122)
+        || (c >= 48 && c <= 57)
+        || c === 45 /* - */
+        || c === 95 /* _ */
+        || c === 46 /* . */
+        || c === 58 /* : */
+      ) {
+        nameEnd++
+      }
+      else {
+        break
+      }
+    }
+
+    const tagName = content.slice(i + 1, nameEnd)
+    const lowerTag = tagName.toLowerCase()
+
+    let j = nameEnd
+    let tagEnd = -1
+    while (j < len) {
+      const c = content.charCodeAt(j)
+      if (c === 62 /* > */) {
+        tagEnd = j
+        break
+      }
+      if (c === 34 /* " */ || c === 39 /* ' */) {
+        const close = content.indexOf(c === 34 ? '"' : '\'', j + 1)
+        if (close === -1) break
+        j = close + 1
+        continue
+      }
+      j++
+    }
+
+    if (tagEnd === -1) {
+      i = nameEnd
+      continue
+    }
+
+    if (lowerTag === 'script' || lowerTag === 'style') {
+      const closeRe = lowerTag === 'script' ? /<\/script\s*>/gi : /<\/style\s*>/gi
+      closeRe.lastIndex = tagEnd + 1
+      const close = closeRe.exec(content)
+      i = close ? close.index + close[0].length : len
+      continue
+    }
+
+    const selfClosing = content.charCodeAt(tagEnd - 1) === 47 /* / */
+    const attrEnd = selfClosing ? tagEnd - 1 : tagEnd
+    const attrSource = content.slice(nameEnd, attrEnd)
+    const attributes = attrSource.trim() ? scanTagAttributes(attrSource) : []
+
+    tags.push({
+      tagName,
+      start: i,
+      end: tagEnd + 1,
+      attrStart: nameEnd,
+      attrEnd,
+      selfClosing,
+      attributes,
+    })
+
+    i = tagEnd + 1
+  }
+
+  return tags
+}
+
+function findTagViolations(
+  content: string,
+  tag: ScannedOpeningTag,
+  opts: NormalizedMaxAttributesOptions,
+): MaxAttributesViolation[] {
+  if (tag.attributes.length === 0)
+    return []
+  if (opts.componentsOnly && !isComponentTagName(tag.tagName))
+    return []
+
+  const rawTag = content.slice(tag.start, tag.end)
+  const isMultiline = rawTag.includes('\n')
+
+  if (!isMultiline) {
+    if (tag.attributes.length <= opts.singleline)
+      return []
+    const offending = tag.attributes[opts.singleline]!
+    const { line, column } = offsetToLineColumn(content, tag.attrStart + offending.start)
+    return [{
+      tagName: tag.tagName,
+      attributeCount: tag.attributes.length,
+      maxAllowed: opts.singleline,
+      multiline: false,
+      line,
+      column,
+      message: `<${tag.tagName}> has ${tag.attributes.length} attributes on one line (maximum allowed: ${opts.singleline}). Wrap attributes across multiple lines.`,
+    }]
+  }
+
+  const byLine = new Map<number, ParsedTagAttribute[]>()
+  for (const attr of tag.attributes) {
+    const { line } = offsetToLineColumn(content, tag.attrStart + attr.start)
+    let group = byLine.get(line)
+    if (!group) {
+      group = []
+      byLine.set(line, group)
+    }
+    group.push(attr)
+  }
+
+  const violations: MaxAttributesViolation[] = []
+  for (const [line, group] of byLine) {
+    if (group.length > opts.multiline) {
+      const offending = group[opts.multiline]!
+      const { column } = offsetToLineColumn(content, tag.attrStart + offending.start)
+      violations.push({
+        tagName: tag.tagName,
+        attributeCount: group.length,
+        maxAllowed: opts.multiline,
+        multiline: true,
+        line,
+        column,
+        message: `<${tag.tagName}> has ${group.length} attributes on line ${line} (maximum allowed per line: ${opts.multiline}).`,
+      })
+    }
+  }
+  return violations
+}
+
+/**
+ * Find opening tags (components and/or HTML elements) that exceed the maximum
+ * number of attributes allowed per line.
+ */
+export function findMaxAttributesViolations(
+  content: string,
+  options?: number | MaxAttributesPerLineOptions,
+): MaxAttributesViolation[] {
+  const opts = normalizeMaxAttributesOptions(options)
+  const violations: MaxAttributesViolation[] = []
+  for (const tag of scanOpeningTags(content)) {
+    const found = findTagViolations(content, tag, opts)
+    for (const v of found)
+      violations.push(v)
+  }
+  return violations
+}
+
+/**
+ * Auto-format opening tags that violate `maxAttributesPerLine` onto clean
+ * indented multi-line attributes while leaving compliant tags untouched.
+ */
+export function formatMaxAttributesPerLine(
+  content: string,
+  options?: number | (MaxAttributesPerLineOptions & { indentSize?: number, useTabs?: boolean }),
+): string {
+  const opts = normalizeMaxAttributesOptions(options)
+  const indentSize = typeof options === 'object' && options?.indentSize ? options.indentSize : 2
+  const useTabs = typeof options === 'object' && options?.useTabs === true
+  const indentUnit = useTabs ? '\t' : ' '.repeat(indentSize)
+
+  const tags = scanOpeningTags(content)
+  const edits: Array<{ start: number, end: number, replacement: string }> = []
+
+  for (const tag of tags) {
+    if (findTagViolations(content, tag, opts).length === 0)
+      continue
+
+    const lineStart = content.lastIndexOf('\n', tag.start - 1) + 1
+    let indentEnd = lineStart
+    while (indentEnd < tag.start && (content.charCodeAt(indentEnd) === 32 || content.charCodeAt(indentEnd) === 9))
+      indentEnd++
+    const baseIndent = content.slice(lineStart, indentEnd)
+    const attrIndent = `${baseIndent}${indentUnit}`
+
+    const attrLines: string[] = []
+    for (let i = 0; i < tag.attributes.length; i += opts.multiline) {
+      const chunk = tag.attributes.slice(i, i + opts.multiline).map(a => a.raw).join(' ')
+      attrLines.push(`${attrIndent}${chunk}`)
+    }
+
+    const closing = tag.selfClosing ? '/>' : '>'
+    const replacement = `<${tag.tagName}\n${attrLines.join('\n')}\n${baseIndent}${closing}`
+    edits.push({ start: tag.start, end: tag.end, replacement })
+  }
+
+  if (edits.length === 0)
+    return content
+
+  const parts: string[] = []
+  let cursor = 0
+  for (const edit of edits) {
+    parts.push(content.slice(cursor, edit.start), edit.replacement)
+    cursor = edit.end
+  }
+  parts.push(content.slice(cursor))
+  return parts.join('')
 }
