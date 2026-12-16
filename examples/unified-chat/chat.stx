@@ -433,7 +433,12 @@ const otherConversations = conversations.filter(c => !c.pinned)
 
       <div class="chat-input-container">
         <div class="chat-input-wrapper">
-          <textarea class="chat-input" placeholder="Type a message..." rows="1" ref="chatInput"></textarea>
+          <textarea
+            class="chat-input"
+            placeholder="Type a message..."
+            rows="1"
+            ref="chatInput"
+          ></textarea>
           <div class="chat-input-actions">
             <button class="chat-input-btn" title="Attach">📎</button>
             <button class="chat-input-btn" title="Emoji">😊</button>

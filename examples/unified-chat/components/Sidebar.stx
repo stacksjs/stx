@@ -23,7 +23,12 @@ const _variantStyles = {
 </script>
 
 <!-- Sidebar with client-side native detection -->
-<aside class="stx-sidebar {{ _variantStyles[_variant] || _variantStyles.tahoe }}" style="width: {{ _width }}px; min-width: {{ _width }}px;" data-stx-sidebar ref="sidebar">
+<aside
+  class="stx-sidebar {{ _variantStyles[_variant] || _variantStyles.tahoe }}"
+  style="width: {{ _width }}px; min-width: {{ _width }}px;"
+  data-stx-sidebar
+  ref="sidebar"
+>
   @if(_header && (_header.title || _header.icon))
   <div class="stx-sidebar__header">
     <div class="stx-sidebar__logo">
@@ -52,7 +57,13 @@ const _variantStyles = {
       <div class="stx-sidebar__section-header">{{ section.title }}</div>
       @endif
       @foreach(section.items as item)
-      <a href="#" class="stx-sidebar__item {{ item.selected ? 'stx-sidebar__item--active' : '' }}" data-id="{{ item.id }}" @if(item.tintColor)style="--item-tint: {{ item.tintColor }}"@endif>
+      <a
+        href="#"
+        class="stx-sidebar__item {{ item.selected ? 'stx-sidebar__item--active' : '' }}"
+        data-id="{{ item.id }}"
+        @if(item.tintColor)style="--item-tint: {{ item.tintColor }}"
+        @endif
+      >
         <span class="stx-sidebar__item-icon"></span>
         <span class="stx-sidebar__item-label">{{ item.label }}</span>
         @if(item.badge)

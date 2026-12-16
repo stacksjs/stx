@@ -8,6 +8,11 @@ const title = $props.title ?? 'Native stx'
   <Button testID="increment" class="rounded-lg bg-sky-500 p-3" @click="increment()">
     Increment
   </Button>
-  <TextInput testID="name-input" class="rounded-lg bg-slate-800 p-3 text-white" placeholder="Type your name" @input="changeName($event)" />
+  <TextInput
+    testID="name-input"
+    class="rounded-lg bg-slate-800 p-3 text-white"
+    placeholder="Type your name"
+    @input="changeName($event)"
+  />
   <Text testID="name" class="text-white" :text="'Hello ' + name()" />
 </View>

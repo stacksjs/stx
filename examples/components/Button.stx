@@ -27,7 +27,8 @@ const { text, variant, size, type, icon, disabled, class: classList } = withDefa
   <button
     class="btn btn-{{ variant }} {{ size ? 'btn-' + size : '' }} {{ classList }}"
     type="{{ type }}"
-    @if (disabled)disabled@endif
+    @if
+    (disabled)disabled@endif
   >
     @if (icon)
       <span class="btn-icon">{{ icon }}</span>
