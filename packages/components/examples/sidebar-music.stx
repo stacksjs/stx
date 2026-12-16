@@ -78,7 +78,12 @@ export const avatar = `data:image/svg+xml,${encodeURIComponent(
 </head>
 <body class="grid min-h-screen place-items-center p-8">
   <div class="flex h-[92vh] w-[980px] overflow-hidden rounded-[26px] shadow-[0_30px_90px_rgba(0,0,0,0.45),0_0_0_0.5px_rgba(0,0,0,0.15)]">
-    <Sidebar :sections="sections" theme="macos" width="205" placement="static">
+    <Sidebar
+      :sections="sections"
+      theme="macos"
+      width="205"
+      placement="static"
+    >
       <template #header>
         <SidebarHeader />
       </template>
