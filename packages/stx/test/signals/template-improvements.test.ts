@@ -29,7 +29,7 @@ describe('Feature #1: Auto-unwrap signals in expressions', () => {
 
   it('should use auto-unwrap proxy in toValue function', () => {
     const runtime = generateSignalsRuntimeDev()
-    expect(runtime).toContain('createAutoUnwrapProxy(baseScope, function(prop)')
+    expect(runtime).toContain('createExpressionUnwrapProxy(baseScope, expr)')
     expect(runtime).toContain('enableAutoUnwrap')
   })
 
@@ -238,7 +238,7 @@ describe('Feature #5: Global helpers auto-injected', () => {
 
   it('should inject globalHelpers into text interpolation scope', () => {
     const runtime = generateSignalsRuntimeDev()
-    expect(runtime).toContain('mergeTemplateScopes(globalHelpers,')
+    expect(runtime).toContain('layerTemplateScopes(globalHelpers,')
   })
 })
 

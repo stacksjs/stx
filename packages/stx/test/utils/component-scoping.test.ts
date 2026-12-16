@@ -80,8 +80,8 @@ describe('Component scoping', () => {
     it('should merge element scope with component scope', () => {
       const runtime = generateSignalsRuntimeDev()
 
-      // toValue should merge scopes
-      expect(runtime).toContain('mergeTemplateScopes(globalHelpers, componentScope,')
+      // toValue should layer scopes
+      expect(runtime).toContain('layerTemplateScopes(globalHelpers, componentScope,')
       expect(runtime).toContain('elementScope')
     })
 

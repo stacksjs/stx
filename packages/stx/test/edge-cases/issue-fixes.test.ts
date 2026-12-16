@@ -686,8 +686,8 @@ describe('#1704 — useReactiveProp bridges parent clientReactive props into chi
     const end = runtime.indexOf('// Event Handler Shorthand', start)
     const toValueSection = runtime.slice(start, end)
 
-    expect(toValueSection).toContain('expressionCallsSignal(expr, prop)')
-    expect(toValueSection).toContain('expressionUsesSignalApi(expr, prop)')
+    expect(toValueSection).toContain('createExpressionUnwrapProxy(baseScope, expr)')
+    expect(runtime).toContain('expressionKeepsSignal(this.expression, prop, val)')
   })
 
   it('preserves called list and condition signals inside :for', () => {
@@ -695,8 +695,8 @@ describe('#1704 — useReactiveProp bridges parent clientReactive props into chi
     const end = runtime.indexOf('function bindShow(', start)
     const bindForSection = runtime.slice(start, end)
 
-    expect(bindForSection).toContain('expressionCallsSignal(expression, prop)')
-    expect(bindForSection).toContain('expressionUsesSignalApi(expression, prop)')
+    expect(bindForSection).toContain('createExpressionUnwrapProxy(scope, expression)')
+    expect(runtime).toContain('expressionKeepsSignal(this.expression, prop, val)')
   })
 
   it('evaluates forwarded props and events in the caller scope', () => {
@@ -711,7 +711,7 @@ describe('#1704 — useReactiveProp bridges parent clientReactive props into chi
     expect(runtime).toContain('componentEmits && componentEmits[eventName]')
     expect(runtime).toContain('event instanceof CustomEvent')
     expect(runtime).toContain('shorthandFn.apply(null, emittedArgs || [handlerEvent])')
-    expect(runtime).toContain('expressionCallsSignal(expression, prop)')
+    expect(runtime).toContain('createExpressionUnwrapProxy(scope, expression)')
   })
 
   it('default parse coerces "true"/"false"/numbers/empty to typed values', () => {
