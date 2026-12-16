@@ -194,4 +194,75 @@ const kind = $props.kind || 'default'
     expect(slotCanObserveCallerContext('<div :show="open"></div>')).toBe(true)
     expect(slotCanObserveCallerContext('<span x-text="label"></span>')).toBe(true)
   })
+
+  it('reuses cached wrapper components with rendered child slots when unrelated caller context changes (#1945)', async () => {
+    const fixture = project(`<Shell><InnerButton /></Shell>`)
+    writeFileSync(
+      path.join(fixture.componentsDir, 'Shell.stx'),
+      `<script server cache>
+globalThis.__wrapperSlotRenders = (globalThis.__wrapperSlotRenders || 0) + 1
+</script>
+<div class="shell"><slot /></div>`,
+    )
+    writeFileSync(
+      path.join(fixture.componentsDir, 'InnerButton.stx'),
+      `<script client>
+const open = state(false)
+function toggle() { open.set(!open()) }
+</script>
+<style>
+@media (prefers-color-scheme: dark) { .inner-btn { color: white; } }
+</style>
+<button class="inner-btn" @click="toggle()" :class="{ active: open() }">Toggle</button>`,
+    )
+    ;(globalThis as any).__wrapperSlotRenders = 0
+
+    const first = await renderView(fixture.page, { revision: 1, sessions: ['a', 'b'] }, {
+      root: fixture.root,
+      componentsDir: fixture.componentsDir,
+    })
+    const second = await renderView(fixture.page, { revision: 2, sessions: ['c', 'd', 'e'] }, {
+      root: fixture.root,
+      componentsDir: fixture.componentsDir,
+    })
+
+    expect(second).toBe(first)
+    expect((globalThis as any).__wrapperSlotRenders).toBe(1)
+    delete (globalThis as any).__wrapperSlotRenders
+  })
+
+  it('reuses cached wrapper components when only unrelated page keys change alongside a referenced slot key (#1945)', async () => {
+    const fixture = project(`<TrackedCard>
+  @if(account.joinedAt)
+    <time>{{ account.joinedAt }}</time>
+  @endif
+</TrackedCard>`)
+    writeFileSync(
+      path.join(fixture.componentsDir, 'TrackedCard.stx'),
+      `<script server cache>
+globalThis.__trackedCardRenders = (globalThis.__trackedCardRenders || 0) + 1
+</script>
+<section><slot /></section>`,
+    )
+    ;(globalThis as any).__trackedCardRenders = 0
+
+    const first = await renderView(fixture.page, { account: { joinedAt: '2026-01-02' }, revision: 1 }, {
+      root: fixture.root,
+      componentsDir: fixture.componentsDir,
+    })
+    const second = await renderView(fixture.page, { account: { joinedAt: '2026-01-02' }, revision: 2 }, {
+      root: fixture.root,
+      componentsDir: fixture.componentsDir,
+    })
+    const third = await renderView(fixture.page, { account: { joinedAt: null }, revision: 3 }, {
+      root: fixture.root,
+      componentsDir: fixture.componentsDir,
+    })
+
+    expect(second).toBe(first)
+    expect((globalThis as any).__trackedCardRenders).toBe(2)
+    expect(first).toContain('<time>2026-01-02</time>')
+    expect(third).not.toContain('<time>')
+    delete (globalThis as any).__trackedCardRenders
+  })
 })

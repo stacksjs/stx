@@ -704,13 +704,20 @@ export function placeDocumentPreambleInHead(html: string): string {
     return html
 
   const preamble = html.slice(start.firstPreambleTag, start.offset)
-  const document = html.slice(start.offset)
-  const tags = scanHtmlTags(document, DOCUMENT_HEAD_TAGS, () => false)
+  // Scan directly from the doctype and stop at the first `<head>` or `<body>`
+  // so we never copy or scan the rest of a multi-hundred-KB document (#1945).
+  const tags = scanHtmlTags(
+    html,
+    DOCUMENT_HEAD_TAGS,
+    () => false,
+    start.offset,
+    tag => !tag.closing && /^(?:head|body)$/i.test(tag.name),
+  )
   const head = tags.find(tag => !tag.closing && /^(?:head|body)$/i.test(tag.name))
   // The browser creates an implicit head when one was omitted.
-  const root = tags[0]?.name.toLowerCase() === 'html' ? tags[0].end : doctypeEnd - start.offset + 1
-  const at = head?.name.toLowerCase() === 'head' ? headInsertionPoint(document, head.end) : root
-  return html.slice(0, start.firstPreambleTag) + document.slice(0, at) + '\n' + preamble + document.slice(at)
+  const root = tags[0]?.name.toLowerCase() === 'html' ? tags[0].end : doctypeEnd + 1
+  const at = head?.name.toLowerCase() === 'head' ? headInsertionPoint(html, head.end) : root
+  return html.slice(0, start.firstPreambleTag) + html.slice(start.offset, at) + '\n' + preamble + html.slice(at)
 }
 
 /**

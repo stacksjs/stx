@@ -310,20 +310,109 @@ function serializeComponentRenderInput(value: unknown): string | null {
 }
 
 /**
+ * Strips static `<style>` blocks (those without STX expressions/directives) and
+ * already-compiled component instance `<script data-stx-owner|data-stx-instance>`
+ * tags from projected slot markup before determining which caller context keys
+ * the slot can still observe.
+ */
+const SLOT_COMPILED_INSTANCE_SCRIPT = /<script\b[^>]*\bdata-stx-(?:owner|instance)(?=[\s=/>])[^>]*>[\s\S]*?<\/script>/gi
+const SLOT_STYLE_BLOCK = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+const SLOT_STYLE_DYNAMIC = /\{\{|\{!!|@(?:if|else|elseif|endif|foreach|for|while|switch|unless|isset|empty|include|partial|each|component|php|ts|js|json|env|auth|guest|can|cannot|csrf|route)\b/i
+const SLOT_UNEXPANDED_COMPONENT_TAG = /<(?:[A-Z]|x-|stx-)/
+const SLOT_WILDCARD_SCOPE_READER = /<script\b[^>]*\bserver\b|@(?:include|partial|includeIf|includeWhen|includeUnless|includeFirst|each|component|aware|inject|php|ts|js|json|auth|guest|can|cannot|csrf|route|env|production|local|staging|use)\b/i
+const SLOT_ACTIVE_EXPRESSION = /\{\{([\s\S]*?)\}\}|\{!!([\s\S]*?)!!\}|\s(?:x-[\w.:-]+|v-[\w.:-]+|:[\w.-]+|@[a-zA-Z][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+const SLOT_DIRECTIVE_CALL = /@[a-zA-Z_][\w]*\s*\(/g
+const SLOT_IDENTIFIER = /[A-Za-z_$][\w$]*/g
+
+function stripInertSlotMarkup(slot: string): string {
+  let stripped = slot
+  if (stripped.includes('data-stx-owner') || stripped.includes('data-stx-instance'))
+    stripped = stripped.replace(SLOT_COMPILED_INSTANCE_SCRIPT, '')
+  if (stripped.includes('<style') || stripped.includes('<STYLE'))
+    stripped = stripped.replace(SLOT_STYLE_BLOCK, (full, body: string) => (SLOT_STYLE_DYNAMIC.test(body) ? full : ''))
+  return stripped
+}
+
+function addIdentifiersFromExpression(expr: string, out: Set<string>): void {
+  SLOT_IDENTIFIER.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = SLOT_IDENTIFIER.exec(expr)) !== null)
+    out.add(match[0])
+}
+
+function collectSlotObservedIdentifiers(slot: string): Set<string> | null {
+  const stripped = stripInertSlotMarkup(slot)
+  if (SLOT_UNEXPANDED_COMPONENT_TAG.test(stripped) || SLOT_WILDCARD_SCOPE_READER.test(stripped))
+    return null
+
+  const observed = new Set<string>()
+
+  SLOT_ACTIVE_EXPRESSION.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = SLOT_ACTIVE_EXPRESSION.exec(stripped)) !== null) {
+    const expr = match[1] ?? match[2] ?? match[3] ?? match[4]
+    if (expr)
+      addIdentifiersFromExpression(expr, observed)
+  }
+
+  if (stripped.includes('@')) {
+    SLOT_DIRECTIVE_CALL.lastIndex = 0
+    while ((match = SLOT_DIRECTIVE_CALL.exec(stripped)) !== null) {
+      const openIdx = SLOT_DIRECTIVE_CALL.lastIndex - 1
+      let depth = 1
+      let i = openIdx + 1
+      let quote: string | null = null
+      while (i < stripped.length && depth > 0) {
+        const ch = stripped[i]
+        if (quote) {
+          if (ch === '\\')
+            i += 2
+          else {
+            if (ch === quote)
+              quote = null
+            i++
+          }
+          continue
+        }
+        if (ch === '\'' || ch === '"' || ch === '`')
+          quote = ch
+        else if (ch === '(')
+          depth++
+        else if (ch === ')')
+          depth--
+        i++
+      }
+      addIdentifiersFromExpression(stripped.slice(openIdx + 1, Math.max(openIdx + 1, i - 1)), observed)
+    }
+  }
+
+  return observed
+}
+
+/**
  * Caller values a projected slot can observe while it is rendered.
  *
  * The component cache used to key only the literal slot source. That made
  * `{{ account.name }}` identical for every request even though the slot is
- * evaluated in the caller's scope before it reaches the component. Keep the
- * public caller scope in the key whenever a slot exists. A function, symbol or
- * cycle makes serialization return null and safely disables caching for that
- * render rather than guessing which result is reusable.
+ * evaluated in the caller's scope before it reaches the component. When the
+ * slot has no wildcard scope reader (`<script server>`, `@include`, nested
+ * component tags), narrow the key to the public caller keys whose identifier
+ * appears in the slot's active expressions or directive bindings so unrelated
+ * page state (e.g. a per-request revision or session list) does not thrash
+ * cached wrapper components (#1945, #2055). A function, symbol or cycle in an
+ * observed key still makes serialization return null and safely disables caching.
  */
-function componentSlotCacheContext(context: Record<string, unknown>): Record<string, unknown> {
-  const result: Record<string, unknown> = {}
+function componentSlotCacheContext(context: Record<string, unknown>, slot?: string): Record<string, unknown> | undefined {
+  const observedNames = slot !== undefined ? collectSlotObservedIdentifiers(slot) : null
+
+  let result: Record<string, unknown> | undefined
   for (const [key, value] of Object.entries(context)) {
-    if (!key.startsWith('__') || key === '__stxServeContext')
-      result[key] = value
+    if (key.startsWith('__') && key !== '__stxServeContext')
+      continue
+    if (observedNames !== null && !observedNames.has(key))
+      continue
+    result ??= {}
+    result[key] = value
   }
   return result
 }
@@ -2150,7 +2239,7 @@ export async function renderComponentWithSlot(
         props,
         slot: callerSlotContent,
         slotContext: slotCanObserveCallerContext(componentSlotContent)
-          ? componentSlotCacheContext(getFilteredParentContext())
+          ? componentSlotCacheContext(getFilteredParentContext(), componentSlotContent)
           : undefined,
         buildMode: options.buildMode ?? '',
         skipEventDirectives: options.skipEventDirectives === true,

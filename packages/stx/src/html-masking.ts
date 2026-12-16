@@ -154,10 +154,12 @@ export function scanHtmlTags(
   html: string,
   names?: ReadonlySet<string>,
   includeAttributes?: (html: string, start: number, end: number, lowerName: string) => boolean,
+  startOffset = 0,
+  stopWhen?: (tag: HtmlTagToken) => boolean,
 ): HtmlTagToken[] {
   const tags: HtmlTagToken[] = []
   const filter = names ? tagFilterFor(names) : null
-  let cursor = 0
+  let cursor = startOffset
   while (cursor < html.length) {
     const start = html.indexOf('<', cursor)
     if (start === -1) break
@@ -209,14 +211,17 @@ export function scanHtmlTags(
         const selfClosing = html.charCodeAt(end - 1) === 47
         const attrEnd = selfClosing ? end - 1 : end
         const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd, lower))
-        tags.push({
+        const token: HtmlTagToken = {
           start,
           end: end + 1,
           name: html.startsWith(lower, nameStart) ? lower : html.slice(nameStart, attributeStart),
           attributes: sliceAttrs ? html.slice(attributeStart, attrEnd) : '',
           closing,
           selfClosing,
-        })
+        }
+        tags.push(token)
+        if (stopWhen?.(token))
+          break
       }
     }
     else {
@@ -225,14 +230,17 @@ export function scanHtmlTags(
       const selfClosing = html.charCodeAt(end - 1) === 47
       const attrEnd = selfClosing ? end - 1 : end
       const sliceAttrs = !closing && attrEnd > attributeStart && (!includeAttributes || includeAttributes(html, attributeStart, attrEnd, lower))
-      tags.push({
+      const token: HtmlTagToken = {
         start,
         end: end + 1,
         name,
         attributes: sliceAttrs ? html.slice(attributeStart, attrEnd) : '',
         closing,
         selfClosing,
-      })
+      }
+      tags.push(token)
+      if (stopWhen?.(token))
+        break
     }
     cursor = end + 1
     if (!closing && lower === 'plaintext')
