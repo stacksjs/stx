@@ -1,20 +1,28 @@
 import { splitTopLevelCss } from './build-share-css'
 
+const KEYFRAMES_DETECT_RE = /@(?:-[\w]+-)?keyframes\b/i
+const KEYFRAMES_COUNT_RE = /@(?:-[\w]+-)?keyframes\b/gi
+const KEYFRAMES_DECL_RE = /@(?:-[\w]+-)?keyframes\s+(?:"([^"\\]*)"|'([^'\\]*)'|([\w-]+))\s*\{/gi
+const LEADING_COMMENT_WS_RE = /^(?:\s*\/\*[\s\S]*?\*\/)*\s*/
+
 /** Give shortcut and utility generators one order for their animation definitions.
  * Ordinary rules retain their cascade order. Definitions nested in a layer or
  * condition stay there, and a name they use is left in place at top level too. */
 export function normalizeGeneratedKeyframes(css: string): string {
-  if (!/@(?:-[\w]+-)?keyframes\b/i.test(css)) return css
+  if (!css.includes('@') || !KEYFRAMES_DETECT_RE.test(css)) return css
   const chunks = splitTopLevelCss(css)
   const names: Array<string | undefined> = []
   const nested = new Set<string>()
-  const pattern = /@(?:-[\w]+-)?keyframes\s+(?:"([^"\\]*)"|'([^'\\]*)'|([\w-]+))\s*\{/gi
   for (const chunk of chunks) {
-    const rule = chunk.replace(/^(?:\s*\/\*[\s\S]*?\*\/)*\s*/, '')
-    const matches = [...rule.matchAll(pattern)]
+    if (!chunk.includes('@') || !KEYFRAMES_DETECT_RE.test(chunk)) {
+      names.push(undefined)
+      continue
+    }
+    const rule = chunk.replace(LEADING_COMMENT_WS_RE, '')
+    const matches = [...rule.matchAll(KEYFRAMES_DECL_RE)]
     // Escaped or otherwise unfamiliar names may alias a simple name. Leave
     // that sheet alone rather than change which definition the browser uses.
-    if (matches.length !== (rule.match(/@(?:-[\w]+-)?keyframes\b/gi)?.length ?? 0)) return css
+    if (matches.length !== (rule.match(KEYFRAMES_COUNT_RE)?.length ?? 0)) return css
     const first = matches[0]
     const topLevel = first?.index === 0
     const nameOf = (match: RegExpMatchArray) => match[1] ?? match[2] ?? match[3]!

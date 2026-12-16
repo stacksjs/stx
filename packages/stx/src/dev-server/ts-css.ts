@@ -116,6 +116,15 @@ let configFingerprint: string | null = null
 const configByRoot = new Map<string, { config: CssConfig | null, fingerprint: string }>()
 /** Roots already warned about role names stx does not know, so each says so once. */
 const warnedRoleRoots = new Set<string>()
+/** Cached icon package resolution root per app resolveRoot to avoid repeated fs.existsSync walks. */
+const iconRootByResolveRoot = new Map<string, string>()
+
+const CLASS_ATTR_RE = /class\s*=\s*["']([^"']+)["']/gi
+const DYNAMIC_CLASS_ATTR_RE = /(?:x-class|:class)\s*=\s*"([^"]+)"/gi
+const LINKED_MODULE_BUNDLE_RE = /\/_stx\/modules\.([0-9a-f]{16})\.js/g
+const ICON_CLASS_RE = /(?:^|:)i-[a-z0-9-]+-[a-z0-9-]+/
+const GENERATED_STYLE_RE = /(?:<style\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>[\s\S]*?<\/style>|<link\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>)/g
+const BODY_OPEN_RE = /<body([^>]*)>/
 
 /**
  * Compute a stable short hash of a string. Used as the cache file
@@ -364,6 +373,7 @@ export function resetCssCache(): void {
   // generator path.
   configFingerprint = null
   configByRoot.clear()
+  iconRootByResolveRoot.clear()
 }
 
 /**
@@ -663,30 +673,34 @@ export function getCachedCSS(): string {
  */
 export function extractClassNames(htmlContent: string): Set<string> {
   const classes = new Set<string>()
+  if (!htmlContent.includes('class') && !htmlContent.includes('CLASS'))
+    return classes
 
   // Scan static class="" attributes
-  const classRegex = /class\s*=\s*["']([^"']+)["']/gi
-  let match = classRegex.exec(htmlContent)
+  CLASS_ATTR_RE.lastIndex = 0
+  let match = CLASS_ATTR_RE.exec(htmlContent)
   while (match !== null) {
     for (const cls of match[1].split(/\s+/)) {
-      if (cls.trim()) classes.add(cls.trim())
+      if (cls) classes.add(cls)
     }
-    match = classRegex.exec(htmlContent)
+    match = CLASS_ATTR_RE.exec(htmlContent)
   }
 
   // Scan dynamic x-class / :class expressions — extract quoted string literals
-  const dynRegex = /(?:x-class|:class)\s*=\s*"([^"]+)"/gi
-  let dynMatch = dynRegex.exec(htmlContent)
-  while (dynMatch !== null) {
-    const strLiterals = dynMatch[1].match(/'([^']+)'/g)
-    if (strLiterals) {
-      for (const lit of strLiterals) {
-        for (const cls of lit.slice(1, -1).split(/\s+/)) {
-          if (cls.trim()) classes.add(cls.trim())
+  if (htmlContent.includes('x-class') || htmlContent.includes(':class')) {
+    DYNAMIC_CLASS_ATTR_RE.lastIndex = 0
+    let dynMatch = DYNAMIC_CLASS_ATTR_RE.exec(htmlContent)
+    while (dynMatch !== null) {
+      const strLiterals = dynMatch[1].match(/'([^']+)'/g)
+      if (strLiterals) {
+        for (const lit of strLiterals) {
+          for (const cls of lit.slice(1, -1).split(/\s+/)) {
+            if (cls) classes.add(cls)
+          }
         }
       }
+      dynMatch = DYNAMIC_CLASS_ATTR_RE.exec(htmlContent)
     }
-    dynMatch = dynRegex.exec(htmlContent)
   }
 
   return classes
@@ -734,11 +748,13 @@ export async function generateCss(
   ) {
     return ''
   }
-  const rootFingerprint = () => configByRoot.get(appDir ? path.resolve(appDir) : process.cwd())?.fingerprint ?? null
+  const resolvedAppDir = appDir ? path.resolve(appDir) : process.cwd()
+  const initialFingerprint = configByRoot.get(resolvedAppDir)?.fingerprint ?? null
   const extraKey = extraSources && extraSources.length > 0
     ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
     : ''
-  const remembered = cssByPage.get(contentKey(htmlContent, appDir, rootFingerprint(), extraKey))
+  const initialKey = contentKey(htmlContent, appDir, initialFingerprint, extraKey)
+  const remembered = cssByPage.get(initialKey)
   if (remembered !== undefined)
     return remembered
   const css = await generateCssUncached(htmlContent, appDir, extraSources)
@@ -754,8 +770,13 @@ export async function generateCss(
   //
   // Keyed on the fingerprint as known AFTER generating: the first render
   // learns it, so this is what the next render of the page will look up.
-  if (css)
-    cssByPage.set(contentKey(htmlContent, appDir, rootFingerprint(), extraKey), css)
+  if (css) {
+    const afterFingerprint = configByRoot.get(resolvedAppDir)?.fingerprint ?? null
+    const storeKey = afterFingerprint === initialFingerprint
+      ? initialKey
+      : contentKey(htmlContent, appDir, afterFingerprint, extraKey)
+    cssByPage.set(storeKey, css)
+  }
   return css
 }
 
@@ -770,8 +791,10 @@ export async function generateCss(
  * so the page text still decides what is cached.
  */
 function* linkedCssBundles(htmlContent: string): Generator<{ hash: string, code: string }> {
+  if (!htmlContent.includes('/_stx/modules.'))
+    return
   const seen = new Set<string>()
-  for (const match of htmlContent.matchAll(/\/_stx\/modules\.([0-9a-f]{16})\.js/g)) {
+  for (const match of htmlContent.matchAll(LINKED_MODULE_BUNDLE_RE)) {
     // Repeated components and their script strings can reference one bundle
     // many times. Appending it for every reference can exceed the string limit.
     const hash = match[1]
@@ -1016,21 +1039,46 @@ async function generateCssUncached(
      * loses to every unlayered one regardless of order.
      */
     const shortcuts = (cssConfig.shortcuts || (userConfig as any).shortcuts || {}) as Record<string, string>
-    const usedShortcuts = Object.keys(shortcuts).filter(name => classes.has(name) || safelist.includes(name))
+    const shortcutKeys = Object.keys(shortcuts)
+    let shortcutSet: Set<string> | null = null
+    let usedShortcuts: string[] = []
+    if (shortcutKeys.length > 0) {
+      shortcutSet = new Set(shortcutKeys)
+      const safelistSet = safelist.length > 0 ? new Set(safelist) : null
+      usedShortcuts = shortcutKeys.filter(name => classes.has(name) || (safelistSet !== null && safelistSet.has(name)))
+    }
 
     const originalCwd = process.cwd()
     let iconRoot = originalCwd
-    if (orderedClasses.some(c => /(?:^|:)i-[a-z0-9-]+-[a-z0-9-]+/.test(c))) {
-      let dir = resolveRoot
-      while (true) {
-        if (fs.existsSync(path.join(dir, 'node_modules', '@iconify-json'))
-          || fs.existsSync(path.join(dir, 'node_modules', '@iconify', 'json'))) {
-          iconRoot = dir
-          break
+    let hasIconClass = false
+    for (let i = 0; i < orderedClasses.length; i++) {
+      const c = orderedClasses[i]!
+      if (c.includes('i-') && ICON_CLASS_RE.test(c)) {
+        hasIconClass = true
+        break
+      }
+    }
+    if (hasIconClass) {
+      const cachedIconRoot = iconRootByResolveRoot.get(resolveRoot)
+      if (cachedIconRoot !== undefined) {
+        iconRoot = cachedIconRoot || originalCwd
+      }
+      else {
+        let foundRoot = ''
+        let dir = resolveRoot
+        while (true) {
+          if (fs.existsSync(path.join(dir, 'node_modules', '@iconify-json'))
+            || fs.existsSync(path.join(dir, 'node_modules', '@iconify', 'json'))) {
+            foundRoot = dir
+            break
+          }
+          const parent = path.dirname(dir)
+          if (parent === dir) break
+          dir = parent
         }
-        const parent = path.dirname(dir)
-        if (parent === dir) break
-        dir = parent
+        iconRootByResolveRoot.set(resolveRoot, foundRoot)
+        if (foundRoot)
+          iconRoot = foundRoot
       }
     }
 
@@ -1040,12 +1088,12 @@ async function generateCssUncached(
     try {
       // Generate safelist classes
       for (const cls of safelist) {
-        if (!shortcuts[cls])
+        if (!shortcutSet || !shortcutSet.has(cls))
           generator.generate(cls)
       }
 
       for (const className of orderedClasses) {
-        if (!shortcuts[className])
+        if (!shortcutSet || !shortcutSet.has(className))
           generator.generate(className)
       }
     }
@@ -1085,6 +1133,18 @@ async function generateCssUncached(
   }
 }
 
+function isCssSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12
+}
+
+function isCssStripBefore(code: number): boolean {
+  return code === 123 || code === 125 || code === 59 || code === 44 || code === 41
+}
+
+function isCssStripAfter(code: number): boolean {
+  return code === 123 || code === 125 || code === 59 || code === 44 || code === 58 || code === 40
+}
+
 /**
  * Safely minify generated CSS (including role token blocks and custom preflights).
  * Strips comments and redundant whitespace while preserving quoted strings,
@@ -1096,69 +1156,107 @@ export function minifyCssText(css: string): string {
     return ''
 
   const out: string[] = []
-  let quote: string | null = null
   let pendingSpace = false
-  let lastNonSpace = ''
+  let lastNonSpace = 0
+  let hasOutput = false
+  let runStart = -1
   const len = css.length
 
-  const isSpace = (ch: string) => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f'
-  const stripBefore = (ch: string) => ch === '{' || ch === '}' || ch === ';' || ch === ',' || ch === ')'
-  const stripAfter = (ch: string) => ch === '{' || ch === '}' || ch === ';' || ch === ',' || ch === ':' || ch === '('
-
   for (let i = 0; i < len; i++) {
-    const ch = css[i]!
+    const code = css.charCodeAt(i)
 
-    if (quote) {
-      out.push(ch)
-      if (ch === '\\' && i + 1 < len) {
-        out.push(css[++i]!)
+    // Quoted string literal
+    if (code === 34 || code === 39) {
+      if (runStart !== -1) {
+        out.push(css.slice(runStart, i))
+        runStart = -1
       }
-      else if (ch === quote) {
-        quote = null
-        lastNonSpace = ch
-      }
-      continue
-    }
-
-    if (ch === '"' || ch === '\'') {
-      if (pendingSpace && !stripAfter(lastNonSpace))
+      if (pendingSpace && hasOutput && !isCssStripAfter(lastNonSpace))
         out.push(' ')
       pendingSpace = false
-      quote = ch
-      out.push(ch)
-      lastNonSpace = ch
+      const qStart = i
+      const quote = code
+      i++
+      while (i < len) {
+        const qCode = css.charCodeAt(i)
+        if (qCode === 92) { // '\\'
+          i += 2
+          continue
+        }
+        if (qCode === quote)
+          break
+        i++
+      }
+      const qEnd = i < len ? i + 1 : len
+      out.push(css.slice(qStart, qEnd))
+      hasOutput = true
+      lastNonSpace = quote
+      if (qEnd === len)
+        break
       continue
     }
 
-    if (ch === '/' && css[i + 1] === '*') {
+    // Block comment /* ... */
+    if (code === 47 && i + 1 < len && css.charCodeAt(i + 1) === 42) {
+      if (runStart !== -1) {
+        out.push(css.slice(runStart, i))
+        runStart = -1
+      }
       const end = css.indexOf('*/', i + 2)
       i = end === -1 ? len - 1 : end + 1
       pendingSpace = true
       continue
     }
 
-    if (isSpace(ch)) {
+    // Whitespace
+    if (isCssSpace(code)) {
+      if (runStart !== -1) {
+        out.push(css.slice(runStart, i))
+        runStart = -1
+      }
       pendingSpace = true
       continue
     }
 
-    // Preserve empty custom property values like `--tw-empty: ;`
-    if (pendingSpace && lastNonSpace === ':' && (ch === ';' || ch === '}')) {
-      out.push(' ')
+    // Emit a single preserved space when required between previous and current token
+    if (pendingSpace) {
+      if (lastNonSpace === 58 && (code === 59 || code === 125)) {
+        // Preserve empty custom property values like `--tw-empty: ;`
+        out.push(' ')
+      }
+      else if (hasOutput && !isCssStripAfter(lastNonSpace) && !isCssStripBefore(code)) {
+        out.push(' ')
+      }
+      pendingSpace = false
     }
-    else if (pendingSpace && out.length > 0 && !stripAfter(lastNonSpace) && !stripBefore(ch)) {
-      out.push(' ')
-    }
-    pendingSpace = false
 
     // Drop redundant trailing semicolon right before `}`
-    if (ch === '}' && out.length > 0 && out[out.length - 1] === ';') {
-      out.pop()
+    if (code === 125 && hasOutput && lastNonSpace === 59) {
+      if (runStart !== -1) {
+        if (i - 1 > runStart)
+          out.push(css.slice(runStart, i - 1))
+        runStart = i
+      }
+      else if (out.length > 0) {
+        const last = out[out.length - 1]!
+        if (last.length === 1)
+          out.pop()
+        else
+          out[out.length - 1] = last.slice(0, -1)
+        runStart = i
+      }
+      lastNonSpace = 125
+      continue
     }
 
-    out.push(ch)
-    lastNonSpace = ch
+    if (runStart === -1)
+      runStart = i
+    hasOutput = true
+    lastNonSpace = code
   }
+
+  if (runStart !== -1)
+    out.push(css.slice(runStart))
 
   return out.join('').trim()
 }
@@ -1211,15 +1309,17 @@ export async function injectCss(
   // If one or more generated styles already exist (e.g. from the composed
   // shell, or a recursive layout render), replace the first with the complete
   // one and drop any duplicates — keeping a single Preflight reset.
-  const existing = /(?:<style\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>[\s\S]*?<\/style>|<link\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>)/g
-  if (existing.test(htmlContent)) {
+  if (htmlContent.includes('data-css=')) {
     let placed = false
-    return htmlContent.replace(existing, () => {
+    GENERATED_STYLE_RE.lastIndex = 0
+    const replaced = htmlContent.replace(GENERATED_STYLE_RE, () => {
       if (placed)
         return ''
       placed = true
       return assetTag
     })
+    if (placed)
+      return replaced
   }
 
   // Try to inject before </head>
@@ -1229,7 +1329,7 @@ export async function injectCss(
 
   // Fallback: inject at the beginning of <body> or at the start
   if (htmlContent.includes('<body')) {
-    return htmlContent.replace(/<body([^>]*)>/, `<body$1>\n${assetTag}`)
+    return htmlContent.replace(BODY_OPEN_RE, `<body$1>\n${assetTag}`)
   }
 
   // Last resort: prepend to content
@@ -1317,8 +1417,11 @@ function buildCssAndDocumentStylesEdits(
 
   const edits: HtmlEdit[] = duplicateScoped.map(range => ({ ...range, replacement: '' }))
 
-  const existing = /(?:<style\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>[\s\S]*?<\/style>|<link\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>)/g
-  let existingMatch = existing.exec(html)
+  let existingMatch: RegExpExecArray | null = null
+  if (html.includes('data-css=')) {
+    GENERATED_STYLE_RE.lastIndex = 0
+    existingMatch = GENERATED_STYLE_RE.exec(html)
+  }
   if (existingMatch !== null) {
     const existingEdits: HtmlEdit[] = []
     let first = true
@@ -1332,7 +1435,7 @@ function buildCssAndDocumentStylesEdits(
         replacement: first ? assetTag : '',
       })
       first = false
-      existingMatch = existing.exec(html)
+      existingMatch = GENERATED_STYLE_RE.exec(html)
     }
     if (hasBodyGeneratedStyle && hoistStyles)
       return null
@@ -1419,22 +1522,24 @@ function injectCssAndDocumentStyles(
 }
 
 function injectCssIntoHtml(htmlContent: string, assetTag: string): string {
-  const existing = /(?:<style\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>[\s\S]*?<\/style>|<link\b[^>]*\bdata-css=(?:"generated"|'generated')[^>]*>)/g
-  if (existing.test(htmlContent)) {
+  if (htmlContent.includes('data-css=')) {
     let placed = false
-    return htmlContent.replace(existing, () => {
+    GENERATED_STYLE_RE.lastIndex = 0
+    const replaced = htmlContent.replace(GENERATED_STYLE_RE, () => {
       if (placed)
         return ''
       placed = true
       return assetTag
     })
+    if (placed)
+      return replaced
   }
 
   if (htmlContent.includes('</head>'))
     return insertBeforeHeadClose(htmlContent, assetTag)
 
   if (htmlContent.includes('<body'))
-    return htmlContent.replace(/<body([^>]*)>/, `<body$1>\n${assetTag}`)
+    return htmlContent.replace(BODY_OPEN_RE, `<body$1>\n${assetTag}`)
 
   return assetTag + htmlContent
 }

@@ -60,6 +60,13 @@ export interface SharedCssPlan {
   pages: string[][]
 }
 
+const CSS_DECL_PROP_RE = /[{;]\s*(--[\w-]+|-?[a-z][a-z-]*)\s*:/gi
+const VENDOR_PREFIX_RE = /^-(?:webkit|moz|ms|o)-/
+const INSET_PROP_RE = /^(?:top|right|bottom|left|inset)(?:-|$)/
+const GAP_PROP_RE = /^(?:gap|row-gap|column-gap|grid-gap|grid-row-gap|grid-column-gap)$/
+const ALIGN_PROP_RE = /^(?:place|align|justify)-/
+const COLUMN_PROP_RE = /^columns?(?:-|$)/
+
 /**
  * A stylesheet's top-level statements, in order: each rule, each at-rule block,
  * and each `@layer a, b;`-style statement, trimmed. A top-level comment is kept
@@ -70,27 +77,37 @@ export function splitTopLevelCss(css: string): string[] {
   let start = 0
   let depth = 0
   let i = 0
+  const len = css.length
   const push = (end: number): void => {
     const chunk = css.slice(start, end).trim()
     if (chunk)
       chunks.push(chunk)
     start = end
   }
-  while (i < css.length) {
-    const char = css[i]!
-    if (char === '/' && css[i + 1] === '*') {
+  while (i < len) {
+    const code = css.charCodeAt(i)
+    if (code === 47 && i + 1 < len && css.charCodeAt(i + 1) === 42) {
       const close = css.indexOf('*/', i + 2)
-      i = close < 0 ? css.length : close + 2
+      i = close < 0 ? len : close + 2
       continue
     }
-    if (char === '"' || char === '\'') {
+    if (code === 34 || code === 39) {
       i++
-      while (i < css.length && css[i] !== char) i += css[i] === '\\' ? 2 : 1
+      while (i < len) {
+        const q = css.charCodeAt(i)
+        if (q === 92) {
+          i += 2
+          continue
+        }
+        if (q === code)
+          break
+        i++
+      }
       i++
       continue
     }
-    if (char === '{') depth++
-    else if (char === '}') {
+    if (code === 123) depth++ // '{'
+    else if (code === 125) { // '}'
       depth--
       if (depth === 0) {
         i++
@@ -98,14 +115,14 @@ export function splitTopLevelCss(css: string): string[] {
         continue
       }
     }
-    else if (char === ';' && depth === 0) {
+    else if (code === 59 && depth === 0) { // ';'
       i++
       push(i)
       continue
     }
     i++
   }
-  push(css.length)
+  push(len)
   return chunks
 }
 
@@ -117,20 +134,27 @@ export function splitTopLevelCss(css: string): string[] {
  */
 export function propertyFamilies(chunk: string): Set<string> {
   const families = new Set<string>()
-  for (const match of chunk.matchAll(/[{;]\s*(--[\w-]+|-?[a-z][a-z-]*)\s*:/gi)) {
+  CSS_DECL_PROP_RE.lastIndex = 0
+  let match = CSS_DECL_PROP_RE.exec(chunk)
+  while (match !== null) {
     const property = match[1]!.toLowerCase()
-    if (property.startsWith('--')) {
+    if (property.charCodeAt(0) === 45 && property.charCodeAt(1) === 45) {
       families.add(property)
+      match = CSS_DECL_PROP_RE.exec(chunk)
       continue
     }
-    const plain = property.replace(/^-(?:webkit|moz|ms|o)-/, '')
+    const plain = property.charCodeAt(0) === 45 ? property.replace(VENDOR_PREFIX_RE, '') : property
     if (plain === 'all') families.add('*')
-    else if (/^(?:top|right|bottom|left|inset)(?:-|$)/.test(plain)) families.add('inset')
-    else if (/^(?:gap|row-gap|column-gap|grid-gap|grid-row-gap|grid-column-gap)$/.test(plain)) families.add('gap')
-    else if (/^(?:place|align|justify)-/.test(plain)) families.add('align')
+    else if (INSET_PROP_RE.test(plain)) families.add('inset')
+    else if (GAP_PROP_RE.test(plain)) families.add('gap')
+    else if (ALIGN_PROP_RE.test(plain)) families.add('align')
     else if (plain === 'line-height') families.add('font')
-    else if (/^columns?(?:-|$)/.test(plain)) families.add('column')
-    else families.add(plain.split('-')[0]!)
+    else if (COLUMN_PROP_RE.test(plain)) families.add('column')
+    else {
+      const dash = plain.indexOf('-')
+      families.add(dash === -1 ? plain : plain.slice(0, dash))
+    }
+    match = CSS_DECL_PROP_RE.exec(chunk)
   }
   return families
 }

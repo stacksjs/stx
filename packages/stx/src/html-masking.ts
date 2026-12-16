@@ -430,18 +430,33 @@ function visitMatchingTokens(
  * negatives would leave an unresolved expression visible.
  */
 export function mightContainOwnTextMustache(html: string): boolean {
+  if (!html.includes('{') || !html.includes('}'))
+    return false
   let opening = 0
   let closing = 0
   let i = 0
-  while (i < html.length) {
+  const len = html.length
+  while (i < len) {
     const lt = html.indexOf('<', i)
-    const textEnd = lt === -1 ? html.length : lt
-    while (i < textEnd) {
-      const ch = html[i++]
-      if (ch === '{') opening++
-      else if (ch === '}') closing++
+    const textEnd = lt === -1 ? len : lt
+    if (i < textEnd) {
+      if (opening < 2) {
+        let p = html.indexOf('{', i)
+        while (p !== -1 && p < textEnd && opening < 2) {
+          opening++
+          p = html.indexOf('{', p + 1)
+        }
+      }
+      if (closing < 2) {
+        let p = html.indexOf('}', i)
+        while (p !== -1 && p < textEnd && closing < 2) {
+          closing++
+          p = html.indexOf('}', p + 1)
+        }
+      }
       if (opening >= 2 && closing >= 2)
         return true
+      i = textEnd
     }
     if (lt === -1)
       break
