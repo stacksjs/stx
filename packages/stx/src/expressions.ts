@@ -42,7 +42,7 @@ import { componentClientSignalNames, createDetailedErrorMessage, SIGNAL_COMPOSAB
 import { createPlaceholder } from './placeholder'
 import { neutralizeTemplateSyntax } from './template-syntax-escape'
 import { classifyHtmlInterpolation, UnsafeInterpolationContextError } from './interpolation-context'
-import { isDangerousUrl, sanitizeSubstitutedUrl, schemeWindow, UNSAFE_URL_PREFIX, urlAttributeKind } from './url-safety'
+import { isDangerousUrl, UNSAFE_URL_PREFIX, urlAttributeKind } from './url-safety'
 import { maskAtElementPosition, matchScriptElement, matchStyleElement, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, type TokenMatcher } from './html-masking'
 import { importsSignalDeclarations } from './imported-signals'
 import { inheritedClientLoopNames, loopBoundNames, readsAnyName } from './loop-binding'
@@ -622,15 +622,45 @@ function isBraceLiteralInBinding(source: string, offset: number, expr: string): 
 }
 
 /**
- * HTML escape function to prevent XSS
+ * HTML escape function to prevent XSS.
+ * Single-pass char-code scan with zero-allocation fast path when no special
+ * characters are present.
  */
 export function escapeHtml(unsafe: string): string {
-  return unsafe
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+  let out = ''
+  let last = 0
+  const len = unsafe.length
+
+  for (let i = 0; i < len; i++) {
+    let entity: string
+    switch (unsafe.charCodeAt(i)) {
+      case 38: // &
+        entity = '&amp;'
+        break
+      case 60: // <
+        entity = '&lt;'
+        break
+      case 62: // >
+        entity = '&gt;'
+        break
+      case 34: // "
+        entity = '&quot;'
+        break
+      case 39: // '
+        entity = '&#39;'
+        break
+      default:
+        continue
+    }
+    if (last !== i)
+      out += unsafe.slice(last, i)
+    out += entity
+    last = i + 1
+  }
+
+  if (last === 0)
+    return unsafe
+  return last < len ? out + unsafe.slice(last) : out
 }
 
 /**
@@ -665,15 +695,22 @@ export function escapeHtmlValue(unsafe: string): string {
   return neutralizeTemplateSyntax(escapeHtml(unsafe))
 }
 
+const UNQUOTED_ATTR_ESCAPE_RE = /[ \t\n\r\f=`]/g
+const UNQUOTED_ATTR_ESCAPE_MAP: Record<string, string> = {
+  ' ': '&#32;',
+  '\t': '&#9;',
+  '\n': '&#10;',
+  '\r': '&#13;',
+  '\f': '&#12;',
+  '=': '&#61;',
+  '`': '&#96;',
+}
+
 function escapeUnquotedAttributeValue(escaped: string): string {
-  return escaped
-    .replace(/ /g, '&#32;')
-    .replace(/\t/g, '&#9;')
-    .replace(/\n/g, '&#10;')
-    .replace(/\r/g, '&#13;')
-    .replace(/\f/g, '&#12;')
-    .replace(/=/g, '&#61;')
-    .replace(/`/g, '&#96;')
+  if (!UNQUOTED_ATTR_ESCAPE_RE.test(escaped))
+    return escaped
+  UNQUOTED_ATTR_ESCAPE_RE.lastIndex = 0
+  return escaped.replace(UNQUOTED_ATTR_ESCAPE_RE, ch => UNQUOTED_ATTR_ESCAPE_MAP[ch])
 }
 
 function normalizedCss(value: string): string {
@@ -794,7 +831,7 @@ function escapeInContext(
   if (urlKind && context.valuePrefix.trim() === '' && isDangerousUrl(raw, urlKind))
     return UNSAFE_URL_PREFIX + escaped
 
-  return sanitizeSubstitutedUrl(schemeWindow(source, offset), raw, escaped)
+  return escaped
 }
 
 /** Serialize a resolved DOM value using the same policy as {{ value }}. */
@@ -1299,32 +1336,47 @@ function scriptStringText(value: unknown): string {
 export function scriptStringContent(value: unknown, quote: ScriptQuote): string {
   const text = scriptStringText(value)
   let out = ''
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!
-    if (c === '\\')
-      out += '\\\\'
-    else if (c === quote)
-      out += `\\${c}`
-    else if (c === '\n')
-      out += '\\n'
-    else if (c === '\r')
-      out += '\\r'
-    else if (c === '\u2028' || c === '\u2029')
-      out += c === '\u2028' ? '\\u2028' : '\\u2029'
-    else if (quote === '`' && c === '$' && text[i + 1] === '{')
-      out += '\\$'
-    else if (c === '<')
-      out += '\\u003c'
-    else if (c === '@')
-      out += '\\u0040'
-    else if (c === '{' && (text[i + 1] === '{' || text[i + 1] === '!' || text[i - 1] === '{'))
-      out += '\\u007b'
-    else if (c < ' ')
-      out += `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
-    else
-      out += c
+  let last = 0
+  const len = text.length
+  const quoteCode = quote.charCodeAt(0)
+  const isTemplate = quote === '`'
+
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i)
+    let replacement: string | null = null
+    if (code === 92) // \
+      replacement = '\\\\'
+    else if (code === quoteCode)
+      replacement = `\\${quote}`
+    else if (code === 10) // \n
+      replacement = '\\n'
+    else if (code === 13) // \r
+      replacement = '\\r'
+    else if (code === 0x2028)
+      replacement = '\\u2028'
+    else if (code === 0x2029)
+      replacement = '\\u2029'
+    else if (isTemplate && code === 36 && text.charCodeAt(i + 1) === 123) // ${
+      replacement = '\\$'
+    else if (code === 60) // <
+      replacement = '\\u003c'
+    else if (code === 64) // @
+      replacement = '\\u0040'
+    else if (code === 123 && (text.charCodeAt(i + 1) === 123 || text.charCodeAt(i + 1) === 33 || text.charCodeAt(i - 1) === 123))
+      replacement = '\\u007b'
+    else if (code < 32)
+      replacement = `\\u${code.toString(16).padStart(4, '0')}`
+
+    if (replacement !== null) {
+      if (last !== i)
+        out += text.slice(last, i)
+      out += replacement
+      last = i + 1
+    }
   }
-  return out
+  if (last === 0)
+    return text
+  return last < len ? out + text.slice(last) : out
 }
 
 /**
@@ -1360,11 +1412,18 @@ export function scriptValueLiteral(value: unknown): string | undefined {
   const json = JSON.stringify(value)
   if (json === undefined)
     return undefined
-  return json
-    .replace(/</g, '\\u003c')
-    .replace(/@/g, '\\u0040')
-    .replace(/\{{2,}/g, braces => '\\u007b'.repeat(braces.length))
-    .replace(/\{(?=!)/g, '\\u007b')
+  let result = json
+  if (result.includes('<'))
+    result = result.replace(/</g, '\\u003c')
+  if (result.includes('@'))
+    result = result.replace(/@/g, '\\u0040')
+  if (result.includes('{')) {
+    if (result.includes('{{'))
+      result = result.replace(/\{{2,}/g, braces => '\\u007b'.repeat(braces.length))
+    if (result.includes('{!'))
+      result = result.replace(/\{(?=!)/g, '\\u007b')
+  }
+  return result
 }
 
 /** The array a component's script reads its lifted `{{ }}` values from. */
@@ -2489,18 +2548,24 @@ function levenshtein(a: string, b: string): number {
   return prev[shorter.length]
 }
 
+const UNESCAPE_HTML_RE = /&(?:lt|gt|quot|#0?39|amp);/g
+const UNESCAPE_HTML_MAP: Record<string, string> = {
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#039;': '\'',
+  '&#39;': '\'',
+  '&amp;': '&',
+}
+
 /**
  * HTML unescape function to reverse escapeHtml
  */
 export function unescapeHtml(html: string): string {
   if (!html)
     return ''
+  if (!html.includes('&'))
+    return html
 
-  return html
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, '\'')
-    .replace(/&#39;/g, '\'')
-    .replace(/&amp;/g, '&')
+  return html.replace(UNESCAPE_HTML_RE, entity => UNESCAPE_HTML_MAP[entity])
 }

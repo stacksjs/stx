@@ -33,9 +33,9 @@
 export const UNSAFE_URL_PREFIX = 'unsafe:'
 
 /** Attributes the browser follows as a navigation, or as a form's target. */
-const NAVIGABLE = 'href|xlink:href|action|formaction|ping|cite|manifest|data|to'
+const NAVIGABLE_ATTRS = new Set(['href', 'xlink:href', 'action', 'formaction', 'ping', 'cite', 'manifest', 'data', 'to'])
 /** Attributes the browser fetches as a subresource. */
-const FETCHED = 'src|srcset|poster|background'
+const FETCHED_ATTRS = new Set(['src', 'srcset', 'poster', 'background'])
 
 /**
  * A `<script>` scheme, however it is spelled. Browsers ignore ASCII whitespace
@@ -62,13 +62,16 @@ function normalizeScheme(value: string): string {
 /** Which policy an attribute name gets, or null when it holds no URL. */
 export function urlAttributeKind(name: string): 'navigable' | 'fetched' | null {
   const lower = name.toLowerCase()
-  if (new RegExp(`^(?:${NAVIGABLE})$`).test(lower)) return 'navigable'
-  if (new RegExp(`^(?:${FETCHED})$`).test(lower)) return 'fetched'
+  if (NAVIGABLE_ATTRS.has(lower)) return 'navigable'
+  if (FETCHED_ATTRS.has(lower)) return 'fetched'
   return null
 }
 
 /** Whether this value would introduce a scheme the attribute must not follow. */
 export function isDangerousUrl(value: string, kind: 'navigable' | 'fetched' = 'navigable'): boolean {
+  // Every dangerous URL scheme (`javascript:`, `vbscript:`, `data:...`) contains a colon.
+  if (!value.includes(':'))
+    return false
   const normalized = normalizeScheme(value)
   if (SCRIPT_SCHEME.test(normalized)) return true
   return kind === 'navigable' ? DOCUMENT_DATA.test(normalized) : FETCHED_DATA.test(normalized)

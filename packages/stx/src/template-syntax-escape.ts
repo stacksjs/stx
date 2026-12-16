@@ -61,11 +61,22 @@ function joinBraces(length: number): string {
  * and on `{`, `}`, `@` and `(` still being themselves.
  */
 export function neutralizeTemplateSyntax(escaped: string): string {
-  return escaped
+  const hasBrace = escaped.includes('{')
+  const hasAt = escaped.includes('@')
+  if (!hasBrace && !hasAt)
+    return escaped
+
+  let result = escaped
+  if (hasBrace) {
     // A run, not a single brace: `{{{ x }}}` with only its first brace encoded
     // still leaves `{{ x }}` behind for the next pass to evaluate.
-    .replace(/\{{2,}/g, match => joinBraces(match.length))
+    if (result.includes('{{'))
+      result = result.replace(/\{{2,}/g, match => joinBraces(match.length))
     // `{!! raw !!}` splices without escaping, so one brace is enough here.
-    .replace(/\{(?=!)/g, `&#123;${WORD_JOINER}`)
-    .replace(DIRECTIVE_IN_VALUE, '&#64;')
+    if (result.includes('{!'))
+      result = result.replace(/\{(?=!)/g, `&#123;${WORD_JOINER}`)
+  }
+  if (hasAt)
+    result = result.replace(DIRECTIVE_IN_VALUE, '&#64;')
+  return result
 }
