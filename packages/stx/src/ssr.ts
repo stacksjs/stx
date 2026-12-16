@@ -161,9 +161,15 @@ export interface AppConfig {
 interface Route {
   method: string
   pattern: string
+  isStatic: boolean
+  regex: RegExp
+  paramNames: string[]
   handler: RouteHandler
   middleware: Middleware[]
 }
+
+const DEFAULT_MAX_SESSIONS = 10_000
+const FORBIDDEN_COOKIE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 // =============================================================================
 // Session Store
@@ -172,6 +178,11 @@ interface Route {
 /** Default in-memory session store. Use a custom SessionStore (Redis, DB) for production. */
 export class MemorySessionStore implements SessionStore {
   private store = new Map<string, { data: SessionData, expires: number }>()
+  private maxEntries: number
+
+  constructor(maxEntries: number = DEFAULT_MAX_SESSIONS) {
+    this.maxEntries = maxEntries
+  }
 
   async get(sessionId: string): Promise<SessionData | null> {
     const entry = this.store.get(sessionId)
@@ -183,7 +194,22 @@ export class MemorySessionStore implements SessionStore {
   }
 
   async set(sessionId: string, data: SessionData, ttlSeconds: number): Promise<void> {
-    this.store.set(sessionId, { data: { ...data }, expires: Date.now() + ttlSeconds * 1000 })
+    const now = Date.now()
+    if (!this.store.has(sessionId) && this.store.size >= this.maxEntries) {
+      // First sweep expired sessions so active users are not evicted unnecessarily
+      for (const [id, entry] of this.store) {
+        if (entry.expires <= now) {
+          this.store.delete(id)
+        }
+      }
+      // If still at capacity, evict oldest entries (Map insertion order)
+      while (this.store.size >= this.maxEntries) {
+        const oldest = this.store.keys().next().value
+        if (oldest === undefined) break
+        this.store.delete(oldest)
+      }
+    }
+    this.store.set(sessionId, { data: { ...data }, expires: now + ttlSeconds * 1000 })
   }
 
   async delete(sessionId: string): Promise<void> {
@@ -271,15 +297,34 @@ function generateSessionId(): string {
 // =============================================================================
 
 function parseCookies(cookieHeader: string | null): Record<string, string> {
-  if (!cookieHeader) return {}
+  const cookies: Record<string, string> = {}
+  if (!cookieHeader) return cookies
 
-  return cookieHeader.split(';').reduce((cookies, cookie) => {
-    const [name, ...valueParts] = cookie.trim().split('=')
-    if (name) {
-      cookies[name] = decodeURIComponent(valueParts.join('='))
+  let start = 0
+  const len = cookieHeader.length
+  while (start < len) {
+    let end = cookieHeader.indexOf(';', start)
+    if (end === -1) end = len
+    const eq = cookieHeader.indexOf('=', start)
+    const nameEnd = eq !== -1 && eq < end ? eq : end
+    const name = cookieHeader.slice(start, nameEnd).trim()
+    if (name && !FORBIDDEN_COOKIE_KEYS.has(name)) {
+      const rawValue = eq !== -1 && eq < end ? cookieHeader.slice(eq + 1, end).trim() : ''
+      if (rawValue.includes('%')) {
+        try {
+          cookies[name] = decodeURIComponent(rawValue)
+        }
+        catch {
+          cookies[name] = rawValue
+        }
+      }
+      else {
+        cookies[name] = rawValue
+      }
     }
-    return cookies
-  }, {} as Record<string, string>)
+    start = end + 1
+  }
+  return cookies
 }
 
 function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
@@ -320,15 +365,11 @@ function generateCsrfToken(): string {
 function verifyCsrfToken(token: string, sessionToken: string): boolean {
   if (!token || !sessionToken) return false
 
-  try {
-    return crypto.timingSafeEqual(
-      Buffer.from(token),
-      Buffer.from(sessionToken),
-    )
-  }
-catch {
-    return false
-  }
+  const a = Buffer.from(token)
+  const b = Buffer.from(sessionToken)
+  if (a.length !== b.length) return false
+
+  return crypto.timingSafeEqual(a, b)
 }
 
 // =============================================================================
@@ -484,21 +525,24 @@ export function createApp(config: AppConfig = {}): StxServerApp {
 
   // Route matching helper
   function matchRoute(method: string, pathname: string): { route: Route, params: Record<string, string> } | null {
-    for (const route of routes) {
+    for (let i = 0; i < routes.length; i++) {
+      const route = routes[i]
       if (route.method !== method && route.method !== '*') continue
 
-      // Convert route pattern to regex
-      // Shared compiler. The hand-rolled version matched `\w+` only, so a
-      // catch-all name (`path*`) never matched and the route silently did not
-      // exist under SSR.
-      const { regex, params: paramNames } = patternToRegex(route.pattern)
-      const match = pathname.match(regex)
+      if (route.isStatic) {
+        if (route.pattern === pathname) {
+          return { route, params: {} }
+        }
+        continue
+      }
 
+      const match = route.regex.exec(pathname)
       if (match) {
         const params: Record<string, string> = {}
-        paramNames.forEach((name, i) => {
-          params[name] = match[i + 1]
-        })
+        const paramNames = route.paramNames
+        for (let j = 0; j < paramNames.length; j++) {
+          params[paramNames[j]] = match[j + 1]
+        }
         return { route, params }
       }
     }
@@ -506,8 +550,7 @@ export function createApp(config: AppConfig = {}): StxServerApp {
   }
 
   // Create request context
-  async function createContext(request: Request, params: Record<string, string>): Promise<RequestContext> {
-    const url = new URL(request.url)
+  async function createContext(request: Request, url: URL, params: Record<string, string>): Promise<RequestContext> {
     const cookies = parseCookies(request.headers.get('Cookie'))
     const responseHeaders = new Headers()
 
@@ -606,7 +649,8 @@ export function createApp(config: AppConfig = {}): StxServerApp {
   // CSRF middleware
   const csrfMiddleware: Middleware = async (ctx, next) => {
     // Skip CSRF check for GET, HEAD, OPTIONS
-    if (['GET', 'HEAD', 'OPTIONS'].includes(ctx.request.method)) {
+    const method = ctx.request.method
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
       return next()
     }
 
@@ -614,9 +658,14 @@ export function createApp(config: AppConfig = {}): StxServerApp {
       return next()
     }
 
-    // Get token from form data or header
-    const formData = await ctx.request.clone().formData().catch(() => new FormData())
-    const tokenFromForm = formData.get('_token') as string | null
+    // Get token from form data (only when body is form-encoded) or header
+    const contentType = ctx.request.headers.get('Content-Type') || ''
+    let tokenFromForm: string | null = null
+    if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
+      const formData = await ctx.request.clone().formData().catch(() => null)
+      const rawToken = formData?.get('_token')
+      tokenFromForm = typeof rawToken === 'string' ? rawToken : null
+    }
     const tokenFromHeader = ctx.request.headers.get('X-CSRF-Token')
     const token = tokenFromForm || tokenFromHeader
 
@@ -642,7 +691,7 @@ export function createApp(config: AppConfig = {}): StxServerApp {
     }
 
     // Create context
-    const ctx = await createContext(request, match.params)
+    const ctx = await createContext(request, url, match.params)
 
     // Build middleware chain
     const middleware = [...globalMiddleware, csrfMiddleware, ...match.route.middleware]
@@ -672,7 +721,10 @@ catch (error) {
 
   // Route registration helpers
   function addRoute(method: string, pattern: string, handler: RouteHandler, middleware: Middleware[] = []) {
-    routes.push({ method, pattern, handler, middleware })
+    // Compile once at registration time instead of per request
+    const { regex, params: paramNames } = patternToRegex(pattern)
+    const isStatic = paramNames.length === 0 && !pattern.includes('*') && !pattern.includes('(')
+    routes.push({ method, pattern, isStatic, regex, paramNames, handler, middleware })
   }
 
   return {

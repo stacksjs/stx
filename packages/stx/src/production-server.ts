@@ -119,14 +119,30 @@ function layoutHeaders(page: LayoutMetadata | null): Record<string, string> {
   return page ? { 'X-STX-Layout': page.layout, 'X-STX-Layout-Group': page.group } : {}
 }
 
+const FINGERPRINTED_ASSET_RE = /\.[0-9a-f]{8}\./
+
+let streamingModulePromise: Promise<typeof import('./streaming')> | null = null
+function loadStreamingModule(): Promise<typeof import('./streaming')> {
+  streamingModulePromise ??= import('./streaming')
+  return streamingModulePromise
+}
+
+function hasAnyKey(obj: object): boolean {
+  for (const _ in obj)
+    return true
+  return false
+}
+
 export async function startProductionServer(options: ProductionServerOptions = {}): Promise<{ port: number, stop: () => void, invalidate: (pathname?: string) => void }> {
   const outputDir = path.resolve(options.outputDir || '.output')
+  const publicRoot = path.resolve(outputDir, 'public')
+  const publicRootPrefix = `${publicRoot}${path.sep}`
   const port = options.port ?? 3000
 
   // Load build manifest
   const manifest = loadManifest(outputDir)
   const publicAssets = manifest?.fingerprintAssets !== false
-    ? createPublicAssetFingerprinter([{ directory: path.join(outputDir, 'public') }])
+    ? createPublicAssetFingerprinter([{ directory: publicRoot }])
     : undefined
   if (!manifest) {
     console.error('[stx] No build manifest found. Run `stx build` first.')
@@ -143,6 +159,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
 
   // Pre-load compiled templates into memory
   const compiledTemplates = new Map<string, CompiledTemplate>()
+  const staticPages = new Set<string>()
   const fragmentCache = new Map<string, string>()
   const layoutMetadataCache = new Map<string, LayoutMetadata>()
   // Read off the FULL compiled page, not the fragment: the runtime script sits
@@ -155,6 +172,9 @@ export async function startProductionServer(options: ProductionServerOptions = {
       const compiled = JSON.parse(await Bun.file(compiledPath).text()) as CompiledTemplate
       if (runtimeConfig) compiled.html = injectRuntimeConfig(compiled.html, runtimeConfig)
       compiledTemplates.set(route.pattern, compiled)
+      if (!compiled.hasServerScripts && !hasAnyKey(compiled.placeholders)) {
+        staticPages.add(route.pattern)
+      }
       layoutMetadataCache.set(route.pattern, extractLayoutMetadata(compiled.html))
       runtimeCache.set(route.pattern, pageShipsSignalsRuntime(compiled.html))
 
@@ -210,12 +230,12 @@ export async function startProductionServer(options: ProductionServerOptions = {
           const response = await options.apiRouter.handleRequest(request)
           if (response.status !== 404) return response
         }
-        if (options.apiRoutes?.[pathname]) {
+        if (options.apiRoutes && Object.hasOwn(options.apiRoutes, pathname)) {
           return options.apiRoutes[pathname](request)
         }
         const apiResponse = await handleApi(request)
         if (apiResponse) return apiResponse
-  
+
         // ── Static assets from public/ ──
         // Mounted at the URL root: .output/public/images/hero.jpg → /images/hero.jpg
         // Includes path traversal protection, URI decoding, directory skipping,
@@ -224,34 +244,34 @@ export async function startProductionServer(options: ProductionServerOptions = {
         if ((request.method === 'GET' || request.method === 'HEAD') && pathname !== '/') {
           const fingerprinted = publicAssets?.respond(pathname, request.method === 'HEAD')
           if (fingerprinted) return fingerprinted
-          const publicRoot = path.resolve(outputDir, 'public')
-  
+
           // Decode URI components and reject embedded NULs
           let safePathname: string
           try {
-            safePathname = decodeURIComponent(pathname)
+            safePathname = pathname.includes('%') ? decodeURIComponent(pathname) : pathname
           }
           catch {
             safePathname = pathname
           }
-  
+
           if (!safePathname.includes('\0')) {
             // Resolve and verify the result stays inside publicRoot. path.resolve
             // normalizes .. segments before the prefix check, which is the
             // standard defense against directory traversal.
             const resolvedPath = path.resolve(publicRoot, `.${safePathname}`)
             const isInsidePublicRoot = resolvedPath === publicRoot
-              || resolvedPath.startsWith(`${publicRoot}${path.sep}`)
-  
+              || resolvedPath.startsWith(publicRootPrefix)
+
             if (isInsidePublicRoot) {
               try {
-                if (fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isFile()) {
+                const stat = await fs.promises.stat(resolvedPath)
+                if (stat.isFile()) {
                   const ext = path.extname(resolvedPath).toLowerCase()
-                  const contentType = MIME_TYPES[ext] || 'application/octet-stream'
-  
+                  const contentType = Object.hasOwn(MIME_TYPES, ext) ? MIME_TYPES[ext] : 'application/octet-stream'
+
                   // Fingerprinted assets get immutable cache headers
-                  const isFingerprinted = pathname.startsWith('/__stx/') || /\.[0-9a-f]{8}\./.test(pathname)
-  
+                  const isFingerprinted = pathname.startsWith('/__stx/') || FINGERPRINTED_ASSET_RE.test(pathname)
+
                   return new Response(Bun.file(resolvedPath), {
                     headers: {
                       'Content-Type': contentType,
@@ -263,7 +283,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
                 }
               }
               catch {
-                // File read failed — fall through
+                // File missing or unreadable — fall through
               }
             }
           }
@@ -314,15 +334,16 @@ export async function startProductionServer(options: ProductionServerOptions = {
         }
   
         const rule = resolveRule(pathname)
-        const controlled = Object.keys(rule).length > 0
+        const controlled = hasAnyKey(rule)
         return responseCache.respond(request, rule.cache, async () => {
         // ── SPA fragment response (only genuinely static artifacts) ──
         const candidate = compiledTemplates.get(matchedRoute.pattern)
+        const isStatic = staticPages.has(matchedRoute.pattern)
         // A router on another layout cannot use a fragment of this page: it
         // is answered with the document, once, instead of a fragment it would
         // reject and ask for again (see layoutChanges in stx-router).
         const staticAcross = isSpaNav ? layoutAcrossFor(request, layoutMetadataCache.get(matchedRoute.pattern)) : null
-        if (isSpaNav && !staticAcross && request.method === 'GET' && candidate && !candidate.hasServerScripts && Object.keys(candidate.placeholders).length === 0) {
+        if (isSpaNav && !staticAcross && request.method === 'GET' && candidate && isStatic) {
           const fragment = fragmentCache.get(matchedRoute.pattern)
           if (fragment) {
             const layoutMetadata = layoutMetadataCache.get(matchedRoute.pattern)
@@ -387,7 +408,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
         // copy of the pre-submit markup is exactly what "the action silently
         // did nothing" looks like, and a page with an action has a server
         // script anyway, so this only guards a page that has neither (#1847).
-        if (!isMutating && !compiled.hasServerScripts && Object.keys(compiled.placeholders).length === 0) {
+        if (!isMutating && isStatic) {
           return new Response(compiled.html, {
             // A page with no server script cannot decide a status at request
             // time, but it can still have declared one — `pages/410.stx` with
@@ -426,7 +447,7 @@ export async function startProductionServer(options: ProductionServerOptions = {
           // Streaming SSR (#1746): a page that exported streamBoundaries streams
           // its shell first, then each boundary as its server-side data resolves.
           if (boundaries && boundaries.length > 0) {
-            const { renderStreamingPage, streamToResponse } = await import('./streaming')
+            const { renderStreamingPage, streamToResponse } = await loadStreamingModule()
             const headers = new Headers({ ...spaNavVaryHeaders(), ...pageHeaders, 'Cache-Control': 'private, no-store' })
             for (const cookie of cookies ?? [])
               headers.append('Set-Cookie', cookie)
