@@ -240,6 +240,23 @@ const s = '<BigTag a="1" b="2" c="3" d="4" />'
       const twice = formatStxContent(once, { maxAttributesPerLine: 2 })
       expect(twice).toBe(once)
     })
+
+    it('treats multi-line brace expression attributes (including arrow functions) as one attribute', () => {
+      const source = `<Form
+  validationSchema={{
+    username: { required: true },
+    password: {
+      validate: (value) => {
+        if (value.length > 8) return null
+        return 'Too short'
+      },
+    },
+  }}
+  onSubmit={handleSubmit}
+/>`
+      expect(findMaxAttributesViolations(source, { singleline: 3, multiline: 1 })).toEqual([])
+      expect(formatMaxAttributesPerLine(source, { singleline: 3, multiline: 1 })).toBe(source)
+    })
   })
 
   describe('stx-strict bridged rules in Pickier', () => {

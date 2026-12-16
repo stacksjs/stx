@@ -131,12 +131,26 @@ function onOpen(detail) {
   <section aria-labelledby="objects-title" class="flex flex-col gap-2">
     <h2 id="objects-title" class="text-base font-medium text-fg">An object graph, with cycles</h2>
     <p class="text-sm text-fg-muted">Edges are property names. The order's first item points back at the order, and the order holds itself.</p>
-    <GraphView id="demo-objects" label="Object graph" height="24rem" direction="TB" :nodes="objectNodes" :edges="objectEdges" />
+    <GraphView
+      id="demo-objects"
+      label="Object graph"
+      height="24rem"
+      direction="TB"
+      :nodes="objectNodes"
+      :edges="objectEdges"
+    />
   </section>
 
   <section aria-labelledby="big-title" class="flex flex-col gap-2">
     <h2 id="big-title" class="text-base font-medium text-fg">{{ bigNodes.length }} nodes, {{ bigEdges.length }} edges</h2>
     <p class="text-sm text-fg-muted">Switch between the two layouts in the toolbar. Slowest frame of the last second: <FrameMeter />.</p>
-    <GraphView id="demo-big" label="Large graph" height="36rem" layout="force" :nodes="bigNodes" :edges="bigEdges" />
+    <GraphView
+      id="demo-big"
+      label="Large graph"
+      height="36rem"
+      layout="force"
+      :nodes="bigNodes"
+      :edges="bigEdges"
+    />
   </section>
 </main>

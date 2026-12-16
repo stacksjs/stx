@@ -23,7 +23,7 @@ const _variantStyles = {
 </script>
 
 <!-- Sidebar with client-side native detection -->
-<aside class="stx-sidebar {{ _variantStyles[_variant] || _variantStyles.tahoe }}" style="width: {{ _width }}px; min-width: {{ _width }}px;" data-stx-sidebar>
+<aside class="stx-sidebar {{ _variantStyles[_variant] || _variantStyles.tahoe }}" style="width: {{ _width }}px; min-width: {{ _width }}px;" data-stx-sidebar ref="sidebar">
   @if(_header && (_header.title || _header.icon))
   <div class="stx-sidebar__header">
     <div class="stx-sidebar__logo">
@@ -89,7 +89,7 @@ const _variantStyles = {
 (function() {
   if (window.__craftNativeSidebar === true) {
     // Hide the web fallback sidebar when native sidebar is active
-    var sidebar = document.querySelector('[data-stx-sidebar]');
+    var sidebar = useRef('sidebar').current;
     if (sidebar) {
       sidebar.style.display = 'none';
     }

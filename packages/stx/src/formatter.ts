@@ -631,6 +631,48 @@ export function parseTagAttributes(attrSource: string): string[] {
   return scanTagAttributes(attrSource).map(attr => attr.raw)
 }
 
+function skipBalancedBraces(src: string, openBrace: number): number {
+  const len = src.length
+  let depth = 1
+  let i = openBrace + 1
+  while (i < len && depth > 0) {
+    const ch = src.charCodeAt(i)
+    if (ch === 34 /* " */ || ch === 39 /* ' */ || ch === 96 /* ` */) {
+      const q = ch
+      i++
+      while (i < len) {
+        if (src.charCodeAt(i) === 92 /* \ */) {
+          i += 2
+          continue
+        }
+        if (src.charCodeAt(i) === q) {
+          i++
+          break
+        }
+        i++
+      }
+      continue
+    }
+    if (ch === 47 /* / */ && i + 1 < len) {
+      const next = src.charCodeAt(i + 1)
+      if (next === 47 /* // */) {
+        const nl = src.indexOf('\n', i + 2)
+        i = nl === -1 ? len : nl + 1
+        continue
+      }
+      if (next === 42 /* /* */) {
+        const end = src.indexOf('*/', i + 2)
+        i = end === -1 ? len : end + 2
+        continue
+      }
+    }
+    if (ch === 123 /* { */) depth++
+    else if (ch === 125 /* } */) depth--
+    i++
+  }
+  return i
+}
+
 function scanTagAttributes(attrSource: string): ParsedTagAttribute[] {
   const attrs: ParsedTagAttribute[] = []
   const len = attrSource.length
@@ -657,6 +699,9 @@ function scanTagAttributes(attrSource: string): ParsedTagAttribute[] {
         if (quote === 34 /* " */ || quote === 39 /* ' */) {
           const close = attrSource.indexOf(quote === 34 ? '"' : '\'', valStart + 1)
           i = close === -1 ? len : close + 1
+        }
+        else if (quote === 123 /* { */) {
+          i = skipBalancedBraces(attrSource, valStart)
         }
         else {
           i = valStart
@@ -750,6 +795,10 @@ function scanOpeningTags(content: string): ScannedOpeningTag[] {
         const close = content.indexOf(c === 34 ? '"' : '\'', j + 1)
         if (close === -1) break
         j = close + 1
+        continue
+      }
+      if (c === 123 /* { */) {
+        j = skipBalancedBraces(content, j)
         continue
       }
       j++
