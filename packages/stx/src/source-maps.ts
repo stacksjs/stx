@@ -88,6 +88,10 @@ export interface SourceMapV3 {
 // =============================================================================
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const BASE64_DECODE = new Int8Array(128).fill(-1)
+for (let i = 0; i < BASE64_CHARS.length; i++) {
+  BASE64_DECODE[BASE64_CHARS.charCodeAt(i)] = i
+}
 
 /**
  * Encode a number as Base64 VLQ
@@ -117,17 +121,18 @@ export function decodeVLQ(encoded: string): { value: number, rest: string } {
   let value = 0
   let shift = 0
   let i = 0
+  let digit: number
 
   do {
-    const char = encoded[i]
-    const digit = BASE64_CHARS.indexOf(char)
+    const code = encoded.charCodeAt(i)
+    digit = code < 128 ? BASE64_DECODE[code] : -1
     if (digit === -1) {
-      throw new Error(`Invalid Base64 VLQ character: ${char}`)
+      throw new Error(`Invalid Base64 VLQ character: ${encoded[i]}`)
     }
     value += (digit & 0b11111) << shift
     shift += 5
     i++
-  } while (i < encoded.length && (BASE64_CHARS.indexOf(encoded[i - 1]) & 0b100000))
+  } while (i < encoded.length && (digit & 0b100000))
 
   // Convert from VLQ signed representation
   const isNegative = value & 1
@@ -150,8 +155,10 @@ export class SourceMapGenerator {
   private file: string
   private sourceRoot?: string
   private sources: string[] = []
+  private sourceIndexMap: Map<string, number> = new Map()
   private sourcesContent: Map<string, string> = new Map()
   private names: string[] = []
+  private nameIndexMap: Map<string, number> = new Map()
   private mappings: Mapping[] = []
 
   constructor(file: string, sourceRoot?: string) {
@@ -163,10 +170,11 @@ export class SourceMapGenerator {
    * Add a source file
    */
   addSource(path: string, content?: string): number {
-    let index = this.sources.indexOf(path)
-    if (index === -1) {
+    let index = this.sourceIndexMap.get(path)
+    if (index === undefined) {
       index = this.sources.length
       this.sources.push(path)
+      this.sourceIndexMap.set(path, index)
     }
     if (content !== undefined) {
       this.sourcesContent.set(path, content)
@@ -178,10 +186,11 @@ export class SourceMapGenerator {
    * Add a name/symbol
    */
   addName(name: string): number {
-    let index = this.names.indexOf(name)
-    if (index === -1) {
+    let index = this.nameIndexMap.get(name)
+    if (index === undefined) {
       index = this.names.length
       this.names.push(name)
+      this.nameIndexMap.set(name, index)
     }
     return index
   }
@@ -230,43 +239,59 @@ export class SourceMapGenerator {
    * Generate the VLQ-encoded mappings string
    */
   private generateMappings(): string {
-    // Sort mappings by generated position
-    const sorted = [...this.mappings].sort((a, b) => {
-      if (a.generated.line !== b.generated.line) {
-        return a.generated.line - b.generated.line
-      }
-      return a.generated.column - b.generated.column
-    })
+    const count = this.mappings.length
+    if (count === 0) {
+      return ''
+    }
 
-    const lines: string[][] = []
+    // Check if mappings are already sorted to avoid copying + sorting on the common path
+    let isSorted = true
+    for (let i = 1; i < count; i++) {
+      const prev = this.mappings[i - 1].generated
+      const curr = this.mappings[i].generated
+      if (prev.line > curr.line || (prev.line === curr.line && prev.column > curr.column)) {
+        isSorted = false
+        break
+      }
+    }
+
+    const sorted = isSorted
+      ? this.mappings
+      : [...this.mappings].sort((a, b) => {
+          if (a.generated.line !== b.generated.line) {
+            return a.generated.line - b.generated.line
+          }
+          return a.generated.column - b.generated.column
+        })
+
+    const out: string[] = []
     let prevGeneratedColumn = 0
     let prevSourceIndex = 0
     let prevOriginalLine = 0
     let prevOriginalColumn = 0
     let prevNameIndex = 0
     let currentLine = 1
+    let hasSegmentOnLine = false
 
-    for (const mapping of sorted) {
-      // Fill in empty lines
-      while (currentLine < mapping.generated.line) {
-        lines.push([])
-        currentLine++
+    for (let i = 0; i < sorted.length; i++) {
+      const mapping = sorted[i]
+      if (mapping.generated.line > currentLine) {
+        out.push(';'.repeat(mapping.generated.line - currentLine))
+        currentLine = mapping.generated.line
         prevGeneratedColumn = 0
+        hasSegmentOnLine = false
       }
 
-      // Ensure we have an array for the current line
-      if (!lines[currentLine - 1]) {
-        lines[currentLine - 1] = []
+      if (hasSegmentOnLine) {
+        out.push(',')
       }
-
-      let segment = ''
 
       // Field 1: Generated column (relative to previous in same line)
-      segment += encodeVLQ(mapping.generated.column - prevGeneratedColumn)
+      let segment = encodeVLQ(mapping.generated.column - prevGeneratedColumn)
       prevGeneratedColumn = mapping.generated.column
 
       if (mapping.source && mapping.original) {
-        const sourceIndex = this.sources.indexOf(mapping.source)
+        const sourceIndex = this.sourceIndexMap.get(mapping.source) ?? -1
 
         // Field 2: Source index (relative to previous)
         segment += encodeVLQ(sourceIndex - prevSourceIndex)
@@ -282,16 +307,17 @@ export class SourceMapGenerator {
 
         // Field 5: Name index (optional, relative to previous)
         if (mapping.name) {
-          const nameIndex = this.names.indexOf(mapping.name)
+          const nameIndex = this.nameIndexMap.get(mapping.name) ?? -1
           segment += encodeVLQ(nameIndex - prevNameIndex)
           prevNameIndex = nameIndex
         }
       }
 
-      lines[currentLine - 1].push(segment)
+      out.push(segment)
+      hasSegmentOnLine = true
     }
 
-    return lines.map(segments => segments.join(',')).join(';')
+    return out.join('')
   }
 
   /**
@@ -358,102 +384,171 @@ export class SourceMapGenerator {
 // Source Map Consumer
 // =============================================================================
 
+interface DecodedMapping {
+  generatedLine: number
+  generatedColumn: number
+  sourceIndex: number
+  originalLine: number
+  originalColumn: number
+  nameIndex: number
+}
+
+interface IndexedLineMappings {
+  mappings: DecodedMapping[]
+  sorted: boolean
+}
+
 /**
  * Source map consumer for parsing and querying source maps
  */
 export class SourceMapConsumer {
   private sourceMap: SourceMapV3
-  private decodedMappings: Array<{
-    generatedLine: number
-    generatedColumn: number
-    sourceIndex: number
-    originalLine: number
-    originalColumn: number
-    nameIndex: number
-  }> = []
+  private decodedMappings: DecodedMapping[] = []
+  private mappingsByLine: Map<number, IndexedLineMappings> = new Map()
+  private sourceIndexMap: Map<string, number> = new Map()
+  private originalLineIndex: Map<number, Map<number, DecodedMapping[]>> | null = null
 
   constructor(sourceMap: SourceMapV3 | string) {
     this.sourceMap = typeof sourceMap === 'string'
       ? JSON.parse(sourceMap) as SourceMapV3
       : sourceMap
 
+    for (let i = 0; i < this.sourceMap.sources.length; i++) {
+      if (!this.sourceIndexMap.has(this.sourceMap.sources[i])) {
+        this.sourceIndexMap.set(this.sourceMap.sources[i], i)
+      }
+    }
+
     this.decodeMappings()
+  }
+
+  /**
+   * Decode a VLQ value in-place without allocating substrings
+   */
+  private decodeVLQField(str: string, start: number, end: number): [number, number] {
+    let value = 0
+    let shift = 0
+    let i = start
+    let digit: number
+
+    do {
+      const code = str.charCodeAt(i)
+      digit = code < 128 ? BASE64_DECODE[code] : -1
+      if (digit === -1) {
+        throw new Error(`Invalid Base64 VLQ character: ${str[i]}`)
+      }
+      value += (digit & 0b11111) << shift
+      shift += 5
+      i++
+    } while (i < end && (digit & 0b100000))
+
+    const isNegative = value & 1
+    value >>>= 1
+    if (isNegative) {
+      value = -value
+    }
+
+    return [value, i]
   }
 
   /**
    * Decode the VLQ mappings string
    */
   private decodeMappings(): void {
-    const lines = this.sourceMap.mappings.split(';')
+    const mappings = this.sourceMap.mappings
+    const len = mappings.length
+    if (len === 0) {
+      return
+    }
 
     let generatedLine = 1
+    let generatedColumn = 0
     let sourceIndex = 0
     let originalLine = 0
     let originalColumn = 0
     let nameIndex = 0
+    let lineBucket: IndexedLineMappings | null = null
+    let prevLineCol = -Infinity
+    let pos = 0
 
-    for (const line of lines) {
-      let generatedColumn = 0
+    while (pos < len) {
+      const ch = mappings.charCodeAt(pos)
+      if (ch === 59) { // ';'
+        generatedLine++
+        generatedColumn = 0
+        lineBucket = null
+        prevLineCol = -Infinity
+        pos++
+        continue
+      }
+      if (ch === 44) { // ','
+        pos++
+        continue
+      }
 
-      if (line) {
-        const segments = line.split(',')
+      // Find end of this segment (',' or ';' or end of string)
+      let segEnd = pos
+      while (segEnd < len) {
+        const c = mappings.charCodeAt(segEnd)
+        if (c === 44 || c === 59) {
+          break
+        }
+        segEnd++
+      }
 
-        for (const segment of segments) {
-          if (!segment) {
-            continue
-          }
+      // Field 1: Generated column
+      let delta: number
+      ;[delta, pos] = this.decodeVLQField(mappings, pos, segEnd)
+      generatedColumn += delta
 
-          let rest = segment
+      let mappingSourceIndex = -1
+      let mappingOriginalLine = -1
+      let mappingOriginalColumn = -1
+      let mappingNameIndex = -1
 
-          // Field 1: Generated column
-          const col = decodeVLQ(rest)
-          generatedColumn += col.value
-          rest = col.rest
+      if (pos < segEnd) {
+        // Field 2: Source index
+        ;[delta, pos] = this.decodeVLQField(mappings, pos, segEnd)
+        sourceIndex += delta
+        mappingSourceIndex = sourceIndex
 
-          let mappingSourceIndex = -1
-          let mappingOriginalLine = -1
-          let mappingOriginalColumn = -1
-          let mappingNameIndex = -1
+        // Field 3: Original line
+        ;[delta, pos] = this.decodeVLQField(mappings, pos, segEnd)
+        originalLine += delta
+        mappingOriginalLine = originalLine
 
-          if (rest.length > 0) {
-            // Field 2: Source index
-            const src = decodeVLQ(rest)
-            sourceIndex += src.value
-            mappingSourceIndex = sourceIndex
-            rest = src.rest
+        // Field 4: Original column
+        ;[delta, pos] = this.decodeVLQField(mappings, pos, segEnd)
+        originalColumn += delta
+        mappingOriginalColumn = originalColumn
 
-            // Field 3: Original line
-            const origLine = decodeVLQ(rest)
-            originalLine += origLine.value
-            mappingOriginalLine = originalLine
-            rest = origLine.rest
-
-            // Field 4: Original column
-            const origCol = decodeVLQ(rest)
-            originalColumn += origCol.value
-            mappingOriginalColumn = originalColumn
-            rest = origCol.rest
-
-            // Field 5: Name index (optional)
-            if (rest.length > 0) {
-              const name = decodeVLQ(rest)
-              nameIndex += name.value
-              mappingNameIndex = nameIndex
-            }
-          }
-
-          this.decodedMappings.push({
-            generatedLine,
-            generatedColumn,
-            sourceIndex: mappingSourceIndex,
-            originalLine: mappingOriginalLine,
-            originalColumn: mappingOriginalColumn,
-            nameIndex: mappingNameIndex,
-          })
+        // Field 5: Name index (optional)
+        if (pos < segEnd) {
+          ;[delta, pos] = this.decodeVLQField(mappings, pos, segEnd)
+          nameIndex += delta
+          mappingNameIndex = nameIndex
         }
       }
 
-      generatedLine++
+      const decoded: DecodedMapping = {
+        generatedLine,
+        generatedColumn,
+        sourceIndex: mappingSourceIndex,
+        originalLine: mappingOriginalLine,
+        originalColumn: mappingOriginalColumn,
+        nameIndex: mappingNameIndex,
+      }
+      this.decodedMappings.push(decoded)
+
+      if (!lineBucket) {
+        lineBucket = { mappings: [], sorted: true }
+        this.mappingsByLine.set(generatedLine, lineBucket)
+      }
+      if (generatedColumn < prevLineCol) {
+        lineBucket.sorted = false
+      }
+      prevLineCol = generatedColumn
+      lineBucket.mappings.push(decoded)
     }
   }
 
@@ -466,16 +561,48 @@ export class SourceMapConsumer {
     column: number | null
     name: string | null
   } {
-    // Find the closest mapping
-    let closest = null
-    let closestDist = Infinity
+    const bucket = this.mappingsByLine.get(generated.line)
+    if (!bucket) {
+      return { source: null, line: null, column: null, name: null }
+    }
 
-    for (const mapping of this.decodedMappings) {
-      if (mapping.generatedLine === generated.line) {
-        const dist = Math.abs(mapping.generatedColumn - generated.column)
-        if (dist < closestDist && mapping.generatedColumn <= generated.column) {
-          closest = mapping
-          closestDist = dist
+    const lineMappings = bucket.mappings
+    let closest: DecodedMapping | null = null
+
+    if (bucket.sorted) {
+      // Binary search for the rightmost mapping with generatedColumn <= generated.column
+      let lo = 0
+      let hi = lineMappings.length - 1
+      let found = -1
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1
+        if (lineMappings[mid].generatedColumn <= generated.column) {
+          found = mid
+          lo = mid + 1
+        }
+        else {
+          hi = mid - 1
+        }
+      }
+      if (found !== -1) {
+        // Match first entry at the closest column (preserving strict `<` tie-breaking)
+        const targetCol = lineMappings[found].generatedColumn
+        while (found > 0 && lineMappings[found - 1].generatedColumn === targetCol) {
+          found--
+        }
+        closest = lineMappings[found]
+      }
+    }
+    else {
+      let closestDist = Infinity
+      for (let i = 0; i < lineMappings.length; i++) {
+        const mapping = lineMappings[i]
+        if (mapping.generatedColumn <= generated.column) {
+          const dist = generated.column - mapping.generatedColumn
+          if (dist < closestDist) {
+            closest = mapping
+            closestDist = dist
+          }
         }
       }
     }
@@ -499,23 +626,48 @@ export class SourceMapConsumer {
     line: number | null
     column: number | null
   } {
-    const sourceIndex = this.sourceMap.sources.indexOf(original.source)
-    if (sourceIndex === -1) {
+    const sourceIndex = this.sourceIndexMap.get(original.source)
+    if (sourceIndex === undefined) {
       return { line: null, column: null }
     }
 
-    const targetLine = original.line - 1 // Convert to 0-based
+    if (!this.originalLineIndex) {
+      this.originalLineIndex = new Map()
+      for (let i = 0; i < this.decodedMappings.length; i++) {
+        const m = this.decodedMappings[i]
+        if (m.sourceIndex < 0) {
+          continue
+        }
+        let byLine = this.originalLineIndex.get(m.sourceIndex)
+        if (!byLine) {
+          byLine = new Map()
+          this.originalLineIndex.set(m.sourceIndex, byLine)
+        }
+        let list = byLine.get(m.originalLine)
+        if (!list) {
+          list = []
+          byLine.set(m.originalLine, list)
+        }
+        list.push(m)
+      }
+    }
 
-    for (const mapping of this.decodedMappings) {
-      if (
-        mapping.sourceIndex === sourceIndex
-        && mapping.originalLine === targetLine
-      ) {
-        if (original.column === undefined || mapping.originalColumn === original.column) {
-          return {
-            line: mapping.generatedLine,
-            column: mapping.generatedColumn,
-          }
+    const targetLine = original.line - 1 // Convert to 0-based
+    const candidates = this.originalLineIndex.get(sourceIndex)?.get(targetLine)
+    if (!candidates) {
+      return { line: null, column: null }
+    }
+
+    if (original.column === undefined) {
+      const first = candidates[0]
+      return { line: first.generatedLine, column: first.generatedColumn }
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      if (candidates[i].originalColumn === original.column) {
+        return {
+          line: candidates[i].generatedLine,
+          column: candidates[i].generatedColumn,
         }
       }
     }
@@ -527,8 +679,8 @@ export class SourceMapConsumer {
    * Get source content for a source file
    */
   sourceContentFor(source: string): string | null {
-    const index = this.sourceMap.sources.indexOf(source)
-    if (index === -1) {
+    const index = this.sourceIndexMap.get(source)
+    if (index === undefined) {
       return null
     }
     return this.sourceMap.sourcesContent?.[index] ?? null
@@ -570,6 +722,23 @@ export class TemplateTracker {
     }
   }
 
+  private advancePosition(content: string): void {
+    let nl = content.indexOf('\n')
+    if (nl === -1) {
+      this.currentGeneratedColumn += content.length
+      return
+    }
+    let newlines = 0
+    let lastNl = nl
+    while (nl !== -1) {
+      newlines++
+      lastNl = nl
+      nl = content.indexOf('\n', nl + 1)
+    }
+    this.currentGeneratedLine += newlines
+    this.currentGeneratedColumn = content.length - lastNl - 1
+  }
+
   /**
    * Track a simple 1:1 replacement
    */
@@ -585,14 +754,7 @@ export class TemplateTracker {
     })
 
     // Update position based on generated content
-    const lines = generatedContent.split('\n')
-    if (lines.length > 1) {
-      this.currentGeneratedLine += lines.length - 1
-      this.currentGeneratedColumn = lines[lines.length - 1].length
-    }
-    else {
-      this.currentGeneratedColumn += generatedContent.length
-    }
+    this.advancePosition(generatedContent)
   }
 
   /**
@@ -623,14 +785,7 @@ export class TemplateTracker {
    * Track unmapped generated content
    */
   trackGenerated(content: string): void {
-    const lines = content.split('\n')
-    if (lines.length > 1) {
-      this.currentGeneratedLine += lines.length - 1
-      this.currentGeneratedColumn = lines[lines.length - 1].length
-    }
-    else {
-      this.currentGeneratedColumn += content.length
-    }
+    this.advancePosition(content)
   }
 
   /**
@@ -712,6 +867,9 @@ export function extractInlineSourceMap(content: string): SourceMapV3 | null {
  * Remove inline source map comments from content
  */
 export function removeInlineSourceMap(content: string): string {
+  if (!content.includes('sourceMappingURL=')) {
+    return content
+  }
   return content
     .replace(/<!--#\s*sourceMappingURL=[\s\S]*?-->/g, '')
     .replace(/\/\/#\s*sourceMappingURL=.+$/gm, '')
@@ -722,11 +880,20 @@ export function removeInlineSourceMap(content: string): string {
  * Calculate line and column from an offset in content
  */
 export function offsetToPosition(content: string, offset: number): Position {
-  const before = content.slice(0, offset)
-  const lines = before.split('\n')
+  const limit = offset < 0
+    ? Math.max(0, content.length + offset)
+    : Math.min(offset, content.length)
+  let line = 1
+  let lastNewline = -1
+  let pos = content.indexOf('\n')
+  while (pos !== -1 && pos < limit) {
+    line++
+    lastNewline = pos
+    pos = content.indexOf('\n', pos + 1)
+  }
   return {
-    line: lines.length,
-    column: lines[lines.length - 1].length,
+    line,
+    column: limit - lastNewline - 1,
   }
 }
 
@@ -734,13 +901,18 @@ export function offsetToPosition(content: string, offset: number): Position {
  * Calculate offset from line and column in content
  */
 export function positionToOffset(content: string, position: Position): number {
-  const lines = content.split('\n')
+  let line = 1
   let offset = 0
 
-  for (let i = 0; i < position.line - 1 && i < lines.length; i++) {
-    offset += lines[i].length + 1 // +1 for newline
+  while (line < position.line) {
+    const nl = content.indexOf('\n', offset)
+    if (nl === -1) {
+      offset = content.length + 1
+      break
+    }
+    offset = nl + 1
+    line++
   }
 
-  offset += position.column
-  return offset
+  return offset + position.column
 }

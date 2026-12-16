@@ -88,13 +88,23 @@ export interface NativeStyleDiagnostic {
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
 const LENGTH = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|rem|em)?$/i
+const ANGLE_VALUE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|rad)$/
+const REM_OR_EM = /^r?em$/i
+const VAR_CALL = /var\(/i
+const CAMEL_DASH = /-([a-z])/g
+const GRID_SPAN_RE = /^span\s+(\d+)$/i
+const GRID_RANGE_RE = /^(\d+)\s*\/\s*(?:(span\s+(\d+))|(-?\d+))$/i
 const ANGLE_TRANSFORMS = new Set(['rotate', 'rotateX', 'rotateY', 'rotateZ', 'skewX', 'skewY'])
 const NUMBER_TRANSFORMS = new Set(['perspective', 'scale', 'scaleX', 'scaleY', 'translateX', 'translateY'])
+const POINTER_EVENTS_VALUES = new Set(['auto', 'none', 'box-none', 'box-only'])
+const OBJECT_FIT_VALUES = new Set(['fill', 'contain', 'cover', 'none', 'scale-down'])
+const OBJECT_POS_X = new Set(['left', 'center', 'right'])
+const OBJECT_POS_Y = new Set(['top', 'center', 'bottom'])
 
 function numericValue(value: unknown): unknown {
   if (typeof value !== 'string') return value
   const match = LENGTH.exec(value)
-  return match ? Number(match[1]) * (/^r?em$/i.test(match[2] || '') ? 16 : 1) : value
+  return match ? Number(match[1]) * (match[2] && REM_OR_EM.test(match[2]) ? 16 : 1) : value
 }
 
 function finite(value: unknown): value is number {
@@ -114,7 +124,7 @@ function structuredStyle(property: string, value: unknown): unknown {
       const [key, raw] = Object.entries(step)[0]
       if (NUMBER_TRANSFORMS.has(key) && finite(raw))
         steps.push({ [key]: raw })
-      else if (ANGLE_TRANSFORMS.has(key) && typeof raw === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|rad)$/.test(raw))
+      else if (ANGLE_TRANSFORMS.has(key) && typeof raw === 'string' && ANGLE_VALUE.test(raw))
         steps.push({ [key]: raw })
       else return undefined
     }
@@ -126,27 +136,51 @@ function structuredStyle(property: string, value: unknown): unknown {
 /** Split declarations without cutting quoted strings or function arguments. */
 function declarations(css: string): Array<[string, string]> {
   const result: Array<[string, string]> = []
+  const len = css.length
   let start = 0
   let depth = 0
-  let quote = ''
-  for (let i = 0; i <= css.length; i++) {
-    const char = css[i]
-    if (char === '\\') { i++; continue }
-    if (quote) {
-      if (char === quote) quote = ''
+  let quote = 0
+  for (let i = 0; i <= len; i++) {
+    const code = i < len ? css.charCodeAt(i) : 59 // ';' sentinel at end
+    if (code === 92 && i < len) { i++; continue } // '\\'
+    if (quote !== 0) {
+      if (code === quote) quote = 0
       continue
     }
-    if (char === '"' || char === "'") { quote = char; continue }
-    if (char === '(') depth++
-    if (char === ')') depth = Math.max(0, depth - 1)
-    if (i !== css.length && (char !== ';' || depth)) continue
-    const declaration = css.slice(start, i)
-    const colon = declaration.indexOf(':')
-    if (colon !== -1)
-      result.push([declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()])
+    if (code === 34 || code === 39) { quote = code; continue } // '"' | '\''
+    if (code === 40) { depth++; continue } // '('
+    if (code === 41) { if (depth > 0) depth--; continue } // ')'
+    if (i !== len && (code !== 59 || depth !== 0)) continue // ';'
+    const colon = css.indexOf(':', start)
+    if (colon !== -1 && colon < i)
+      result.push([css.slice(start, colon).trim(), css.slice(colon + 1, i).trim()])
     start = i + 1
   }
   return result
+}
+
+/**
+ * Only invoke JSON.parse when a trimmed string can actually be valid JSON
+ * (object, array, quoted string, number, or boolean/null literal). Avoiding
+ * JSON.parse on ordinary CSS declarations skips throwing SyntaxError on every
+ * cache miss.
+ */
+function tryParseStyleJson(trimmed: string): unknown {
+  const first = trimmed.charCodeAt(0)
+  if (
+    first === 123 // '{'
+    || first === 91 // '['
+    || first === 34 // '"'
+    || (first >= 48 && first <= 57) // '0'-'9'
+    || (first === 45 && trimmed.length > 1 && trimmed.charCodeAt(1) >= 48 && trimmed.charCodeAt(1) <= 57) // '-0'..'-9' (excludes '--' CSS vars)
+  ) {
+    try { return JSON.parse(trimmed) }
+    catch { return trimmed }
+  }
+  if (trimmed === 'true') return true
+  if (trimmed === 'false') return false
+  if (trimmed === 'null') return null
+  return trimmed
 }
 
 /**
@@ -161,6 +195,15 @@ function declarations(css: string): Array<[string, string]> {
  * entries.
  */
 const textEntries = new Map<string, Array<[string, unknown]>>()
+const MAX_CACHE_ENTRIES = 2000
+
+function setBoundedCache<V>(cache: Map<string, V>, key: string, value: V): void {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, value)
+}
 
 function styleEntries(input: unknown, report: (diagnostic: NativeStyleDiagnostic) => void): Array<[string, unknown]> {
   if (typeof input === 'string') {
@@ -168,8 +211,7 @@ function styleEntries(input: unknown, report: (diagnostic: NativeStyleDiagnostic
     if (known) return known
     const entries = textStyleEntries(input, report)
     if (entries) {
-      if (textEntries.size >= 2000) textEntries.clear()
-      textEntries.set(input, entries)
+      setBoundedCache(textEntries, input, entries)
       return entries
     }
     return []
@@ -179,10 +221,9 @@ function styleEntries(input: unknown, report: (diagnostic: NativeStyleDiagnostic
 
 /** The entries of a style's text, or null when it holds no style object or declarations (after reporting). */
 function textStyleEntries(text: string, report: (diagnostic: NativeStyleDiagnostic) => void): Array<[string, unknown]> | null {
-  let input: unknown = text.trim()
-  if (!input) return []
-  try { input = JSON.parse(input as string) }
-  catch { /* CSS text, not a serialized style object. */ }
+  const trimmed = text.trim()
+  if (!trimmed) return []
+  const input = tryParseStyleJson(trimmed)
   if (typeof input === 'string') return declarations(input)
   if (input && typeof input === 'object' && !Array.isArray(input)) return Object.entries(input)
   if (input != null && input !== false) report({ kind: 'non-numeric-style', name: 'style' })
@@ -192,10 +233,9 @@ function textStyleEntries(text: string, report: (diagnostic: NativeStyleDiagnost
 function objectStyleEntries(input: unknown, report: (diagnostic: NativeStyleDiagnostic) => void): Array<[string, unknown]> {
   let entries: Array<[string, unknown]>
   if (typeof input === 'string') {
-    input = input.trim()
-    if (!input) return []
-    try { input = JSON.parse(input as string) }
-    catch { /* CSS text, not a serialized style object. */ }
+    const trimmed = input.trim()
+    if (!trimmed) return []
+    input = tryParseStyleJson(trimmed)
   }
   if (typeof input === 'string') entries = declarations(input)
   else if (input && typeof input === 'object' && !Array.isArray(input)) entries = Object.entries(input)
@@ -246,7 +286,8 @@ export function parseNativeStyleLayers(inputs: unknown[], inheritedVariables: Na
   // their variables are their parent's.
   if (empty)
     return { variables: inheritedVariables ?? NO_STYLE_VARIABLES, styles: layers.map(() => ({})) }
-  const variables = createStyleVariables(layers.flat(), inheritedVariables)
+  const allEntries = layers.length === 1 ? layers[0]! : layers.flat()
+  const variables = createStyleVariables(allEntries, inheritedVariables)
   const computed = variables.computed()
   const styles = new Array<STXStyle>(inputs.length)
   for (let i = 0; i < inputs.length; i++) {
@@ -269,8 +310,7 @@ export function parseNativeStyleLayers(inputs: unknown[], inheritedVariables: Na
       report(diagnostic)
     })
     if (!reported) {
-      if (rememberedStyles.size >= 2000) rememberedStyles.clear()
-      rememberedStyles.set(key, style)
+      setBoundedCache(rememberedStyles, key, style)
     }
     styles[i] = style
   }
@@ -288,9 +328,13 @@ const NO_ENTRIES: Array<[string, unknown]> = []
 const INVALID_STRUCTURED_STYLE = Symbol('invalid native structured style')
 
 function normalizedProperty(rawProperty: string): string {
-  return STYLE_KEYS.has(rawProperty) || rawProperty.trim().startsWith('--')
-    ? rawProperty
-    : rawProperty.trim().toLowerCase().replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
+  if (STYLE_KEYS.has(rawProperty)) return rawProperty
+  const trimmed = rawProperty.trim()
+  if (trimmed.startsWith('--')) return rawProperty
+  const lower = trimmed.toLowerCase()
+  return lower.includes('-')
+    ? lower.replace(CAMEL_DASH, (_, letter: string) => letter.toUpperCase())
+    : lower
 }
 
 function snapshotStructuredEntries(entries: Array<[string, unknown]>): Array<[string, unknown]> {
@@ -322,7 +366,7 @@ function cacheableValue(name: string, value: unknown): boolean {
 /** Key actual parsed entries; variable-dependent layers must resolve afresh. */
 function standaloneStyleKey(entries: Array<[string, unknown]>): string | undefined {
   for (const [name, value] of entries) {
-    if (name.trim().startsWith('--') || (typeof value === 'string' && /var\(/i.test(value))) return undefined
+    if (name.trim().startsWith('--') || (typeof value === 'string' && value.includes('(') && VAR_CALL.test(value))) return undefined
     if (!cacheableValue(name, value)) return undefined
   }
   return JSON.stringify(entries)
@@ -343,7 +387,7 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
     if (value === undefined) { report({ kind: 'non-numeric-style', name: property }); continue }
     if (value === '') continue
     if (property === 'pointerEvents') {
-      if (typeof value === 'string' && ['auto', 'none', 'box-none', 'box-only'].includes(value)) style.pointerEvents = value
+      if (typeof value === 'string' && POINTER_EVENTS_VALUES.has(value)) style.pointerEvents = value
       else report({ kind: 'unknown-style', name: `pointerEvents:${String(value)}` })
       continue
     }
@@ -351,7 +395,7 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
     // distinct from resizeMode so clearing both restores the legacy path.
     if (property === 'objectFit') {
       const fit = typeof value === 'string' ? value.trim().toLowerCase() : ''
-      if (['fill', 'contain', 'cover', 'none', 'scale-down'].includes(fit)) style.objectFit = fit
+      if (OBJECT_FIT_VALUES.has(fit)) style.objectFit = fit
       else report({ kind: 'unknown-style', name: `objectFit:${String(value)}` })
       continue
     }
@@ -359,10 +403,10 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
       const position = typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : ''
       const parts = position.split(' ')
       if (parts.length === 1) parts.push('center')
-      if (['top', 'bottom'].includes(parts[0]) || ['left', 'right'].includes(parts[1])) parts.reverse()
+      if (parts[0] === 'top' || parts[0] === 'bottom' || parts[1] === 'left' || parts[1] === 'right') parts.reverse()
       const percentage = (part: string) => part.endsWith('%') && NUMBER.test(part.slice(0, -1)) && Number.isFinite(Number(part.slice(0, -1)))
-      if (parts.length === 2 && (['left', 'center', 'right'].includes(parts[0]) || percentage(parts[0]))
-        && (['top', 'center', 'bottom'].includes(parts[1]) || percentage(parts[1]))) style.objectPosition = position
+      if (parts.length === 2 && (OBJECT_POS_X.has(parts[0]) || percentage(parts[0]))
+        && (OBJECT_POS_Y.has(parts[1]) || percentage(parts[1]))) style.objectPosition = position
       else report({ kind: 'unknown-style', name: `objectPosition:${String(value)}` })
       continue
     }
@@ -377,12 +421,12 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
     else if (property === 'gridColumn' || property === 'gridRow') {
       const axis = property === 'gridColumn' ? 'Column' : 'Row'
       const text = typeof value === 'string' ? value.trim() : String(value)
-      const spanOnly = /^span\s+(\d+)$/i.exec(text)
+      const spanOnly = GRID_SPAN_RE.exec(text)
       if (spanOnly) {
         style[`grid${axis}Span`] = Number(spanOnly[1])
         continue
       }
-      const range = /^(\d+)\s*\/\s*(?:(span\s+(\d+))|(-?\d+))$/i.exec(text)
+      const range = GRID_RANGE_RE.exec(text)
       if (range) {
         const start = Number(range[1])
         style[`grid${axis}Start`] = start
