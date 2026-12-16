@@ -3,23 +3,33 @@ export interface LayoutMetadata {
   group: string
 }
 
+const STX_LAYOUT_CI_RE = /stx-layout/i
+const LAYOUT_META_RE = /<meta\b[^>]*name=["']stx-layout["'][^>]*content=["']([^"']+)["'][^>]*>/i
+const GROUP_META_RE = /<meta\b[^>]*name=["']stx-layout-group["'][^>]*content=["']([^"']+)["'][^>]*>/i
+const LAYOUT_COMMENT_RE = /<!--\s*stx-layout:\s*([^ ]+)\s*-->/i
+const STX_EXT_RE = /\.stx$/i
+
 export function deriveLayoutGroup(layoutPath: string): string {
-  const normalized = layoutPath.replace(/\\/g, '/')
+  if (!layoutPath)
+    return 'app'
+  const normalized = layoutPath.includes('\\') ? layoutPath.replace(/\\/g, '/') : layoutPath
   const segments = normalized.split('/').filter(Boolean)
   const layoutsIndex = segments.lastIndexOf('layouts')
-  const layoutSegment = layoutsIndex >= 0 ? segments[layoutsIndex + 1] : segments.at(-1)
+  const layoutSegment = layoutsIndex >= 0 ? segments[layoutsIndex + 1] : segments[segments.length - 1]
 
   if (!layoutSegment)
     return 'app'
 
-  return layoutSegment.replace(/\.stx$/i, '') || 'app'
+  return layoutSegment.replace(STX_EXT_RE, '') || 'app'
 }
 
 export function extractLayoutMetadata(html: string): LayoutMetadata {
-  const layoutMeta = html.match(/<meta\b[^>]*name=["']stx-layout["'][^>]*content=["']([^"']+)["'][^>]*>/i)
-  const groupMeta = html.match(/<meta\b[^>]*name=["']stx-layout-group["'][^>]*content=["']([^"']+)["'][^>]*>/i)
-  const layoutComment = html.match(/<!--\s*stx-layout:\s*([^ ]+)\s*-->/i)
-  const layout = layoutMeta?.[1] || layoutComment?.[1] || ''
+  if (!html.includes('stx-layout') && !STX_LAYOUT_CI_RE.test(html)) {
+    return { layout: '', group: 'app' }
+  }
+  const layoutMeta = LAYOUT_META_RE.exec(html)
+  const groupMeta = GROUP_META_RE.exec(html)
+  const layout = layoutMeta?.[1] || LAYOUT_COMMENT_RE.exec(html)?.[1] || ''
 
   return {
     layout,

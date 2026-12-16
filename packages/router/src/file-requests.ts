@@ -61,11 +61,16 @@ export const FILE_REQUEST_EXTENSIONS: readonly string[] = Object.freeze([
   'exe', 'dmg', 'pkg', 'apk', 'ipa', 'msi', 'iso', 'bin', 'dll',
 ])
 
+const FILE_EXT_SET = new Set<string>()
+for (let i = 0; i < FILE_REQUEST_EXTENSIONS.length; i++) {
+  const ext = FILE_REQUEST_EXTENSIONS[i]!
+  FILE_EXT_SET.add(ext)
+  FILE_EXT_SET.add(ext.toUpperCase())
+}
+
 const alternation = FILE_REQUEST_EXTENSIONS
   .flatMap(ext => ext === ext.toUpperCase() ? [ext] : [ext, ext.toUpperCase()])
   .join('|')
-
-const FILE_SEGMENT = new RegExp(`\\.(?:${alternation})$`)
 
 /**
  * Regex source for a lookahead that refuses a final path segment naming a
@@ -83,10 +88,19 @@ export const FILE_SEGMENT_GUARD = `(?![^/]*\\.(?:${alternation})$)`
  * never files.
  */
 export function isFileRequestPath(pathname: string): boolean {
-  let path = pathname
-  const cut = path.search(/[?#]/)
-  if (cut !== -1)
-    path = path.slice(0, cut)
-  const last = path.slice(path.lastIndexOf('/') + 1)
-  return last.length > 0 && FILE_SEGMENT.test(last)
+  let end = pathname.length
+  const q = pathname.indexOf('?')
+  if (q !== -1 && q < end) end = q
+  const h = pathname.indexOf('#')
+  if (h !== -1 && h < end) end = h
+  if (end === 0)
+    return false
+  const slash = pathname.lastIndexOf('/', end - 1)
+  const segStart = slash + 1
+  if (segStart >= end)
+    return false
+  const dot = pathname.lastIndexOf('.', end - 1)
+  if (dot < segStart || dot + 1 >= end)
+    return false
+  return FILE_EXT_SET.has(pathname.slice(dot + 1, end))
 }

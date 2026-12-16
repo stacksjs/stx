@@ -102,6 +102,10 @@ export function generateRouteManifest(routes: Route[], outputDir: string, pagesD
   lines.push('] as const', '')
   lines.push('export type RouteName = typeof routes[number][\'pattern\']', '')
 
+  const contents = lines.join('\n')
+  const target = path.join(outputDir, 'routes.ts')
+  if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === contents)
+    return
   fs.mkdirSync(outputDir, { recursive: true })
-  fs.writeFileSync(path.join(outputDir, 'routes.ts'), lines.join('\n'))
+  fs.writeFileSync(target, contents)
 }

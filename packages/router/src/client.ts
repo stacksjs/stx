@@ -118,6 +118,9 @@ function stripRouterLogs(source: string): string {
   return out.join('')
 }
 
+let mangleTranspiler: Bun.Transpiler | undefined
+let plainTranspiler: Bun.Transpiler | undefined
+
 function minifyRouterScript(source: string, mangle = false): string {
   try {
     /*
@@ -133,9 +136,9 @@ function minifyRouterScript(source: string, mangle = false): string {
      * `minifyIdentifiers` -- would drop mangling without any error, and the
      * router script is within a kilobyte of its size budget.
      */
-    const transpiler = new Bun.Transpiler(mangle
-      ? { loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0]
-      : { loader: 'js', minifyWhitespace: true })
+    const transpiler = mangle
+      ? (mangleTranspiler ??= new Bun.Transpiler({ loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0]))
+      : (plainTranspiler ??= new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }))
     return transpiler.transformSync(source)
       .replace(/\}(var |let |const |function )/g, '};$1')
     // Syntax folding can join protected string fragments into a closing
@@ -216,8 +219,11 @@ function routerSource(features: RouterScriptFeatures = {}): string {
     progEl.style.transform='scaleX('+(progVal/100)+')';
   }
   var progDelay=null;
+  var progHideTimer=null;
+  function clearProgHide(){if(progHideTimer){clearTimeout(progHideTimer);progHideTimer=null}}
   function startProgress(){
     if(!o.progress||!progEl)return;
+    clearProgHide();
     if(progTimer||progDelay)return;
     progDelay=setTimeout(function(){
       progDelay=null;
@@ -233,13 +239,15 @@ function routerSource(features: RouterScriptFeatures = {}): string {
   function finishProgress(){
     document.body.classList.remove('stx-navigating-slow');
     if(!o.progress||!progEl)return;
+    clearProgHide();
     if(progDelay){clearTimeout(progDelay);progDelay=null;return}
     if(progTimer){clearInterval(progTimer);progTimer=null}
     setProgress(100);
-    setTimeout(function(){
+    progHideTimer=setTimeout(function(){
+      progHideTimer=null;
       if(!progEl)return;
       progEl.style.opacity='0';
-      setTimeout(function(){progVal=0;if(progEl)progEl.style.transform='scaleX(0)'},260);
+      progHideTimer=setTimeout(function(){progHideTimer=null;progVal=0;if(progEl)progEl.style.transform='scaleX(0)'},260);
     },180);
   }`
   : `
