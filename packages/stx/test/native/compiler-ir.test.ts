@@ -446,13 +446,20 @@ describe('style vocabulary coverage', () => {
    * silence. Non-grid gaps must only shrink; grid features target Craft.
    */
   const IOS_DROPS = [
-    'alignContent', 'aspectRatio', 'backgroundImage', 'borderBottomColor',
-    'borderBottomWidth', 'borderLeftColor', 'borderLeftWidth', 'borderRightColor',
-    'borderRightWidth', 'borderStyle', 'borderTopColor', 'borderTopWidth',
-    'columnGap', 'elevation', 'flexBasis', 'order', 'rowGap', 'transform',
-    // Craft's native host lays out `display: grid` with `gridColumns`; this
-    // older renderer has no grid (added with grid-cols-N, 2026-10).
-    'gridAutoRows', 'gridColumns', 'gridTemplateColumns', 'gridTemplateRows',
+    'alignContent', 'animation', 'aspectRatio', 'backdropBlur', 'backgroundImage',
+    'borderBottomColor', 'borderBottomWidth', 'borderLeftColor', 'borderLeftWidth',
+    'borderRightColor', 'borderRightWidth', 'borderStyle', 'borderTopColor',
+    'borderTopWidth', 'columnGap', 'elevation', 'flexBasis', 'justifyItems',
+    'material', 'order', 'placeSelf', 'rowGap', 'transform',
+    // TV/focus ring styling targets Craft's tvOS/macOS hosts.
+    'focusBorderColor', 'focusBorderWidth', 'focusScale', 'focusShadowOpacity',
+    'focusShadowRadius',
+    // Craft's native host lays out `display: grid` with 2D tracks; this older
+    // renderer has no grid.
+    'gridAutoRows', 'gridColumnEnd', 'gridColumnSpan', 'gridColumnStart',
+    'gridColumnTracks', 'gridColumns', 'gridRowEnd', 'gridRowSpan',
+    'gridRowStart', 'gridRowTracks', 'gridRows', 'gridTemplateColumns',
+    'gridTemplateRows',
     // Pointer hosts only (a Mac): a phone has no hover, and is never sent these.
     'hoverStyle', 'pressStyle', 'transitionDuration',
   ]

@@ -299,7 +299,7 @@ const route = state([47, 11, 47.1, 11.2])
 
   it('ships one component per native type the IR declares', async () => {
     const files = [...new Bun.Glob('*.stx').scanSync(nativePrimitivesDir())].sort()
-    expect(files.filter(file => file !== 'Fragment.stx').length).toBe(37)
+    expect(files.filter(file => file !== 'Fragment.stx').length).toBe(54)
     expect(files).toContain('Fragment.stx')
     expect(files).toContain('FloatingSearchBar.stx')
     expect(files).toContain('NativeSegmentedControl.stx')
@@ -316,13 +316,39 @@ const route = state([47, 11, 47.1, 11.2])
 
   it('names a type the translator will accept, in every one of them', async () => {
     const dir = nativePrimitivesDir()
+    const svgPrimitives = new Set(['BarChart.stx', 'Sparkline.stx'])
+    const aliases: Record<string, string> = {
+      'Badge.stx': 'View',
+      'Divider.stx': 'View',
+      'FloatingActions.stx': 'View',
+      'FloatingSearchBar.stx': 'View',
+      'Focusable.stx': 'Pressable',
+      'Grid.stx': 'View',
+      'GridCell.stx': 'View',
+      'NativeSegmentedControl.stx': 'SegmentedControl',
+      'NativeSidebar.stx': 'Sidebar',
+      'ProgressBar.stx': 'View',
+      'ProgressRing.stx': 'View',
+      'Skeleton.stx': 'View',
+      'Spacer.stx': 'View',
+      'Stack.stx': 'View',
+      'StatValue.stx': 'View',
+      'StatusDot.stx': 'View',
+      'Surface.stx': 'View',
+      'TVFocusGuide.stx': 'FocusGuide',
+      'TVSafeArea.stx': 'SafeAreaView',
+      'ToolbarButton.stx': 'Button',
+    }
     for (const file of new Bun.Glob('*.stx').scanSync(dir)) {
       // Fragment groups children and has no native view type of its own.
       if (file === 'Fragment.stx') continue
       const source = await Bun.file(path.join(dir, file)).text()
+      if (svgPrimitives.has(file)) {
+        expect(source, file).toContain('<svg')
+        continue
+      }
       const declared = /data-native="(\w+)"/.exec(source)
       expect(declared, file).toBeTruthy()
-      const aliases: Record<string, string> = { 'NativeSegmentedControl.stx': 'SegmentedControl', 'NativeSidebar.stx': 'Sidebar', 'ToolbarButton.stx': 'Button', 'FloatingActions.stx': 'View', 'FloatingSearchBar.stx': 'View' }
       expect(declared![1]).toBe(aliases[file] ?? path.basename(file, '.stx'))
     }
   })

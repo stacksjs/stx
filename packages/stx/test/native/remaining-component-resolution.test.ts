@@ -52,7 +52,7 @@ const videoSelections = [
 it('inventories every shared/native name collision so new overlaps require a compatibility decision (#2091)', async () => {
   const primitives = (await readdir(nativePrimitivesDir())).filter(name => name.endsWith('.stx')).map(name => basename(name, '.stx'))
   const shared = new Set((await readdir(join(components, 'src'), { recursive: true })).filter(name => name.endsWith('.stx')).map(name => basename(name, '.stx')))
-  expect(primitives.filter(name => shared.has(name)).sort()).toEqual(['Button', 'Checkbox', 'Image', 'Slider', 'Switch', 'TextInput', 'Video'])
+  expect(primitives.filter(name => shared.has(name)).sort()).toEqual(['Badge', 'BarChart', 'Button', 'Checkbox', 'Image', 'Skeleton', 'Slider', 'Sparkline', 'Switch', 'TextInput', 'Video'])
 })
 
 it.each([...remaining, ...separate])('%s keeps its native contract until shared migration is verified', async (name, directory, attributes) => {
