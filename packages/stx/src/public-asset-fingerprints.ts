@@ -6,12 +6,18 @@ import { dirname, extname, resolve, sep } from 'node:path'
 const aliasPattern = /\.stx-([a-f0-9]{16})(\.[a-z0-9]+)$/i
 const assetExtension = /\.(?:avif|css|gif|ico|jpe?g|js|mjs|png|svg|webp|woff2?|ttf|otf)$/i
 const alreadyFingerprinted = /[.-][a-f0-9]{8,}\.[a-z0-9]+$/i
+const queryOrHashPattern = /[?#]/
+const internalPrefixPattern = /^\/(?:_stx|__stx|resources)\//
+const httpProtocolPattern = /^https?:\/\//i
+const whitespaceSplitPattern = /\s+/
 const immutable = 'public, max-age=31536000, immutable'
 
 // The tags a link preview reads its picture from. Crawlers and chat apps keep
 // their copy under the URL they were given, and these tags have to carry a full
 // address, so a new picture under the old name is not seen until that copy expires.
 const socialImages = new Set(['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src'])
+const fingerprintedLinkRels = new Set(['stylesheet', 'icon', 'apple-touch-icon', 'modulepreload'])
+const preloadAsTypes = new Set(['image', 'script', 'style'])
 
 type AssetRoot = { directory: string, prefix?: string }
 type Publish = (pathname: string, bytes: Buffer) => void
@@ -25,12 +31,12 @@ interface PublicAssetFingerprinter {
 }
 
 function localPath(url: string): string | undefined {
-  if (!url.startsWith('/') || url.startsWith('//') || /[?#]/.test(url)) return
+  if (!url.startsWith('/') || url.startsWith('//') || queryOrHashPattern.test(url)) return
   try {
-    const pathname = decodeURIComponent(url)
+    const pathname = url.includes('%') ? decodeURIComponent(url) : url
     if (pathname.includes('\\') || pathname.includes('\0') || pathname.startsWith('//')
-      || pathname.split('/').some(part => part.startsWith('.'))
-      || /^\/(?:_stx|__stx|resources)\//.test(pathname)) return
+      || pathname.includes('/.')
+      || internalPrefixPattern.test(pathname)) return
     return pathname
   }
   catch { return }
@@ -40,18 +46,26 @@ function digest(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex').slice(0, 16)
 }
 
+function isSrcsetSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 12 || code === 13
+}
+
 /** Walk srcset URL tokens without splitting data URLs or comma-containing filenames. */
 function fingerprintSourceSet(value: string, fingerprint: (url: string) => string): string {
-  const whitespace = /[\t\n\f\r ]/
+  const len = value.length
   let offset = 0
   let copied = 0
   let output = ''
-  while (offset < value.length) {
-    while (offset < value.length && (whitespace.test(value[offset]!) || value[offset] === ',')) offset++
+  while (offset < len) {
+    while (offset < len) {
+      const code = value.charCodeAt(offset)
+      if (!isSrcsetSpace(code) && code !== 44) break // ','
+      offset++
+    }
     const start = offset
-    while (offset < value.length && !whitespace.test(value[offset]!)) offset++
+    while (offset < len && !isSrcsetSpace(value.charCodeAt(offset))) offset++
     let end = offset
-    while (end > start && value[end - 1] === ',') end--
+    while (end > start && value.charCodeAt(end - 1) === 44) end--
     const url = value.slice(start, end)
     const hashed = fingerprint(url)
     if (hashed !== url) {
@@ -62,10 +76,10 @@ function fingerprintSourceSet(value: string, fingerprint: (url: string) => strin
     // skip its density or width descriptor up to the next separator.
     if (offset === end) {
       const separator = value.indexOf(',', offset)
-      offset = separator === -1 ? value.length : separator + 1
+      offset = separator === -1 ? len : separator + 1
     }
   }
-  return output + value.slice(copied)
+  return copied === 0 ? value : output + value.slice(copied)
 }
 
 /** Resolve exactly what the public mount can serve. A symlink cannot escape its root. */
@@ -110,21 +124,23 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
   }
 
   /** A local path, or this site's own address in front of one. Any other host is left alone. */
-  function fingerprintOwn(url: string, host: string | undefined): string {
+  function fingerprintOwn(url: string, hostHostname: string | undefined): string {
     if (url.startsWith('/')) return fingerprint(url)
-    if (!host || !/^https?:\/\//i.test(url)) return url
+    if (!hostHostname || !httpProtocolPattern.test(url)) return url
     const pathStart = url.indexOf('/', url.indexOf('://') + 3)
     if (pathStart === -1) return url
     try {
       const parsed = new URL(url)
-      if (parsed.username || parsed.password || parsed.hostname !== new URL(`http://${host}`).hostname) return url
+      if (parsed.username || parsed.password || parsed.hostname !== hostHostname) return url
     }
     catch { return url }
-    const versioned = fingerprint(url.slice(pathStart))
-    return versioned === url.slice(pathStart) ? url : url.slice(0, pathStart) + versioned
+    const pathPart = url.slice(pathStart)
+    const versioned = fingerprint(pathPart)
+    return versioned === pathPart ? url : url.slice(0, pathStart) + versioned
   }
 
   function respond(path: string, head: boolean): Promise<Response> | undefined {
+    if (locations.length === 0 || !path.includes('.stx-')) return
     const pathname = localPath(path)
     const match = pathname && aliasPattern.exec(pathname)
     if (!match || !pathname || !assetExtension.test(pathname)) return
@@ -150,8 +166,21 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
   }
 
   function rewrite(response: Response, host?: string): Response {
-    if (!response.ok || response.status === 206 || !response.body || response.bodyUsed
+    if (locations.length === 0 || !response.ok || response.status === 206 || !response.body || response.bodyUsed
       || !response.headers.get('Content-Type')?.includes('text/html') || response.headers.has('Content-Encoding')) return response
+
+    let hostHostname: string | undefined
+    let hostParsed = false
+    const resolveHostHostname = (): string | undefined => {
+      if (!hostParsed) {
+        hostParsed = true
+        if (host) {
+          try { hostHostname = new URL(`http://${host}`).hostname }
+          catch { hostHostname = undefined }
+        }
+      }
+      return hostHostname
+    }
 
     function attribute(element: HTMLRewriterTypes.Element, name: string) {
       const value = element.getAttribute(name)
@@ -181,10 +210,12 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
       })
       .on(`link${marker}`, {
         element(element) {
-          const rel = element.getAttribute('rel')?.toLowerCase().split(/\s+/) ?? []
+          const relAttr = element.getAttribute('rel')
+          if (!relAttr) return
+          const rel = relAttr.toLowerCase().split(whitespaceSplitPattern)
           const as = element.getAttribute('as')?.toLowerCase()
-          if (!rel.some(value => ['stylesheet', 'icon', 'apple-touch-icon', 'modulepreload'].includes(value))
-            && !(rel.includes('preload') && (as === 'image' || as === 'script' || as === 'style'))) return
+          if (!rel.some(value => fingerprintedLinkRels.has(value))
+            && !(rel.includes('preload') && as !== undefined && preloadAsTypes.has(as))) return
           attribute(element, 'href')
           sourceSet(element, 'imagesrcset')
         },
@@ -194,7 +225,7 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
           const key = (element.getAttribute('property') ?? element.getAttribute('name'))?.toLowerCase()
           const value = key && socialImages.has(key) ? element.getAttribute('content') : undefined
           if (!value) return
-          const versioned = fingerprintOwn(value, host)
+          const versioned = fingerprintOwn(value, resolveHostHostname())
           if (versioned !== value) element.setAttribute('content', versioned)
         },
       })

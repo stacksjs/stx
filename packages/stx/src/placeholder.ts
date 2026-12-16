@@ -59,6 +59,9 @@ export interface PlaceholderMap {
   }
 }
 
+const PLACEHOLDER_EXTRACT_RE = /<!--__STX_(EXPR|COND|RAW)_(\d+)__-->/g
+const PLACEHOLDER_TOKEN_RE = /<!--__STX_(?:EXPR|COND|RAW)_\d+__-->/g
+
 /**
  * Extract all placeholder tokens from compiled HTML.
  *
@@ -66,10 +69,13 @@ export interface PlaceholderMap {
  */
 export function extractPlaceholders(html: string): PlaceholderMap {
   const map: PlaceholderMap = {}
-  const regex = /<!--__STX_(EXPR|COND|RAW)_(\d+)__-->/g
+  if (!html.includes('<!--__STX_')) {
+    return map
+  }
+  PLACEHOLDER_EXTRACT_RE.lastIndex = 0
   let match: RegExpExecArray | null
 
-  while ((match = regex.exec(html)) !== null) {
+  while ((match = PLACEHOLDER_EXTRACT_RE.exec(html)) !== null) {
     const token = match[0]
     const type = match[1].toLowerCase() as 'expr' | 'cond' | 'raw'
     // Look up expression from registry (populated during createPlaceholder)
@@ -81,18 +87,39 @@ export function extractPlaceholders(html: string): PlaceholderMap {
 }
 
 /**
- * Replace placeholder tokens with evaluated values.
- * Uses simple string replacement for maximum performance.
+ * Replace placeholder tokens with evaluated values in a single pass.
+ * Prevents O(K*N) document rescans and second-order placeholder injection.
  *
  * @param html - The compiled HTML with placeholder tokens
  * @param values - Map of placeholder token → resolved value
  * @returns HTML with all placeholders replaced
  */
 export function replacePlaceholders(html: string, values: Map<string, string>): string {
+  if (values.size === 0 || !html) {
+    return html
+  }
+
+  let allStandard = true
+  for (const token of values.keys()) {
+    if (!token.startsWith('<!--__STX_') || !token.endsWith('__-->')) {
+      allStandard = false
+      break
+    }
+  }
+
+  if (allStandard) {
+    if (!html.includes('<!--__STX_')) {
+      return html
+    }
+    PLACEHOLDER_TOKEN_RE.lastIndex = 0
+    return html.replace(PLACEHOLDER_TOKEN_RE, match => values.get(match) ?? match)
+  }
+
   let result = html
   for (const [token, value] of values) {
-    // Use split/join for reliable replacement (no regex special char issues)
-    result = result.split(token).join(value)
+    if (result.includes(token)) {
+      result = result.split(token).join(value)
+    }
   }
   return result
 }

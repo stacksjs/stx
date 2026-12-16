@@ -17,6 +17,28 @@ import { runPageAction } from './page-action'
 import { readResponseHeaders, readResponseStatus } from './page-response'
 import { serverDataTag } from './server-data'
 
+const DIRNAME_RE = /[/\\][^/\\]+$/
+const SERVER_DATA_SCRIPT_RE = /<script\b[^>]*\bdata-stx-server-data\b[^>]*>[\s\S]*?<\/script>/gi
+
+let streamingModPromise: Promise<typeof import('./streaming')> | null = null
+let processModPromise: Promise<typeof import('./process')> | null = null
+let configModPromise: Promise<typeof import('./config')> | null = null
+
+function loadStreaming() {
+  streamingModPromise ??= import('./streaming')
+  return streamingModPromise
+}
+
+function loadProcess() {
+  processModPromise ??= import('./process')
+  return processModPromise
+}
+
+function loadConfig() {
+  configModPromise ??= import('./config')
+  return configModPromise
+}
+
 /**
  * Hydrate a pre-compiled template with request-time data.
  *
@@ -67,16 +89,18 @@ export async function hydrateTemplateStream(
   if (redirect)
     return { html, redirect, cookies, status, headers }
 
-  const { extractStreamBoundaries } = await import('./streaming')
-  // Low-level: streamBoundaries export → functions returning HTML.
-  let boundaries = extractStreamBoundaries(context)
+  // Only load streaming module when the page actually defines streamBoundaries
+  let boundaries: { id: string, render: () => Promise<string> }[] | undefined
+  if (context.streamBoundaries && typeof context.streamBoundaries === 'object') {
+    const { extractStreamBoundaries } = await loadStreaming()
+    boundaries = extractStreamBoundaries(context)
+  }
 
   // @stream sugar: render each compile-time-captured inner template per request
   // with $boundary = await streamBoundaries[id]() (mirrors serve-app).
   const templates = compiled.streamTemplates
   if (templates && Object.keys(templates).length > 0) {
-    const { processDirectives } = await import('./process')
-    const { defaultConfig } = await import('./config')
+    const [{ processDirectives }, { defaultConfig }] = await Promise.all([loadProcess(), loadConfig()])
     const dataFns = (context.streamBoundaries || {}) as Record<string, () => Promise<unknown>>
     const fragmentConfig = { ...defaultConfig, autoShell: false } as any
     const tplBoundaries = Object.keys(templates).map(id => ({
@@ -101,7 +125,7 @@ async function runHydration(
   // Build the hydration context from request data
   const context: Record<string, any> = {
     __filename: compiled.sourceFile,
-    __dirname: compiled.sourceFile.replace(/[/\\][^/\\]+$/, ''),
+    __dirname: compiled.sourceFile.replace(DIRNAME_RE, ''),
     ...requestContext,
   }
 
@@ -146,7 +170,9 @@ async function runHydration(
   // Build-time payloads are not request data. Replace them after server scripts
   // have loaded this request's values, before extracting an SPA fragment.
   const withServerData = (html: string): string => {
-    const clean = html.replace(/<script\b[^>]*\bdata-stx-server-data\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    const clean = html.includes('data-stx-server-data')
+      ? html.replace(SERVER_DATA_SCRIPT_RE, '')
+      : html
     const tag = serverDataTag(context)
     if (!tag) return clean
     const head = headCloseIndex(clean)
@@ -164,8 +190,10 @@ async function runHydration(
 
   // Resolve expression placeholders
   const values = new Map<string, string>()
+  const placeholders = compiled.placeholders
 
-  for (const [token, info] of Object.entries(compiled.placeholders)) {
+  for (const token in placeholders) {
+    const info = placeholders[token]
     if (info.expression) {
       try {
         const value = evaluateExpression(info.expression, context)
@@ -202,7 +230,7 @@ export async function hydrateFragment(
   // Hydrate the full HTML first (to get context from server scripts)
   const context: Record<string, any> = {
     __filename: compiled.sourceFile,
-    __dirname: compiled.sourceFile.replace(/[/\\][^/\\]+$/, ''),
+    __dirname: compiled.sourceFile.replace(DIRNAME_RE, ''),
     ...requestContext,
   }
 
@@ -220,7 +248,9 @@ export async function hydrateFragment(
   }
 
   const values = new Map<string, string>()
-  for (const [token, info] of Object.entries(compiled.placeholders)) {
+  const placeholders = compiled.placeholders
+  for (const token in placeholders) {
+    const info = placeholders[token]
     if (info.expression) {
       try {
         const value = evaluateExpression(info.expression, context)
