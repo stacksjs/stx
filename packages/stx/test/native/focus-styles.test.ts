@@ -15,9 +15,9 @@ it('keeps focus style layers separate, accepts focus rings and keeps modality cl
   expect(result.unknown).not.toContain('focus:ring-2')
   expect(result.unknown).not.toContain('focus:ring-offset-panel')
   expect(compileClassStyles('focus:border-4').unknown).toEqual(['focus:border-4'])
-  for (const markup of ['<input class="focus:border-4">', '<textarea class="focus:border-4"></textarea>', '<div data-native="TextInput" class="focus:border-4"></div>'])
+  for (const markup of ['<input class="focus:border-4">', '<textarea class="focus:border-4"></textarea>', '<div data-native="TextInput" class="focus:border-4"></div>', '<button class="focus:border-4">Button</button>'])
     expect((await translateHtmlToIR(markup)).diagnostics).toEqual([])
-  for (const markup of ['<button class="focus:border-4">Button</button>', '<input type="checkbox" class="focus:border-4">', '<input type="hidden" class="focus:border-4">'])
+  for (const markup of ['<input type="checkbox" class="focus:border-4">', '<input type="hidden" class="focus:border-4">'])
     expect((await translateHtmlToIR(markup)).diagnostics.some(d => d.name === 'focus:border-4')).toBe(true)
 })
 

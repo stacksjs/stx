@@ -136,7 +136,7 @@ describe('the translator', () => {
   it('keeps the shapes, in order, as drawing nodes', async () => {
     const { root } = await translateHtmlToIR(CHART)
     const svg = walk(root).find(node => node.type === 'Svg')!
-    expect(svg.children.map(child => (child as STXNode).type)).toEqual(['Line', 'Line', 'G', 'SvgText'])
+    expect(svg.children.map(child => (child as STXNode).type)).toEqual(['Defs', 'Line', 'Line', 'G', 'SvgText'])
     expect(svg.props.viewBox).toEqual([0, 0, 320, 180])
     expect(svg.props.accessibilityLabel ?? svg.props['aria-label']).toBe('Fitness')
   })
@@ -164,7 +164,9 @@ describe('the translator', () => {
     const { root, diagnostics } = await translateHtmlToIR(CHART)
     const types = walk(root).map(node => node.type)
     expect(types).not.toContain('Text')
-    expect(diagnostics).toContainEqual({ kind: 'dropped-subtree', tag: 'defs' })
+    expect(diagnostics).toContainEqual({ kind: 'dropped-subtree', tag: 'title' })
+    const filtered = await translateHtmlToIR('<svg viewBox="0 0 10 10"><filter id="f"><feGaussianBlur /></filter><line x1="0" y1="0" x2="1" y2="1" /></svg>')
+    expect(filtered.diagnostics).toContainEqual({ kind: 'dropped-subtree', tag: 'filter' })
   })
 
   it('sizes an icon from its width and height attributes', async () => {

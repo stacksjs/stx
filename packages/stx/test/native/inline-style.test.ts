@@ -39,18 +39,25 @@ describe('shared native inline-style normalization', () => {
   })
 
   it('preserves explicit grid row tracks in object, serialized and CSS styles', async () => {
-    for (const rows of ['repeat(2, 1fr)', '1fr 1fr', 2]) {
-      const expected = { display: 'grid', gridTemplateRows: rows }
-      for (const input of [expected, JSON.stringify(expected)]) {
+    const frTracks = [{ kind: 'fr', value: 1 }, { kind: 'fr', value: 1 }]
+    const cases: Array<[string | number, Record<string, unknown>]> = [
+      ['repeat(2, 1fr)', { display: 'grid', gridTemplateRows: 'repeat(2, 1fr)', gridRows: 2, gridRowTracks: frTracks }],
+      ['1fr 1fr', { display: 'grid', gridTemplateRows: '1fr 1fr', gridRows: 2, gridRowTracks: frTracks }],
+      [2, { display: 'grid', gridTemplateRows: 2 }],
+    ]
+    for (const [rows, expected] of cases) {
+      const raw = { display: 'grid', gridTemplateRows: rows }
+      for (const input of [raw, JSON.stringify(raw)]) {
         const diagnostics: NativeStyleDiagnostic[] = []
         expect(parseNativeStyle(input, d => diagnostics.push(d))).toEqual(expected)
         expect(diagnostics).toEqual([])
       }
     }
     const css = 'display:grid;grid-template-rows:repeat(2, 1fr)'
-    expect(parseNativeStyle(css)).toEqual({ display: 'grid', gridTemplateRows: 'repeat(2, 1fr)' })
+    const expectedCss = { display: 'grid', gridTemplateRows: 'repeat(2, 1fr)', gridRows: 2, gridRowTracks: frTracks }
+    expect(parseNativeStyle(css)).toEqual(expectedCss)
     expect((await translateHtmlToIR(`<div style="${css}"><span>row</span></div>`)).root.style)
-      .toEqual({ display: 'grid', gridTemplateRows: 'repeat(2, 1fr)' })
+      .toEqual(expectedCss)
   })
 
   it('does not corrupt quoted font names or semicolons in CSS function values', () => {
