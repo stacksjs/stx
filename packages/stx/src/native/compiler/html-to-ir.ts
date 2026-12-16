@@ -42,6 +42,27 @@ import { createDocument, createNode } from './ir'
 
 /** Events a browser raises from a keyboard, mouse, pointer or the page itself: nothing native produces them. */
 const BROWSER_ONLY_EVENTS = /^(?:key(?:down|up|press)|mouse[a-z]+|pointer[a-z]+|dbl(?:click)?|contextmenu|wheel|drag[a-z]*|drop|copy|cut|paste|beforeinput|compositionstart|compositionupdate|compositionend|animation[a-z]+|transition[a-z]+|resize|hashchange|popstate|beforeunload|unload|visibilitychange|selectionchange|selectstart|auxclick)$/
+const HTML_ENTITY_RE = /&(#x?[0-9a-f]+|\w+);/gi
+const MUSTACHE_RE = /\{\{([\s\S]+?)\}\}/g
+const WHITESPACE_RUN_RE = /\s+/g
+const BOXED_CLASS_RE = /(?:^|\s)(?:inline-)?(?:flex|grid)(?:\s|$)/
+const ICON_CLASS_RE = /(?:^|\s)i-[a-z0-9]+-[a-z0-9-]+(?:\s|$)/
+const CLASS_BINDING_ATTR_RE = /^(?::|x-)class$/i
+const OVERFLOW_X_SCROLL_RE = /(?:^|\s)overflow-x-(?:auto|scroll)(?:\s|$)/
+const OVERFLOW_Y_SCROLL_RE = /(?:^|\s)overflow-y-(?:auto|scroll)(?:\s|$)/
+const CLASS_ATTR_RE = /\sclass(?:name)?\s*=\s*"([^"]*)"/gi
+const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
+const RAW_TEXT_TAG_RE = /<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
+const QUOTED_ATTR_RE = /"[^"]*"|'[^']*'/g
+const TAG_SCAN_RE = /<(\/?)([a-z][\w:.-]*)[^<>]*?(\/?)>/gi
+const NON_NEWLINE_RE = /[^\n]/g
+const NATIVE_EXCLUDE_RE = /\bdata-native-exclude\b/i
+const DATA_NATIVE_EXCLUDE_ATTR_RE = /\sdata-native-exclude(?=[\s=/>])/i
+const FOCUSABLE_NATIVE_TYPES = new Set(['TextInput', 'Pressable', 'Button', 'Link', 'TouchableOpacity', 'TouchableHighlight'])
+const NON_FOCUSABLE_INPUT_TYPES = new Set(['checkbox', 'radio', 'hidden'])
+const STRUCTURAL_FOR_ATTRS = new Set([':for', 'x-for', '@for'])
+const WRAPPER_CONTAINER_TYPES = new Set(['View', 'SafeAreaView', 'KeyboardAvoidingView'])
+const SCROLLING_VIEWPORT_TYPES = new Set(['ScrollView', 'FlatList', 'SectionList'])
 
 export type TranslationDiagnosticKind =
   /** The tag has no native type, so its subtree would be dropped on the device. */
@@ -262,18 +283,54 @@ const ENTITIES: Record<string, string> = {
 }
 
 function decodeEntities(text: string): string {
-  return text.replace(/&(#x?[0-9a-f]+|\w+);/gi, (whole, name: string) => {
+  if (!text.includes('&'))
+    return text
+  return text.replace(HTML_ENTITY_RE, (whole, name: string) => {
     const direct = ENTITIES[name.toLowerCase()]
     if (direct !== undefined)
       return direct
-    if (name[0] === '#') {
-      const code = name[1] === 'x' || name[1] === 'X'
+    if (name.charCodeAt(0) === 35) { // '#'
+      const c1 = name.charCodeAt(1)
+      const code = c1 === 120 || c1 === 88 // 'x' | 'X'
         ? Number.parseInt(name.slice(2), 16)
         : Number.parseInt(name.slice(1), 10)
       return Number.isFinite(code) ? String.fromCodePoint(code) : whole
     }
     return whole
   })
+}
+
+/**
+ * Parse a decoded attribute string as JSON only when it can possibly be valid
+ * JSON (object, array, string, number, boolean, or null). Avoids throwing
+ * SyntaxError on ~95% of ordinary HTML attribute values.
+ */
+function tryParsePropJson(decoded: string): unknown {
+  const len = decoded.length
+  if (len === 0)
+    return decoded
+  const trimmed = decoded.charCodeAt(0) <= 32 || decoded.charCodeAt(len - 1) <= 32 ? decoded.trim() : decoded
+  if (trimmed.length === 0)
+    return decoded
+  const first = trimmed.charCodeAt(0)
+  if (
+    first === 123 // '{'
+    || first === 91 // '['
+    || first === 34 // '"'
+    || (first >= 48 && first <= 57) // '0'-'9'
+    || (first === 45 && trimmed.length > 1 && trimmed.charCodeAt(1) >= 48 && trimmed.charCodeAt(1) <= 57) // '-0'..'-9'
+  ) {
+    try {
+      return JSON.parse(trimmed)
+    }
+    catch {
+      return decoded
+    }
+  }
+  if (trimmed === 'true') return true
+  if (trimmed === 'false') return false
+  if (trimmed === 'null') return null
+  return decoded
 }
 
 
@@ -302,6 +359,7 @@ interface Attributes {
   bindings: Record<string, string>
   classes: string
   inline: STXStyle
+  styleSource: string
   /** Which of `bindings` are `{{ }}` the server left. */
   templated: string[]
 }
@@ -322,13 +380,17 @@ export function mustacheBinding(text: string): string | null {
     return null
   const parts: string[] = []
   let last = 0
-  for (const match of text.matchAll(/\{\{([\s\S]+?)\}\}/g)) {
+  let hasExpr = false
+  MUSTACHE_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = MUSTACHE_RE.exec(text)) !== null) {
     if (match.index > last)
       parts.push(JSON.stringify(text.slice(last, match.index)))
     parts.push(`(${match[1].trim()})`)
+    hasExpr = true
     last = match.index + match[0].length
   }
-  if (!parts.some(part => part.startsWith('(')))
+  if (!hasExpr)
     return null
   if (last < text.length)
     parts.push(JSON.stringify(text.slice(last)))
@@ -350,6 +412,8 @@ function readAttributes(
   const fromMustaches: string[] = []
   let classes = ''
   let inline: STXStyle = {}
+  let styleSource = ''
+  let sawStyleSource = false
 
   for (const [rawName, value] of attributes) {
     const name = rawName.toLowerCase()
@@ -360,6 +424,10 @@ function readAttributes(
     }
 
     if (name === 'style') {
+      if (!sawStyleSource && rawName === 'style') {
+        sawStyleSource = true
+        styleSource = decodeEntities(value)
+      }
       inline = { ...inline, ...inlineStyle(tag, value, diagnostics, { ...styleContext, onVariables(value) {
         variables = value
         styleContext.onVariables?.(value)
@@ -379,16 +447,17 @@ function readAttributes(
     if (name.startsWith('@') || name.startsWith('v-on:')) {
       const spelling = name.startsWith('@') ? name.slice(1) : name.slice(5)
       // `@keydown.enter` -- the modifier is a DOM concept with no native form.
-      const [base] = spelling.split('.')
+      const dotIdx = spelling.indexOf('.')
+      const base = dotIdx === -1 ? spelling : spelling.slice(0, dotIdx)
       // Any hyphenated spelling of a known name (`@long-press`, `@end-reached`) is that name.
       const native = EVENT_NAMES[base] ?? EVENT_NAMES[base.replaceAll('-', '')] ?? (base.startsWith('on') ? base : '')
       // `@keydown` is every key the host reports; `@keydown.enter` means one key, which only a browser can filter.
-      const filteredKey = native === 'onKeyPress' && spelling !== base
+      const filteredKey = native === 'onKeyPress' && dotIdx !== -1
       if (!native || !NATIVE_EVENTS.has(native) || filteredKey) {
         // A component's own event (`emit('done')` heard as `@done`) reaches its
         // listener through the shared runtime on every host. Only a browser
         // event a native screen never produces is worth a warning.
-        if (BROWSER_ONLY_EVENTS.test(base) || /\./.test(spelling)) diagnostics.push({ kind: 'unread-event', tag, name: rawName })
+        if (BROWSER_ONLY_EVENTS.test(base) || dotIdx !== -1) diagnostics.push({ kind: 'unread-event', tag, name: rawName })
         continue
       }
       events[native] = decodeEntities(value)
@@ -412,12 +481,7 @@ function readAttributes(
       props[prop] = true
       continue
     }
-    try {
-      props[prop] = JSON.parse(decoded)
-    }
-    catch {
-      props[prop] = decoded
-    }
+    props[prop] = tryParsePropJson(decoded)
     if (STRUCTURED_OBJECT_PROPS.has(prop) && (typeof props[prop] !== 'object' || props[prop] === null || Array.isArray(props[prop])))
       diagnostics.push({ kind: 'invalid-prop-value', tag, name: prop })
     else if (STRUCTURED_ARRAY_PROPS.has(prop) && !Array.isArray(props[prop]))
@@ -428,13 +492,15 @@ function readAttributes(
   // pressable views. Keep unsupported variants diagnostic on other controls.
   const nativeType = String(props['data-native'] ?? '')
   const focus = nativeType
-    ? ['TextInput', 'Pressable', 'Button', 'Link', 'TouchableOpacity', 'TouchableHighlight'].includes(nativeType) || Boolean(props.focusable) || Boolean(props.hasTVPreferredFocus)
-    : tag === 'textarea' || tag === 'button' || tag === 'a' || Boolean(props.focusable) || Boolean(props.hasTVPreferredFocus) || (tag === 'input' && !['checkbox', 'radio', 'hidden'].includes(String(props.type ?? 'text').toLowerCase()))
+    ? FOCUSABLE_NATIVE_TYPES.has(nativeType) || Boolean(props.focusable) || Boolean(props.hasTVPreferredFocus)
+    : tag === 'textarea' || tag === 'button' || tag === 'a' || Boolean(props.focusable) || Boolean(props.hasTVPreferredFocus) || (tag === 'input' && !NON_FOCUSABLE_INPUT_TYPES.has(String(props.type ?? 'text').toLowerCase()))
   const compiledClasses = classes ? compileClassStyles(classes, variables, { focus, focusWithin: true, rules: styleContext.rules }) : undefined
-  for (const name of new Set(compiledClasses?.unknown ?? []))
-    diagnostics.push({ kind: 'unknown-class', tag, name })
+  if (compiledClasses?.unknown.length) {
+    for (const name of new Set(compiledClasses.unknown))
+      diagnostics.push({ kind: 'unknown-class', tag, name })
+  }
   const style = applyNativeLayoutDefaults({ ...compiledClasses?.style, ...inline })
-  return { props, style, events, bindings, classes, inline, templated: fromMustaches }
+  return { props, style, events, bindings, classes, inline, styleSource, templated: fromMustaches }
 }
 
 function inlineStyle(tag: string, css: string, diagnostics: TranslationDiagnostic[], context: NativeStyleContext): STXStyle {
@@ -525,7 +591,7 @@ function settle(frame: Frame, diagnostics: TranslationDiagnostic[]): STXNode {
     // A span styled as a flex or grid box is a layout too: a title over a
     // subtitle inside a button is a column of two labels, and flattening it
     // read "TitleSubtitle" on one line (inline content cannot hold a <div>).
-    const boxed = /(?:^|\s)(?:inline-)?(?:flex|grid)(?:\s|$)/.test(node._classes ?? '')
+    const boxed = BOXED_CLASS_RE.test(node._classes ?? '')
     if (boxed || elements.some(child => child.type !== 'Text')) {
       node.type = 'View'
       node.children = node.children.map(child => typeof child === 'string'
@@ -572,7 +638,14 @@ export async function translateHtmlToIR(
   const stylesheetVariables = createStyleVariables(stylesheetTheme.light).computed()
   // A page carries the app's whole stylesheet: report a rule natives cannot
   // read only when something on this page has one of the classes it styles.
-  const usedClasses = new Set([...html.matchAll(/\sclass(?:name)?\s*=\s*"([^"]*)"/gi)].flatMap(match => match[1]!.split(/\s+/)))
+  const usedClasses = new Set<string>()
+  CLASS_ATTR_RE.lastIndex = 0
+  let classMatch: RegExpExecArray | null
+  while ((classMatch = CLASS_ATTR_RE.exec(html)) !== null) {
+    for (const token of classMatch[1]!.split(WHITESPACE_RUN_RE)) {
+      if (token) usedClasses.add(token)
+    }
+  }
   const stylesheetRules = await extractStylesheetRules(html, (name, classes) => {
     if (!classes.length || classes.some(name => usedClasses.has(name))) diagnostics.push({ kind: 'unsupported-style-rule', tag: 'style', name })
   })
@@ -642,15 +715,15 @@ export async function translateHtmlToIR(
     const dropped = DROP_SUBTREE.has(tag) && !BOX_ONLY.has(tag)
     const inheritedDrop = stack[stack.length - 1]?.dropped ?? false
     let variables = parentFrame?.variables ?? stylesheetVariables
-    const { props, style, events, bindings, classes, inline, templated } = dropped || inheritedDrop
-      ? { props: {}, style: {}, events: {}, bindings: {}, classes: '', inline: {}, templated: [] }
+    const { props, style, events, bindings, classes, inline, styleSource, templated } = dropped || inheritedDrop
+      ? { props: {}, style: {}, events: {}, bindings: {}, classes: '', inline: {}, styleSource: '', templated: [] }
       : readAttributes(tag, attributes, diagnostics, { inheritedVariables: variables, onVariables: value => { variables = value }, rules: stylesheetRules })
     if (tag === 'html') variables = stylesheetVariables
 
     // A primitive component names its own native type, since the HTML tag it
     // emits cannot carry the distinction.
     const declared = props['data-native']
-    const structuralTemplate = tag === 'template' && attributes.some(([name]) => [':for', 'x-for', '@for'].includes(name))
+    const structuralTemplate = tag === 'template' && attributes.some(([name]) => STRUCTURAL_FOR_ATTRS.has(name))
     let type: string
     if (structuralTemplate) {
       type = 'View'
@@ -664,10 +737,10 @@ export async function translateHtmlToIR(
       type = BOX_ONLY.has(tag) ? 'View' : mapToNativeComponent(tag)
       // `<i class="i-lucide-sun">` is how a web view draws an icon: the class
       // is a CSS mask the page fills. Natively it is an Icon, not empty text.
-      if ((tag === 'i' || tag === 'span') && /(?:^|\s)i-[a-z0-9]+-[a-z0-9-]+(?:\s|$)/.test(classes)) type = 'Icon'
+      if ((tag === 'i' || tag === 'span') && classes && ICON_CLASS_RE.test(classes)) type = 'Icon'
       // So is an `<i>` whose class a binding gives (`:class="sport.icon"`): the
       // host reads the icon from the classes it applies, whichever they are.
-      else if (tag === 'i' && attributes.some(([name]) => /^(?::|x-)class$/i.test(name))) type = 'Icon'
+      else if (tag === 'i' && attributes.some(([name]) => CLASS_BINDING_ATTR_RE.test(name))) type = 'Icon'
       if (tag === 'input') {
         const inputType = String(props.type ?? 'text').toLowerCase()
         if (inputType === 'checkbox') {
@@ -700,12 +773,12 @@ export async function translateHtmlToIR(
 
     // A box that scrolls sideways on the web (a row of chips wider than the
     // phone) is a horizontal ScrollView natively: a View clips it instead.
-    if (type === 'View' && /(?:^|\s)overflow-x-(?:auto|scroll)(?:\s|$)/.test(classes)) {
+    if (type === 'View' && classes && OVERFLOW_X_SCROLL_RE.test(classes)) {
       type = 'ScrollView'
       props.horizontal = true
       props.showsHorizontalScrollIndicator ??= false
     }
-    else if (type === 'View' && /(?:^|\s)overflow-y-(?:auto|scroll)(?:\s|$)/.test(classes)) {
+    else if (type === 'View' && classes && OVERFLOW_Y_SCROLL_RE.test(classes)) {
       type = 'ScrollView'
     }
 
@@ -752,7 +825,7 @@ export async function translateHtmlToIR(
     }
     const node = createNode(type, props, style, events)
     node._inlineStyle = inline
-    node._styleSource = decodeEntities(attributes.find(([name]) => name === 'style')?.[1] ?? '')
+    node._styleSource = styleSource
     const bindingId = props['data-stx-b']
     if (typeof bindingId === 'number' && Number.isInteger(bindingId))
       node.bindingId = bindingId
@@ -805,7 +878,7 @@ export async function translateHtmlToIR(
       return { tag, node: createNode('G', {}, {}, {}), svg: true, dropped: true, discard: true, unwrap: false }
     }
     let variables = parent?.variables ?? stylesheetVariables
-    const { props, style, events, bindings, classes, inline, templated } = readAttributes(tag, attributes, diagnostics, { inheritedVariables: variables, onVariables: value => { variables = value }, rules: stylesheetRules })
+    const { props, style, events, bindings, classes, inline, styleSource, templated } = readAttributes(tag, attributes, diagnostics, { inheritedVariables: variables, onVariables: value => { variables = value }, rules: stylesheetRules })
     if (type === 'Svg') {
       const viewBox = parseViewBox(props.viewBox)
       if (viewBox) props.viewBox = viewBox
@@ -826,7 +899,7 @@ export async function translateHtmlToIR(
     if (type === 'Animate') applySvgAnimation(props)
     const node = createNode(type, props, style, events)
     node._inlineStyle = inline
-    node._styleSource = decodeEntities(attributes.find(([name]) => name === 'style')?.[1] ?? '')
+    node._styleSource = styleSource
     const bindingId = props['data-stx-b']
     if (typeof bindingId === 'number' && Number.isInteger(bindingId))
       node.bindingId = bindingId
@@ -992,10 +1065,10 @@ function yieldScrollingToLists(node: STXNode, diagnostics: TranslationDiagnostic
 function flexibleVerticalList(node: STXNode): string | null {
   if (node.type === 'FlatList' || node.type === 'SectionList') {
     // A sideways List says so in its viewport classes; its `horizontal` is a binding.
-    const sideways = Boolean(node.props.horizontal) || /(?:^|\s)overflow-x-(?:auto|scroll)(?:\s|$)/.test(node._classes ?? '')
+    const sideways = Boolean(node.props.horizontal) || (Boolean(node._classes) && OVERFLOW_X_SCROLL_RE.test(node._classes!))
     return !sideways && (Number(node.style.flex) > 0 || Number(node.style.flexGrow) > 0) ? node.type : null
   }
-  if (!['View', 'SafeAreaView', 'KeyboardAvoidingView'].includes(node.type)) return null
+  if (!WRAPPER_CONTAINER_TYPES.has(node.type)) return null
   if (node.style.height !== undefined || node.style.maxHeight !== undefined) return null
   for (const child of node.children) {
     const list = typeof child === 'string' ? null : flexibleVerticalList(child)
@@ -1013,14 +1086,19 @@ function flexibleVerticalList(node: STXNode): string | null {
  * ordinary detail content keep their intrinsic sizing.
  */
 function boundScrollingViewports(node: STXNode, inRow = false): boolean {
-  if (['ScrollView', 'FlatList', 'SectionList'].includes(node.type)) {
+  if (SCROLLING_VIEWPORT_TYPES.has(node.type)) {
     // Children belong to the scroll content, not to its viewport's ancestry.
     return !node.props.horizontal && (Number(node.style.flex) > 0 || Number(node.style.flexGrow) > 0)
   }
   // A row lays its children out across: `display: flex` alone is a row once layout defaults apply.
   const row = node.style.flexDirection === 'row' || (node.style.display === 'flex' && node.style.flexDirection == null)
-  const boundedChild = node.children.map(child => typeof child === 'string' ? false : boundScrollingViewports(child, row)).some(Boolean)
-  if (!boundedChild || !['View', 'SafeAreaView', 'KeyboardAvoidingView'].includes(node.type)) return false
+  let boundedChild = false
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i]
+    if (typeof child !== 'string' && boundScrollingViewports(child, row))
+      boundedChild = true
+  }
+  if (!boundedChild || !WRAPPER_CONTAINER_TYPES.has(node.type)) return false
   if (node.style.height !== undefined || node.style.maxHeight !== undefined) return false
   if (node.style.flex === 0 || node.style.flexGrow === 0 || node.style.flexShrink === 0) return false
   // In a row, flex would size the width (a sidebar of `w-[248px]` took half the window); the row's
@@ -1040,30 +1118,48 @@ function boundScrollingViewports(node: STXNode, inRow = false): boolean {
  * mustache open across the text chunks the rewriter hands over.
  */
 function collapseOutsideMustaches(text: string, inside: boolean): { text: string, inside: boolean } {
+  if (!inside && !text.includes('{{')) {
+    return { text: text.replace(WHITESPACE_RUN_RE, ' '), inside: false }
+  }
   let out = ''
+  const len = text.length
   let i = 0
-  while (i < text.length) {
-    if (!inside && text.startsWith('{{', i)) {
+  let chunkStart = 0
+  while (i < len) {
+    const code = text.charCodeAt(i)
+    if (!inside && code === 123 && i + 1 < len && text.charCodeAt(i + 1) === 123) { // '{{'
+      if (i > chunkStart) out += text.slice(chunkStart, i)
       inside = true
       out += '{{'
       i += 2
+      chunkStart = i
       continue
     }
-    if (inside && text.startsWith('}}', i)) {
+    if (inside && code === 125 && i + 1 < len && text.charCodeAt(i + 1) === 125) { // '}}'
+      if (i > chunkStart) out += text.slice(chunkStart, i)
       inside = false
       out += '}}'
       i += 2
+      chunkStart = i
       continue
     }
-    const char = text[i]!
-    if (!inside && /\s/.test(char)) {
+    if (!inside && (code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11 || code === 160 || (code > 127 && /\s/.test(text[i]!)))) {
+      if (i > chunkStart) out += text.slice(chunkStart, i)
       if (!out.endsWith(' ')) out += ' '
-      while (i < text.length && /\s/.test(text[i]!)) i++
+      i++
+      while (i < len) {
+        const c = text.charCodeAt(i)
+        if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11 || c === 160 || (c > 127 && /\s/.test(text[i]!)))
+          i++
+        else
+          break
+      }
+      chunkStart = i
       continue
     }
-    out += char
     i++
   }
+  if (chunkStart < len) out += text.slice(chunkStart)
   return { text: out, inside }
 }
 
@@ -1140,15 +1236,18 @@ const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'i
  * over open elements closes them, as HTML allows for `<p>` and `<li>`.
  */
 export function strayEndTags(html: string): string[] {
-  const blank = (text: string): string => text.replace(/[^\n]/g, ' ')
+  if (!html.includes('</')) return []
+  const blank = (text: string): string => text.replace(NON_NEWLINE_RE, ' ')
   const markup = html
-    .replace(/<!--[\s\S]*?-->/g, blank)
-    .replace(/<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, blank)
+    .replace(HTML_COMMENT_RE, blank)
+    .replace(RAW_TEXT_TAG_RE, blank)
     // An attribute value may hold `<`, `>` or `=>`; only its quotes matter here.
-    .replace(/"[^"]*"|'[^']*'/g, value => value[0] + blank(value.slice(1, -1)) + value[0])
+    .replace(QUOTED_ATTR_RE, value => value[0] + blank(value.slice(1, -1)) + value[0])
   const open: string[] = []
   const stray: string[] = []
-  for (const match of markup.matchAll(/<(\/?)([a-z][\w:.-]*)[^<>]*?(\/?)>/gi)) {
+  TAG_SCAN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = TAG_SCAN_RE.exec(markup)) !== null) {
     const tag = match[2]!.toLowerCase()
     if (VOID_TAGS.has(tag) || match[3]) continue
     if (!match[1]) {
@@ -1172,19 +1271,21 @@ export function strayEndTags(html: string): string[] {
 function removeSelfClosedExcludedTags(html: string): string {
   let out = ''
   let last = 0
+  const len = html.length
   for (let start = html.indexOf('<'); start !== -1; start = html.indexOf('<', start + 1)) {
-    if (!/[a-z]/i.test(html[start + 1] ?? '')) continue
+    const nextCode = html.charCodeAt(start + 1)
+    if (!((nextCode >= 65 && nextCode <= 90) || (nextCode >= 97 && nextCode <= 122))) continue
     let end = start + 1
-    let quote = ''
-    for (; end < html.length; end++) {
-      const char = html[end]!
-      if (quote) { if (char === quote) quote = ''; continue }
-      if (char === '"' || char === '\'') quote = char
-      else if (char === '>' || char === '<') break
+    let quote = 0
+    for (; end < len; end++) {
+      const code = html.charCodeAt(end)
+      if (quote !== 0) { if (code === quote) quote = 0; continue }
+      if (code === 34 || code === 39) quote = code
+      else if (code === 62 || code === 60) break // '>' | '<'
     }
-    if (html[end] !== '>' || html[end - 1] !== '/') continue
-    const unquoted = html.slice(start, end + 1).replace(/"[^"]*"|'[^']*'/g, '""')
-    if (!/\sdata-native-exclude(?=[\s=/>])/i.test(unquoted)) continue
+    if (end >= len || html.charCodeAt(end) !== 62 || html.charCodeAt(end - 1) !== 47) continue // '>' && '/'
+    const unquoted = html.slice(start, end + 1).replace(QUOTED_ATTR_RE, '""')
+    if (!DATA_NATIVE_EXCLUDE_ATTR_RE.test(unquoted)) continue
     out += html.slice(last, start)
     last = end + 1
     start = end
@@ -1194,8 +1295,8 @@ function removeSelfClosedExcludedTags(html: string): string {
 
 /** Explicit website-only markup; unlike chrome this does not configure app navigation. */
 export async function excludeNativeSubtrees(html: string): Promise<string> {
-  if (!/\bdata-native-exclude\b/i.test(html)) return html
+  if (!NATIVE_EXCLUDE_RE.test(html)) return html
   html = removeSelfClosedExcludedTags(html)
-  if (!/\bdata-native-exclude\b/i.test(html)) return html
+  if (!NATIVE_EXCLUDE_RE.test(html)) return html
   return new HTMLRewriter().on('[data-native-exclude]', { element(element) { element.remove() } }).transform(new Response(html)).text()
 }

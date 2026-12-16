@@ -240,11 +240,12 @@ function resolveColor(colorClass: string): string | undefined {
   if (colorClass === 'white') return '#ffffff'
 
   // Handle palette colors (e.g., "blue-500", "gray-900")
-  const parts = colorClass.split('-')
-  if (parts.length === 2) {
-    const [colorName, shade] = parts
-    const palette = colors[colorName]
-    if (palette && typeof palette === 'object') {
+  const dash = colorClass.indexOf('-')
+  if (dash > 0 && colorClass.indexOf('-', dash + 1) === -1) {
+    const colorName = colorClass.slice(0, dash)
+    const shade = colorClass.slice(dash + 1)
+    const palette = Object.hasOwn(colors, colorName) ? colors[colorName] : undefined
+    if (palette && typeof palette === 'object' && Object.hasOwn(palette, shade)) {
       return palette[shade]
     }
   }
@@ -308,7 +309,7 @@ function resolveSpacing(value: string): number | undefined {
     return Number.isFinite(length) ? length : undefined
   }
 
-  return spacing[value] ?? nativeDensitySpacing(value)
+  return (Object.hasOwn(spacing, value) ? spacing[value] : undefined) ?? nativeDensitySpacing(value)
 }
 
 /**
@@ -1503,6 +1504,43 @@ export function seedClassStyles(variables: NativeStyleVariables | undefined, rul
   for (const [key, compiled] of entries) if (!byClasses.has(key)) byClasses.set(key, compiled)
 }
 
+const DENSITY_SPACING_KEYS = Object.keys(DENSITY_SPACING)
+const THEMED_COLOR_RE = /^(bg|text|border(?:-[trblxy])?|from|via|to|fill|stroke|divide|decoration|caret|accent)-(.+?)(\/[^\s]+)?$/
+const VAR_FALLBACK_RE = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/
+const COLOR_VALUE_RE = /^(?:#[0-9a-f]{3,8}|rgba?\(.+\)|hsla?\(.+\))$/i
+const SEMANTIC_ROLE_RE = /^(text|bg|border|ring)-([a-z-]+)(\/[^\s]+)?$/
+const ROUNDED_SHAPE_RE = /^rounded-(?:(tl|tr|bl|br|t|b|l|r)-)?(.+)$/
+const FOCUSED_VARIANT_RE = /^(dark:)?(focus|focus-within):(dark:)?(.+)$/
+const PLATFORM_VARIANT_RE = /^(dark:)?(tvos|macos|ios|android|native):(dark:)?(.+)$/
+const OBJECT_FIT_RE = /^object-(cover|contain|fill)$/
+const LINE_CLAMP_RE = /^line-clamp-(\d+)$/
+const ICONIFY_FULL_RE = /^i-[a-z0-9]+-[a-z0-9-]+$/
+const ICONIFY_PREFIX_RE = /^i-[a-z0-9]+-/
+const LINE_CLAMP_OR_NONE_RE = /^line-clamp-(?:\d+|none)$/
+const FOCUS_UNSUPPORTED_PROP_RE = /^(?:dark:)?(?:truncate|line-clamp-\d+|i-[a-z0-9]+-.+)$/
+const ASPECT_RATIO_RE = /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/
+const Z_ARB_RE = /^z-\[(-?\d+)\]$/
+const Z_NUM_RE = /^z-(\d+)$/
+const ORDER_ARB_RE = /^order-\[(-?\d+)\]$/
+const ORDER_NUM_RE = /^order-(-?\d+)$/
+const WHITESPACE_SPLIT_RE = /\s+/
+
+const compoundRulesCache = new WeakMap<NativeStylesheetRules, Array<{ key: string, parts: string[] }>>()
+
+function getCompoundRules(rules: NativeStylesheetRules): Array<{ key: string, parts: string[] }> {
+  let cached = compoundRulesCache.get(rules)
+  if (cached) return cached
+  cached = []
+  for (const key of Object.keys(rules)) {
+    if (key.includes('.')) {
+      cached.push({ key, parts: key.split('.') })
+    }
+  }
+  cached.sort((a, b) => a.parts.length - b.parts.length)
+  compoundRulesCache.set(rules, cached)
+  return cached
+}
+
 /**
  * The style a class list gives, with its dark, focus, pointer, width and state
  * layers. Remembered: callers must treat the result as read-only.
@@ -1512,8 +1550,11 @@ export function compileClassStyles(classes: string, variables?: NativeStyleVaria
   const key = classStyleKey(classes, options)
   let compiled = byClasses.get(key)
   if (!compiled) {
-    // A dev server compiles every edit's class lists in one process: start over rather than grow without end.
-    if (byClasses.size >= 4096) byClasses.clear()
+    // A dev server compiles every edit's class lists in one process: bound growth without flushing warm entries.
+    if (byClasses.size >= 4096) {
+      const oldest = byClasses.keys().next().value
+      if (oldest !== undefined) byClasses.delete(oldest)
+    }
     byClasses.set(key, compiled = compileClassList(classes, variables, options))
   }
   return compiled
@@ -1527,21 +1568,28 @@ function compileClassList(classes: string, variables: NativeStyleVariables | und
   let transition: number | undefined
   let duration: number | undefined
   const group = (key: string, init: { min?: number, max?: number, disabled?: boolean, state?: string, pointerState?: 'hover' | 'active' }) => {
-    if (!groups.has(key)) groups.set(key, { ...init, classes: [], authored: new Map() })
-    return groups.get(key)!
+    let existing = groups.get(key)
+    if (!existing) {
+      existing = { ...init, classes: [], authored: new Map() }
+      groups.set(key, existing)
+    }
+    return existing
   }
-  group('base', {})
+  const base = group('base', {})
   // The page's own class rules (`.panel-title`), applied under the utilities.
   const singleRules: string[] = []
   const compoundRules: string[] = []
-  const authoredClasses = classes.split(/\s+/).filter(Boolean)
+  const authoredClasses = classes.split(WHITESPACE_SPLIT_RE).filter(Boolean)
   // Compound rules (`.card.card-flush`) apply where every class is present, after single ones.
   if (options.rules) {
-    const present = new Set(authoredClasses)
-    for (const key of Object.keys(options.rules)) {
-      if (key.includes('.') && key.split('.').every(name => present.has(name))) compoundRules.push(key)
+    const candidates = getCompoundRules(options.rules)
+    if (candidates.length > 0) {
+      const present = new Set(authoredClasses)
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i]!
+        if (candidate.parts.every(name => present.has(name))) compoundRules.push(candidate.key)
+      }
     }
-    compoundRules.sort((a, b) => a.split('.').length - b.split('.').length)
   }
   for (const authored of authoredClasses) {
     if (options.rules && Object.hasOwn(options.rules, authored)) { singleRules.push(authored); continue }
@@ -1597,7 +1645,6 @@ function compileClassList(classes: string, variables: NativeStyleVariables | und
   }
   const ruleNames = [...singleRules, ...compoundRules]
   const authoredNames = (layer: { authored: Map<string, string> }, names: string[]) => names.map(name => layer.authored.get(name) ?? name)
-  const base = groups.get('base')!
   const result = compileLayer(base.classes.join(' '), variables, options)
   const ruleResponsive = new Map<string, { min: number, max?: number, style: STXStyle, dark?: STXStyle }>()
   if (ruleNames.length) {
@@ -1659,47 +1706,63 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
   }
   const platformLayers: Partial<Record<'ios' | 'android' | 'macos' | 'tvos' | 'native', { classes: string[], originals: Map<string, string[]> }>> = {}
   const originals = new Map<string, Set<string>>()
-  function roleClasses(name: string, scheme: 'light' | 'dark'): string[] | undefined {
+  function roleClasses(name: string, scheme: 'light' | 'dark', needDarkPair: boolean): { primary: string[], darkDiff?: string[] } | undefined {
     // The app's theme colours (`bg-hq-action`), as the arbitrary value the
     // parsers read. A `var(--x, fallback)` reads the screen's variable first.
-    const themed = /^(bg|text|border(?:-[trblxy])?|from|via|to|fill|stroke|divide|decoration|caret|accent)-(.+?)(\/[^\s]+)?$/.exec(name)
+    const themed = THEMED_COLOR_RE.exec(name)
     const themeValue = themed && nativeThemeColor(themed[2])
     if (themed && themeValue) {
-      const variable = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/.exec(themeValue)
+      const variable = VAR_FALLBACK_RE.exec(themeValue)
       const value = variable ? variables?.get(variable[1]) ?? variable[2] : themeValue
-      if (value && /^(?:#[0-9a-f]{3,8}|rgba?\(.+\)|hsla?\(.+\))$/i.test(value)) return [`${themed[1]}-[${value.replace(/\s+/g, '')}]${themed[3] || ''}`]
+      if (value && COLOR_VALUE_RE.test(value)) return { primary: [`${themed[1]}-[${value.replace(WHITESPACE_SPLIT_RE, '')}]${themed[3] || ''}`] }
     }
-    const match = /^(text|bg|border|ring)-([a-z-]+)(\/[^\s]+)?$/.exec(name)
-    const role = match && SEMANTIC_TOKENS[match[2]]
+    const match = SEMANTIC_ROLE_RE.exec(name)
+    const role = match && Object.hasOwn(SEMANTIC_TOKENS, match[2]) ? SEMANTIC_TOKENS[match[2]] : undefined
     if (role) {
       const override = variables?.get(tokenVariable(match![2]))
-      return [`${match![1]}-${override === undefined ? role[scheme] : `[${override}]`}${match![3] || ''}`]
+      const primary = [`${match![1]}-${override === undefined ? role[scheme] : `[${override}]`}${match![3] || ''}`]
+      if (needDarkPair && override === undefined && role.dark !== role[scheme]) {
+        return { primary, darkDiff: [`${match![1]}-${role.dark}${match![3] || ''}`] }
+      }
+      return { primary }
     }
-    const shape = /^rounded-(?:(tl|tr|bl|br|t|b|l|r)-)?(.+)$/.exec(name)
-    if (shape && SHAPE_TOKENS[shape[2]]) {
-      const radius = nativeShapeRadius(shape[2], variables)
-      return radius === undefined ? undefined : [`rounded-${shape[1] ? `${shape[1]}-` : ''}[${radius}px]`]
+    if (name.startsWith('rounded-')) {
+      const shape = ROUNDED_SHAPE_RE.exec(name)
+      if (shape && Object.hasOwn(SHAPE_TOKENS, shape[2])) {
+        const radius = nativeShapeRadius(shape[2], variables)
+        return radius === undefined ? undefined : { primary: [`rounded-${shape[1] ? `${shape[1]}-` : ''}[${radius}px]`] }
+      }
     }
-    const type = name.startsWith('text-') ? name.slice(5) : ''
-    if (DENSITY_FONT_SIZES[type]) {
-      const density = nativeDensityType(type, variables)
-      return density && [`text-[${density.fontSize}px]`, `leading-[${density.lineHeight}px]`]
+    if (name.startsWith('text-')) {
+      const type = name.slice(5)
+      if (Object.hasOwn(DENSITY_FONT_SIZES, type)) {
+        const density = nativeDensityType(type, variables)
+        return density && { primary: [`text-[${density.fontSize}px]`, `leading-[${density.lineHeight}px]`] }
+      }
     }
-    for (const token of Object.keys(DENSITY_SPACING)) {
+    for (let i = 0; i < DENSITY_SPACING_KEYS.length; i++) {
+      const token = DENSITY_SPACING_KEYS[i]!
       if (!name.endsWith(`-${token}`)) continue
       const length = nativeDensitySpacing(token, variables)
-      return length === undefined ? undefined : [`${name.slice(0, -token.length)}[${length}px]`]
+      return length === undefined ? undefined : { primary: [`${name.slice(0, -token.length)}[${length}px]`] }
     }
-    return [name]
+    return { primary: [name] }
   }
   function remember(translated: string, original: string): string {
-    if (!originals.has(translated)) originals.set(translated, new Set())
-    originals.get(translated)!.add(original)
+    let set = originals.get(translated)
+    if (!set) {
+      set = new Set()
+      originals.set(translated, set)
+    }
+    set.add(original)
     return translated
   }
   const dividers: string[] = []
   const dividerOriginals = new Map<string, string>()
-  for (const name of classes.split(/\s+/).filter(Boolean)) {
+  const primaryScheme = options.appearance ?? 'light'
+  const needSemanticDark = options.appearance === undefined
+  for (const name of classes.split(WHITESPACE_SPLIT_RE)) {
+    if (!name) continue
     const darkDivide = name.startsWith('dark:') ? name.slice(5) : name
     const border = divideAsBorder(darkDivide)
     if (border !== null) {
@@ -1710,37 +1773,48 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
       }
       continue
     }
-    const focused = /^(dark:)?(focus|focus-within):(dark:)?(.+)$/.exec(name)
-    const focusKey = focused?.[2] === 'focus' ? 'focus' : 'focusWithin'
-    if (focused && options[focusKey] && !(focused[1] && focused[3])) {
-      const translated = `${focused[1] || focused[3] ? 'dark:' : ''}${focused[4]}`
-      const layer = focusLayers[focusKey]
-      layer.classes.push(translated)
-      layer.originals.set(translated, [...layer.originals.get(translated) ?? [], name])
-      continue
+    if (name.includes(':')) {
+      const focused = FOCUSED_VARIANT_RE.exec(name)
+      const focusKey = focused?.[2] === 'focus' ? 'focus' : 'focusWithin'
+      if (focused && options[focusKey] && !(focused[1] && focused[3])) {
+        const translated = `${focused[1] || focused[3] ? 'dark:' : ''}${focused[4]}`
+        const layer = focusLayers[focusKey]
+        layer.classes.push(translated)
+        const existing = layer.originals.get(translated)
+        if (existing) existing.push(name)
+        else layer.originals.set(translated, [name])
+        continue
+      }
+      const plat = PLATFORM_VARIANT_RE.exec(name)
+      if (plat && !(plat[1] && plat[3])) {
+        const platKey = plat[2] as 'ios' | 'android' | 'macos' | 'tvos' | 'native'
+        const translated = `${plat[1] || plat[3] ? 'dark:' : ''}${plat[4]}`
+        const layer = (platformLayers[platKey] ??= { classes: [], originals: new Map<string, string[]>() })
+        layer.classes.push(translated)
+        const existing = layer.originals.get(translated)
+        if (existing) existing.push(name)
+        else layer.originals.set(translated, [name])
+        continue
+      }
+      if (name.startsWith('dark:')) {
+        const translated = roleClasses(name.slice(5), 'dark', false)
+        if (!translated) unsupported.push(name)
+        else {
+          for (const value of translated.primary) dark.push(remember(value, name))
+        }
+        continue
+      }
+      if (!name.startsWith('[')) {
+        unsupported.push(name)
+        continue
+      }
     }
-    const plat = /^(dark:)?(tvos|macos|ios|android|native):(dark:)?(.+)$/.exec(name)
-    if (plat && !(plat[1] && plat[3])) {
-      const platKey = plat[2] as 'ios' | 'android' | 'macos' | 'tvos' | 'native'
-      const translated = `${plat[1] || plat[3] ? 'dark:' : ''}${plat[4]}`
-      const layer = (platformLayers[platKey] ??= { classes: [], originals: new Map<string, string[]>() })
-      layer.classes.push(translated)
-      layer.originals.set(translated, [...layer.originals.get(translated) ?? [], name])
-      continue
+    const resolved = roleClasses(name, primaryScheme, needSemanticDark)
+    if (!resolved) { unsupported.push(name); continue }
+    for (const value of resolved.primary) plain.push(remember(value, name))
+    if (resolved.darkDiff) {
+      for (const value of resolved.darkDiff) semanticDark.push(remember(value, name))
     }
-    if (name.startsWith('dark:')) {
-      const translated = roleClasses(name.slice(5), 'dark')
-      if (!translated) unsupported.push(name)
-      else dark.push(...translated.map(value => remember(value, name)))
-    }
-    else if (!name.includes(':') || name.startsWith('[')) {
-      const lightClasses = roleClasses(name, options.appearance ?? 'light')
-      const darkClasses = roleClasses(name, 'dark')
-      if (!lightClasses || !darkClasses) { unsupported.push(name); continue }
-      plain.push(...lightClasses.map(value => remember(value, name)))
-      if (darkClasses.join(' ') !== lightClasses.join(' ')) semanticDark.push(...darkClasses.map(value => remember(value, name)))
-    }
-    else unsupported.push(name)
   }
   const unknown: string[] = []
   // A semantic token changes its default value with the appearance, but
@@ -1761,15 +1835,21 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
   }
   for (const name of plain) {
     if (name === 'truncate' || name === 'whitespace-nowrap') result.numberOfLines = 1
-    if (name === 'line-clamp-none') result.numberOfLines = 0
-    const fit = /^object-(cover|contain|fill)$/.exec(name)
-    if (fit) result.resizeMode = fit[1] === 'fill' ? 'stretch' : fit[1]
-    const clamp = /^line-clamp-(\d+)$/.exec(name)
-    if (clamp) result.numberOfLines = Number(clamp[1])
-    if (!result.icon && /^i-[a-z0-9]+-[a-z0-9-]+$/.test(name)) result.icon = name
+    else if (name === 'line-clamp-none') result.numberOfLines = 0
+    else if (name.startsWith('object-')) {
+      const fit = OBJECT_FIT_RE.exec(name)
+      if (fit) result.resizeMode = fit[1] === 'fill' ? 'stretch' : fit[1]
+    }
+    else if (name.startsWith('line-clamp-')) {
+      const clamp = LINE_CLAMP_RE.exec(name)
+      if (clamp) result.numberOfLines = Number(clamp[1])
+    }
+    else if (!result.icon && name.startsWith('i-') && ICONIFY_FULL_RE.test(name)) {
+      result.icon = name
+    }
   }
   const authoredUnknown = unknown.flatMap(name => [...originals.get(name) ?? [name]])
-  result.unknown = [...new Set([...authoredUnknown.filter(name => !/^line-clamp-(?:\d+|none)$/.test(name)), ...unsupported])]
+  result.unknown = [...new Set([...authoredUnknown.filter(name => !LINE_CLAMP_OR_NONE_RE.test(name)), ...unsupported])]
   if (dividers.length) {
     const divided = compileLayer(dividers.join(' '), variables, { appearance: options.appearance })
     result.divide = { style: divided.style, ...(divided.dark ? { dark: divided.dark } : {}) }
@@ -1784,7 +1864,7 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
     // These classes set node props, not style fields; a focus style layer
     // cannot implement them. Keep them visible rather than accepting a no-op.
     for (const name of layer.classes) {
-      if (/^(?:dark:)?(?:truncate|line-clamp-\d+|i-[a-z0-9]+-.+)$/.test(name))
+      if (FOCUS_UNSUPPORTED_PROP_RE.test(name))
         result.unknown.push(...layer.originals.get(name)!)
     }
   }
@@ -1836,23 +1916,25 @@ function isNativePaint(key: string, value: unknown): boolean {
   return isNativeColor(value) || (PAINT_KEYS.has(key) && typeof value === 'string' && PAINT_KEYWORD.test(value.trim()))
 }
 
-function colorsOf(style: STXStyle): unknown[] {
-  return COLOR_KEYS.map(key => (style as Record<string, unknown>)[key])
-}
-
 /**
- * Undo any colour the last class set that no host can draw, returning whether
- * it set none: the class is reported, and the property keeps what it had.
+ * Undo any colour the last class set that no host can draw, updating `prevColors`
+ * in-place for valid changes and returning whether all color updates were valid.
  */
-function keepNativeColors(style: STXStyle, before: unknown[]): boolean {
+function keepNativeColorsInPlace(style: STXStyle, prevColors: unknown[]): boolean {
   let kept = true
-  COLOR_KEYS.forEach((key, index) => {
-    const value = (style as Record<string, unknown>)[key]
-    if (value === before[index] || value === undefined || isNativePaint(key, value)) return
+  const record = style as Record<string, unknown>
+  for (let i = 0; i < COLOR_KEYS.length; i++) {
+    const key = COLOR_KEYS[i]
+    const value = record[key]
+    if (value === prevColors[i]) continue
+    if (value === undefined || isNativePaint(key, value)) {
+      prevColors[i] = value
+      continue
+    }
     kept = false
-    if (before[index] === undefined) delete (style as Record<string, unknown>)[key]
-    else (style as Record<string, unknown>)[key] = before[index]
-  })
+    if (prevColors[i] === undefined) delete record[key]
+    else record[key] = prevColors[i]
+  }
   return kept
 }
 
@@ -1880,7 +1962,7 @@ export function impliedLeadingApplies(implied: ReadonlyArray<readonly [number, n
 export function compileHeadwindToStyle(classes: string | string[], unknown?: string[]): STXStyle {
   const style: STXStyle = {}
   impliedLeading = undefined
-  const classNames = Array.isArray(classes) ? classes : classes.split(/\s+/).filter(Boolean)
+  const classNames = Array.isArray(classes) ? classes : classes.split(WHITESPACE_SPLIT_RE).filter(Boolean)
   // Unitless leading and em tracking use the final font size, including a
   // size utility later in the list. Absolute leading retains its own units.
   const typography: STXStyle = {}
@@ -1897,7 +1979,7 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
   // to the class that produced it and reported, never passed through.
   const applyClass = (className: string): void => {
       // An Iconify class names the glyph of an <Icon>, not a style.
-      if (/^i-[a-z0-9]+-/.test(className)) return
+      if (className.startsWith('i-') && ICONIFY_PREFIX_RE.test(className)) return
 
       // ts-css, where the leaf can map every declaration (stacksjs/ts-css#38).
       const resolved = currentLeaf?.(className, fontSize)
@@ -1913,8 +1995,8 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
         return
       }
 
-      // Try exact match parsers first
-      const exactParser = classParsers[className]
+      // Try exact match parsers first (guard against Object.prototype keys)
+      const exactParser = Object.hasOwn(classParsers, className) ? classParsers[className] : undefined
       if (exactParser) {
         exactParser('', style)
         return
@@ -1947,16 +2029,22 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
       if (parseBackdropAndMaterial(className, style)) return
       if (parseNativeAnimation(className, style)) return
       // `aspect-[16/9]`, `aspect-[4/3]`: the ratio, as `aspect-square` is one.
-      const ratio = /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/.exec(className)
-      if (ratio && Number(ratio[2]) > 0) { style.aspectRatio = Number(ratio[1]) / Number(ratio[2]); return }
-      const layer = /^z-\[(-?\d+)\]$/.exec(className) ?? /^z-(\d+)$/.exec(className)
-      if (layer) { style.zIndex = Number(layer[1]); return }
-      if (className === 'z-auto') return
+      if (className.startsWith('aspect-[')) {
+        const ratio = ASPECT_RATIO_RE.exec(className)
+        if (ratio && Number(ratio[2]) > 0) { style.aspectRatio = Number(ratio[1]) / Number(ratio[2]); return }
+      }
+      if (className.startsWith('z-')) {
+        if (className === 'z-auto') return
+        const layer = Z_ARB_RE.exec(className) ?? Z_NUM_RE.exec(className)
+        if (layer) { style.zIndex = Number(layer[1]); return }
+      }
       if (parseOffset(className, style)) return
-      const order = /^order-\[(-?\d+)\]$/.exec(className) ?? /^order-(-?\d+)$/.exec(className)
-      if (order) {
-        style.order = Number(order[1])
-        return
+      if (className.startsWith('order-')) {
+        const order = ORDER_ARB_RE.exec(className) ?? ORDER_NUM_RE.exec(className)
+        if (order) {
+          style.order = Number(order[1])
+          return
+        }
       }
       if (parsePosition(className, style)) return
       if (parseTranslation(className, style)) return
@@ -1970,10 +2058,11 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
       }
   }
 
-  for (const className of classNames) {
-    const before = colorsOf(style)
+  const prevColors = new Array<unknown>(COLOR_KEYS.length)
+  for (let i = 0; i < classNames.length; i++) {
+    const className = classNames[i]!
     applyClass(className)
-    if (!keepNativeColors(style, before) && !unknown?.includes(className))
+    if (!keepNativeColorsInPlace(style, prevColors) && !unknown?.includes(className))
       unknown?.push(className)
   }
 
