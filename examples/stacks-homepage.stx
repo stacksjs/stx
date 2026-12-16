@@ -449,54 +449,11 @@
       overflow: hidden;
     }
   </style>
-  <script>
-    // DVD-style bouncing LEGO block (constrained to hero section)
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const block = document.getElementById('lego-block');
-        const hero = document.querySelector('header');
-        if (!block || !hero) return;
-
-        const heroRect = hero.getBoundingClientRect();
-        const blockRect = block.getBoundingClientRect();
-
-        let x = Math.random() * (heroRect.width - blockRect.width);
-        let y = heroRect.top + Math.random() * (heroRect.height - blockRect.height);
-        let vx = 0.8;
-        let vy = 0.8;
-
-        function animate() {
-          const currentHeroRect = hero.getBoundingClientRect();
-          const currentBlockRect = block.getBoundingClientRect();
-
-          x += vx;
-          y += vy;
-
-          // Bounce off hero section edges
-          if (x <= 0 || x + currentBlockRect.width >= currentHeroRect.width) {
-            vx = -vx;
-            x = Math.max(0, Math.min(x, currentHeroRect.width - currentBlockRect.width));
-          }
-          if (y <= currentHeroRect.top || y + currentBlockRect.height >= currentHeroRect.bottom) {
-            vy = -vy;
-            y = Math.max(currentHeroRect.top, Math.min(y, currentHeroRect.bottom - currentBlockRect.height));
-          }
-
-          block.style.left = x + 'px';
-          block.style.top = y + 'px';
-
-          requestAnimationFrame(animate);
-        }
-
-        animate();
-      });
-    }
-  </script>
 </head>
-<body class="bg-black text-white overflow-x-hidden">
+<body ref="pageRoot" class="bg-black text-white overflow-x-hidden">
   <div class="scanline"></div>
 
-  <div id="lego-block" class="lego-block">
+  <div ref="legoBlock" id="lego-block" class="lego-block">
    ◉ ◉ ◉ ◉ ◉
   ┌─────────────┐
   │█████████████│
@@ -528,18 +485,33 @@
       </p>
 
       <div class="mb-8 flex gap-4 border-b border-gray-700">
-        <button class="ecosystem-tab px-6 py-3 font-semibold tracking-wide text-sm border-b-2 border-white text-white bg-transparent" data-tab="packages">
+        <button
+          class="ecosystem-tab px-6 py-3 font-semibold tracking-wide text-sm border-b-2 transition-colors bg-transparent"
+          :class="activeEcosystemTab() === 'packages' ? 'border-white text-white' : 'border-transparent text-gray-400 hover:text-white'"
+          data-tab="packages"
+          @click="activeEcosystemTab.set('packages')"
+        >
           Packages
         </button>
-        <button class="ecosystem-tab px-6 py-3 font-semibold tracking-wide text-sm border-b-2 border-transparent text-gray-400 hover:text-white transition-colors bg-transparent" data-tab="starter-kits">
+        <button
+          class="ecosystem-tab px-6 py-3 font-semibold tracking-wide text-sm border-b-2 transition-colors bg-transparent"
+          :class="activeEcosystemTab() === 'starter-kits' ? 'border-white text-white' : 'border-transparent text-gray-400 hover:text-white'"
+          data-tab="starter-kits"
+          @click="activeEcosystemTab.set('starter-kits')"
+        >
           Starter Kits
         </button>
-        <button class="ecosystem-tab px-6 py-3 font-semibold tracking-wide text-sm border-b-2 border-transparent text-gray-400 hover:text-white transition-colors bg-transparent" data-tab="products">
+        <button
+          class="ecosystem-tab px-6 py-3 font-semibold tracking-wide text-sm border-b-2 transition-colors bg-transparent"
+          :class="activeEcosystemTab() === 'products' ? 'border-white text-white' : 'border-transparent text-gray-400 hover:text-white'"
+          data-tab="products"
+          @click="activeEcosystemTab.set('products')"
+        >
           Products
         </button>
       </div>
 
-      <div id="packages" class="ecosystem-content grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div id="packages" class="ecosystem-content grid md:grid-cols-2 lg:grid-cols-4 gap-4" :class="{ hidden: activeEcosystemTab() !== 'packages' }">
         @foreach(packages as package)
           <div class="flex gap-3 items-start border border-gray-700 p-4 transition-all hover:border-white hover:bg-white/5 relative">
             <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
@@ -556,7 +528,7 @@
         @endforeach
       </div>
 
-      <div id="starter-kits" class="ecosystem-content hidden grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div id="starter-kits" class="ecosystem-content grid md:grid-cols-2 lg:grid-cols-4 gap-4" :class="{ hidden: activeEcosystemTab() !== 'starter-kits' }">
         @foreach(starterKits as kit)
           <div class="flex gap-3 items-start border border-gray-700 p-4 transition-all hover:border-white hover:bg-white/5 relative">
             <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
@@ -570,7 +542,7 @@
         @endforeach
       </div>
 
-      <div id="products" class="ecosystem-content hidden grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div id="products" class="ecosystem-content grid md:grid-cols-2 lg:grid-cols-3 gap-4" :class="{ hidden: activeEcosystemTab() !== 'products' }">
         @foreach(products as product)
           <div class="flex gap-3 items-start border border-gray-700 p-4 transition-all hover:border-white hover:bg-white/5 relative">
             <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
@@ -585,38 +557,6 @@
       </div>
     </div>
   </section>
-
-  <script>
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const tabs = document.querySelectorAll('.ecosystem-tab');
-        const contents = document.querySelectorAll('.ecosystem-content');
-
-        tabs.forEach(tab => {
-          tab.addEventListener('click', () => {
-            const targetTab = tab.dataset.tab;
-
-            // Update active tab
-            tabs.forEach(t => {
-              t.classList.remove('border-white', 'text-white');
-              t.classList.add('border-transparent', 'text-gray-400');
-            });
-            tab.classList.add('border-white', 'text-white');
-            tab.classList.remove('border-transparent', 'text-gray-400');
-
-            // Show/hide content
-            contents.forEach(content => {
-              if (content.id === targetTab) {
-                content.classList.remove('hidden');
-              } else {
-                content.classList.add('hidden');
-              }
-            });
-          });
-        });
-      });
-    }
-  </script>
 
   <!-- Backend Section -->
   <section id="backend" class="py-24 border-b border-dashed border-gray-800">
@@ -633,8 +573,10 @@
         <div class="flex flex-wrap gap-2 content-start">
           @foreach(backendFeatures as feature)
             <button
-              class="backend-feature-btn px-4 py-2 text-sm text-gray-300 hover:text-white transition-all border border-gray-700 hover:border-white bg-transparent"
+              class="backend-feature-btn px-4 py-2 text-sm hover:text-white transition-all border hover:border-white bg-transparent"
+              :class="activeFeatures().backend === '{{ feature.id }}' ? 'border-white text-white bg-white/5' : 'border-gray-700 text-gray-300'"
               data-feature="{{ feature.id }}"
+              @click="selectFeature('backend', '{{ feature.id }}')"
             >
               {{ feature.title }}
             </button>
@@ -643,8 +585,8 @@
         <div class="border border-gray-700 bg-black/50 p-6 relative h-fit sticky top-8">
           <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
           <div class="absolute bottom-0 right-0 text-gray-600 text-xs">─┘</div>
-          <div id="backend-code-title" class="text-gray-500 text-xs mb-4 font-mono">Authentication</div>
-          <pre id="backend-code-content" class="text-sm font-mono leading-relaxed"><code><span class="text-purple-400">import</span> { <span class="text-yellow-300">Auth</span> } <span class="text-purple-400">from</span> <span class="text-green-400">'@stacksjs/auth'</span>
+          <div id="backend-code-title" class="text-gray-500 text-xs mb-4 font-mono" :text="getFeatureTitle('backend', 'Authentication')">Authentication</div>
+          <pre id="backend-code-content" class="text-sm font-mono leading-relaxed" :html="getFeatureCode('backend')"><code><span class="text-purple-400">import</span> { <span class="text-yellow-300">Auth</span> } <span class="text-purple-400">from</span> <span class="text-green-400">'@stacksjs/auth'</span>
 
 <span class="text-gray-500">// Login user</span>
 <span class="text-purple-400">const</span> <span class="text-yellow-300">user</span> = <span class="text-purple-400">await</span> <span class="text-yellow-300">Auth</span>.<span class="text-blue-400">attempt</span>({
@@ -658,49 +600,6 @@
       </div>
     </div>
   </section>
-
-  <script>
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const featureData = {
-          @foreach(backendFeatures as feature)
-            '{{ feature.id }}': {
-              title: '{{ feature.title }}',
-              code: `{{ feature.code }}`
-            },
-          @endforeach
-        };
-
-        const buttons = document.querySelectorAll('.backend-feature-btn');
-        const codeTitle = document.getElementById('backend-code-title');
-        const codeContent = document.getElementById('backend-code-content');
-
-        // Set first button as active
-        buttons[0]?.classList.add('border-white', 'text-white', 'bg-white/5');
-        buttons[0]?.classList.remove('border-gray-700', 'text-gray-300');
-
-        buttons.forEach(button => {
-          button.addEventListener('click', () => {
-            const featureId = button.dataset.feature;
-            const feature = featureData[featureId];
-
-            if (feature) {
-              codeTitle.textContent = feature.title;
-              codeContent.innerHTML = feature.code;
-
-              // Update active state
-              buttons.forEach(b => {
-                b.classList.remove('border-white', 'text-white', 'bg-white/5');
-                b.classList.add('border-gray-700', 'text-gray-300');
-              });
-              button.classList.add('border-white', 'text-white', 'bg-white/5');
-              button.classList.remove('border-gray-700', 'text-gray-300');
-            }
-          });
-        });
-      });
-    }
-  </script>
 
   <!-- Frontend Section -->
   <section id="frontend" class="py-24 border-b border-dashed border-gray-800">
@@ -717,8 +616,10 @@
         <div class="flex flex-wrap gap-2 content-start">
           @foreach(frontendFeatures as feature)
             <button
-              class="frontend-feature-btn px-4 py-2 text-sm text-gray-300 hover:text-white transition-all border border-gray-700 hover:border-white bg-transparent"
+              class="frontend-feature-btn px-4 py-2 text-sm hover:text-white transition-all border hover:border-white bg-transparent"
+              :class="activeFeatures().frontend === '{{ feature.id }}' ? 'border-white text-white bg-white/5' : 'border-gray-700 text-gray-300'"
               data-feature="{{ feature.id }}"
+              @click="selectFeature('frontend', '{{ feature.id }}')"
             >
               {{ feature.title }}
             </button>
@@ -727,8 +628,8 @@
         <div class="border border-gray-700 bg-black/50 p-6 relative h-fit sticky top-8">
           <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
           <div class="absolute bottom-0 right-0 text-gray-600 text-xs">─┘</div>
-          <div id="frontend-code-title" class="text-gray-500 text-xs mb-4 font-mono">Components</div>
-          <pre id="frontend-code-content" class="text-sm font-mono leading-relaxed"><code><span class="text-gray-500">&lt;</span><span class="text-pink-400">template</span><span class="text-gray-500">&gt;</span>
+          <div id="frontend-code-title" class="text-gray-500 text-xs mb-4 font-mono" :text="getFeatureTitle('frontend', 'Components')">Components</div>
+          <pre id="frontend-code-content" class="text-sm font-mono leading-relaxed" :html="getFeatureCode('frontend')"><code><span class="text-gray-500">&lt;</span><span class="text-pink-400">template</span><span class="text-gray-500">&gt;</span>
   <span class="text-gray-500">&lt;</span><span class="text-pink-400">Card</span> <span class="text-blue-400">title</span>=<span class="text-green-400">"Hello"</span><span class="text-gray-500">&gt;</span>
     <span class="text-gray-500">&lt;</span><span class="text-pink-400">p</span><span class="text-gray-500">&gt;</span>Reusable components<span class="text-gray-500">&lt;/</span><span class="text-pink-400">p</span><span class="text-gray-500">&gt;</span>
   <span class="text-gray-500">&lt;/</span><span class="text-pink-400">Card</span><span class="text-gray-500">&gt;</span>
@@ -741,49 +642,6 @@
       </div>
     </div>
   </section>
-
-  <script>
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const featureData = {
-          @foreach(frontendFeatures as feature)
-            '{{ feature.id }}': {
-              title: '{{ feature.title }}',
-              code: `{{ feature.code }}`
-            },
-          @endforeach
-        };
-
-        const buttons = document.querySelectorAll('.frontend-feature-btn');
-        const codeTitle = document.getElementById('frontend-code-title');
-        const codeContent = document.getElementById('frontend-code-content');
-
-        // Set first button as active
-        buttons[0]?.classList.add('border-white', 'text-white', 'bg-white/5');
-        buttons[0]?.classList.remove('border-gray-700', 'text-gray-300');
-
-        buttons.forEach(button => {
-          button.addEventListener('click', () => {
-            const featureId = button.dataset.feature;
-            const feature = featureData[featureId];
-
-            if (feature) {
-              codeTitle.textContent = feature.title;
-              codeContent.innerHTML = feature.code;
-
-              // Update active state
-              buttons.forEach(b => {
-                b.classList.remove('border-white', 'text-white', 'bg-white/5');
-                b.classList.add('border-gray-700', 'text-gray-300');
-              });
-              button.classList.add('border-white', 'text-white', 'bg-white/5');
-              button.classList.remove('border-gray-700', 'text-gray-300');
-            }
-          });
-        });
-      });
-    }
-  </script>
 
   <!-- Cloud Section -->
   <section id="cloud" class="py-24 border-b border-dashed border-gray-800">
@@ -800,8 +658,10 @@
         <div class="flex flex-wrap gap-2 content-start">
           @foreach(cloudFeatures as feature)
             <button
-              class="cloud-feature-btn px-4 py-2 text-sm text-gray-300 hover:text-white transition-all border border-gray-700 hover:border-white bg-transparent"
+              class="cloud-feature-btn px-4 py-2 text-sm hover:text-white transition-all border hover:border-white bg-transparent"
+              :class="activeFeatures().cloud === '{{ feature.id }}' ? 'border-white text-white bg-white/5' : 'border-gray-700 text-gray-300'"
               data-feature="{{ feature.id }}"
+              @click="selectFeature('cloud', '{{ feature.id }}')"
             >
               {{ feature.title }}
             </button>
@@ -810,8 +670,8 @@
         <div class="border border-gray-700 bg-black/50 p-6 relative h-fit sticky top-8">
           <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
           <div class="absolute bottom-0 right-0 text-gray-600 text-xs">─┘</div>
-          <div id="cloud-code-title" class="text-gray-500 text-xs mb-4 font-mono">Deployment</div>
-          <pre id="cloud-code-content" class="text-sm font-mono leading-relaxed"><code><span class="text-purple-400">export default</span> {
+          <div id="cloud-code-title" class="text-gray-500 text-xs mb-4 font-mono" :text="getFeatureTitle('cloud', 'Deployment')">Deployment</div>
+          <pre id="cloud-code-content" class="text-sm font-mono leading-relaxed" :html="getFeatureCode('cloud')"><code><span class="text-purple-400">export default</span> {
   <span class="text-blue-400">provider</span>: <span class="text-green-400">'aws'</span>,
   <span class="text-blue-400">region</span>: <span class="text-green-400">'us-east-1'</span>,
 
@@ -824,49 +684,6 @@
       </div>
     </div>
   </section>
-
-  <script>
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const featureData = {
-          @foreach(cloudFeatures as feature)
-            '{{ feature.id }}': {
-              title: '{{ feature.title }}',
-              code: `{{ feature.code }}`
-            },
-          @endforeach
-        };
-
-        const buttons = document.querySelectorAll('.cloud-feature-btn');
-        const codeTitle = document.getElementById('cloud-code-title');
-        const codeContent = document.getElementById('cloud-code-content');
-
-        // Set first button as active
-        buttons[0]?.classList.add('border-white', 'text-white', 'bg-white/5');
-        buttons[0]?.classList.remove('border-gray-700', 'text-gray-300');
-
-        buttons.forEach(button => {
-          button.addEventListener('click', () => {
-            const featureId = button.dataset.feature;
-            const feature = featureData[featureId];
-
-            if (feature) {
-              codeTitle.textContent = feature.title;
-              codeContent.innerHTML = feature.code;
-
-              // Update active state
-              buttons.forEach(b => {
-                b.classList.remove('border-white', 'text-white', 'bg-white/5');
-                b.classList.add('border-gray-700', 'text-gray-300');
-              });
-              button.classList.add('border-white', 'text-white', 'bg-white/5');
-              button.classList.remove('border-gray-700', 'text-gray-300');
-            }
-          });
-        });
-      });
-    }
-  </script>
 
   <!-- CI/CD Section -->
   <section id="cicd" class="py-24 border-b border-dashed border-gray-800">
@@ -883,8 +700,10 @@
         <div class="flex flex-wrap gap-2 content-start">
           @foreach(cicdFeatures as feature)
             <button
-              class="cicd-feature-btn px-4 py-2 text-sm text-gray-300 hover:text-white transition-all border border-gray-700 hover:border-white bg-transparent"
+              class="cicd-feature-btn px-4 py-2 text-sm hover:text-white transition-all border hover:border-white bg-transparent"
+              :class="activeFeatures().cicd === '{{ feature.id }}' ? 'border-white text-white bg-white/5' : 'border-gray-700 text-gray-300'"
               data-feature="{{ feature.id }}"
+              @click="selectFeature('cicd', '{{ feature.id }}')"
             >
               {{ feature.title }}
             </button>
@@ -893,8 +712,8 @@
         <div class="border border-gray-700 bg-black/50 p-6 relative h-fit sticky top-8">
           <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
           <div class="absolute bottom-0 right-0 text-gray-600 text-xs">─┘</div>
-          <div id="cicd-code-title" class="text-gray-500 text-xs mb-4 font-mono">Deploy</div>
-          <pre id="cicd-code-content" class="text-sm font-mono leading-relaxed"><code><span class="text-gray-500">$</span> <span class="text-blue-400">buddy deploy</span>
+          <div id="cicd-code-title" class="text-gray-500 text-xs mb-4 font-mono" :text="getFeatureTitle('cicd', 'Deploy')">Deploy</div>
+          <pre id="cicd-code-content" class="text-sm font-mono leading-relaxed" :html="getFeatureCode('cicd')"><code><span class="text-gray-500">$</span> <span class="text-blue-400">buddy deploy</span>
 
 <span class="text-yellow-300">→</span> <span class="text-gray-300">Building project...</span>
 <span class="text-yellow-300">→</span> <span class="text-gray-300">Running tests...</span>
@@ -906,49 +725,6 @@
       </div>
     </div>
   </section>
-
-  <script>
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const featureData = {
-          @foreach(cicdFeatures as feature)
-            '{{ feature.id }}': {
-              title: '{{ feature.title }}',
-              code: `{{ feature.code }}`
-            },
-          @endforeach
-        };
-
-        const buttons = document.querySelectorAll('.cicd-feature-btn');
-        const codeTitle = document.getElementById('cicd-code-title');
-        const codeContent = document.getElementById('cicd-code-content');
-
-        // Set first button as active
-        buttons[0]?.classList.add('border-white', 'text-white', 'bg-white/5');
-        buttons[0]?.classList.remove('border-gray-700', 'text-gray-300');
-
-        buttons.forEach(button => {
-          button.addEventListener('click', () => {
-            const featureId = button.dataset.feature;
-            const feature = featureData[featureId];
-
-            if (feature) {
-              codeTitle.textContent = feature.title;
-              codeContent.innerHTML = feature.code;
-
-              // Update active state
-              buttons.forEach(b => {
-                b.classList.remove('border-white', 'text-white', 'bg-white/5');
-                b.classList.add('border-gray-700', 'text-gray-300');
-              });
-              button.classList.add('border-white', 'text-white', 'bg-white/5');
-              button.classList.remove('border-gray-700', 'text-gray-300');
-            }
-          });
-        });
-      });
-    }
-  </script>
 
   <!-- Developer Experience Section -->
   <section id="dx" class="py-24 border-b border-dashed border-gray-800">
@@ -965,8 +741,10 @@
         <div class="flex flex-wrap gap-2 content-start">
           @foreach(dxFeatures as feature)
             <button
-              class="dx-feature-btn px-4 py-2 text-sm text-gray-300 hover:text-white transition-all border border-gray-700 hover:border-white bg-transparent"
+              class="dx-feature-btn px-4 py-2 text-sm hover:text-white transition-all border hover:border-white bg-transparent"
+              :class="activeFeatures().dx === '{{ feature.id }}' ? 'border-white text-white bg-white/5' : 'border-gray-700 text-gray-300'"
               data-feature="{{ feature.id }}"
+              @click="selectFeature('dx', '{{ feature.id }}')"
             >
               {{ feature.title }}
             </button>
@@ -975,8 +753,8 @@
         <div class="border border-gray-700 bg-black/50 p-6 relative h-fit sticky top-8">
           <div class="absolute top-0 left-0 text-gray-600 text-xs">┌─</div>
           <div class="absolute bottom-0 right-0 text-gray-600 text-xs">─┘</div>
-          <div id="dx-code-title" class="text-gray-500 text-xs mb-4 font-mono">Auto Imports</div>
-          <pre id="dx-code-content" class="text-sm font-mono leading-relaxed"><code><span class="text-gray-500">// No imports needed!</span>
+          <div id="dx-code-title" class="text-gray-500 text-xs mb-4 font-mono" :text="getFeatureTitle('dx', 'Auto Imports')">Auto Imports</div>
+          <pre id="dx-code-content" class="text-sm font-mono leading-relaxed" :html="getFeatureCode('dx')"><code><span class="text-gray-500">// No imports needed!</span>
 <span class="text-purple-400">const</span> <span class="text-yellow-300">user</span> = <span class="text-purple-400">await</span> <span class="text-yellow-300">User</span>.<span class="text-blue-400">find</span>(<span class="text-orange-400">1</span>)
 
 <span class="text-gray-500">// All helpers auto-imported</span>
@@ -988,47 +766,99 @@
     </div>
   </section>
 
-  <script>
-    if (typeof window !== 'undefined') {
-      window.addEventListener('DOMContentLoaded', () => {
-        const featureData = {
-          @foreach(dxFeatures as feature)
-            '{{ feature.id }}': {
-              title: '{{ feature.title }}',
-              code: `{{ feature.code }}`
-            },
-          @endforeach
-        };
+  <script client>
+    const pageRootRef = useRef('pageRoot');
+    const legoBlockRef = useRef('legoBlock');
+    const activeEcosystemTab = state('packages');
 
-        const buttons = document.querySelectorAll('.dx-feature-btn');
-        const codeTitle = document.getElementById('dx-code-title');
-        const codeContent = document.getElementById('dx-code-content');
+    const featureSections = {
+      backend: {
+        @foreach(backendFeatures as feature)
+          '{{ feature.id }}': { title: '{{ feature.title }}', code: `{{ feature.code }}` },
+        @endforeach
+      },
+      frontend: {
+        @foreach(frontendFeatures as feature)
+          '{{ feature.id }}': { title: '{{ feature.title }}', code: `{{ feature.code }}` },
+        @endforeach
+      },
+      cloud: {
+        @foreach(cloudFeatures as feature)
+          '{{ feature.id }}': { title: '{{ feature.title }}', code: `{{ feature.code }}` },
+        @endforeach
+      },
+      cicd: {
+        @foreach(cicdFeatures as feature)
+          '{{ feature.id }}': { title: '{{ feature.title }}', code: `{{ feature.code }}` },
+        @endforeach
+      },
+      dx: {
+        @foreach(dxFeatures as feature)
+          '{{ feature.id }}': { title: '{{ feature.title }}', code: `{{ feature.code }}` },
+        @endforeach
+      },
+    };
 
-        // Set first button as active
-        buttons[0]?.classList.add('border-white', 'text-white', 'bg-white/5');
-        buttons[0]?.classList.remove('border-gray-700', 'text-gray-300');
+    const activeFeatures = state({
+      backend: Object.keys(featureSections.backend)[0] || '',
+      frontend: Object.keys(featureSections.frontend)[0] || '',
+      cloud: Object.keys(featureSections.cloud)[0] || '',
+      cicd: Object.keys(featureSections.cicd)[0] || '',
+      dx: Object.keys(featureSections.dx)[0] || '',
+    });
 
-        buttons.forEach(button => {
-          button.addEventListener('click', () => {
-            const featureId = button.dataset.feature;
-            const feature = featureData[featureId];
-
-            if (feature) {
-              codeTitle.textContent = feature.title;
-              codeContent.innerHTML = feature.code;
-
-              // Update active state
-              buttons.forEach(b => {
-                b.classList.remove('border-white', 'text-white', 'bg-white/5');
-                b.classList.add('border-gray-700', 'text-gray-300');
-              });
-              button.classList.add('border-white', 'text-white', 'bg-white/5');
-              button.classList.remove('border-gray-700', 'text-gray-300');
-            }
-          });
-        });
-      });
+    function selectFeature(section, id) {
+      activeFeatures.update(curr => ({ ...curr, [section]: id }));
     }
+
+    function getFeatureTitle(section, fallback) {
+      const id = activeFeatures()[section];
+      return featureSections[section]?.[id]?.title || fallback;
+    }
+
+    function getFeatureCode(section) {
+      const id = activeFeatures()[section];
+      return featureSections[section]?.[id]?.code || '';
+    }
+
+    // DVD-style bouncing LEGO block (constrained to hero section)
+    onMount(() => {
+      const block = legoBlockRef.current;
+      const hero = pageRootRef.current?.querySelector('header');
+      if (!block || !hero) return;
+
+      const heroRect = hero.getBoundingClientRect();
+      const blockRect = block.getBoundingClientRect();
+
+      let x = Math.random() * (heroRect.width - blockRect.width);
+      let y = heroRect.top + Math.random() * (heroRect.height - blockRect.height);
+      let vx = 0.8;
+      let vy = 0.8;
+
+      function animate() {
+        const currentHeroRect = hero.getBoundingClientRect();
+        const currentBlockRect = block.getBoundingClientRect();
+
+        x += vx;
+        y += vy;
+
+        if (x <= 0 || x + currentBlockRect.width >= currentHeroRect.width) {
+          vx = -vx;
+          x = Math.max(0, Math.min(x, currentHeroRect.width - currentBlockRect.width));
+        }
+        if (y <= currentHeroRect.top || y + currentBlockRect.height >= currentHeroRect.bottom) {
+          vy = -vy;
+          y = Math.max(currentHeroRect.top, Math.min(y, currentHeroRect.bottom - currentBlockRect.height));
+        }
+
+        block.style.left = x + 'px';
+        block.style.top = y + 'px';
+
+        requestAnimationFrame(animate);
+      }
+
+      animate();
+    });
   </script>
 
   @include('BuddySection')

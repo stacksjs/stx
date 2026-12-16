@@ -124,13 +124,18 @@
 
       <div class="flex items-center gap-4">
         <!-- Notifications Dropdown -->
-        <div class="relative" id="notifications-container">
+        <div ref="notificationsContainer" class="relative" id="notifications-container">
           <button onclick="toggleNotifications()" class="w-10 h-10 rounded-xl bg-slate-700 hover:bg-indigo-500 transition-colors relative text-xl" title="Notifications">
             🔔
             <span class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-xs flex items-center justify-center font-bold">3</span>
           </button>
           <!-- Notifications Panel -->
-          <div id="notifications-panel" class="hidden absolute right-0 top-14 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-50" style="width: 360px;">
+          <div
+            id="notifications-panel"
+            class="absolute right-0 top-14 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-50"
+            :class="{ hidden: !notificationsOpen() }"
+            style="width: 360px;"
+          >
             <div class="p-4 border-b border-slate-700 flex justify-between items-center gap-4">
               <h3 class="font-semibold whitespace-nowrap">Notifications</h3>
               <button onclick="markAllRead()" class="text-xs text-indigo-400 hover:text-indigo-300 whitespace-nowrap">Mark all read</button>
@@ -165,10 +170,15 @@
         </div>
 
         <!-- User Menu Dropdown -->
-        <div class="relative" id="user-menu-container">
+        <div ref="userMenuContainer" class="relative" id="user-menu-container">
           <button onclick="toggleUserMenu()" class="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center font-bold cursor-pointer hover:scale-105 transition-transform" title="Account">FC</button>
           <!-- User Menu Panel -->
-          <div id="user-menu-panel" class="hidden absolute right-0 top-14 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-50" style="width: 240px;">
+          <div
+            id="user-menu-panel"
+            class="absolute right-0 top-14 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-50"
+            :class="{ hidden: !userMenuOpen() }"
+            style="width: 240px;"
+          >
             <div class="p-4 border-b border-slate-700">
               <div class="font-semibold">{{ teamName }}</div>
               <div class="text-xs text-slate-400">Manager since 2023</div>
@@ -314,15 +324,45 @@
 
       <!-- Navigation Tabs -->
       <nav class="flex gap-2 mb-6 overflow-x-auto pb-2" id="main-tabs">
-        <button onclick="showTab('team')" class="tab-btn px-4 py-2 rounded-xl bg-indigo-500 text-white font-medium text-sm whitespace-nowrap transition-colors" data-tab="team">My Team</button>
-        <button onclick="showTab('transfers')" class="tab-btn px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium text-sm whitespace-nowrap transition-colors" data-tab="transfers">Transfers</button>
-        <button onclick="showTab('points')" class="tab-btn px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium text-sm whitespace-nowrap transition-colors" data-tab="points">Points</button>
-        <button onclick="showTab('fixtures')" class="tab-btn px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium text-sm whitespace-nowrap transition-colors" data-tab="fixtures">Fixtures</button>
-        <button onclick="showTab('leagues')" class="tab-btn px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium text-sm whitespace-nowrap transition-colors" data-tab="leagues">Leagues</button>
+        <button
+          onclick="showTab('team')"
+          class="tab-btn px-4 py-2 rounded-xl font-medium text-sm whitespace-nowrap transition-colors"
+          :class="activeTab() === 'team' ? 'bg-indigo-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-300'"
+          data-tab="team"
+        >My Team</button>
+        <button
+          onclick="showTab('transfers')"
+          class="tab-btn px-4 py-2 rounded-xl font-medium text-sm whitespace-nowrap transition-colors"
+          :class="activeTab() === 'transfers' ? 'bg-indigo-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-300'"
+          data-tab="transfers"
+        >Transfers</button>
+        <button
+          onclick="showTab('points')"
+          class="tab-btn px-4 py-2 rounded-xl font-medium text-sm whitespace-nowrap transition-colors"
+          :class="activeTab() === 'points' ? 'bg-indigo-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-300'"
+          data-tab="points"
+        >Points</button>
+        <button
+          onclick="showTab('fixtures')"
+          class="tab-btn px-4 py-2 rounded-xl font-medium text-sm whitespace-nowrap transition-colors"
+          :class="activeTab() === 'fixtures' ? 'bg-indigo-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-300'"
+          data-tab="fixtures"
+        >Fixtures</button>
+        <button
+          onclick="showTab('leagues')"
+          class="tab-btn px-4 py-2 rounded-xl font-medium text-sm whitespace-nowrap transition-colors"
+          :class="activeTab() === 'leagues' ? 'bg-indigo-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-300'"
+          data-tab="leagues"
+        >Leagues</button>
       </nav>
 
       <!-- Tab Content: Team -->
-      <div id="tab-team" class="tab-content">
+      <div
+        ref="teamTab"
+        id="tab-team"
+        class="tab-content"
+        :class="{ hidden: activeTab() !== 'team' }"
+      >
       <!-- Pitch Container -->
       <div class="bg-slate-800 rounded-2xl p-4 sm:p-6 border border-slate-700">
         <!-- Header with controls -->
@@ -334,16 +374,53 @@
           <div class="flex flex-wrap items-center gap-3">
             <!-- Formation Selector -->
             <div class="flex items-center gap-2 bg-slate-700/50 rounded-xl p-1">
-              <button onclick="setFormation('3-4-3')" class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-600 transition-colors" data-formation="3-4-3">3-4-3</button>
-              <button onclick="setFormation('3-5-2')" class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-600 transition-colors" data-formation="3-5-2">3-5-2</button>
-              <button onclick="setFormation('4-3-3')" class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-500 text-white transition-colors" data-formation="4-3-3">4-3-3</button>
-              <button onclick="setFormation('4-4-2')" class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-600 transition-colors" data-formation="4-4-2">4-4-2</button>
-              <button onclick="setFormation('5-3-2')" class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-600 transition-colors" data-formation="5-3-2">5-3-2</button>
+              <button
+                onclick="setFormation('3-4-3')"
+                class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+                :class="activeFormation() === '3-4-3' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-formation="3-4-3"
+              >3-4-3</button>
+              <button
+                onclick="setFormation('3-5-2')"
+                class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+                :class="activeFormation() === '3-5-2' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-formation="3-5-2"
+              >3-5-2</button>
+              <button
+                onclick="setFormation('4-3-3')"
+                class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+                :class="activeFormation() === '4-3-3' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-formation="4-3-3"
+              >4-3-3</button>
+              <button
+                onclick="setFormation('4-4-2')"
+                class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+                :class="activeFormation() === '4-4-2' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-formation="4-4-2"
+              >4-4-2</button>
+              <button
+                onclick="setFormation('5-3-2')"
+                class="formation-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+                :class="activeFormation() === '5-3-2' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-formation="5-3-2"
+              >5-3-2</button>
             </div>
             <!-- View Toggle -->
             <div class="flex items-center gap-1 bg-slate-700/50 rounded-xl p-1">
-              <button onclick="setView('pitch')" class="view-btn px-3 py-1.5 rounded-lg text-sm bg-indigo-500 text-white transition-colors" data-view="pitch" title="Pitch View">⚽</button>
-              <button onclick="setView('list')" class="view-btn px-3 py-1.5 rounded-lg text-sm text-slate-400 hover:text-white hover:bg-slate-600 transition-colors" data-view="list" title="List View">📋</button>
+              <button
+                onclick="setView('pitch')"
+                class="view-btn px-3 py-1.5 rounded-lg text-sm transition-colors"
+                :class="activeView() === 'pitch' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-view="pitch"
+                title="Pitch View"
+              >⚽</button>
+              <button
+                onclick="setView('list')"
+                class="view-btn px-3 py-1.5 rounded-lg text-sm transition-colors"
+                :class="activeView() === 'list' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-600'"
+                data-view="list"
+                title="List View"
+              >📋</button>
             </div>
           </div>
         </div>
@@ -375,7 +452,13 @@
         </div>
 
         <!-- Pitch View -->
-        <div id="pitch-view" class="rounded-2xl relative overflow-hidden" style="background: linear-gradient(to bottom, #2d8a4e 0%, #1e7a3e 50%, #2d8a4e 100%);">
+        <div
+          ref="pitchView"
+          id="pitch-view"
+          class="rounded-2xl relative overflow-hidden"
+          :class="{ hidden: activeView() !== 'pitch', dragging: isDragging() }"
+          style="background: linear-gradient(to bottom, #2d8a4e 0%, #1e7a3e 50%, #2d8a4e 100%);"
+        >
           <!-- Realistic Pitch Markings -->
           <div class="absolute inset-0 pointer-events-none">
             <!-- Pitch border -->
@@ -413,9 +496,14 @@
 
           <div class="relative z-10 p-6 sm:p-10 space-y-6 sm:space-y-8">
             <!-- Forwards (attacking end) -->
-            <div id="forwards-row" class="flex justify-center gap-3 sm:gap-6 transition-all duration-300 pt-4">
+            <div ref="forwardsRow" id="forwards-row" class="flex justify-center gap-3 sm:gap-6 transition-all duration-300 pt-4">
               @foreach(forwards as player)
-                <div class="player-card relative cursor-grab active:cursor-grabbing" draggable="true" data-player-id="{{ player.id }}" data-position="FWD">
+                <div
+                  class="player-card relative cursor-grab active:cursor-grabbing"
+                  draggable="true"
+                  data-player-id="{{ player.id }}"
+                  data-position="FWD"
+                >
                   @if(player.isCaptain)
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-amber-400 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">C</div>
                   @endif
@@ -423,7 +511,12 @@
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-slate-300 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">V</div>
                   @endif
                   <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-3 border-white shadow-xl mx-auto bg-slate-700 hover:scale-110 transition-transform duration-200">
-                    <img src="{{ player.img }}" alt="{{ player.name }}" class="w-full h-full object-cover object-top" onerror="this.src='https://via.placeholder.com/64?text=⚽'">
+                    <img
+                      src="{{ player.img }}"
+                      alt="{{ player.name }}"
+                      class="w-full h-full object-cover object-top"
+                      onerror="this.src='https://via.placeholder.com/64?text=⚽'"
+                    >
                   </div>
                   <div class="mt-2 bg-slate-900/90 backdrop-blur rounded-lg px-2 py-1.5 text-center shadow-lg min-w-[70px]">
                     <div class="text-xs font-bold text-white truncate">{{ player.name }}</div>
@@ -434,9 +527,14 @@
             </div>
 
             <!-- Midfielders -->
-            <div id="midfielders-row" class="flex justify-center gap-3 sm:gap-6 transition-all duration-300">
+            <div ref="midfieldersRow" id="midfielders-row" class="flex justify-center gap-3 sm:gap-6 transition-all duration-300">
               @foreach(midfielders as player)
-                <div class="player-card relative cursor-grab active:cursor-grabbing" draggable="true" data-player-id="{{ player.id }}" data-position="MID">
+                <div
+                  class="player-card relative cursor-grab active:cursor-grabbing"
+                  draggable="true"
+                  data-player-id="{{ player.id }}"
+                  data-position="MID"
+                >
                   @if(player.isCaptain)
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-amber-400 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">C</div>
                   @endif
@@ -444,7 +542,12 @@
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-slate-300 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">V</div>
                   @endif
                   <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-3 border-white shadow-xl mx-auto bg-slate-700 hover:scale-110 transition-transform duration-200">
-                    <img src="{{ player.img }}" alt="{{ player.name }}" class="w-full h-full object-cover object-top" onerror="this.src='https://via.placeholder.com/64?text=⚡'">
+                    <img
+                      src="{{ player.img }}"
+                      alt="{{ player.name }}"
+                      class="w-full h-full object-cover object-top"
+                      onerror="this.src='https://via.placeholder.com/64?text=⚡'"
+                    >
                   </div>
                   <div class="mt-2 bg-slate-900/90 backdrop-blur rounded-lg px-2 py-1.5 text-center shadow-lg min-w-[70px]">
                     <div class="text-xs font-bold text-white truncate">{{ player.name }}</div>
@@ -455,9 +558,14 @@
             </div>
 
             <!-- Defenders -->
-            <div id="defenders-row" class="flex justify-center gap-3 sm:gap-6 transition-all duration-300">
+            <div ref="defendersRow" id="defenders-row" class="flex justify-center gap-3 sm:gap-6 transition-all duration-300">
               @foreach(defenders as player)
-                <div class="player-card relative cursor-grab active:cursor-grabbing" draggable="true" data-player-id="{{ player.id }}" data-position="DEF">
+                <div
+                  class="player-card relative cursor-grab active:cursor-grabbing"
+                  draggable="true"
+                  data-player-id="{{ player.id }}"
+                  data-position="DEF"
+                >
                   @if(player.isCaptain)
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-amber-400 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">C</div>
                   @endif
@@ -465,7 +573,12 @@
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-slate-300 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">V</div>
                   @endif
                   <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-3 border-white shadow-xl mx-auto bg-slate-700 hover:scale-110 transition-transform duration-200">
-                    <img src="{{ player.img }}" alt="{{ player.name }}" class="w-full h-full object-cover object-top" onerror="this.src='https://via.placeholder.com/64?text=🛡️'">
+                    <img
+                      src="{{ player.img }}"
+                      alt="{{ player.name }}"
+                      class="w-full h-full object-cover object-top"
+                      onerror="this.src='https://via.placeholder.com/64?text=🛡️'"
+                    >
                   </div>
                   <div class="mt-2 bg-slate-900/90 backdrop-blur rounded-lg px-2 py-1.5 text-center shadow-lg min-w-[70px]">
                     <div class="text-xs font-bold text-white truncate">{{ player.name }}</div>
@@ -478,7 +591,12 @@
             <!-- Goalkeeper -->
             <div id="goalkeeper-row" class="flex justify-center gap-3 sm:gap-6 pb-4">
               @foreach(goalkeepers as player)
-                <div class="player-card relative cursor-grab active:cursor-grabbing" draggable="true" data-player-id="{{ player.id }}" data-position="GK">
+                <div
+                  class="player-card relative cursor-grab active:cursor-grabbing"
+                  draggable="true"
+                  data-player-id="{{ player.id }}"
+                  data-position="GK"
+                >
                   @if(player.isCaptain)
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-amber-400 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">C</div>
                   @endif
@@ -486,7 +604,12 @@
                     <div class="absolute -top-1 -right-1 w-5 h-5 bg-slate-300 rounded-full text-xs font-bold text-slate-900 flex items-center justify-center z-20 shadow-lg">V</div>
                   @endif
                   <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-3 border-amber-400 shadow-xl mx-auto bg-slate-700 hover:scale-110 transition-transform duration-200">
-                    <img src="{{ player.img }}" alt="{{ player.name }}" class="w-full h-full object-cover object-top" onerror="this.src='https://via.placeholder.com/64?text=🧤'">
+                    <img
+                      src="{{ player.img }}"
+                      alt="{{ player.name }}"
+                      class="w-full h-full object-cover object-top"
+                      onerror="this.src='https://via.placeholder.com/64?text=🧤'"
+                    >
                   </div>
                   <div class="mt-2 bg-slate-900/90 backdrop-blur rounded-lg px-2 py-1.5 text-center shadow-lg min-w-[70px]">
                     <div class="text-xs font-bold text-white truncate">{{ player.name }}</div>
@@ -499,7 +622,7 @@
         </div>
 
         <!-- List View (hidden by default) -->
-        <div id="list-view" class="hidden space-y-4">
+        <div id="list-view" class="space-y-4" :class="{ hidden: activeView() !== 'list' }">
           <!-- Starting XI -->
           <div class="bg-slate-700/30 rounded-xl overflow-hidden">
             <div class="p-3 bg-slate-700/50 border-b border-slate-600">
@@ -642,16 +765,26 @@
         </div>
 
         <!-- Bench (Pitch View only) -->
-        <div id="bench-pitch-view" class="mt-6 pt-6 border-t border-slate-700">
+        <div id="bench-pitch-view" class="mt-6 pt-6 border-t border-slate-700" :class="{ hidden: activeView() !== 'pitch' }">
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wide">Substitutes</h3>
             <span class="text-xs text-slate-500">Drag players to swap positions</span>
           </div>
           <div id="bench-row" class="flex justify-center gap-4 sm:gap-6 flex-wrap">
             @foreach(bench as player)
-              <div class="player-card bench-player relative cursor-grab active:cursor-grabbing opacity-80 hover:opacity-100 transition-all" draggable="true" data-player-id="{{ player.id }}" data-position="{{ player.position }}">
+              <div
+                class="player-card bench-player relative cursor-grab active:cursor-grabbing opacity-80 hover:opacity-100 transition-all"
+                draggable="true"
+                data-player-id="{{ player.id }}"
+                data-position="{{ player.position }}"
+              >
                 <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-slate-500 shadow-lg mx-auto bg-slate-700 hover:scale-110 transition-transform duration-200 hover:border-indigo-400">
-                  <img src="{{ player.img }}" alt="{{ player.name }}" class="w-full h-full object-cover object-top" onerror="this.src='https://via.placeholder.com/64?text=👤'">
+                  <img
+                    src="{{ player.img }}"
+                    alt="{{ player.name }}"
+                    class="w-full h-full object-cover object-top"
+                    onerror="this.src='https://via.placeholder.com/64?text=👤'"
+                  >
                 </div>
                 <div class="mt-2 bg-slate-700/90 backdrop-blur rounded-lg px-2 py-1.5 text-center shadow-lg min-w-[70px]">
                   <div class="text-xs font-bold text-white truncate">{{ player.name }}</div>
@@ -715,7 +848,7 @@
       </div><!-- End Tab: Team -->
 
       <!-- Tab Content: Transfers -->
-      <div id="tab-transfers" class="tab-content hidden">
+      <div id="tab-transfers" class="tab-content" :class="{ hidden: activeTab() !== 'transfers' }">
         <div class="bg-slate-800 rounded-2xl p-4 md:p-6 border border-slate-700 mb-6">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
             <div>
@@ -737,7 +870,12 @@
           <!-- Search and Filters -->
           <div class="flex flex-col md:flex-row gap-3 mb-6">
             <div class="flex-1 relative">
-              <input type="text" placeholder="Search players..." class="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-3 pl-10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" id="player-search">
+              <input
+                type="text"
+                placeholder="Search players..."
+                class="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-3 pl-10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                id="player-search"
+              >
               <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
             </div>
             <select class="bg-slate-700 border border-slate-600 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" id="position-filter">
@@ -799,7 +937,7 @@
       </div><!-- End Tab: Transfers -->
 
       <!-- Tab Content: Points -->
-      <div id="tab-points" class="tab-content hidden">
+      <div id="tab-points" class="tab-content" :class="{ hidden: activeTab() !== 'points' }">
         <div class="bg-slate-800 rounded-2xl p-4 md:p-6 border border-slate-700 mb-6">
           <h2 class="text-lg font-bold mb-6">Points History</h2>
 
@@ -854,7 +992,7 @@
       </div><!-- End Tab: Points -->
 
       <!-- Tab Content: Fixtures -->
-      <div id="tab-fixtures" class="tab-content hidden">
+      <div id="tab-fixtures" class="tab-content" :class="{ hidden: activeTab() !== 'fixtures' }">
         <div class="bg-slate-800 rounded-2xl p-4 md:p-6 border border-slate-700">
           <h2 class="text-lg font-bold mb-6">Upcoming Fixtures</h2>
           <div class="space-y-4">
@@ -882,7 +1020,7 @@
       </div><!-- End Tab: Fixtures -->
 
       <!-- Tab Content: Leagues -->
-      <div id="tab-leagues" class="tab-content hidden">
+      <div id="tab-leagues" class="tab-content" :class="{ hidden: activeTab() !== 'leagues' }">
         <div class="bg-slate-800 rounded-2xl p-4 md:p-6 border border-slate-700 mb-6">
           <div class="flex justify-between items-center mb-6">
             <h2 class="text-lg font-bold">My Leagues</h2>
@@ -927,37 +1065,72 @@
 
   <!-- Mobile Bottom Navigation -->
   <nav class="lg:hidden fixed bottom-0 left-0 right-0 bg-slate-800 border-t border-slate-700 flex justify-around py-2 px-4 z-50" id="mobile-nav">
-    <button onclick="showTab('team')" class="mobile-nav-btn flex flex-col items-center gap-1 p-2 text-indigo-400" data-tab="team">
+    <button
+      onclick="showTab('team')"
+      class="mobile-nav-btn flex flex-col items-center gap-1 p-2 transition-colors"
+      :class="activeTab() === 'team' ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'"
+      data-tab="team"
+    >
       <span class="text-xl">👥</span>
       <span class="text-xs font-medium">Team</span>
     </button>
-    <button onclick="showTab('transfers')" class="mobile-nav-btn flex flex-col items-center gap-1 p-2 text-slate-500 hover:text-slate-300 transition-colors" data-tab="transfers">
+    <button
+      onclick="showTab('transfers')"
+      class="mobile-nav-btn flex flex-col items-center gap-1 p-2 transition-colors"
+      :class="activeTab() === 'transfers' ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'"
+      data-tab="transfers"
+    >
       <span class="text-xl">🔄</span>
       <span class="text-xs font-medium">Transfers</span>
     </button>
-    <button onclick="showTab('points')" class="mobile-nav-btn flex flex-col items-center gap-1 p-2 text-slate-500 hover:text-slate-300 transition-colors" data-tab="points">
+    <button
+      onclick="showTab('points')"
+      class="mobile-nav-btn flex flex-col items-center gap-1 p-2 transition-colors"
+      :class="activeTab() === 'points' ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'"
+      data-tab="points"
+    >
       <span class="text-xl">⭐</span>
       <span class="text-xs font-medium">Points</span>
     </button>
-    <button onclick="showTab('fixtures')" class="mobile-nav-btn flex flex-col items-center gap-1 p-2 text-slate-500 hover:text-slate-300 transition-colors" data-tab="fixtures">
+    <button
+      onclick="showTab('fixtures')"
+      class="mobile-nav-btn flex flex-col items-center gap-1 p-2 transition-colors"
+      :class="activeTab() === 'fixtures' ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'"
+      data-tab="fixtures"
+    >
       <span class="text-xl">📅</span>
       <span class="text-xs font-medium">Fixtures</span>
     </button>
-    <button onclick="showTab('leagues')" class="mobile-nav-btn flex flex-col items-center gap-1 p-2 text-slate-500 hover:text-slate-300 transition-colors" data-tab="leagues">
+    <button
+      onclick="showTab('leagues')"
+      class="mobile-nav-btn flex flex-col items-center gap-1 p-2 transition-colors"
+      :class="activeTab() === 'leagues' ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'"
+      data-tab="leagues"
+    >
       <span class="text-xl">🏆</span>
       <span class="text-xs font-medium">Leagues</span>
     </button>
   </nav>
 
   <!-- Modal Overlay -->
-  <div id="modal-overlay" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="closeModal(event)">
+  <div
+    id="modal-overlay"
+    class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+    :class="{ hidden: !activeModal() }"
+    onclick="closeModal(event)"
+  >
     <!-- Player Modal -->
-    <div id="player-modal" class="hidden bg-slate-800 rounded-2xl border border-slate-700 w-full max-w-md overflow-hidden" onclick="event.stopPropagation()">
+    <div
+      id="player-modal"
+      class="bg-slate-800 rounded-2xl border border-slate-700 w-full max-w-md overflow-hidden"
+      :class="{ hidden: activeModal() !== 'player' }"
+      onclick="event.stopPropagation()"
+    >
       <div class="bg-gradient-to-r from-indigo-500 to-purple-500 p-6">
         <div class="flex justify-between items-start">
           <div>
-            <h3 class="text-xl font-bold" id="modal-player-name">Player Name</h3>
-            <p class="text-sm opacity-90" id="modal-player-team">Team</p>
+            <h3 class="text-xl font-bold" id="modal-player-name" :text="modalPlayer().name">Player Name</h3>
+            <p class="text-sm opacity-90" id="modal-player-team" :text="modalPlayer().team">Team</p>
           </div>
           <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors">✕</button>
         </div>
@@ -965,15 +1138,15 @@
       <div class="p-6">
         <div class="grid grid-cols-3 gap-4 mb-6">
           <div class="text-center p-3 bg-slate-700/50 rounded-xl">
-            <div class="text-2xl font-bold text-emerald-400" id="modal-player-points">0</div>
+            <div class="text-2xl font-bold text-emerald-400" id="modal-player-points" :text="modalPlayer().points">0</div>
             <div class="text-xs text-slate-400">Points</div>
           </div>
           <div class="text-center p-3 bg-slate-700/50 rounded-xl">
-            <div class="text-2xl font-bold" id="modal-player-form">0.0</div>
+            <div class="text-2xl font-bold" id="modal-player-form" :text="modalPlayer().form">0.0</div>
             <div class="text-xs text-slate-400">Form</div>
           </div>
           <div class="text-center p-3 bg-slate-700/50 rounded-xl">
-            <div class="text-2xl font-bold text-indigo-400" id="modal-player-price">£0m</div>
+            <div class="text-2xl font-bold text-indigo-400" id="modal-player-price" :text="modalPlayer().price">£0m</div>
             <div class="text-xs text-slate-400">Price</div>
           </div>
         </div>
@@ -985,7 +1158,12 @@
     </div>
 
     <!-- Buy Player Modal -->
-    <div id="buy-modal" class="hidden bg-slate-800 rounded-2xl border border-slate-700 w-full max-w-md overflow-hidden" onclick="event.stopPropagation()">
+    <div
+      id="buy-modal"
+      class="bg-slate-800 rounded-2xl border border-slate-700 w-full max-w-md overflow-hidden"
+      :class="{ hidden: activeModal() !== 'buy' }"
+      onclick="event.stopPropagation()"
+    >
       <div class="p-6 border-b border-slate-700">
         <div class="flex justify-between items-center">
           <h3 class="text-lg font-bold">Confirm Transfer</h3>
@@ -997,14 +1175,14 @@
           <div class="flex items-center gap-4">
             <div class="w-14 h-14 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center text-2xl">⚽</div>
             <div>
-              <div class="font-bold text-lg" id="buy-player-name">Player Name</div>
-              <div class="text-sm text-slate-400" id="buy-player-team">Team</div>
+              <div class="font-bold text-lg" id="buy-player-name" :text="buyPlayer().name">Player Name</div>
+              <div class="text-sm text-slate-400" id="buy-player-team" :text="buyPlayer().team">Team</div>
             </div>
           </div>
         </div>
         <div class="flex justify-between items-center mb-6 p-4 bg-slate-700/30 rounded-xl">
           <span class="text-slate-400">Transfer Cost</span>
-          <span class="text-xl font-bold text-emerald-400" id="buy-player-price">£0m</span>
+          <span class="text-xl font-bold text-emerald-400" id="buy-player-price" :text="buyPlayer().price">£0m</span>
         </div>
         <div class="flex gap-3">
           <button onclick="closeModal()" class="flex-1 py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 font-semibold transition-colors">Cancel</button>
@@ -1014,7 +1192,12 @@
     </div>
 
     <!-- Create League Modal -->
-    <div id="create-league-modal" class="hidden bg-slate-800 rounded-2xl border border-slate-700 w-full max-w-md overflow-hidden" onclick="event.stopPropagation()">
+    <div
+      id="create-league-modal"
+      class="bg-slate-800 rounded-2xl border border-slate-700 w-full max-w-md overflow-hidden"
+      :class="{ hidden: activeModal() !== 'create-league' }"
+      onclick="event.stopPropagation()"
+    >
       <div class="p-6 border-b border-slate-700">
         <div class="flex justify-between items-center">
           <h3 class="text-lg font-bold">Create New League</h3>
@@ -1043,73 +1226,57 @@
     </div>
 
     <!-- Toast Notification -->
-    <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800 border border-slate-700 rounded-xl px-6 py-3 shadow-2xl flex items-center gap-3 z-50">
+    <div id="toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800 border border-slate-700 rounded-xl px-6 py-3 shadow-2xl flex items-center gap-3 z-50" :class="{ hidden: !toastVisible() }">
       <span class="text-emerald-400">✓</span>
-      <span id="toast-message">Action completed successfully</span>
+      <span id="toast-message" :text="toastMessage()">Action completed successfully</span>
     </div>
   </div>
 
   <!-- JavaScript for Interactivity -->
-  <script>
+  <script client>
+    const teamTabRef = useRef('teamTab');
+    const pitchViewRef = useRef('pitchView');
+    const defendersRowRef = useRef('defendersRow');
+    const midfieldersRowRef = useRef('midfieldersRow');
+    const forwardsRowRef = useRef('forwardsRow');
+    const notificationsContainerRef = useRef('notificationsContainer');
+    const userMenuContainerRef = useRef('userMenuContainer');
+
+    const activeTab = state('team');
+    const activeFormation = state('4-3-3');
+    const activeView = state('pitch');
+    const notificationsOpen = state(false);
+    const userMenuOpen = state(false);
+    const isDragging = state(false);
+    const activeModal = state(null);
+    const modalPlayer = state({ name: 'Player Name', team: 'Team', points: '0', form: '0.0', price: '£0m' });
+    const buyPlayer = state({ name: 'Player Name', team: 'Team', price: '£0m' });
+    const toastVisible = state(false);
+    const toastMessage = state('Action completed successfully');
+    let toastTimer = null;
+
     // Tab Navigation
     function showTab(tabName) {
-      // Hide all tab contents
-      document.querySelectorAll('.tab-content').forEach(tab => {
-        tab.classList.add('hidden');
-      });
-
-      // Show selected tab
-      const selectedTab = document.getElementById('tab-' + tabName);
-      if (selectedTab) {
-        selectedTab.classList.remove('hidden');
-      }
-
-      // Update tab buttons
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        if (btn.dataset.tab === tabName) {
-          btn.classList.remove('bg-slate-700', 'text-slate-300');
-          btn.classList.add('bg-indigo-500', 'text-white');
-        } else {
-          btn.classList.remove('bg-indigo-500', 'text-white');
-          btn.classList.add('bg-slate-700', 'text-slate-300');
-        }
-      });
-
-      // Update mobile nav
-      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-        if (btn.dataset.tab === tabName) {
-          btn.classList.remove('text-slate-500');
-          btn.classList.add('text-indigo-400');
-        } else {
-          btn.classList.remove('text-indigo-400');
-          btn.classList.add('text-slate-500');
-        }
-      });
-
-      // Close dropdowns
+      activeTab.set(tabName);
       closeAllDropdowns();
     }
 
     // Notifications Dropdown
     function toggleNotifications() {
-      const panel = document.getElementById('notifications-panel');
-      const userPanel = document.getElementById('user-menu-panel');
-      userPanel.classList.add('hidden');
-      panel.classList.toggle('hidden');
+      userMenuOpen.set(false);
+      notificationsOpen.update(v => !v);
     }
 
     // User Menu Dropdown
     function toggleUserMenu() {
-      const panel = document.getElementById('user-menu-panel');
-      const notifPanel = document.getElementById('notifications-panel');
-      notifPanel.classList.add('hidden');
-      panel.classList.toggle('hidden');
+      notificationsOpen.set(false);
+      userMenuOpen.update(v => !v);
     }
 
     // Close all dropdowns
     function closeAllDropdowns() {
-      document.getElementById('notifications-panel').classList.add('hidden');
-      document.getElementById('user-menu-panel').classList.add('hidden');
+      notificationsOpen.set(false);
+      userMenuOpen.set(false);
     }
 
     // Mark all notifications as read
@@ -1120,46 +1287,34 @@
 
     // Formation Selector
     function setFormation(formation) {
-      // Update button states
-      document.querySelectorAll('.formation-btn').forEach(btn => {
-        if (btn.dataset.formation === formation) {
-          btn.classList.remove('text-slate-400', 'hover:text-white', 'hover:bg-slate-600');
-          btn.classList.add('bg-indigo-500', 'text-white');
-        } else {
-          btn.classList.remove('bg-indigo-500', 'text-white');
-          btn.classList.add('text-slate-400', 'hover:text-white', 'hover:bg-slate-600');
-        }
-      });
+      activeFormation.set(formation);
 
       // Parse formation (e.g., "4-3-3" -> [4, 3, 3])
       const parts = formation.split('-').map(Number);
       const [def, mid, fwd] = parts;
 
-      // Get player rows
-      const defRow = document.getElementById('defenders-row');
-      const midRow = document.getElementById('midfielders-row');
-      const fwdRow = document.getElementById('forwards-row');
+      const defRow = defendersRowRef.current;
+      const midRow = midfieldersRowRef.current;
+      const fwdRow = forwardsRowRef.current;
+      const pitchView = pitchViewRef.current;
 
-      // Animate out
-      const pitchView = document.getElementById('pitch-view');
-      pitchView.style.transition = 'opacity 0.2s ease-out';
-      pitchView.style.opacity = '0.5';
+      if (pitchView) {
+        pitchView.style.transition = 'opacity 0.2s ease-out';
+        pitchView.style.opacity = '0.5';
+      }
 
       setTimeout(() => {
-        // Update visible players based on formation
-        updateRowVisibility(defRow, def, 'defender');
-        updateRowVisibility(midRow, mid, 'midfielder');
-        updateRowVisibility(fwdRow, fwd, 'forward');
-
-        // Animate back in
-        pitchView.style.opacity = '1';
+        updateRowVisibility(defRow, def);
+        updateRowVisibility(midRow, mid);
+        updateRowVisibility(fwdRow, fwd);
+        if (pitchView) pitchView.style.opacity = '1';
       }, 200);
 
       showToast('Formation changed to ' + formation);
     }
 
     // Update which players are visible in a row
-    function updateRowVisibility(row, count, position) {
+    function updateRowVisibility(row, count) {
       if (!row) return;
       const cards = row.querySelectorAll('.player-card');
       cards.forEach((card, index) => {
@@ -1177,29 +1332,7 @@
 
     // View Toggle (Pitch vs List)
     function setView(view) {
-      document.querySelectorAll('.view-btn').forEach(btn => {
-        if (btn.dataset.view === view) {
-          btn.classList.remove('text-slate-400', 'hover:text-white', 'hover:bg-slate-600');
-          btn.classList.add('bg-indigo-500', 'text-white');
-        } else {
-          btn.classList.remove('bg-indigo-500', 'text-white');
-          btn.classList.add('text-slate-400', 'hover:text-white', 'hover:bg-slate-600');
-        }
-      });
-
-      const pitchView = document.getElementById('pitch-view');
-      const listView = document.getElementById('list-view');
-      const benchPitchView = document.getElementById('bench-pitch-view');
-
-      if (view === 'pitch') {
-        pitchView?.classList.remove('hidden');
-        benchPitchView?.classList.remove('hidden');
-        listView?.classList.add('hidden');
-      } else {
-        pitchView?.classList.add('hidden');
-        benchPitchView?.classList.add('hidden');
-        listView?.classList.remove('hidden');
-      }
+      activeView.set(view);
     }
 
     // Player Card Click - Show options
@@ -1213,45 +1346,31 @@
     let draggedPlayer = null;
     let draggedElement = null;
 
-    function initDragAndDrop() {
-      const playerCards = document.querySelectorAll('.player-card[draggable="true"]');
-
-      playerCards.forEach(card => {
-        card.addEventListener('dragstart', handleDragStart);
-        card.addEventListener('dragend', handleDragEnd);
-        card.addEventListener('dragover', handleDragOver);
-        card.addEventListener('dragenter', handleDragEnter);
-        card.addEventListener('dragleave', handleDragLeave);
-        card.addEventListener('drop', handleDrop);
-      });
-    }
-
     function handleDragStart(e) {
       draggedPlayer = this.dataset.playerId;
       draggedElement = this;
 
-      // Add visual feedback
       this.style.opacity = '0.5';
       this.style.transform = 'scale(0.95)';
 
-      // Set drag data
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', draggedPlayer);
 
-      // Add dragging class to pitch
-      document.getElementById('pitch-view')?.classList.add('dragging');
+      isDragging.set(true);
     }
 
-    function handleDragEnd(e) {
+    function handleDragEnd() {
       this.style.opacity = '';
       this.style.transform = '';
 
-      // Remove all drag-over styles
-      document.querySelectorAll('.player-card').forEach(card => {
-        card.classList.remove('drag-over');
-      });
+      const container = teamTabRef.current;
+      if (container) {
+        container.querySelectorAll('.player-card').forEach(card => {
+          card.classList.remove('drag-over');
+        });
+      }
 
-      document.getElementById('pitch-view')?.classList.remove('dragging');
+      isDragging.set(false);
       draggedPlayer = null;
       draggedElement = null;
     }
@@ -1270,7 +1389,7 @@
       }
     }
 
-    function handleDragLeave(e) {
+    function handleDragLeave() {
       this.classList.remove('drag-over');
       this.style.transform = '';
       this.style.boxShadow = '';
@@ -1281,23 +1400,14 @@
       e.stopPropagation();
 
       if (this !== draggedElement && draggedElement) {
-        // Get positions
-        const fromPosition = draggedElement.dataset.position;
-        const toPosition = this.dataset.position;
-
-        // Swap the player cards visually
         const parent1 = draggedElement.parentNode;
         const parent2 = this.parentNode;
-
-        // Get the next siblings for proper insertion
         const next1 = draggedElement.nextSibling;
         const next2 = this.nextSibling;
 
-        // Perform the swap with animation
         draggedElement.style.transition = 'all 0.3s ease';
         this.style.transition = 'all 0.3s ease';
 
-        // Swap positions
         if (next1 === this) {
           parent1.insertBefore(this, draggedElement);
         } else if (next2 === draggedElement) {
@@ -1307,79 +1417,80 @@
           parent2.insertBefore(draggedElement, next2);
         }
 
-        // Show toast notification
         const draggedName = draggedElement.querySelector('.text-xs.font-bold')?.textContent || 'Player';
         const droppedName = this.querySelector('.text-xs.font-bold')?.textContent || 'Player';
         showToast(`Swapped ${draggedName} with ${droppedName}`);
 
-        // Reset transitions after animation
+        const movedEl = draggedElement;
         setTimeout(() => {
-          draggedElement.style.transition = '';
+          if (movedEl) movedEl.style.transition = '';
           this.style.transition = '';
         }, 300);
       }
 
-      // Clean up styles
       this.classList.remove('drag-over');
       this.style.transform = '';
       this.style.boxShadow = '';
     }
 
-    // Initialize drag and drop when DOM is ready
-    document.addEventListener('DOMContentLoaded', initDragAndDrop);
+    onMount(() => {
+      const container = teamTabRef.current;
+      if (!container) return;
+      const playerCards = container.querySelectorAll('.player-card[draggable="true"]');
+      playerCards.forEach(card => {
+        useEventListener('dragstart', handleDragStart.bind(card), { target: card });
+        useEventListener('dragend', handleDragEnd.bind(card), { target: card });
+        useEventListener('dragover', handleDragOver.bind(card), { target: card });
+        useEventListener('dragenter', handleDragEnter.bind(card), { target: card });
+        useEventListener('dragleave', handleDragLeave.bind(card), { target: card });
+        useEventListener('drop', handleDrop.bind(card), { target: card });
+      });
+    });
 
     // Modal Functions
     function showPlayerModal(name, team, points, form) {
-      document.getElementById('modal-player-name').textContent = name;
-      document.getElementById('modal-player-team').textContent = team;
-      document.getElementById('modal-player-points').textContent = points;
-      document.getElementById('modal-player-form').textContent = form;
-      document.getElementById('modal-player-price').textContent = '£' + (Math.random() * 10 + 5).toFixed(1) + 'm';
-
-      document.getElementById('modal-overlay').classList.remove('hidden');
-      document.getElementById('player-modal').classList.remove('hidden');
+      modalPlayer.set({
+        name,
+        team,
+        points,
+        form,
+        price: '£' + (Math.random() * 10 + 5).toFixed(1) + 'm',
+      });
+      activeModal.set('player');
     }
 
     function showBuyModal(name, team, price) {
-      document.getElementById('buy-player-name').textContent = name;
-      document.getElementById('buy-player-team').textContent = team;
-      document.getElementById('buy-player-price').textContent = '£' + price + 'm';
-
-      document.getElementById('modal-overlay').classList.remove('hidden');
-      document.getElementById('buy-modal').classList.remove('hidden');
+      buyPlayer.set({ name, team, price: '£' + price + 'm' });
+      activeModal.set('buy');
     }
 
     function showCreateLeagueModal() {
-      document.getElementById('modal-overlay').classList.remove('hidden');
-      document.getElementById('create-league-modal').classList.remove('hidden');
+      activeModal.set('create-league');
     }
 
     function closeModal(event) {
       if (event && event.target !== event.currentTarget) return;
-      document.getElementById('modal-overlay').classList.add('hidden');
-      document.querySelectorAll('#modal-overlay > div').forEach(modal => {
-        modal.classList.add('hidden');
-      });
+      activeModal.set(null);
     }
 
     function confirmBuy() {
-      const playerName = document.getElementById('buy-player-name').textContent;
+      const playerName = buyPlayer().name;
       closeModal();
       showToast(playerName + ' added to your team!');
     }
 
     // Toast Notification
     function showToast(message) {
-      const toast = document.getElementById('toast');
-      document.getElementById('toast-message').textContent = message;
-      toast.classList.remove('hidden');
-      setTimeout(() => {
-        toast.classList.add('hidden');
+      toastMessage.set(message);
+      toastVisible.set(true);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastVisible.set(false);
       }, 3000);
     }
 
     // Fixture Detail
-    function showFixtureDetail(element) {
+    function showFixtureDetail() {
       showToast('Fixture details coming soon!');
     }
 
@@ -1389,25 +1500,24 @@
     }
 
     // Close dropdowns when clicking outside
-    document.addEventListener('click', function(event) {
-      const notifContainer = document.getElementById('notifications-container');
-      const userContainer = document.getElementById('user-menu-container');
-
-      if (!notifContainer.contains(event.target)) {
-        document.getElementById('notifications-panel').classList.add('hidden');
+    useEventListener('click', (event) => {
+      const notifContainer = notificationsContainerRef.current;
+      const userContainer = userMenuContainerRef.current;
+      if (notifContainer && !notifContainer.contains(event.target)) {
+        notificationsOpen.set(false);
       }
-      if (!userContainer.contains(event.target)) {
-        document.getElementById('user-menu-panel').classList.add('hidden');
+      if (userContainer && !userContainer.contains(event.target)) {
+        userMenuOpen.set(false);
       }
-    });
+    }, { target: document });
 
     // Keyboard shortcuts
-    document.addEventListener('keydown', function(event) {
+    useEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         closeModal();
         closeAllDropdowns();
       }
-    });
+    }, { target: document });
   </script>
 </body>
 </html>
