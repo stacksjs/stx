@@ -74,14 +74,16 @@ export class LRUCache<K, V> {
    * Get a value from the cache, moving it to most recently used
    */
   get(key: K): V | undefined {
-    if (!this.cache.has(key)) {
+    const value = this.cache.get(key)
+    if (value === undefined && !this.cache.has(key)) {
       return undefined
     }
 
     // Move to end (most recently used) by deleting and re-adding
-    const value = this.cache.get(key)!
-    this.cache.delete(key)
-    this.cache.set(key, value)
+    if (this.cache.size > 1) {
+      this.cache.delete(key)
+      this.cache.set(key, value!)
+    }
     return value
   }
 

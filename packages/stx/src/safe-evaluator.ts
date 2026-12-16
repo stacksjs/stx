@@ -54,6 +54,7 @@ let currentConfig: SafeEvaluatorConfig = { ...defaultConfig }
 export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): void {
   currentConfig = { ...currentConfig, ...config }
   expressionPlans.clear()
+  preparedExpressions.clear()
 }
 
 /**
@@ -62,6 +63,7 @@ export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): vo
 export function resetSafeEvaluatorConfig(): void {
   currentConfig = { ...defaultConfig }
   expressionPlans.clear()
+  preparedExpressions.clear()
 }
 
 /**
@@ -181,7 +183,7 @@ const SHADOWED_GLOBAL_NAMES = [
   'FinalizationRegistry',
 ] as const
 
-const SHADOWED_GLOBAL_VALUES: undefined[] = SHADOWED_GLOBAL_NAMES.map(() => undefined)
+const SHADOWED_GLOBAL_DECL = `const ${SHADOWED_GLOBAL_NAMES.map(name => `${name}=void 0`).join(',')};`
 
 /**
  * The useful, data-only part of Object. Reflection methods are intentionally
@@ -314,6 +316,8 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
 }
 
 function stripStringLiterals(expr: string): string {
+  if (!expr.includes('\'') && !expr.includes('"') && !expr.includes('`'))
+    return expr
   return stripStringLiteralsWithMap(expr).text
 }
 
@@ -385,6 +389,8 @@ const SAFE_NEW_RULE = `only new Date(), new URL(), new URLSearchParams() and new
  * `obj.new` is a property name, not the operator, and is left alone.
  */
 function rewriteSafeConstructors(expression: string): { source: string, usesSafeConstructors: boolean } {
+  if (!expression.includes('new'))
+    return { source: expression, usesSafeConstructors: false }
   const { text, map } = stripStringLiteralsWithMap(expression)
   const replacements: Array<{ start: number, end: number, key: string }> = []
 
@@ -479,6 +485,8 @@ function assertNoUnsafeIdentifierTokens(strippedExpression: string, originalExpr
 }
 
 function assertSafeBracketAccess(expression: string, allowDynamicIdentifiers = true): string[] {
+  if (!expression.includes('['))
+    return []
   // A property access can start after an identifier, a closing delimiter, or
   // a dot (including optional chaining). Array literals are deliberately not
   // matched. Nested brackets are rejected conservatively as dynamic access.
@@ -534,13 +542,20 @@ function assertSafeBracketAccess(expression: string, allowDynamicIdentifiers = t
   return [...dynamicKeys]
 }
 
-/**
- * Validate an expression and produce the source that will actually run.
- *
- * The source differs from the input only in that each allowlisted `new` is
- * bound to the evaluator's own constructor (see {@link SAFE_CONSTRUCTORS}).
- */
-function prepareExpression(expression: string): { source: string, usesSafeConstructors: boolean, dynamicKeys: string[] } {
+interface PreparedExpression {
+  source: string
+  usesSafeConstructors: boolean
+  dynamicKeys: string[]
+}
+
+type PreparedExpressionEntry =
+  | { ok: true, value: PreparedExpression }
+  | { ok: false, error: UnsafeExpressionError }
+
+const PREPARED_EXPRESSION_LIMIT = 2000
+const preparedExpressions = new Map<string, PreparedExpressionEntry>()
+
+function prepareExpressionUncached(expression: string): PreparedExpression {
   const trimmed = expression.trim()
 
   // Strip string literals before checking patterns to avoid false positives
@@ -563,6 +578,37 @@ function prepareExpression(expression: string): { source: string, usesSafeConstr
   }
 
   return { ...rewriteSafeConstructors(trimmed), dynamicKeys }
+}
+
+/**
+ * Validate an expression and produce the source that will actually run.
+ *
+ * The source differs from the input only in that each allowlisted `new` is
+ * bound to the evaluator's own constructor (see {@link SAFE_CONSTRUCTORS}).
+ */
+function prepareExpression(expression: string): PreparedExpression {
+  const cached = preparedExpressions.get(expression)
+  if (cached !== undefined) {
+    if (cached.ok)
+      return cached.value
+    throw cached.error
+  }
+
+  try {
+    const value = prepareExpressionUncached(expression)
+    if (preparedExpressions.size >= PREPARED_EXPRESSION_LIMIT)
+      preparedExpressions.clear()
+    preparedExpressions.set(expression, { ok: true, value })
+    return value
+  }
+  catch (e) {
+    if (e instanceof UnsafeExpressionError) {
+      if (preparedExpressions.size >= PREPARED_EXPRESSION_LIMIT)
+        preparedExpressions.clear()
+      preparedExpressions.set(expression, { ok: false, error: e })
+    }
+    throw e
+  }
 }
 
 /**
@@ -617,34 +663,110 @@ function isDangerousContextKey(key: string): boolean {
   return verdict
 }
 
+const BASE_SAFE_GLOBAL_KEYS: readonly string[] = [
+  'Math',
+  'JSON',
+  'Date',
+  'String',
+  'Number',
+  'Boolean',
+  'Array',
+  'Object',
+  'parseInt',
+  'parseFloat',
+  'isNaN',
+  'isFinite',
+  'encodeURIComponent',
+  'decodeURIComponent',
+]
+
+const BASE_SAFE_GLOBAL_VALUES: readonly unknown[] = [
+  Math,
+  JSON,
+  Date,
+  String,
+  Number,
+  Boolean,
+  Array,
+  SAFE_OBJECT,
+  Number.parseInt,
+  Number.parseFloat,
+  Number.isNaN,
+  Number.isFinite,
+  encodeURIComponent,
+  decodeURIComponent,
+]
+
+const BASE_SAFE_GLOBAL_KEY_SET = new Set(BASE_SAFE_GLOBAL_KEYS)
+
+function buildSafeContextArgs(context: Record<string, unknown>): { keys: string[], values: unknown[] } {
+  const cache = (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
+  const keys = BASE_SAFE_GLOBAL_KEYS.slice()
+  const values = BASE_SAFE_GLOBAL_VALUES.slice()
+
+  for (const key in context) {
+    if (!Object.prototype.hasOwnProperty.call(context, key))
+      continue
+    if (key.startsWith('__') || isDangerousContextKey(key))
+      continue
+
+    const value = context[key]
+    let safeValue: unknown
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      let sanitized = cache?.get(value)
+      if (sanitized === undefined) {
+        sanitized = sanitizeObject(value)
+        cache?.set(value, sanitized)
+      }
+      safeValue = sanitized
+    }
+    else {
+      safeValue = value
+    }
+
+    if (BASE_SAFE_GLOBAL_KEY_SET.has(key)) {
+      const idx = BASE_SAFE_GLOBAL_KEYS.indexOf(key)
+      values[idx] = safeValue
+    }
+    else {
+      keys.push(key)
+      values.push(safeValue)
+    }
+  }
+
+  return { keys, values }
+}
+
 export function createSafeContext(context: Record<string, unknown>): Record<string, unknown> {
-  const safeContext: Record<string, unknown> = {}
+  const safeContext: Record<string, unknown> = {
+    Math,
+    JSON,
+    Date,
+    String,
+    Number,
+    Boolean,
+    Array,
+    Object: SAFE_OBJECT,
+    parseInt: Number.parseInt,
+    parseFloat: Number.parseFloat,
+    isNaN: Number.isNaN,
+    isFinite: Number.isFinite,
+    encodeURIComponent,
+    decodeURIComponent,
+  }
   const cache = (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
 
-  // Add allowed globals
-  safeContext.Math = Math
-  safeContext.JSON = JSON
-  safeContext.Date = Date
-  safeContext.String = String
-  safeContext.Number = Number
-  safeContext.Boolean = Boolean
-  safeContext.Array = Array
-  safeContext.Object = SAFE_OBJECT
-  safeContext.parseInt = Number.parseInt
-  safeContext.parseFloat = Number.parseFloat
-  safeContext.isNaN = Number.isNaN
-  safeContext.isFinite = Number.isFinite
-  safeContext.encodeURIComponent = encodeURIComponent
-  safeContext.decodeURIComponent = decodeURIComponent
-
   // Add user context, but sanitize values
-  for (const [key, value] of Object.entries(context)) {
+  for (const key in context) {
+    if (!Object.prototype.hasOwnProperty.call(context, key))
+      continue
     // Skip internal stx keys (double underscore) and dangerous keys.
     // Single underscore keys like _id, _name are user variables and should be kept.
     if (key.startsWith('__') || isDangerousContextKey(key)) {
       continue
     }
 
+    const value = context[key]
     // For objects, create a safe copy
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       let sanitized = cache?.get(value)
@@ -687,7 +809,10 @@ function sanitizeObject(obj: unknown, depth = 0): unknown {
   }
 
   const sanitized: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(obj)) {
+  const record = obj as Record<string, unknown>
+  for (const key in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, key))
+      continue
     // Skip dangerous keys (double-underscore prefix for internal keys, not single-underscore user vars)
     if (key.startsWith('__')
       || key === 'constructor'
@@ -695,6 +820,7 @@ function sanitizeObject(obj: unknown, depth = 0): unknown {
       continue
     }
 
+    const value = record[key]
     if (value && typeof value === 'object') {
       sanitized[key] = sanitizeObject(value, depth + 1)
     }
@@ -724,9 +850,7 @@ function sanitizeObject(obj: unknown, depth = 0): unknown {
  */
 export function safeEvaluate<T = unknown>(expression: string, context: Record<string, unknown>): T | undefined {
   try {
-    const safeContext = createSafeContext(context)
-    const keys = Object.keys(safeContext)
-    const values = Object.values(safeContext)
+    const { keys, values } = buildSafeContextArgs(context)
     const func = createSafeFunction(expression, keys)
 
     return func(...values) as T
@@ -809,9 +933,7 @@ function reportWithheldConditionName(expression: string, name: string, context: 
 
 export function safeEvaluateCondition(expression: string, context: Record<string, unknown>): boolean {
   try {
-    const safeContext = createSafeContext(context)
-    const keys = Object.keys(safeContext)
-    const values = Object.values(safeContext)
+    const { keys, values } = buildSafeContextArgs(context)
     let readMissingIdentifier = false
     const func = createSafeFunction(expression, keys, (name) => {
       readMissingIdentifier = true
@@ -1047,13 +1169,22 @@ function compileFunctionBody(params: string[], body: string): (...args: unknown[
  * asked.
  */
 export function freeIdentifiers(expression: string): string[] {
-  const withoutStrings = expression.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, ' ')
-  const withoutMembers = withoutStrings.replace(/\??\.\s*[a-zA-Z_$][\w$]*/g, ' ')
+  const trimmed = expression.trim()
+  if (trimmed && SIMPLE_PATH_RE.test(trimmed)) {
+    const firstDot = trimmed.indexOf('.')
+    return [firstDot === -1 ? trimmed : trimmed.slice(0, firstDot)]
+  }
+  let stripped = expression
+  if (stripped.includes('\'') || stripped.includes('"') || stripped.includes('`'))
+    stripped = stripped.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, ' ')
+  if (stripped.includes('.'))
+    stripped = stripped.replace(/\??\.\s*[a-zA-Z_$][\w$]*/g, ' ')
   // `{ key: value }` and `{ key, other }` — a key sits after `{` or `,` and is
   // followed by `:`. A ternary's `?:` cannot be confused for one: its colon is
   // never preceded by an identifier that is itself preceded by a brace.
-  const withoutKeys = withoutMembers.replace(/([{,]\s*)[a-zA-Z_$][\w$]*(\s*:)/g, '$1$2')
-  return withoutKeys.match(/\b[a-zA-Z_$][\w$]*\b/g) || []
+  if (stripped.includes(':'))
+    stripped = stripped.replace(/([{,]\s*)[a-zA-Z_$][\w$]*(\s*:)/g, '$1$2')
+  return stripped.match(/\b[a-zA-Z_$][\w$]*\b/g) || []
 }
 
 const VALID_PARAM_IDENT = /^[A-Za-z_$][\w$]*$/
@@ -1176,9 +1307,9 @@ interface ExpressionPlan {
   sourceBytes: number
   contextKeys: string[]
   filteredKeys: string[]
-  validEntries: Array<{ key: string, index: number }>
   validIndices: number[]
-  dynamicKeys: string[]
+  alreadyCanonical: boolean
+  dynamicKeyIndices: number[]
   buildFunc: (extraParams: string[]) => (...args: unknown[]) => unknown
 }
 
@@ -1191,12 +1322,28 @@ const expressionPlans = new LRUCache<string, ExpressionPlan>(2000, {
   sizeOf: plan => plan.sourceBytes,
 })
 
+function planCacheKey(expression: string, contextKeys: readonly string[]): string {
+  if (expression.includes('\u0000') || expression.includes('\u0001'))
+    return JSON.stringify([expression, contextKeys])
+  const len = contextKeys.length
+  if (len === 0)
+    return `${expression}\u0001`
+  let key = `${expression}\u0001`
+  for (let i = 0; i < len; i++) {
+    const k = contextKeys[i]
+    if (k.includes('\u0000') || k.includes('\u0001'))
+      return JSON.stringify([expression, contextKeys])
+    key += i === 0 ? k : `\u0000${k}`
+  }
+  return key
+}
+
 export function createSafeFunction(
   expression: string,
   contextKeys: string[],
   onMissingIdentifier?: (name: string) => void,
 ): (...args: unknown[]) => unknown {
-  const key = JSON.stringify([expression, contextKeys])
+  const key = planCacheKey(expression, contextKeys)
   let plan = expressionPlans.get(key)
   if (!plan) {
     plan = prepareFunctionPlan(expression, [...contextKeys])
@@ -1205,10 +1352,9 @@ export function createSafeFunction(
   }
   // Missing-name retries and their notification belong to this evaluator,
   // even when it shares the same compiled body with another request (#2158).
-  return guardDynamicKeys(
-    bindProjection(plan.buildFunc, plan.filteredKeys, plan.contextKeys, plan.validEntries, plan.validIndices, onMissingIdentifier),
-    plan.contextKeys,
-    plan.dynamicKeys,
+  return guardDynamicKeysByIndex(
+    bindProjection(plan.buildFunc, plan.filteredKeys, plan.alreadyCanonical, plan.validIndices, onMissingIdentifier),
+    plan.dynamicKeyIndices,
   )
 }
 
@@ -1254,9 +1400,22 @@ function prepareFunctionPlan(expression: string, contextKeys: string[]): Express
   validEntries.sort((a, b) => (a.key < b.key ? -1 : 1))
   const filteredKeys = validEntries.map(entry => entry.key)
   const validIndices = validEntries.map(entry => entry.index)
+  let alreadyCanonical = filteredKeys.length === contextKeys.length
+  if (alreadyCanonical) {
+    for (let i = 0; i < validIndices.length; i++) {
+      if (validIndices[i] !== i) {
+        alreadyCanonical = false
+        break
+      }
+    }
+  }
+  const dynamicKeyIndices = dynamicKeys.length === 0
+    ? []
+    : dynamicKeys.map(key => contextKeys.indexOf(key)).filter(idx => idx >= 0)
 
   const body = `
     'use strict';
+    ${SHADOWED_GLOBAL_DECL}
     try {
       return ${sanitizedExpr};
     }
@@ -1273,12 +1432,12 @@ catch (e) {
   // context columns. The caller never supplies it; it is bound here.
   const buildFunc = usesSafeConstructors
     ? (extraParams: string[]): (...args: unknown[]) => unknown => {
-        const compiled = compileFunctionBody([SAFE_CTOR_PARAM, 'Object', ...SHADOWED_GLOBAL_NAMES, ...filteredKeys, ...extraParams], body)
-        return (...args: unknown[]) => compiled(SAFE_CONSTRUCTORS, SAFE_OBJECT, ...SHADOWED_GLOBAL_VALUES, ...args)
+        const compiled = compileFunctionBody([SAFE_CTOR_PARAM, 'Object', ...filteredKeys, ...extraParams], body)
+        return (...args: unknown[]) => compiled(SAFE_CONSTRUCTORS, SAFE_OBJECT, ...args)
       }
     : (extraParams: string[]): (...args: unknown[]) => unknown => {
-        const compiled = compileFunctionBody(['Object', ...SHADOWED_GLOBAL_NAMES, ...filteredKeys, ...extraParams], body)
-        return (...args: unknown[]) => compiled(SAFE_OBJECT, ...SHADOWED_GLOBAL_VALUES, ...args)
+        const compiled = compileFunctionBody(['Object', ...filteredKeys, ...extraParams], body)
+        return (...args: unknown[]) => compiled(SAFE_OBJECT, ...args)
       }
 
   const initialFunc = buildFunc([])
@@ -1286,10 +1445,27 @@ catch (e) {
     sourceBytes: expression.length * 2 + contextKeys.reduce((bytes, key) => bytes + key.length * 2, 0),
     contextKeys,
     filteredKeys,
-    validEntries,
     validIndices,
-    dynamicKeys,
+    alreadyCanonical,
+    dynamicKeyIndices,
     buildFunc: extraParams => extraParams.length === 0 ? initialFunc : buildFunc(extraParams),
+  }
+}
+
+function guardDynamicKeysByIndex(
+  evaluate: (...args: unknown[]) => unknown,
+  keyIndices: number[],
+): (...args: unknown[]) => unknown {
+  if (keyIndices.length === 0)
+    return evaluate
+
+  return (...args: unknown[]): unknown => {
+    for (let i = 0; i < keyIndices.length; i++) {
+      const key = args[keyIndices[i]]
+      if (typeof key === 'string' && DANGEROUS_BRACKET_KEYS.has(key))
+        return undefined
+    }
+    return evaluate(...args)
   }
 }
 
@@ -1301,18 +1477,11 @@ function guardDynamicKeys(
   if (dynamicKeys.length === 0)
     return evaluate
 
-  const keyIndices = dynamicKeys.map(key => contextKeys.indexOf(key))
-  return (...args: unknown[]): unknown => {
-    for (const index of keyIndices) {
-      if (index < 0)
-        continue
-      const key = args[index]
-      if (typeof key === 'string' && DANGEROUS_BRACKET_KEYS.has(key))
-        return undefined
-    }
-    return evaluate(...args)
-  }
+  const keyIndices = dynamicKeys.map(key => contextKeys.indexOf(key)).filter(idx => idx >= 0)
+  return guardDynamicKeysByIndex(evaluate, keyIndices)
 }
+
+const MISSING_IDENTIFIER_RE = /^(\w+) is not defined$/
 
 /**
  * Wrap a compiled expression so it accepts values aligned with the caller's
@@ -1321,8 +1490,7 @@ function guardDynamicKeys(
 function bindProjection(
   buildFunc: (extraParams: string[]) => (...args: unknown[]) => unknown,
   filteredKeys: string[],
-  contextKeys: string[],
-  validEntries: Array<{ key: string, index: number }>,
+  alreadyCanonical: boolean,
   validIndices: number[],
   onMissingIdentifier?: (name: string) => void,
 ): (...args: unknown[]) => unknown {
@@ -1330,8 +1498,7 @@ function bindProjection(
   let func = buildFunc([])
 
   // Fast path when nothing was filtered: skip the value-projection pass.
-  const alreadyCanonical = validEntries.every((entry, index) => entry.index === index)
-  if (filteredKeys.length === contextKeys.length && alreadyCanonical) {
+  if (alreadyCanonical) {
     return wrapWithMissingIdentifierRetry(func, filteredKeys, buildFunc, undefined, onMissingIdentifier)
   }
 
@@ -1384,7 +1551,6 @@ function wrapWithMissingIdentifierRetry(
   onMissingIdentifier?: (name: string) => void,
 ): (...args: unknown[]) => unknown {
   const MAX_RETRIES = 8
-  const missingRe = /^(\w+) is not defined$/
   let func = initialFunc
   // Most evaluations resolve all bindings on their first call. Allocate the
   // retry state only after the expression actually reads a missing identifier.
@@ -1398,7 +1564,7 @@ function wrapWithMissingIdentifierRetry(
       }
       catch (e) {
         const message = e instanceof Error ? e.message : ''
-        const match = missingRe.exec(message)
+        const match = MISSING_IDENTIFIER_RE.exec(message)
         if (!(e instanceof ReferenceError) || !match) {
           // Not a "name is not defined" ReferenceError (or the underlying
           // function already swallows those) — nothing more we can do.
@@ -1470,12 +1636,13 @@ export function safeEvaluateCode(code: string, context: Record<string, unknown>)
     const keys = Object.keys(safeContext).filter(key => key !== 'Object' && isUsableParamName(key) && !DANGEROUS_IDENTIFIERS.has(key))
     const values = keys.map(key => safeContext[key])
 
-    const func = compileVerified(['Object', ...SHADOWED_GLOBAL_NAMES, ...keys], `
+    const func = compileVerified(['Object', ...keys], `
       'use strict';
+      ${SHADOWED_GLOBAL_DECL}
       ${code}
     `)
 
-    return func(SAFE_OBJECT, ...SHADOWED_GLOBAL_VALUES, ...values)
+    return func(SAFE_OBJECT, ...values)
   }
   catch {
     return undefined
@@ -1567,14 +1734,15 @@ export function createSafeLoopFunction(
     const guarded = guardDynamicKeys((...args: unknown[]) => {
       const projected = validEntries.map(entry => args[entry.index])
       const warn = (...message: unknown[]): void => console.warn(...message)
-      return compiled(SAFE_CONSTRUCTORS, SAFE_OBJECT, ...SHADOWED_GLOBAL_VALUES, warn, ...projected)
+      return compiled(SAFE_CONSTRUCTORS, SAFE_OBJECT, warn, ...projected)
     }, contextKeys, [...dynamicKeys])
     return (...args: unknown[]) => String(guarded(...args) ?? '')
   }
 
   if (loopType === 'for') {
-    const compiled = compileVerified([SAFE_CTOR_PARAM, 'Object', ...SHADOWED_GLOBAL_NAMES, '__stx_warn', ...filteredKeys], `
+    const compiled = compileVerified([SAFE_CTOR_PARAM, 'Object', '__stx_warn', ...filteredKeys], `
       'use strict';
+      ${SHADOWED_GLOBAL_DECL}
       let result = '';
       for (${expression}) {
         result += \`${processedBody}\`;
@@ -1586,8 +1754,9 @@ export function createSafeLoopFunction(
   }
   else {
     // while loop with safety limit
-    const compiled = compileVerified([SAFE_CTOR_PARAM, 'Object', ...SHADOWED_GLOBAL_NAMES, '__stx_warn', ...filteredKeys], `
+    const compiled = compileVerified([SAFE_CTOR_PARAM, 'Object', '__stx_warn', ...filteredKeys], `
       'use strict';
+      ${SHADOWED_GLOBAL_DECL}
       let result = '';
       let __safeCounter = 0;
       const __maxIterations = ${maxIterations};
