@@ -1153,6 +1153,40 @@ function parseICUOptions(options: string): Record<string, string> {
   return result
 }
 
+const ICU_FORMAT_RE = /\{[^}]+,\s*(?:plural|select|selectordinal|number|date|time)\s*,/
+const icuNumberFormatCache = new Map<string, Intl.NumberFormat>()
+const icuDateFormatCache = new Map<string, Intl.DateTimeFormat>()
+const icuTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
+
+function getCachedIcuNumberFormat(style: 'default' | 'currency'): Intl.NumberFormat {
+  let fmt = icuNumberFormatCache.get(style)
+  if (!fmt) {
+    fmt = style === 'currency'
+      ? new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' })
+      : new Intl.NumberFormat()
+    icuNumberFormatCache.set(style, fmt)
+  }
+  return fmt
+}
+
+function getCachedIcuDateFormat(style: 'short' | 'medium' | 'long' | 'full'): Intl.DateTimeFormat {
+  let fmt = icuDateFormatCache.get(style)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(undefined, { dateStyle: style })
+    icuDateFormatCache.set(style, fmt)
+  }
+  return fmt
+}
+
+function getCachedIcuTimeFormat(style: 'short' | 'medium' | 'long' | 'full'): Intl.DateTimeFormat {
+  let fmt = icuTimeFormatCache.get(style)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(undefined, { timeStyle: style })
+    icuTimeFormatCache.set(style, fmt)
+  }
+  return fmt
+}
+
 /**
  * Format ICU number
  */
@@ -1164,13 +1198,13 @@ function formatICUNumber(value: unknown, style?: string): string {
 
   switch (style) {
     case 'integer':
-      return Math.floor(num).toLocaleString()
+      return getCachedIcuNumberFormat('default').format(Math.floor(num))
     case 'percent':
       return `${(num * 100).toFixed(0)}%`
     case 'currency':
-      return num.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
+      return getCachedIcuNumberFormat('currency').format(num)
     default:
-      return num.toLocaleString()
+      return getCachedIcuNumberFormat('default').format(num)
   }
 }
 
@@ -1183,25 +1217,12 @@ function formatICUDate(value: unknown, style?: string): string {
     return String(value)
   }
 
-  const options: Intl.DateTimeFormatOptions = {}
-  switch (style) {
-    case 'short':
-      options.dateStyle = 'short'
-      break
-    case 'medium':
-      options.dateStyle = 'medium'
-      break
-    case 'long':
-      options.dateStyle = 'long'
-      break
-    case 'full':
-      options.dateStyle = 'full'
-      break
-    default:
-      options.dateStyle = 'medium'
-  }
+  const dateStyle: 'short' | 'medium' | 'long' | 'full'
+    = style === 'short' || style === 'medium' || style === 'long' || style === 'full'
+      ? style
+      : 'medium'
 
-  return date.toLocaleDateString(undefined, options)
+  return getCachedIcuDateFormat(dateStyle).format(date)
 }
 
 /**
@@ -1213,25 +1234,12 @@ function formatICUTime(value: unknown, style?: string): string {
     return String(value)
   }
 
-  const options: Intl.DateTimeFormatOptions = {}
-  switch (style) {
-    case 'short':
-      options.timeStyle = 'short'
-      break
-    case 'medium':
-      options.timeStyle = 'medium'
-      break
-    case 'long':
-      options.timeStyle = 'long'
-      break
-    case 'full':
-      options.timeStyle = 'full'
-      break
-    default:
-      options.timeStyle = 'short'
-  }
+  const timeStyle: 'short' | 'medium' | 'long' | 'full'
+    = style === 'short' || style === 'medium' || style === 'long' || style === 'full'
+      ? style
+      : 'short'
 
-  return date.toLocaleTimeString(undefined, options)
+  return getCachedIcuTimeFormat(timeStyle).format(date)
 }
 
 /**
@@ -1239,7 +1247,7 @@ function formatICUTime(value: unknown, style?: string): string {
  */
 export function isICUFormat(message: string): boolean {
   // ICU format typically has {var, type, ...} patterns
-  return /\{[^}]+,\s*(?:plural|select|selectordinal|number|date|time)\s*,/.test(message)
+  return message.includes('{') && ICU_FORMAT_RE.test(message)
 }
 
 // =============================================================================
@@ -1278,16 +1286,23 @@ export function getTranslation(
   fallbackToKey: boolean = true,
   params: Record<string, any> = {},
 ): string {
-  // Split the key by dots to access nested properties
-  const parts = key.split('.')
-  let value = translations
-
-  // Traverse through the translations object
-  for (const part of parts) {
-    if (value === undefined || value === null) {
-      break
+  let value: any = translations
+  if (value !== undefined && value !== null) {
+    if (!key.includes('.')) {
+      value = Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined
     }
-    value = value[part]
+    else {
+      // Split the key by dots to access nested properties
+      const parts = key.split('.')
+      for (let i = 0; i < parts.length; i++) {
+        if (value === undefined || value === null || typeof value !== 'object') {
+          value = undefined
+          break
+        }
+        const part = parts[i]!
+        value = Object.prototype.hasOwnProperty.call(value, part) ? value[part] : undefined
+      }
+    }
   }
 
   // If translation not found, fallback to key if enabled
@@ -1310,12 +1325,16 @@ export function getTranslation(
   }
 
   // Replace :parameter style placeholders (Laravel-style)
-  for (const [paramKey, paramValue] of Object.entries(params)) {
-    const escapedKey = paramKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    result = result.replace(
-      new RegExp(`:${escapedKey}`, 'g'),
-      () => String(paramValue),
-    )
+  if (result.includes(':')) {
+    for (const paramKey in params) {
+      if (!Object.prototype.hasOwnProperty.call(params, paramKey))
+        continue
+      const token = `:${paramKey}`
+      if (result.includes(token)) {
+        const replacement = String(params[paramKey])
+        result = result.replaceAll(token, () => replacement)
+      }
+    }
   }
 
   return result

@@ -6,17 +6,20 @@ import type { RouteCacheRule } from './route-rules'
 const KEYED_VARY = new Set(['x-stx-router', 'accept-encoding', ...SPA_LAYOUT_HEADERS.map(name => name.toLowerCase())])
 
 interface CachedResponse {
-  body: ArrayBuffer
+  body: Uint8Array<ArrayBuffer>
   headers: [string, string][]
+  headersBytes: number
   created: number
   path: string
 }
+
+const NO_CACHE_CONTROL_RE = /(?:private|no-store|no-cache)/i
 
 /** Process-local, bounded origin cache; never caches actions or personalized responses. */
 export class RouteResponseCache {
   private entries = new LRUCache<string, CachedResponse>(1000, {
     maxBytes: 32 * 1024 * 1024,
-    sizeOf: entry => entry.body.byteLength + JSON.stringify(entry.headers).length * 2,
+    sizeOf: entry => entry.body.byteLength + entry.headersBytes,
   })
 
   private pending = new Map<string, Promise<CachedResponse | null>>()
@@ -28,8 +31,12 @@ export class RouteResponseCache {
   invalidate(pathname?: string): void {
     this.generation++
     this.pending.clear()
+    if (pathname === undefined) {
+      this.entries.clear()
+      return
+    }
     for (const key of Array.from(this.entries.keys())) {
-      if (pathname === undefined || this.entries.get(key)?.path === pathname)
+      if (this.entries.get(key)?.path === pathname)
         this.entries.delete(key)
     }
   }
@@ -59,7 +66,7 @@ export class RouteResponseCache {
       // Origin caching only: downstream caches cannot invalidate with us.
       headers.set('Cache-Control', 'private, no-store')
       headers.set('Age', String(Math.max(0, Math.floor((this.now() - entry.created) / 1000))))
-      return new Response(entry.body.slice(0), { headers })
+      return new Response(entry.body, { headers })
     }
     const age = cached ? (this.now() - cached.created) / 1000 : Infinity
     if (cached && age < policy.maxAge)
@@ -69,14 +76,35 @@ export class RouteResponseCache {
     const refresh = async (): Promise<CachedResponse | null> => {
       const response = await render()
       original = response
-      const vary = (response.headers.get('Vary') ?? '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean)
-      if (response.status !== 200 || response.headers.has('Set-Cookie') || /(?:private|no-store|no-cache)/i.test(response.headers.get('Cache-Control') ?? '') || vary.some(value => !KEYED_VARY.has(value)))
+      const varyHeader = response.headers.get('Vary')
+      let unkeyedVary = false
+      if (varyHeader) {
+        const parts = varyHeader.split(',')
+        for (let i = 0; i < parts.length; i++) {
+          const v = parts[i]!.trim().toLowerCase()
+          if (v && !KEYED_VARY.has(v)) {
+            unkeyedVary = true
+            break
+          }
+        }
+      }
+      if (response.status !== 200 || response.headers.has('Set-Cookie') || NO_CACHE_CONTROL_RE.test(response.headers.get('Cache-Control') ?? '') || unkeyedVary)
         return null
-      const body = await response.clone().arrayBuffer()
-      if (body.byteLength > 1024 * 1024)
+      const bodyBuffer = await response.clone().arrayBuffer()
+      if (bodyBuffer.byteLength > 1024 * 1024)
         return null
-      response.headers.set('Vary', spaNavVaryHeaders(response.headers.get('Vary')).Vary)
-      const entry = { body, headers: Array.from(response.headers.entries()), created: this.now(), path: url.pathname }
+      response.headers.set('Vary', spaNavVaryHeaders(varyHeader).Vary)
+      const headers = Array.from(response.headers.entries())
+      let headersBytes = 0
+      for (let i = 0; i < headers.length; i++)
+        headersBytes += (headers[i]![0].length + headers[i]![1].length + 4) * 2
+      const entry: CachedResponse = {
+        body: new Uint8Array(bodyBuffer),
+        headers,
+        headersBytes,
+        created: this.now(),
+        path: url.pathname,
+      }
       if (this.generation === generation)
         this.entries.set(key, entry)
       return entry

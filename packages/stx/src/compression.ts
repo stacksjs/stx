@@ -18,19 +18,11 @@ import zlib from 'node:zlib'
 import { promisify } from 'node:util'
 import { renderMemo } from './render-memo'
 
-/*
- * The async variants, not the `…Sync` ones.
- *
- * Bun runs JavaScript on one thread, so a synchronous compress does not cost
- * the request that pays for it — it costs every request behind it. Measured on
- * 1.19 MB of page HTML: `brotliCompressSync` blocks the loop for 13.3 ms,
- * `brotliCompress` for 0.9 ms, at the same wall-clock for a single request.
- * Eight concurrent pages take 110 ms sequentially and 36 ms through the
- * threadpool, because zlib's async path releases the thread while it works.
- *
- * The sync call is the version that reads faster and behaves worse under
- * exactly the load this feature exists for.
- */
+const brotliCompressAsync = promisify(zlib.brotliCompress)
+const gzipAsync = promisify(zlib.gzip)
+const Q_PARAM_RE = /^\s*q\s*=\s*([\d.]+)\s*$/i
+const NEGOTIATE_CACHE_MAX = 64
+const negotiateCache = new Map<string, 'br' | 'gzip' | null>()
 
 /**
  * Content types worth compressing.
@@ -90,10 +82,17 @@ export function isCompressible(contentType: string | null): boolean {
 
   const type = contentType.toLowerCase()
 
-  if (NEVER_BUFFER.some(prefix => type.startsWith(prefix)))
-    return false
+  for (let i = 0; i < NEVER_BUFFER.length; i++) {
+    if (type.startsWith(NEVER_BUFFER[i]!))
+      return false
+  }
 
-  return COMPRESSIBLE.some(prefix => type.startsWith(prefix))
+  for (let i = 0; i < COMPRESSIBLE.length; i++) {
+    if (type.startsWith(COMPRESSIBLE[i]!))
+      return true
+  }
+
+  return false
 }
 
 /**
@@ -106,19 +105,22 @@ function parseAcceptEncoding(header: string): Map<string, number> {
   const weights = new Map<string, number>()
 
   for (const part of header.split(',')) {
-    const [rawName, ...params] = part.trim().split(';')
-    const name = rawName.trim().toLowerCase()
+    const semi = part.indexOf(';')
+    const name = (semi === -1 ? part : part.slice(0, semi)).trim().toLowerCase()
     if (!name)
       continue
 
     let quality = 1
-    for (const param of params) {
-      const match = /^\s*q\s*=\s*([\d.]+)\s*$/i.exec(param)
-      if (!match)
-        continue
-      const parsed = Number.parseFloat(match[1])
-      if (Number.isFinite(parsed))
-        quality = parsed
+    if (semi !== -1) {
+      const params = part.slice(semi + 1).split(';')
+      for (let i = 0; i < params.length; i++) {
+        const match = Q_PARAM_RE.exec(params[i]!)
+        if (!match)
+          continue
+        const parsed = Number.parseFloat(match[1])
+        if (Number.isFinite(parsed))
+          quality = parsed
+      }
     }
 
     weights.set(name, quality)
@@ -146,19 +148,33 @@ export function negotiateEncoding(acceptEncoding: string | null): 'br' | 'gzip' 
   if (!acceptEncoding)
     return null
 
+  const cached = negotiateCache.get(acceptEncoding)
+  if (cached !== undefined)
+    return cached
+
   const weights = parseAcceptEncoding(acceptEncoding)
   // `*` stands in for anything not named — including a `*;q=0` that refuses
   // everything the client did not explicitly allow.
   const wildcard = weights.get('*')
-  const quality = (coding: string): number => weights.get(coding) ?? wildcard ?? 0
+  const brQuality = weights.get('br') ?? wildcard ?? 0
+  const gzipQuality = weights.get('gzip') ?? wildcard ?? 0
 
-  if (quality('br') > 0)
-    return 'br'
+  const result: 'br' | 'gzip' | null = brQuality > 0
+    ? 'br'
+    : gzipQuality > 0
+      ? 'gzip'
+      : null
 
-  if (quality('gzip') > 0)
-    return 'gzip'
+  if (acceptEncoding.length <= 128) {
+    if (negotiateCache.size >= NEGOTIATE_CACHE_MAX) {
+      const oldest = negotiateCache.keys().next().value
+      if (oldest !== undefined)
+        negotiateCache.delete(oldest)
+    }
+    negotiateCache.set(acceptEncoding, result)
+  }
 
-  return null
+  return result
 }
 
 /**
@@ -248,7 +264,7 @@ export async function compressResponse(
     let compressed = compressedByBody.get(key)
     if (!compressed) {
       compressed = encoding === 'br'
-        ? await promisify(zlib.brotliCompress)(body, {
+        ? await brotliCompressAsync(body, {
             params: {
               [zlib.constants.BROTLI_PARAM_QUALITY]: quality,
               // Lets brotli size its window to the input instead of assuming a
@@ -256,7 +272,7 @@ export async function compressResponse(
               [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length,
             },
           })
-        : await promisify(zlib.gzip)(body)
+        : await gzipAsync(body)
       rememberCompressed(key, compressed)
     }
 
