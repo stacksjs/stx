@@ -102,6 +102,33 @@ export type RegistryNames = ReadonlyMap<string, ReadonlySet<string> | null>
  * registry for every script it will ever run, so only a host that builds a
  * registry for fixed code (a native route) can use it to leave names out.
  */
+const REGISTRY_BINDING_RE = /([\w$]+)\s*=\s*globalThis\.__stxModules\s*&&\s*globalThis\.__stxModules\["((?:[^"\\]|\\.)*)"\]/g
+const REGISTRY_ACCESS_RE = /__stxModules\["(?:[^"\\]|\\.)*"\]/g
+const NAMED_BRACKET_RE = /\s*\[\s*(["'])([A-Za-z_$][\w$]*)\1\s*\]/y
+const NAMED_DOT_RE = /\s*\.\s*([A-Za-z_$][\w$]*)/y
+const UNDEF_CHECK_RE = /\s*[!=]==?\s*(?:undefined|void 0)\b/y
+const EXPORT_MUTABLE_DECL_RE = /\bexport\s+(?:let|var)\b/
+const EXPORT_LIST_RE = /\bexport\s*\{([^}]*)\}(?!\s*from\b)/g
+const VALID_JS_IDENT_RE = /^[A-Za-z_$][\w$]*$/
+
+function isIdentCharCode(code: number): boolean {
+  return (code >= 48 && code <= 57) // 0-9
+    || (code >= 65 && code <= 90) // A-Z
+    || (code >= 97 && code <= 122) // a-z
+    || code === 95 // _
+    || code === 36 // $
+}
+
+function countNewlines(text: string): number {
+  let count = 0
+  let pos = text.indexOf('\n')
+  while (pos !== -1) {
+    count++
+    pos = text.indexOf('\n', pos + 1)
+  }
+  return count
+}
+
 export function registeredModuleNamesIn(...sources: Array<string | null | undefined>): Map<string, Set<string> | null> {
   const result = new Map<string, Set<string> | null>()
   const read = (id: string, names: Iterable<string> | null): void => {
@@ -124,7 +151,9 @@ export function registeredModuleNamesIn(...sources: Array<string | null | undefi
     // Several bundles are concatenated into one script and each numbers its
     // bindings from 0, so a name means the id of the binding before it.
     const bindings: Array<{ variable: string, id: string, start: number, end: number }> = []
-    for (const match of source.matchAll(/([\w$]+)\s*=\s*globalThis\.__stxModules\s*&&\s*globalThis\.__stxModules\["((?:[^"\\]|\\.)*)"\]/g)) {
+    REGISTRY_BINDING_RE.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = REGISTRY_BINDING_RE.exec(source)) !== null) {
       let id: string
       try {
         id = JSON.parse(`"${match[2]}"`) as string
@@ -132,31 +161,62 @@ export function registeredModuleNamesIn(...sources: Array<string | null | undefi
       catch {
         continue
       }
-      bindings.push({ variable: match[1]!, id, start: match.index! + match[0].length, end: source.length })
+      bindings.push({ variable: match[1]!, id, start: match.index + match[0].length, end: source.length })
     }
-    const total = source.match(/__stxModules\["(?:[^"\\]|\\.)*"\]/g)?.length ?? 0
+    let total = 0
+    REGISTRY_ACCESS_RE.lastIndex = 0
+    while (REGISTRY_ACCESS_RE.exec(source) !== null) total++
     if (bindings.length === 0 || total !== bindings.length) {
       for (const id of staticModuleIdsIn(source)) read(id, null)
       continue
     }
-    for (const [at, binding] of bindings.entries()) {
-      const next = bindings.slice(at + 1).find(other => other.variable === binding.variable)
-      binding.end = next ? next.start : source.length
+    // Single reverse pass computes each binding's end offset in O(B) instead of O(B^2).
+    const nextStartByVar = new Map<string, number>()
+    for (let idx = bindings.length - 1; idx >= 0; idx--) {
+      const binding = bindings[idx]!
+      const nextStart = nextStartByVar.get(binding.variable)
+      binding.end = nextStart !== undefined ? nextStart : source.length
+      nextStartByVar.set(binding.variable, binding.start)
     }
-    for (const binding of bindings) {
+    for (let idx = 0; idx < bindings.length; idx++) {
+      const binding = bindings[idx]!
       const names = new Set<string>()
       let whole = false
-      const escaped = binding.variable.replace(/[$]/g, '\\$&')
-      const region = source.slice(binding.start, binding.end)
-      for (const use of region.matchAll(new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])`, 'g'))) {
-        const rest = region.slice(use.index! + binding.variable.length, use.index! + binding.variable.length + 200)
-        const named = /^\s*\[\s*(["'])([A-Za-z_$][\w$]*)\1\s*\]/.exec(rest) ?? /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(rest)
-        if (named) {
-          names.add(named[named.length - 1]!)
+      const varName = binding.variable
+      const varLen = varName.length
+      const regionEnd = binding.end
+      let searchPos = binding.start
+      while (searchPos < regionEnd) {
+        const hit = source.indexOf(varName, searchPos)
+        if (hit === -1 || hit >= regionEnd)
+          break
+        searchPos = hit + varLen
+        // Enforce (?<![\w$.]) before and (?![\w$]) after without allocating slices or regexes.
+        if (hit > binding.start) {
+          const prev = source.charCodeAt(hit - 1)
+          if (isIdentCharCode(prev) || prev === 46) // '.'
+            continue
+        }
+        const afterPos = hit + varLen
+        if (afterPos < regionEnd && isIdentCharCode(source.charCodeAt(afterPos)))
+          continue
+
+        NAMED_BRACKET_RE.lastIndex = afterPos
+        const bracketMatch = NAMED_BRACKET_RE.exec(source)
+        if (bracketMatch && bracketMatch.index + bracketMatch[0].length <= regionEnd) {
+          names.add(bracketMatch[2]!)
+          continue
+        }
+        NAMED_DOT_RE.lastIndex = afterPos
+        const dotMatch = NAMED_DOT_RE.exec(source)
+        if (dotMatch && dotMatch.index + dotMatch[0].length <= regionEnd) {
+          names.add(dotMatch[1]!)
           continue
         }
         // The check that the binding found its module.
-        if (/^\s*[!=]==?\s*(?:undefined|void 0)\b/.test(rest))
+        UNDEF_CHECK_RE.lastIndex = afterPos
+        const undefMatch = UNDEF_CHECK_RE.exec(source)
+        if (undefMatch && undefMatch.index + undefMatch[0].length <= regionEnd)
           continue
         whole = true
         break
@@ -469,14 +529,18 @@ function parseSplitModule(text: string): ParsedModule {
  * match would call nearly every one mutable.
  */
 export function exportsMutableBinding(source: string): boolean {
-  if (/\bexport\s+(?:let|var)\b/.test(source))
-    return true
-  if (source.length / Math.max(1, source.split('\n').length) > 200)
+  if (!source.includes('export'))
     return false
-  for (const list of source.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from\b)/g)) {
+  if (EXPORT_MUTABLE_DECL_RE.test(source))
+    return true
+  if (source.length / (countNewlines(source) + 1) > 200)
+    return false
+  EXPORT_LIST_RE.lastIndex = 0
+  let list: RegExpExecArray | null
+  while ((list = EXPORT_LIST_RE.exec(source)) !== null) {
     for (const raw of list[1]!.split(',')) {
       const local = raw.trim().split(/\s+as\s+/)[0]!.trim()
-      if (!/^[A-Za-z_$][\w$]*$/.test(local))
+      if (!VALID_JS_IDENT_RE.test(local))
         continue
       const escaped = local.replace(/[$]/g, '\\$&')
       const declared = new RegExp(`(?<![\\w$.])(?:let|var)\\s+${escaped}(?![\\w$])`, 'g')

@@ -259,10 +259,22 @@ export function stripDestructuredRuntimeHeaders(source: string): string {
   return usedOrig.length ? `${cleaned}\n${usedOrig.join(' ')}` : cleaned
 }
 
+const dynamicAccessRegexCache = new Map<string, { bracketRe: RegExp, inspectRe: RegExp }>()
+const ROUTER_CONFIG_KEY_RES: Array<[string, RegExp]> = [
+  'screens', 'progress', 'viewTransitions', 'prefetch', 'prefetchVisible',
+  'prefetchData', 'prefetchDataIdle', 'interceptForms', 'interceptAllLinks', 'keepOpening',
+].map(key => [key, new RegExp(`["']?${key}["']?\\s*:\\s*(true|false)`, 'i')])
+
 function detectDynamicAccess(code: string, targetPattern: string): boolean {
-  const bracketRe = new RegExp(`\\b${targetPattern}\\s*\\[\\s*(?!['"][^'"]+['"]\\s*\\])`)
-  const inspectRe = new RegExp(`(?:\\.\\.\\.|\\bObject\\.(?:keys|values|entries|getOwnPropertyNames)\\s*\\(\\s*)${targetPattern}\\b`)
-  return bracketRe.test(code) || inspectRe.test(code)
+  let pair = dynamicAccessRegexCache.get(targetPattern)
+  if (!pair) {
+    pair = {
+      bracketRe: new RegExp(`\\b${targetPattern}\\s*\\[\\s*(?!['"][^'"]+['"]\\s*\\])`),
+      inspectRe: new RegExp(`(?:\\.\\.\\.|\\bObject\\.(?:keys|values|entries|getOwnPropertyNames)\\s*\\(\\s*)${targetPattern}\\b`),
+    }
+    dynamicAccessRegexCache.set(targetPattern, pair)
+  }
+  return pair.bracketRe.test(code) || pair.inspectRe.test(code)
 }
 
 function parseRouterConfigLiteral(raw: string): Record<string, unknown> | null {
@@ -272,31 +284,34 @@ function parseRouterConfigLiteral(raw: string): Record<string, unknown> | null {
   }
   catch {
     const out: Record<string, unknown> = {}
-    const assignMatch = (key: string): void => {
-      const re = new RegExp(`["']?${key}["']?\\s*:\\s*(true|false)`, 'i')
+    let found = false
+    for (let i = 0; i < ROUTER_CONFIG_KEY_RES.length; i++) {
+      const [key, re] = ROUTER_CONFIG_KEY_RES[i]!
       const m = re.exec(raw)
-      if (m) out[key] = m[1]!.toLowerCase() === 'true'
+      if (m) {
+        out[key] = m[1]!.toLowerCase() === 'true'
+        found = true
+      }
     }
-    for (const key of ['screens', 'progress', 'viewTransitions', 'prefetch', 'prefetchVisible', 'prefetchData', 'prefetchDataIdle', 'interceptForms', 'interceptAllLinks', 'keepOpening'])
-      assignMatch(key)
-    return Object.keys(out).length ? out : null
+    return found ? out : null
   }
 }
 
 function extractBalancedObjectAt(source: string, openBraceIdx: number): string | null {
-  if (source[openBraceIdx] !== '{') return null
+  if (source.charCodeAt(openBraceIdx) !== 123) return null // '{'
   let depth = 0
-  let inStr: string | null = null
-  for (let i = openBraceIdx; i < source.length; i++) {
-    const ch = source[i]!
-    if (inStr) {
-      if (ch === '\\') { i++; continue }
-      if (ch === inStr) inStr = null
+  let inStr = 0
+  const len = source.length
+  for (let i = openBraceIdx; i < len; i++) {
+    const ch = source.charCodeAt(i)
+    if (inStr !== 0) {
+      if (ch === 92) { i++; continue } // '\\'
+      if (ch === inStr) inStr = 0
       continue
     }
-    if (ch === '"' || ch === '\'' || ch === '`') { inStr = ch; continue }
-    if (ch === '{') depth++
-    else if (ch === '}' && --depth === 0) return source.slice(openBraceIdx, i + 1)
+    if (ch === 34 || ch === 39 || ch === 96) { inStr = ch; continue } // '"' | '\'' | '`'
+    if (ch === 123) depth++ // '{'
+    else if (ch === 125 && --depth === 0) return source.slice(openBraceIdx, i + 1) // '}'
   }
   return null
 }
@@ -541,13 +556,22 @@ function isObjectPropertyKeyAt(text: string, identStart: number, identEnd: numbe
   return text[next] === ':' && text[next + 1] !== ':'
 }
 
+const apiIdentifierRegexCache = new Map<string, RegExp>()
+
 function hasApiIdentifier(text: string, identifier: string): boolean {
-  const escaped = identifier.replace(/[$()*+.?[\\\]^{|}-]/g, '\\$&')
-  // Ambiguous names (`navigate`, `refresh`, `watch`, `toast`, etc.) must not
-  // match unrelated object method calls like `query.refresh()` or `menu.navigate()`.
-  const re = EXCL_API_PREFIX_RE.test(identifier)
-    ? new RegExp(`(?:^|[^\\w$])(${escaped})(?![\\w$])`, 'g')
-    : new RegExp(`(?:^|[^\\w$.]|\\b(?:window\\s*\\.\\s*)?stx\\s*\\.\\s*)(${escaped})(?![\\w$])`, 'g')
+  if (!text.includes(identifier))
+    return false
+  let re = apiIdentifierRegexCache.get(identifier)
+  if (!re) {
+    const escaped = identifier.replace(/[$()*+.?[\\\]^{|}-]/g, '\\$&')
+    // Ambiguous names (`navigate`, `refresh`, `watch`, `toast`, etc.) must not
+    // match unrelated object method calls like `query.refresh()` or `menu.navigate()`.
+    re = EXCL_API_PREFIX_RE.test(identifier)
+      ? new RegExp(`(?:^|[^\\w$])(${escaped})(?![\\w$])`, 'g')
+      : new RegExp(`(?:^|[^\\w$.]|\\b(?:window\\s*\\.\\s*)?stx\\s*\\.\\s*)(${escaped})(?![\\w$])`, 'g')
+    apiIdentifierRegexCache.set(identifier, re)
+  }
+  re.lastIndex = 0
   let match: RegExpExecArray | null
   while ((match = re.exec(text)) !== null) {
     const capture = match[1]!
