@@ -76,7 +76,12 @@ function stampEngine(file: string): void {
     cssEngineStamp = file
   }
 }
-let cssLoadAttempted = false
+// The one load of the engine, shared by every caller. It used to be a flag
+// set before the first await, so a second page rendered while the engine was
+// still importing saw the flag, got `null` back, and compiled to no utility
+// or icon CSS at all. A server that warms its render cache at boot renders
+// many pages at once, and kept that empty page until the next restart.
+let cssLoadPromise: Promise<CssModule | null> | null = null
 
 // Cached config and CSS for dev server
 let cachedConfig: CssConfig | null = null
@@ -277,12 +282,12 @@ function findDevCssPaths(): string[] {
  * Lazily load the Css module
  * Returns null if Css is not installed
  */
-export async function loadCssEngine(): Promise<CssModule | null> {
-  if (cssLoadAttempted) {
-    return cssModule
-  }
-  cssLoadAttempted = true
+export function loadCssEngine(): Promise<CssModule | null> {
+  cssLoadPromise ??= loadCssEngineOnce()
+  return cssLoadPromise
+}
 
+async function loadCssEngineOnce(): Promise<CssModule | null> {
   try {
     const loadFrom = async (candidates: string[]): Promise<CssModule | null> => {
       for (const candidate of candidates) {
@@ -359,7 +364,7 @@ export function resetCssCache(): void {
   cssByPage.clear()
   cssClassesByBundle.clear()
   cssModule = null
-  cssLoadAttempted = false
+  cssLoadPromise = null
   cachedConfig = null
   cachedCSS = ''
   cssByClassSet.clear()

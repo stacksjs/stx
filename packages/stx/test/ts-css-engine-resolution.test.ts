@@ -82,3 +82,21 @@ describe('engine resolution', () => {
     expect(new mod.CSSGenerator({}).marker).toBe('from-dist')
   })
 })
+
+describe('concurrent loads', () => {
+  test('every caller waits for the same load, none gets null while it runs', async () => {
+    // A render-cache warm-up renders many pages at once. The second page used
+    // to arrive while the first was still importing the engine, get null, and
+    // render with no utility or icon CSS.
+    const dir = await projectWithEngine(['@stacksjs', 'ts-css', 'dist', 'engine', 'index.js'], 'concurrent')
+    process.chdir(dir)
+
+    const { loadCssEngine } = await freshLoader()
+    const loads = await Promise.all(Array.from({ length: 8 }, () => loadCssEngine()))
+
+    for (const mod of loads) {
+      expect(mod).not.toBeNull()
+      expect(mod).toBe(loads[0])
+    }
+  })
+})
