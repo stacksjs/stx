@@ -6,7 +6,7 @@
   <title>Craft Components Demo</title>
 
   <!-- Craft Native Bridge -->
-  <script>
+  <script client>
   (function() {
     'use strict';
     if (window.__craftBridgeInitialized) return;
@@ -41,7 +41,7 @@
       });
     }
 
-    window.addEventListener('message', (event) => {
+    useEventListener('message', (event) => {
       let data;
       try { data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; } catch { return; }
       if (data?.type === 'response' && pending.has(data.id)) {
@@ -157,7 +157,7 @@
     <h2>Inputs</h2>
     <div class="demo-row">
       <span class="label">Text Input:</span>
-      <@craft-text-input placeholder="Enter your name" id="nameInput" />
+      <@craft-text-input placeholder="Enter your name" id="nameInput" ref="nameInput" />
     </div>
     <div class="demo-row">
       <span class="label">Textarea:</span>
@@ -282,7 +282,9 @@
     </div>
   </div>
 
-  <script>
+  <script client>
+    const nameInputRef = useRef('nameInput');
+
     function handleClick(type) {
       console.log(`${type} button clicked`);
       // Show in UI
@@ -318,7 +320,7 @@
     }
 
     async function copyToClipboard() {
-      const text = document.getElementById('nameInput')?.value || 'Hello from Craft!';
+      const text = nameInputRef.current?.value || 'Hello from Craft!';
       if (window.craft?.isCraft()) {
         await window.craft.clipboard.writeText(text);
         await window.craft.app.notify({ title: 'Copied!', body: text });
@@ -342,7 +344,7 @@
     }
 
     // Log when Craft is ready
-    window.addEventListener('craft:ready', () => {
+    useEventListener('craft:ready', () => {
       console.log('Craft bridge ready, isCraft:', window.craft?.isCraft());
       if (window.craft?.isCraft()) {
         window.craft.window.setTitle('Craft Components Demo');

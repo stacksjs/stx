@@ -238,7 +238,12 @@ const modalTitle = "Teleported Modal"
       <button class="btn" onclick="toggleModal()">Open Modal</button>
 
       @teleport('#modals-container')
-        <div class="modal-overlay" id="demo-modal">
+        <div
+          class="modal-overlay"
+          :class="{ active: modalOpen() }"
+          id="demo-modal"
+          @click="if ($event.target === $event.currentTarget) modalOpen.set(false)"
+        >
           <div class="modal">
             <h3>{{ modalTitle }}</h3>
             <p>
@@ -261,19 +266,11 @@ const modalTitle = "Teleported Modal"
       <button class="btn" onclick="showNotification()">Show Notification</button>
 
       @teleport('#notifications-container')
-        <div class="notification" id="demo-notification" style="
-          position: fixed;
-          top: 1rem;
-          right: 1rem;
-          background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
-          color: white;
-          padding: 1rem 1.5rem;
-          border-radius: 8px;
-          box-shadow: 0 10px 40px rgba(0,0,0,0.3);
-          transform: translateX(150%);
-          transition: transform 0.3s ease;
-          z-index: 1001;
-        ">
+        <div
+          class="notification"
+          id="demo-notification"
+          :style="notificationStyle()"
+        >
           Notification teleported to top-right!
         </div>
       @endteleport
@@ -286,39 +283,33 @@ const modalTitle = "Teleported Modal"
   <div id="notifications-container"></div>
 
   <script client>
+    const modalOpen = state(false)
+    const notifVisible = state(false)
+    let notifTimer = null
+
+    const notificationStyle = computed(() => (
+      'position: fixed; top: 1rem; right: 1rem; background: linear-gradient(135deg, #059669 0%, #0d9488 100%); color: white; padding: 1rem 1.5rem; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.3); transition: transform 0.3s ease; z-index: 1001; transform: '
+      + (notifVisible() ? 'translateX(0)' : 'translateX(150%)')
+    ))
+
     function toggleModal() {
-      const modal = document.getElementById('demo-modal');
-      if (modal) {
-        modal.classList.toggle('active');
-      }
+      modalOpen.update(v => !v)
     }
 
     function showNotification() {
-      const notification = document.getElementById('demo-notification');
-      if (notification) {
-        notification.style.transform = 'translateX(0)';
-        setTimeout(() => {
-          notification.style.transform = 'translateX(150%)';
-        }, 3000);
-      }
+      notifVisible.set(true)
+      if (notifTimer) clearTimeout(notifTimer)
+      notifTimer = setTimeout(() => {
+        notifVisible.set(false)
+      }, 3000)
     }
 
-    // Close modal on overlay click
-    document.addEventListener('click', (e) => {
-      if (e.target.classList.contains('modal-overlay')) {
-        toggleModal();
-      }
-    });
-
     // Close modal on Escape key
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        const modal = document.getElementById('demo-modal');
-        if (modal && modal.classList.contains('active')) {
-          toggleModal();
-        }
+    useEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modalOpen()) {
+        modalOpen.set(false)
       }
-    });
+    }, { target: document })
   </script>
 
 </body>

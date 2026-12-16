@@ -56,7 +56,11 @@ const colors: ColorOption[] = [
       <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-violet-500/25">
         <span class="text-2xl">✨</span>
       </div>
-      <h1 id="mainTitle" class="text-4xl font-bold bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">
+      <h1
+        id="mainTitle"
+        class="text-4xl font-bold bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent"
+        :style="titleGradientStyle()"
+      >
         Hello, {{ name }}!
       </h1>
     </div>
@@ -73,8 +77,18 @@ const colors: ColorOption[] = [
         to see changes automatically reload.
       </p>
       <div class="flex items-center gap-2 text-sm text-slate-500">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        <svg
+          class="w-4 h-4"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          ></path>
         </svg>
         Page loaded at: {{ currentTime }}
       </div>
@@ -118,7 +132,7 @@ const colors: ColorOption[] = [
         @foreach (colors as color)
           <button
             class="color-option w-10 h-10 rounded-full border-2 border-transparent hover:scale-110 transition-all shadow-lg"
-            style="background-color: {{ color.value }}; box-shadow: 0 4px 20px {{ color.value }}40"
+            :style="colorOptionStyle('{{ color.value }}')"
             title="{{ color.name }}"
             data-color="{{ color.value }}"
             @click="changeThemeColor('{{ color.value }}')"
@@ -135,38 +149,30 @@ const colors: ColorOption[] = [
 </div>
 
 <script client>
-document.addEventListener('DOMContentLoaded', () => {
-  window.changeThemeColor = (color) => {
-    const title = document.getElementById('mainTitle')
-    if (title) {
-      title.style.background = `linear-gradient(to right, ${color}, ${adjustColor(color, 40)})`
-      title.style.webkitBackgroundClip = 'text'
-      title.style.backgroundClip = 'text'
-    }
+const activeColor = state('#8b5cf6')
 
-    document.querySelectorAll('.color-option').forEach(option => {
-      const optionColor = option.dataset.color
-      if (optionColor === color) {
-        option.style.borderColor = 'white'
-        option.style.transform = 'scale(1.1)'
-      } else {
-        option.style.borderColor = 'transparent'
-        option.style.transform = 'scale(1)'
-      }
-    })
-  }
+function adjustColor(color, amount) {
+  const hex = color.replace('#', '')
+  const r = Math.min(255, parseInt(hex.substring(0, 2), 16) + amount)
+  const g = Math.min(255, parseInt(hex.substring(2, 4), 16) + amount)
+  const b = Math.min(255, parseInt(hex.substring(4, 6), 16) + amount)
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
+}
 
-  function adjustColor(color, amount) {
-    const hex = color.replace('#', '')
-    const r = Math.min(255, parseInt(hex.substring(0, 2), 16) + amount)
-    const g = Math.min(255, parseInt(hex.substring(2, 4), 16) + amount)
-    const b = Math.min(255, parseInt(hex.substring(4, 6), 16) + amount)
-    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
-  }
-
-  // Set initial active color
-  changeThemeColor('#8b5cf6')
+const titleGradientStyle = computed(() => {
+  const color = activeColor()
+  return `background: linear-gradient(to right, ${color}, ${adjustColor(color, 40)}); -webkit-background-clip: text; background-clip: text`
 })
+
+function colorOptionStyle(value) {
+  const selected = activeColor() === value
+  return `background-color: ${value}; box-shadow: 0 4px 20px ${value}40; border-color: ${selected ? 'white' : 'transparent'}; transform: ${selected ? 'scale(1.1)' : 'scale(1)'}`
+}
+
+function changeThemeColor(color) {
+  activeColor.set(color)
+}
+window.changeThemeColor = changeThemeColor
 </script>
 
 </body>
