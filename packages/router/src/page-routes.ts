@@ -34,6 +34,7 @@
  * pages, served by the framework on those statuses.
  */
 export const NON_PAGE_DIRS: readonly string[] = ['components', 'layouts', 'partials', 'emails']
+const NON_PAGE_DIR_SET = new Set<string>(NON_PAGE_DIRS)
 
 /**
  * True when a path relative to a page root sits inside a non-page directory,
@@ -42,10 +43,22 @@ export const NON_PAGE_DIRS: readonly string[] = ['components', 'layouts', 'parti
  * Accepts either OS-native or POSIX separators.
  */
 export function isNonPageRoutePath(relativePath: string): boolean {
-  const segments = relativePath.split(/[\\/]/).filter(Boolean)
-  // The final segment is the file itself; a file merely NAMED components.stx
-  // is a legitimate page.
-  return segments.slice(0, -1).some(segment => NON_PAGE_DIRS.includes(segment))
+  let end = relativePath.length
+  while (end > 0) {
+    const c = relativePath.charCodeAt(end - 1)
+    if (c === 47 || c === 92) end--
+    else break
+  }
+  let segStart = 0
+  for (let i = 0; i < end; i++) {
+    const c = relativePath.charCodeAt(i)
+    if (c === 47 || c === 92) {
+      if (i > segStart && NON_PAGE_DIR_SET.has(relativePath.slice(segStart, i)))
+        return true
+      segStart = i + 1
+    }
+  }
+  return false
 }
 
 /**
@@ -59,5 +72,5 @@ export function isNonPageRoutePath(relativePath: string): boolean {
  * added to end.
  */
 export function isNonPageRoutePattern(pattern: string): boolean {
-  return isNonPageRoutePath(pattern.replace(/^\//, ''))
+  return isNonPageRoutePath(pattern.charCodeAt(0) === 47 ? pattern.slice(1) : pattern)
 }
