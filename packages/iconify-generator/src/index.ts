@@ -47,6 +47,15 @@ export interface IconifyCollectionData {
 }
 
 const ICONIFY_API = 'https://api.iconify.design'
+const KEBAB_STEP_RE = /-([a-z0-9])/g
+const NON_IDENT_RE = /[^a-zA-Z0-9_$]/g
+const NON_ALNUM_RE = /[^a-zA-Z0-9]/g
+const SAFE_PREFIX_RE = /^[a-z0-9][a-z0-9_-]*$/i
+const WRITE_CONCURRENCY = 32
+
+function isDigitCharCode(code: number): boolean {
+  return code >= 48 && code <= 57
+}
 
 /**
  * Fetch available icon collections from Iconify
@@ -66,6 +75,10 @@ export async function fetchCollectionIcons(
   prefix: string,
   icons?: string[],
 ): Promise<IconifyCollectionData> {
+  if (!SAFE_PREFIX_RE.test(prefix)) {
+    throw new Error(`Invalid icon collection prefix: ${prefix}`)
+  }
+
   // Try to load from @iconify/json package first
   try {
     const iconifyJsonPath = require.resolve('@iconify/json')
@@ -80,8 +93,9 @@ export async function fetchCollectionIcons(
       // If specific icons are requested, filter them
       if (icons && icons.length > 0) {
         const filteredIcons: Record<string, IconifyIconData> = {}
-        for (const iconName of icons) {
-          if (data.icons[iconName]) {
+        for (let i = 0; i < icons.length; i++) {
+          const iconName = icons[i]
+          if (Object.prototype.hasOwnProperty.call(data.icons, iconName)) {
             filteredIcons[iconName] = data.icons[iconName]
           }
         }
@@ -99,9 +113,10 @@ export async function fetchCollectionIcons(
   }
 
   // Fallback to API (only works for specific icons, not full collections)
+  const encodedPrefix = encodeURIComponent(prefix)
   const url = icons && icons.length > 0
-    ? `${ICONIFY_API}/${prefix}.json?icons=${icons.join(',')}`
-    : `${ICONIFY_API}/${prefix}.json`
+    ? `${ICONIFY_API}/${encodedPrefix}.json?icons=${icons.map(encodeURIComponent).join(',')}`
+    : `${ICONIFY_API}/${encodedPrefix}.json`
 
   const response = await fetch(url)
   if (!response.ok) {
@@ -199,13 +214,16 @@ export function generateIndexFile(iconNames: string[]): string {
   // and disambiguate later occurrences with a fully-sanitized form of the
   // original kebab name, then a numeric suffix as a final fallback.
   const used = new Set<string>()
-  const dataExports = iconNames.map((name) => {
-    const primary = toCamelCase(name)
-    let id = primary
+  const dataExports: string[] = new Array(iconNames.length)
+  for (let i = 0; i < iconNames.length; i++) {
+    const name = iconNames[i]
+    let id = toCamelCase(name)
     if (used.has(id)) {
-      let candidate = name.replace(/[^a-zA-Z0-9]/g, '_')
-      if (/^[0-9]/.test(candidate))
+      let candidate = name.replace(NON_ALNUM_RE, '_')
+      if (candidate.length > 0 && isDigitCharCode(candidate.charCodeAt(0)))
         candidate = `_${candidate}`
+      if (RESERVED_WORDS.has(candidate))
+        candidate = `${candidate}_`
       id = candidate
       let n = 2
       while (used.has(id)) {
@@ -214,11 +232,11 @@ export function generateIndexFile(iconNames: string[]): string {
       }
     }
     used.add(id)
-    return `export { default as ${id} } from './${name}.js'`
-  }).join('\n')
+    dataExports[i] = `export { default as ${id} } from './${name}.js'`
+  }
 
   return `// Icon data exports
-${dataExports}
+${dataExports.join('\n')}
 
 export * from './types.js'
 `
@@ -810,42 +828,44 @@ export async function generatePackage(
 
   await mkdir(srcDir, { recursive: true })
 
-  // Generate icon files
+  // Generate icon files in bounded concurrent batches for fast I/O without FD exhaustion
   const defaultWidth = collectionData.width || 24
   const defaultHeight = collectionData.height || 24
 
-  for (const iconName of iconNames) {
-    const iconData = collectionData.icons[iconName]
-    const converted = convertIconData(iconData, defaultWidth, defaultHeight)
+  let nextIdx = 0
+  const workerCount = Math.min(WRITE_CONCURRENCY, iconNames.length)
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < iconNames.length) {
+        const iconName = iconNames[nextIdx++]
+        const iconData = collectionData.icons[iconName]
+        const converted = convertIconData(iconData, defaultWidth, defaultHeight)
 
-    // Generate data file (.ts)
-    const dataFile = generateIconData(iconName, converted)
-    await writeFile(join(srcDir, `${iconName}.ts`), dataFile)
+        // Generate data file (.ts) and component file (.stx) in parallel
+        const dataFile = generateIconData(iconName, converted)
+        const componentFile = generateIconComponent(iconName, converted)
+        await Promise.all([
+          writeFile(join(srcDir, `${iconName}.ts`), dataFile),
+          writeFile(join(srcDir, `${iconName}-icon.stx`), componentFile),
+        ])
+      }
+    }),
+  )
 
-    // Generate component file (.stx) with -icon suffix for PascalCase component names
-    const componentFile = generateIconComponent(iconName, converted)
-    await writeFile(join(srcDir, `${iconName}-icon.stx`), componentFile)
-  }
-
-  // Generate index file
+  // Generate metadata files in parallel
   const indexContent = generateIndexFile(iconNames)
-  await writeFile(join(srcDir, 'index.ts'), indexContent)
-
-  // Generate types file
   const typesContent = generateTypesFile(prefix)
-  await writeFile(join(srcDir, 'types.ts'), typesContent)
-
-  // Generate package.json
   const packageJsonContent = generatePackageJson(prefix, collectionInfo, iconNames.length)
-  await writeFile(join(packageDir, 'package.json'), packageJsonContent)
-
-  // Generate build file
   const buildContent = generateBuildFile(prefix)
-  await writeFile(join(packageDir, 'build.ts'), buildContent)
-
-  // Generate README
   const readmeContent = generateReadme(prefix, collectionInfo, iconNames.length)
-  await writeFile(join(packageDir, 'README.md'), readmeContent)
+
+  await Promise.all([
+    writeFile(join(srcDir, 'index.ts'), indexContent),
+    writeFile(join(srcDir, 'types.ts'), typesContent),
+    writeFile(join(packageDir, 'package.json'), packageJsonContent),
+    writeFile(join(packageDir, 'build.ts'), buildContent),
+    writeFile(join(packageDir, 'README.md'), readmeContent),
+  ])
 
   // Generate documentation if docsDir is provided
   if (docsDir) {
@@ -895,9 +915,11 @@ const RESERVED_WORDS = new Set([
  * collection never published: 95 of 218 were stuck this way, mdi among them.
  */
 export function toCamelCase(str: string): string {
-  let camel = str.replace(/-([a-z0-9])/g, g => g[1].toUpperCase())
-  camel = camel.replace(/[^a-zA-Z0-9_$]/g, '_')
-  if (/^[0-9]/.test(camel))
+  let camel = str.includes('-')
+    ? str.replace(KEBAB_STEP_RE, (_, ch: string) => ch.toUpperCase())
+    : str
+  camel = camel.replace(NON_IDENT_RE, '_')
+  if (camel.length > 0 && isDigitCharCode(camel.charCodeAt(0)))
     camel = `_${camel}`
   if (RESERVED_WORDS.has(camel))
     camel = `${camel}_`
