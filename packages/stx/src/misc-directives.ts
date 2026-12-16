@@ -630,85 +630,66 @@ export function addCloakToConditionalDirectives(html: string): string {
   // eslint-disable-next-line no-cond-assign
   while ((tagMatch = tagStartRe.exec(html)) !== null) {
     const tagOpenStart = tagMatch.index
-    const tagName = tagMatch[0].slice(1).toLowerCase()
+    const tagRaw = tagMatch[0]
+    const tagLen = tagRaw.length
 
     // Skip <script> / <style> bodies entirely — their raw JS/CSS text (e.g.
     // `if (a < b)`) can contain `<`-prefixed substrings that look like tags
     // and could trip a conditional-directive false positive. Same lesson as
-    // the component-scanner fix in stacksjs/stx#1730. Advance the regex
-    // cursor past the matching close tag.
-    if (tagName === 'script' || tagName === 'style') {
-      // Searched in place. Lower-casing the whole document to locate one
-      // closing tag copied the page once per script and once per style: 3.9MB
-      // per render on a component-dense page (#1945). These match the exact
-      // literal, case-insensitively, which is what the old
-      // toLowerCase().indexOf did -- NOT a whitespace-tolerant `</script >`,
-      // which would start closing skips that stay open today. One regex per
-      // tag name, never a combined alternation: a literal `</style>` inside a
-      // JS string would end a script skip early.
-      const closeRe = tagName === 'script' ? SCRIPT_CLOSE_TAG : STYLE_CLOSE_TAG
-      closeRe.lastIndex = tagOpenStart
-      const close = closeRe.exec(html)
-      if (close !== null)
-        tagStartRe.lastIndex = close.index + close[0].length
-      continue
+    // the component-scanner fix in stacksjs/stx#1730. Check length first so
+    // common tags (`div`, `span`, `path`, `button`) avoid slicing + lowercasing.
+    if (tagLen === 7 || tagLen === 6) {
+      const tagName = tagRaw.slice(1).toLowerCase()
+      if (tagName === 'script' || tagName === 'style') {
+        const closeRe = tagName === 'script' ? SCRIPT_CLOSE_TAG : STYLE_CLOSE_TAG
+        closeRe.lastIndex = tagOpenStart
+        const close = closeRe.exec(html)
+        if (close !== null)
+          tagStartRe.lastIndex = close.index + close[0].length
+        continue
+      }
     }
 
-    // Find the real closing ">" of this opening tag, skipping ">" inside
-    // quoted attribute values (same boundary logic as the {{ }} pass).
-    let i = tagOpenStart + tagMatch[0].length
-    let inSingleQuote = false
-    let inDoubleQuote = false
+    // Find the real closing ">" of this opening tag while jumping over quoted
+    // attribute values via indexOf and detecting conditional triggers in the
+    // same pass (#1945). Directives only appear in unquoted attribute-name
+    // positions, so skipping quoted class/SVG/JSON payloads avoids inspecting
+    // most bytes of every tag.
+    const attrStart = tagOpenStart + tagLen
+    let i = attrStart
     let tagCloseIdx = -1
+    let hasTrigger = false
 
     while (i < html.length) {
-      const ch = html[i]
-      if (inSingleQuote) {
-        if (ch === '\'') inSingleQuote = false
-      }
-      else if (inDoubleQuote) {
-        if (ch === '"') inDoubleQuote = false
-      }
-      else if (ch === '\'') {
-        inSingleQuote = true
-      }
-      else if (ch === '"') {
-        inDoubleQuote = true
-      }
-      else if (ch === '>') {
+      const code = html.charCodeAt(i)
+      if (code === 62) { // '>'
         tagCloseIdx = i
         break
+      }
+      if (code === 34 || code === 39) { // '"' or "'"
+        const closeQuote = html.indexOf(code === 34 ? '"' : '\'', i + 1)
+        if (closeQuote === -1)
+          break
+        i = closeQuote + 1
+        continue
+      }
+      if (!hasTrigger && (i === attrStart || html.charCodeAt(i - 1) <= 32)) {
+        if (code === 58 || code === 64) { // ':' or '@'
+          const next = i + 1 < html.length ? html.charCodeAt(i + 1) : 0
+          if (next === 105 || next === 101 || next === 115 || next === 102)
+            hasTrigger = true
+        }
+        else if (code === 120 && i + 2 < html.length && html.charCodeAt(i + 1) === 45) { // 'x-'
+          const next = html.charCodeAt(i + 2)
+          if (next === 105 || next === 101 || next === 115 || next === 102)
+            hasTrigger = true
+        }
       }
       i++
     }
 
     if (tagCloseIdx === -1) continue
-
-    // Skip tags whose attribute span cannot possibly contain `:if`/`:show`/
-    // `:for`/`x-*`/`@if`/`@show`/`@for` without slicing the attributes (#1945).
-    // Requiring preceding whitespace (or start of span) skips Tailwind `dark:`
-    // and inline `style="a: b"` colons in O(attrLen) with zero allocation.
-    const attrStart = tagOpenStart + tagMatch[0].length
-    let hasTrigger = false
-    for (let j = attrStart; j < tagCloseIdx; j++) {
-      if (j > attrStart && html.charCodeAt(j - 1) > 32)
-        continue
-      const code = html.charCodeAt(j)
-      if (code === 58 || code === 64) {
-        const next = j + 1 < tagCloseIdx ? html.charCodeAt(j + 1) : 0
-        if (next === 105 || next === 101 || next === 115 || next === 102) {
-          hasTrigger = true
-          break
-        }
-      }
-      else if (code === 120 && j + 2 < tagCloseIdx && html.charCodeAt(j + 1) === 45) {
-        const next = html.charCodeAt(j + 2)
-        if (next === 105 || next === 101 || next === 115 || next === 102) {
-          hasTrigger = true
-          break
-        }
-      }
-    }
+    tagStartRe.lastIndex = tagCloseIdx + 1
     if (!hasTrigger) continue
 
     // The attribute span is everything between the tag name and the ">".
@@ -721,10 +702,10 @@ export function addCloakToConditionalDirectives(html: string): string {
     if (NO_CLOAK_RE.test(attrSpan)) continue
     if (/(?:^|\s)x-cloak(?:=|\s|\/|>|$)/.test(attrSpan)) continue
     if (!CONDITIONAL_DIRECTIVE_RE.test(attrSpan)) continue
-    if (tagName === 'template' && !LOOP_ONLY_RE.test(attrSpan)) continue
+    if (tagLen === 9 && tagRaw.slice(1).toLowerCase() === 'template' && !LOOP_ONLY_RE.test(attrSpan)) continue
 
     // Self-closing tags end in "/>" — insert x-cloak before the trailing slash.
-    const isSelfClosing = html[tagCloseIdx - 1] === '/'
+    const isSelfClosing = html.charCodeAt(tagCloseIdx - 1) === 47
     const insertAt = isSelfClosing ? tagCloseIdx - 1 : tagCloseIdx
     result += `${html.slice(lastIndex, insertAt)} x-cloak${isSelfClosing ? ' ' : ''}`
     lastIndex = insertAt

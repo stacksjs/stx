@@ -6,7 +6,7 @@ import { registerServeModuleBundle } from '../../src/caching'
 import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
 import { compressResponse } from '../../src/compression'
-import { processConditionals } from '../../src/conditionals'
+import { processConditionals, processIssetEmptyDirectives } from '../../src/conditionals'
 import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
 import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
 import { initializeComponentClientFactories, injectComponentClientFactories, registerComponentClientFactory } from '../../src/component-client-factories'
@@ -28,6 +28,7 @@ import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
 import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
+import { processXElementDirectives } from '../../src/x-element'
 
 describe('SSR render churn and allocation regressions (#1945)', () => {
   it('memoizes convertToCommonJS and handles large multiline initializers cleanly', () => {
@@ -945,5 +946,38 @@ export const tone = $props.tone || 'neutral'
     const res2 = await compressResponse(req, new Response(payload, { headers: { 'Content-Type': 'text/html' } }))
     expect(res2.headers.get('Content-Encoding')).toBe('br')
     expect(new Uint8Array(await res2.arrayBuffer())).toEqual(buf1)
+  })
+
+  it('fast-paths x-element, isset/empty, and single-pass conditional cloaking with quoted angle brackets', () => {
+    // x-element fast-path returns the exact string reference when neither x-data nor runtime exists
+    const plain = '<html><body><div class="p-4" :show="open">hello</div></body></html>'
+    expect(processXElementDirectives(plain)).toBe(plain)
+    const withXData = '<html><body><div x-data="{ n: 1 }">ok</div></body></html>'
+    expect(processXElementDirectives(withXData)).toContain('data-stx-x-element-runtime')
+
+    // processIssetEmptyDirectives returns the exact string reference when neither directive exists
+    expect(processIssetEmptyDirectives(plain, { user: 'a' })).toBe(plain)
+    expect(processIssetEmptyDirectives('@isset(user)yes@else no@endisset', { user: 'a' })).toBe('yes')
+    expect(processIssetEmptyDirectives('@empty(items)none@else some@endempty', { items: [] })).toBe('none')
+
+    // addCloakToConditionalDirectives jumps over quoted attribute payloads (including '>' and '<')
+    // while stamping conditional directives and skipping <script>/<style>/<template :for>
+    const html = [
+      '<script>const s = "<div :if=\\"a\\">"; if (a < b) {}</script>',
+      '<style>.a { content: "<span :show=\\"x\\">"; }</style>',
+      '<div data-label="a > b <span :if=\'nope\'>" class="dark:hover:text-white" :show="visible">shown</div>',
+      '<div title="1 > 0" :if="ok"/>',
+      '<template :for="item in items"><li>{{ item }}</li></template>',
+      '<template :if="ok"><span>yes</span></template>',
+      '<div :show="a" x-no-cloak>keep</div>',
+    ].join('\n')
+    const cloaked = addCloakToConditionalDirectives(html)
+    expect(cloaked).toContain('<script>const s = "<div :if=\\"a\\">"; if (a < b) {}</script>')
+    expect(cloaked).toContain('<style>.a { content: "<span :show=\\"x\\">"; }</style>')
+    expect(cloaked).toContain('<div data-label="a > b <span :if=\'nope\'>" class="dark:hover:text-white" :show="visible" x-cloak>shown</div>')
+    expect(cloaked).toContain('<div title="1 > 0" :if="ok" x-cloak />')
+    expect(cloaked).toContain('<template :for="item in items">')
+    expect(cloaked).toContain('<template :if="ok" x-cloak>')
+    expect(cloaked).toContain('<div :show="a" x-no-cloak>keep</div>')
   })
 })

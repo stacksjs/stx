@@ -465,6 +465,25 @@ export function scopeSequenceKey(file: string): string {
 }
 
 const scopeSequenceKeys = new Map<string, string>()
+const realpathMemo = new Map<string, string>()
+const MAX_REALPATH_MEMO = 1024
+
+function cachedRealpath(p: string): string {
+  const hit = realpathMemo.get(p)
+  if (hit !== undefined)
+    return hit
+  let resolved: string
+  try {
+    resolved = fs.realpathSync(p)
+  }
+  catch {
+    resolved = p
+  }
+  if (realpathMemo.size >= MAX_REALPATH_MEMO)
+    realpathMemo.clear()
+  realpathMemo.set(p, resolved)
+  return resolved
+}
 
 /**
  * `file` relative to `root`, through symlinks on either side: a project
@@ -474,15 +493,7 @@ const scopeSequenceKeys = new Map<string, string>()
 function projectRelative(file: string, root: string): string {
   if (!path.isAbsolute(file))
     return file
-  const real = (p: string): string => {
-    try {
-      return fs.realpathSync(p)
-    }
-    catch {
-      return p
-    }
-  }
-  return path.relative(real(root), real(file))
+  return path.relative(cachedRealpath(root), cachedRealpath(file))
 }
 /**
  * Check if script should be treated as plain JavaScript (opt-out from TypeScript)
@@ -3518,6 +3529,7 @@ export function clearComponentCache(): void {
   userComponentFileCache.clear()
   realDirCache.clear()
   componentRenderCache.clear()
+  realpathMemo.clear()
 }
 
 /**

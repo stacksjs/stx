@@ -334,7 +334,7 @@ export function hasXElementDirectives(template: string): boolean {
   // are either descendants of that scope or belong to the signals runtime.
   // Treating x-model or every :binding as sufficient injected this runtime into
   // every signals component even though init() had no [x-data] root to mount.
-  return /\bx-data(?:\s|=)/.test(template)
+  return template.includes('x-data') && /\bx-data(?:\s|=)/.test(template)
 }
 
 /**
@@ -342,11 +342,20 @@ export function hasXElementDirectives(template: string): boolean {
  * Injects one runtime if an x-data scope is found
  */
 export function processXElementDirectives(template: string): string {
-  const runtimePattern = /<script\b(?=[^>]*\bdata-stx-x-element-runtime\b)[^>]*>[\s\S]*?<\/script>\s*/gi
-  const existingRuntimes = template.match(runtimePattern) || []
-  const withoutRuntimes = existingRuntimes.length > 0
-    ? template.replace(runtimePattern, '')
-    : template
+  const hasExistingRuntime = template.includes('data-stx-x-element-runtime')
+  if (!hasExistingRuntime && !template.includes('x-data')) {
+    return template
+  }
+
+  let existingRuntimes: string[] = []
+  let withoutRuntimes = template
+  if (hasExistingRuntime) {
+    const runtimePattern = /<script\b(?=[^>]*\bdata-stx-x-element-runtime\b)[^>]*>[\s\S]*?<\/script>\s*/gi
+    existingRuntimes = template.match(runtimePattern) || []
+    if (existingRuntimes.length > 0) {
+      withoutRuntimes = template.replace(runtimePattern, '')
+    }
+  }
 
   if (!hasXElementDirectives(withoutRuntimes)) {
     return withoutRuntimes

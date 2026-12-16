@@ -916,10 +916,14 @@ export function processIssetEmptyDirectives(template: string, context: Record<st
     evaluator: (variable: string) => boolean,
     errorLabel: string,
   ): string {
+    const directiveToken = `@${directiveName}`
+    if (!output.includes(directiveToken))
+      return output
+    const pattern = new RegExp(`@${directiveName}\\s*\\(`)
     let processedAny = true
     while (processedAny) {
       processedAny = false
-      const pattern = new RegExp(`@${directiveName}\\s*\\(`)
+      if (!output.includes(directiveToken)) break
       const match = output.match(pattern)
       if (!match || match.index === undefined) break
 
