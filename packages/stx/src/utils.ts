@@ -746,20 +746,38 @@ function extractVariableNames(code: string): string[] {
     }
   }
 
-  // Check for variable declaration at current position (only at depth 0)
-  const checkDeclaration = (): void => {
-    if (depth !== 0) return
+  const destructRe = /(const|let|var)\s*\{([^}]+)\}\s*=/y
+  const declRe = /(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=/y
+  const funcRe = /function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/y
+  const asyncFuncRe = /async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/y
+  const identRe = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/
 
-    // Check for destructuring declarations: const { a, b } = or const [a, b] =
-    const destructMatch = code.slice(i).match(/^(const|let|var)\s*\{([^}]+)\}\s*=/)
-    if (destructMatch) {
-      const vars = destructMatch[2].split(',').map(v => {
-        const parts = v.trim().split(':')
-        // For renamed destructuring like { siteId: _siteId }, the local binding is the LAST part
-        return parts[parts.length - 1].trim()
-      })
-      for (const varName of vars) {
-        if (varName && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(varName) && !seen.has(varName)) {
+  // Check for variable declaration at current position (only at depth 0)
+  const checkDeclaration = (ch: number): void => {
+    if (ch === 99 || ch === 108 || ch === 118) { // 'c' | 'l' | 'v'
+      // Check for destructuring declarations: const { a, b } =
+      destructRe.lastIndex = i
+      const destructMatch = destructRe.exec(code)
+      if (destructMatch) {
+        for (const v of destructMatch[2].split(',')) {
+          const trimmed = v.trim()
+          const colonIdx = trimmed.lastIndexOf(':')
+          // For renamed destructuring like { siteId: _siteId }, the local binding is the LAST part
+          const varName = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim() : trimmed
+          if (varName && identRe.test(varName) && !seen.has(varName)) {
+            names.push(varName)
+            seen.add(varName)
+          }
+        }
+        return
+      }
+
+      // Check for const/let/var declarations
+      declRe.lastIndex = i
+      const declMatch = declRe.exec(code)
+      if (declMatch) {
+        const varName = declMatch[2]
+        if (!seen.has(varName)) {
           names.push(varName)
           seen.add(varName)
         }
@@ -767,35 +785,30 @@ function extractVariableNames(code: string): string[] {
       return
     }
 
-    // Check for const/let/var declarations
-    const declMatch = code.slice(i).match(/^(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=/)
-    if (declMatch) {
-      const varName = declMatch[2]
-      if (!seen.has(varName)) {
-        names.push(varName)
-        seen.add(varName)
-      }
-      return
-    }
-
     // Check for function declarations
-    const funcMatch = code.slice(i).match(/^function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/)
-    if (funcMatch) {
-      const funcName = funcMatch[1]
-      if (!seen.has(funcName)) {
-        names.push(funcName)
-        seen.add(funcName)
+    if (ch === 102) { // 'f'
+      funcRe.lastIndex = i
+      const funcMatch = funcRe.exec(code)
+      if (funcMatch) {
+        const funcName = funcMatch[1]
+        if (!seen.has(funcName)) {
+          names.push(funcName)
+          seen.add(funcName)
+        }
       }
       return
     }
 
     // Check for async function declarations
-    const asyncMatch = code.slice(i).match(/^async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/)
-    if (asyncMatch) {
-      const funcName = asyncMatch[1]
-      if (!seen.has(funcName)) {
-        names.push(funcName)
-        seen.add(funcName)
+    if (ch === 97) { // 'a'
+      asyncFuncRe.lastIndex = i
+      const asyncMatch = asyncFuncRe.exec(code)
+      if (asyncMatch) {
+        const funcName = asyncMatch[1]
+        if (!seen.has(funcName)) {
+          names.push(funcName)
+          seen.add(funcName)
+        }
       }
     }
   }
@@ -804,39 +817,49 @@ function extractVariableNames(code: string): string[] {
     // Skip comments
     if (skipComment()) continue
 
+    const ch = code.charCodeAt(i)
     // Skip string literals
-    if (code[i] === '\'' || code[i] === '"') {
+    if (ch === 39 || ch === 34) { // '\'' | '"'
       skipString(code[i])
       continue
     }
 
     // Skip template literals
-    if (code[i] === '`') {
+    if (ch === 96) { // '`'
       skipTemplateLiteral()
       continue
     }
 
     // Skip regex literals (comments were handled above)
-    if (code[i] === '/' && startsRegex()) {
+    if (ch === 47 && startsRegex()) { // '/'
       skipRegex()
       continue
     }
 
     // Track brace depth
-    if (code[i] === '{') {
+    if (ch === 123) { // '{'
       depth++
       i++
       continue
     }
-    if (code[i] === '}') {
+    if (ch === 125) { // '}'
       depth--
       i++
       continue
     }
 
     // Check for declarations at word boundaries (only at depth 0)
-    if (depth === 0 && /[a-z]/i.test(code[i]) && (i === 0 || /\s|[;{}()]/.test(code[i - 1]))) {
-      checkDeclaration()
+    if (depth === 0 && (ch === 99 || ch === 108 || ch === 118 || ch === 102 || ch === 97)) {
+      let boundary = i === 0
+      if (!boundary) {
+        const prev = code.charCodeAt(i - 1)
+        boundary = prev === 32 || prev === 9 || prev === 10 || prev === 13 || prev === 12 || prev === 11
+          || prev === 59 || prev === 123 || prev === 125 || prev === 40 || prev === 41
+          || (prev > 127 && /\s/.test(code[i - 1]))
+      }
+      if (boundary) {
+        checkDeclaration(ch)
+      }
     }
 
     i++

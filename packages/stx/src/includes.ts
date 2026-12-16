@@ -217,35 +217,57 @@ function extractExports(setupContent: string): string {
     return false
   }
 
-  const checkDeclaration = (): void => {
-    if (depth !== 0) return
-    const declMatch = code.slice(i).match(/^(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=/)
-    if (declMatch) {
-      const varName = declMatch[2]
-      if (!seen.has(varName)) { names.push(varName); seen.add(varName) }
+  const declRe = /(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=/y
+  const funcRe = /function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/y
+  const asyncFuncRe = /async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/y
+
+  const checkDeclaration = (ch: number): void => {
+    if (ch === 99 || ch === 108 || ch === 118) { // 'c' | 'l' | 'v'
+      declRe.lastIndex = i
+      const declMatch = declRe.exec(code)
+      if (declMatch) {
+        const varName = declMatch[2]
+        if (!seen.has(varName)) { names.push(varName); seen.add(varName) }
+      }
       return
     }
-    const funcMatch = code.slice(i).match(/^function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/)
-    if (funcMatch) {
-      const funcName = funcMatch[1]
-      if (!seen.has(funcName)) { names.push(funcName); seen.add(funcName) }
+    if (ch === 102) { // 'f'
+      funcRe.lastIndex = i
+      const funcMatch = funcRe.exec(code)
+      if (funcMatch) {
+        const funcName = funcMatch[1]
+        if (!seen.has(funcName)) { names.push(funcName); seen.add(funcName) }
+      }
       return
     }
-    const asyncMatch = code.slice(i).match(/^async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/)
-    if (asyncMatch) {
-      const funcName = asyncMatch[1]
-      if (!seen.has(funcName)) { names.push(funcName); seen.add(funcName) }
+    if (ch === 97) { // 'a'
+      asyncFuncRe.lastIndex = i
+      const asyncMatch = asyncFuncRe.exec(code)
+      if (asyncMatch) {
+        const funcName = asyncMatch[1]
+        if (!seen.has(funcName)) { names.push(funcName); seen.add(funcName) }
+      }
     }
   }
 
   while (i < len) {
     if (skipComment()) continue
-    if (code[i] === '\'' || code[i] === '"') { skipString(code[i]); continue }
-    if (code[i] === '`') { skipTemplateLiteral(); continue }
-    if (code[i] === '{') { depth++; i++; continue }
-    if (code[i] === '}') { depth--; i++; continue }
-    if (depth === 0 && /[a-z]/i.test(code[i]) && (i === 0 || /\s|[;{}()]/.test(code[i - 1]))) {
-      checkDeclaration()
+    const ch = code.charCodeAt(i)
+    if (ch === 39 || ch === 34) { skipString(code[i]); continue }
+    if (ch === 96) { skipTemplateLiteral(); continue }
+    if (ch === 123) { depth++; i++; continue }
+    if (ch === 125) { depth--; i++; continue }
+    if (depth === 0 && (ch === 99 || ch === 108 || ch === 118 || ch === 102 || ch === 97)) {
+      let boundary = i === 0
+      if (!boundary) {
+        const prev = code.charCodeAt(i - 1)
+        boundary = prev === 32 || prev === 9 || prev === 10 || prev === 13 || prev === 12 || prev === 11
+          || prev === 59 || prev === 123 || prev === 125 || prev === 40 || prev === 41
+          || (prev > 127 && /\s/.test(code[i - 1]))
+      }
+      if (boundary) {
+        checkDeclaration(ch)
+      }
     }
     i++
   }

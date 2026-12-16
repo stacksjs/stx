@@ -5,6 +5,21 @@ import { stripCommentsAndLiterals } from './strip-literals'
 // declarations depend only on the source, and the cached value holds names.
 const clientScopeNames = renderMemo<string>(64)
 
+const DECL_RE = /(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?:[!:;,\n]|=(?!=)|$)/y
+const DESTRUCT_RE = /(const|let|var)\s+\{([^}]+)\}\s*=/y
+const ARRAY_DESTRUCT_RE = /(const|let|var)\s+\[([^\]]+)\]\s*=/y
+const FUNC_RE = /function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/y
+const ASYNC_FUNC_RE = /async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/y
+const SPLIT_SPACE_EQ_RE = /[\s=]/
+
+function isWordBoundaryBefore(code: string, idx: number): boolean {
+  if (idx === 0) return true
+  const c = code.charCodeAt(idx - 1)
+  return c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11
+    || c === 59 || c === 123 || c === 125 || c === 40 || c === 41 // ; { } ( )
+    || (c > 127 && /\s/.test(code[idx - 1]))
+}
+
 export function extractExports(setupContent: string, mutableOnly = false): string {
   const key = contentKey(setupContent, mutableOnly)
   const cached = clientScopeNames.get(key)
@@ -22,120 +37,113 @@ export function extractExports(setupContent: string, mutableOnly = false): strin
   const len = code.length
 
   // Check for variable/function declaration at current position (only at depth 0)
-  const checkDeclaration = (): void => {
-    if (depth !== 0) return
-
+  const checkDeclaration = (ch: number): void => {
     /*
      * A declaration, with or without an initializer (stacksjs/stx#1919).
-     *
-     * This required `=` immediately after the name, so a binding that is
-     * declared and assigned later never reached the scope object this function
-     * builds — and a template reading it evaluated to nothing. Silently: no
-     * console error, no diagnostic, the element just renders empty.
-     *
-     * The form that costs the most is the typed one, because adding types is
-     * what produces it. `let rows = null` became `let rows!: () => Row[]` with
-     * the assignment and the template untouched, and the rendered row count
-     * went from 2 to 0.
-     *
-     * So the terminator is anything a declaration can legally be followed by,
-     * rather than `=` alone:
-     *
-     *   let x = 1     initializer
-     *   let x!: T     definite assignment, assigned later
-     *   let x: T      annotation, assigned later
-     *   let x;        bare
-     *   let x, y      first declarator (multi-declarator is a pre-existing gap)
      *
      * Matching the terminator rather than trying to consume the type is what
      * makes `let x!: () => string[]` work: an annotation can contain `=`, so
      * any attempt to scan past it stops on the arrow.
      */
-    const declMatch = code.slice(i).match(/^(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?:[!:;,\n]|=(?!=)|$)/)
-    if (declMatch) {
-      if (mutableOnly && declMatch[1] === 'const') return
-      const varName = declMatch[2]
-      if (!seen.has(varName)) {
-        names.push(varName)
-        seen.add(varName)
+    if (ch === 99 || ch === 108 || ch === 118) { // 'c' (const) | 'l' (let) | 'v' (var)
+      DECL_RE.lastIndex = i
+      const declMatch = DECL_RE.exec(code)
+      if (declMatch) {
+        if (mutableOnly && declMatch[1] === 'const') return
+        const varName = declMatch[2]
+        if (!seen.has(varName)) {
+          names.push(varName)
+          seen.add(varName)
+        }
+        return
       }
-      return
-    }
 
-    // Object destructuring: const { a, b: alias, c = default } = ...
-    const destructMatch = code.slice(i).match(/^(?:const|let|var)\s+\{([^}]+)\}\s*=/)
-    if (destructMatch) {
-      if (mutableOnly && code.slice(i).startsWith('const')) return
-      destructMatch[1].split(',').forEach((s) => {
-        const trimmed = s.trim()
-        if (!trimmed) return
-        const colonIdx = trimmed.indexOf(':')
-        const namePart = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim() : trimmed
-        const name = namePart.split(/[\s=]/)[0]
-        if (name && !seen.has(name)) {
-          names.push(name)
-          seen.add(name)
+      // Object destructuring: const { a, b: alias, c = default } = ...
+      DESTRUCT_RE.lastIndex = i
+      const destructMatch = DESTRUCT_RE.exec(code)
+      if (destructMatch) {
+        if (mutableOnly && destructMatch[1] === 'const') return
+        for (const s of destructMatch[2].split(',')) {
+          const trimmed = s.trim()
+          if (!trimmed) continue
+          const colonIdx = trimmed.indexOf(':')
+          const namePart = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim() : trimmed
+          const name = namePart.split(SPLIT_SPACE_EQ_RE)[0]
+          if (name && !seen.has(name)) {
+            names.push(name)
+            seen.add(name)
+          }
         }
-      })
-      return
-    }
+        return
+      }
 
-    // Array destructuring: const [a, b, ...rest] = ...
-    const arrayDestructMatch = code.slice(i).match(/^(?:const|let|var)\s+\[([^\]]+)\]\s*=/)
-    if (arrayDestructMatch) {
-      if (mutableOnly && code.slice(i).startsWith('const')) return
-      arrayDestructMatch[1].split(',').forEach((s) => {
-        const trimmed = s.trim().replace(/^\.\.\./, '')
-        if (!trimmed) return
-        const name = trimmed.split(/[\s=]/)[0]
-        if (name && !seen.has(name)) {
-          names.push(name)
-          seen.add(name)
+      // Array destructuring: const [a, b, ...rest] = ...
+      ARRAY_DESTRUCT_RE.lastIndex = i
+      const arrayDestructMatch = ARRAY_DESTRUCT_RE.exec(code)
+      if (arrayDestructMatch) {
+        if (mutableOnly && arrayDestructMatch[1] === 'const') return
+        for (const s of arrayDestructMatch[2].split(',')) {
+          const raw = s.trim()
+          const trimmed = raw.startsWith('...') ? raw.slice(3) : raw
+          if (!trimmed) continue
+          const name = trimmed.split(SPLIT_SPACE_EQ_RE)[0]
+          if (name && !seen.has(name)) {
+            names.push(name)
+            seen.add(name)
+          }
         }
-      })
+        return
+      }
       return
     }
 
     if (mutableOnly) return
 
     // Check for function declarations
-    const funcMatch = code.slice(i).match(/^function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/)
-    if (funcMatch) {
-      const funcName = funcMatch[1]
-      if (!seen.has(funcName)) {
-        names.push(funcName)
-        seen.add(funcName)
+    if (ch === 102) { // 'f'
+      FUNC_RE.lastIndex = i
+      const funcMatch = FUNC_RE.exec(code)
+      if (funcMatch) {
+        const funcName = funcMatch[1]
+        if (!seen.has(funcName)) {
+          names.push(funcName)
+          seen.add(funcName)
+        }
       }
       return
     }
 
     // Check for async function declarations
-    const asyncMatch = code.slice(i).match(/^async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/)
-    if (asyncMatch) {
-      const funcName = asyncMatch[1]
-      if (!seen.has(funcName)) {
-        names.push(funcName)
-        seen.add(funcName)
+    if (ch === 97) { // 'a'
+      ASYNC_FUNC_RE.lastIndex = i
+      const asyncMatch = ASYNC_FUNC_RE.exec(code)
+      if (asyncMatch) {
+        const funcName = asyncMatch[1]
+        if (!seen.has(funcName)) {
+          names.push(funcName)
+          seen.add(funcName)
+        }
       }
     }
   }
 
   while (i < len) {
+    const ch = code.charCodeAt(i)
     // Track brace depth
-    if (code[i] === '{') {
+    if (ch === 123) { // '{'
       depth++
       i++
       continue
     }
-    if (code[i] === '}') {
+    if (ch === 125) { // '}'
       depth--
       i++
       continue
     }
 
     // Check for declarations at word boundaries (only at depth 0)
-    if (depth === 0 && /[a-z]/i.test(code[i]) && (i === 0 || /\s|[;{}()]/.test(code[i - 1]))) {
-      checkDeclaration()
+    if (depth === 0 && (ch === 99 || ch === 108 || ch === 118 || ch === 102 || ch === 97) && isWordBoundaryBefore(code, i)) {
+      checkDeclaration(ch)
     }
 
     i++
@@ -152,7 +160,10 @@ export function scopePropertyDescriptor(name: string): string {
 }
 
 export function scopeProperties(source: string, names = extractExports(source).split(',').map(name => name.trim()).filter(Boolean)): string {
-  const mutable = new Set(extractExports(source, true).split(',').map(name => name.trim()))
+  if (names.length === 0) return ''
+  const mutableRaw = extractExports(source, true)
+  if (!mutableRaw) return names.join(', ')
+  const mutable = new Set(mutableRaw.split(',').map(name => name.trim()))
   return names.map(name => mutable.has(name)
     ? `get ${name}() { return ${name} }, set ${name}(__stxValue_${name}) { ${name} = __stxValue_${name} }`
     : name).join(', ')

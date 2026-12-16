@@ -777,6 +777,69 @@ interface _Token {
   loc: SourceLocation
 }
 
+const BLOCK_DIRECTIVES = new Set([
+  'if',
+  'unless',
+  'isset',
+  'empty',
+  'auth',
+  'guest',
+  'env',
+  'foreach',
+  'for',
+  'forelse',
+  'while',
+  'switch',
+  'section',
+  'push',
+  'prepend',
+  'once',
+  'component',
+  'slot',
+  'verbatim',
+  'php',
+  'js',
+  'ts',
+])
+
+const VOID_ELEMENTS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+])
+
+const SCRIPT_OPEN_RE = /<script/iy
+const STYLE_OPEN_RE = /<style/iy
+const SCRIPT_CLOSE_RE = /<\/script>/gi
+const STYLE_CLOSE_RE = /<\/style>/gi
+
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+function isTagNameChar(code: number): boolean {
+  return isAsciiLetter(code) || (code >= 48 && code <= 57) || code === 45 // '-'
+}
+
+function isAttrNameChar(code: number): boolean {
+  return isTagNameChar(code) || code === 58 || code === 64 || code === 46 // ':' | '@' | '.'
+}
+
+function isAsciiWhitespace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+}
+
 /**
  * Simple template parser
  */
@@ -810,9 +873,17 @@ export class TemplateParser {
     const children: ASTNode[] = []
 
     while (this.pos < this.source.length) {
-      // Check stop condition
-      if (stopAt && stopAt.test(this.source.slice(this.pos))) {
-        break
+      // Check stop condition without slicing the tail of the template
+      if (stopAt) {
+        if (stopAt.sticky) {
+          stopAt.lastIndex = this.pos
+          if (stopAt.test(this.source)) {
+            break
+          }
+        }
+        else if (stopAt.test(this.source.slice(this.pos))) {
+          break
+        }
       }
 
       const node = this.parseNext()
@@ -828,50 +899,52 @@ export class TemplateParser {
   }
 
   private parseNext(): ASTNode | null {
-    if (this.pos >= this.source.length) {
+    const len = this.source.length
+    if (this.pos >= len) {
       return null
     }
 
-    const remaining = this.source.slice(this.pos)
+    const ch = this.source.charCodeAt(this.pos)
 
-    // STX Comment: {{-- ... --}}
-    if (remaining.startsWith('{{--')) {
-      return this.parseStxComment()
+    if (ch === 123) { // '{'
+      // STX Comment: {{-- ... --}}
+      if (this.source.startsWith('{{--', this.pos)) {
+        return this.parseStxComment()
+      }
+      // Expression escaped: {{ ... }}
+      if (this.pos + 1 < len && this.source.charCodeAt(this.pos + 1) === 123) {
+        return this.parseExpression(true)
+      }
+      // Expression unescaped: {!! ... !!}
+      if (this.source.startsWith('{!!', this.pos)) {
+        return this.parseExpression(false)
+      }
     }
-
-    // Expression escaped: {{ ... }}
-    if (remaining.startsWith('{{')) {
-      return this.parseExpression(true)
+    else if (ch === 64) { // '@'
+      // Directive: @name
+      if (this.pos + 1 < len && isAsciiLetter(this.source.charCodeAt(this.pos + 1))) {
+        return this.parseDirective()
+      }
     }
-
-    // Expression unescaped: {!! ... !!}
-    if (remaining.startsWith('{!!')) {
-      return this.parseExpression(false)
-    }
-
-    // Directive: @name
-    if (remaining.match(/^@[a-z]/i)) {
-      return this.parseDirective()
-    }
-
-    // HTML Comment: <!-- ... -->
-    if (remaining.startsWith('<!--')) {
-      return this.parseHtmlComment()
-    }
-
-    // Script tag
-    if (remaining.match(/^<script/i)) {
-      return this.parseScript()
-    }
-
-    // Style tag
-    if (remaining.match(/^<style/i)) {
-      return this.parseStyle()
-    }
-
-    // HTML tag or component
-    if (remaining.startsWith('<') && !remaining.startsWith('</')) {
-      return this.parseTag()
+    else if (ch === 60) { // '<'
+      // HTML Comment: <!-- ... -->
+      if (this.source.startsWith('<!--', this.pos)) {
+        return this.parseHtmlComment()
+      }
+      // Script tag
+      SCRIPT_OPEN_RE.lastIndex = this.pos
+      if (SCRIPT_OPEN_RE.test(this.source)) {
+        return this.parseScript()
+      }
+      // Style tag
+      STYLE_OPEN_RE.lastIndex = this.pos
+      if (STYLE_OPEN_RE.test(this.source)) {
+        return this.parseStyle()
+      }
+      // HTML tag or component (not closing tag '</')
+      if (this.pos + 1 >= len || this.source.charCodeAt(this.pos + 1) !== 47) {
+        return this.parseTag()
+      }
     }
 
     // Text
@@ -880,31 +953,40 @@ export class TemplateParser {
 
   private parseText(): TextNode | null {
     const start = this.getPosition()
-    let value = ''
+    const startPos = this.pos
+    const len = this.source.length
 
-    while (this.pos < this.source.length) {
-      const char = this.source[this.pos]
-      const remaining = this.source.slice(this.pos)
-
-      // Stop at special sequences
-      if (
-        remaining.startsWith('{{')
-        || remaining.startsWith('{!!')
-        || remaining.match(/^@[a-z]/i)
-        || remaining.startsWith('<')
-      ) {
+    while (this.pos < len) {
+      const ch = this.source.charCodeAt(this.pos)
+      // Stop at special sequences: '{{', '{!!', '@[a-z]', '<'
+      if (ch === 60) { // '<'
+        break
+      }
+      if (ch === 123 && this.pos + 1 < len) { // '{'
+        const next = this.source.charCodeAt(this.pos + 1)
+        if (next === 123 || (next === 33 && this.pos + 2 < len && this.source.charCodeAt(this.pos + 2) === 33)) {
+          break
+        }
+      }
+      if (ch === 64 && this.pos + 1 < len && isAsciiLetter(this.source.charCodeAt(this.pos + 1))) { // '@'
         break
       }
 
-      value += char
-      this.advance()
+      if (ch === 10) { // '\n'
+        this.line++
+        this.column = 0
+      }
+      else {
+        this.column++
+      }
+      this.pos++
     }
 
-    if (value.length === 0) {
+    if (this.pos === startPos) {
       return null
     }
 
-    return createText(value, {
+    return createText(this.source.slice(startPos, this.pos), {
       start,
       end: this.getPosition(),
       source: this.filePath,
@@ -913,26 +995,22 @@ export class TemplateParser {
 
   private parseExpression(escaped: boolean): ExpressionNode {
     const start = this.getPosition()
-    const startDelim = escaped ? '{{' : '{!!'
+    const startDelimLen = escaped ? 2 : 3
     const endDelim = escaped ? '}}' : '!!}'
 
     // Skip start delimiter
-    this.advance(startDelim.length)
+    this.advance(startDelimLen)
 
-    // Find end delimiter
-    let expression = ''
-    while (this.pos < this.source.length) {
-      if (this.source.slice(this.pos).startsWith(endDelim)) {
-        break
-      }
-      expression += this.source[this.pos]
-      this.advance()
-    }
+    // Find end delimiter with indexOf
+    const exprStart = this.pos
+    const closeIdx = this.source.indexOf(endDelim, exprStart)
+    const exprEnd = closeIdx === -1 ? this.source.length : closeIdx
+    this.advanceTo(exprEnd)
 
     // Skip end delimiter
     this.advance(endDelim.length)
 
-    return createExpression(expression.trim(), escaped, {
+    return createExpression(this.source.slice(exprStart, exprEnd).trim(), escaped, {
       start,
       end: this.getPosition(),
       source: this.filePath,
@@ -946,51 +1024,28 @@ export class TemplateParser {
     this.advance()
 
     // Parse directive name
-    let name = ''
-    while (this.pos < this.source.length && /[a-z]/i.test(this.source[this.pos])) {
-      name += this.source[this.pos]
-      this.advance()
+    const nameStart = this.pos
+    while (this.pos < this.source.length && isAsciiLetter(this.source.charCodeAt(this.pos))) {
+      this.column++
+      this.pos++
     }
+    const name = this.source.slice(nameStart, this.pos)
 
     // Parse parameters
     let params: string | null = null
-    if (this.source[this.pos] === '(') {
+    if (this.pos < this.source.length && this.source.charCodeAt(this.pos) === 40) { // '('
       params = this.parseParenthesized()
     }
 
     // Check for block directive
-    const blockDirectives = new Set([
-      'if',
-      'unless',
-      'isset',
-      'empty',
-      'auth',
-      'guest',
-      'env',
-      'foreach',
-      'for',
-      'forelse',
-      'while',
-      'switch',
-      'section',
-      'push',
-      'prepend',
-      'once',
-      'component',
-      'slot',
-      'verbatim',
-      'php',
-      'js',
-      'ts',
-    ])
-
     let body: ASTNode[] | null = null
-    if (blockDirectives.has(name)) {
-      const endPattern = new RegExp(`^@end${name}\\b`)
+    if (BLOCK_DIRECTIVES.has(name)) {
+      const endPattern = new RegExp(`@end${name}\\b`, 'y')
       body = this.parseChildren(endPattern)
 
       // Skip end directive
-      const endMatch = this.source.slice(this.pos).match(endPattern)
+      endPattern.lastIndex = this.pos
+      const endMatch = endPattern.exec(this.source)
       if (endMatch) {
         this.advance(endMatch[0].length)
       }
@@ -1004,35 +1059,34 @@ export class TemplateParser {
   }
 
   private parseParenthesized(): string {
-    let content = ''
     let depth = 0
+    let innerStart = -1
+    let innerEnd = -1
 
     while (this.pos < this.source.length) {
-      const char = this.source[this.pos]
+      const ch = this.source.charCodeAt(this.pos)
 
-      if (char === '(') {
+      if (ch === 40) { // '('
         depth++
-        if (depth > 1) {
-          content += char
+        if (depth === 1) {
+          innerStart = this.pos + 1
         }
       }
-      else if (char === ')') {
+      else if (ch === 41) { // ')'
         depth--
         if (depth === 0) {
+          innerEnd = this.pos
           this.advance()
           break
-        }
-        content += char
-      }
-      else {
-        if (depth > 0) {
-          content += char
         }
       }
       this.advance()
     }
 
-    return content
+    if (innerStart === -1) {
+      return ''
+    }
+    return this.source.slice(innerStart, innerEnd === -1 ? this.pos : innerEnd)
   }
 
   private parseStxComment(): CommentNode {
@@ -1042,19 +1096,15 @@ export class TemplateParser {
     this.advance(4)
 
     // Find --}}
-    let value = ''
-    while (this.pos < this.source.length) {
-      if (this.source.slice(this.pos).startsWith('--}}')) {
-        break
-      }
-      value += this.source[this.pos]
-      this.advance()
-    }
+    const contentStart = this.pos
+    const closeIdx = this.source.indexOf('--}}', contentStart)
+    const contentEnd = closeIdx === -1 ? this.source.length : closeIdx
+    this.advanceTo(contentEnd)
 
     // Skip --}}
     this.advance(4)
 
-    return createComment(value.trim(), 'stx', {
+    return createComment(this.source.slice(contentStart, contentEnd).trim(), 'stx', {
       start,
       end: this.getPosition(),
       source: this.filePath,
@@ -1068,19 +1118,15 @@ export class TemplateParser {
     this.advance(4)
 
     // Find -->
-    let value = ''
-    while (this.pos < this.source.length) {
-      if (this.source.slice(this.pos).startsWith('-->')) {
-        break
-      }
-      value += this.source[this.pos]
-      this.advance()
-    }
+    const contentStart = this.pos
+    const closeIdx = this.source.indexOf('-->', contentStart)
+    const contentEnd = closeIdx === -1 ? this.source.length : closeIdx
+    this.advanceTo(contentEnd)
 
     // Skip -->
     this.advance(3)
 
-    return createComment(value.trim(), 'html', {
+    return createComment(this.source.slice(contentStart, contentEnd).trim(), 'html', {
       start,
       end: this.getPosition(),
       source: this.filePath,
@@ -1094,18 +1140,19 @@ export class TemplateParser {
     this.advance()
 
     // Parse tag name
-    let tagName = ''
-    while (this.pos < this.source.length && /[a-z0-9-]/i.test(this.source[this.pos])) {
-      tagName += this.source[this.pos]
-      this.advance()
+    const tagStart = this.pos
+    while (this.pos < this.source.length && isTagNameChar(this.source.charCodeAt(this.pos))) {
+      this.column++
+      this.pos++
     }
+    const tagName = this.source.slice(tagStart, this.pos)
 
     // Parse attributes
     const attributes = this.parseAttributes()
 
     // Check for self-closing
     this.skipWhitespace()
-    const selfClosing = this.source.slice(this.pos).startsWith('/>')
+    const selfClosing = this.source.startsWith('/>', this.pos)
     if (selfClosing) {
       this.advance(2)
     }
@@ -1115,35 +1162,21 @@ export class TemplateParser {
     }
 
     // Determine if it's a component (PascalCase)
-    const isComponent = /^[A-Z]/.test(tagName)
+    const firstCode = tagName.charCodeAt(0)
+    const isComponent = firstCode >= 65 && firstCode <= 90
 
     // Check for void elements
-    const voidElements = new Set([
-      'area',
-      'base',
-      'br',
-      'col',
-      'embed',
-      'hr',
-      'img',
-      'input',
-      'link',
-      'meta',
-      'param',
-      'source',
-      'track',
-      'wbr',
-    ])
-    const isVoid = voidElements.has(tagName.toLowerCase())
+    const isVoid = VOID_ELEMENTS.has(tagName.toLowerCase())
 
     let children: ASTNode[] = []
     if (!selfClosing && !isVoid) {
       // Parse children until closing tag
-      const closePattern = new RegExp(`^</${tagName}>`, 'i')
+      const closePattern = new RegExp(`</${tagName}>`, 'iy')
       children = this.parseChildren(closePattern)
 
       // Skip closing tag
-      const closeMatch = this.source.slice(this.pos).match(closePattern)
+      closePattern.lastIndex = this.pos
+      const closeMatch = closePattern.exec(this.source)
       if (closeMatch) {
         this.advance(closeMatch[0].length)
       }
@@ -1172,13 +1205,16 @@ export class TemplateParser {
       this.skipWhitespace()
 
       // Check for end of attributes
-      if (this.source[this.pos] === '>' || this.source.slice(this.pos).startsWith('/>')) {
+      if (this.pos >= this.source.length || this.source.charCodeAt(this.pos) === 62 || this.source.startsWith('/>', this.pos)) {
         break
       }
 
       const attr = this.parseAttribute()
       if (attr) {
         attributes.push(attr)
+      }
+      else {
+        break
       }
     }
 
@@ -1189,11 +1225,12 @@ export class TemplateParser {
     const start = this.getPosition()
 
     // Parse name
-    let name = ''
-    while (this.pos < this.source.length && /[a-z0-9-:@.]/i.test(this.source[this.pos])) {
-      name += this.source[this.pos]
-      this.advance()
+    const nameStart = this.pos
+    while (this.pos < this.source.length && isAttrNameChar(this.source.charCodeAt(this.pos))) {
+      this.column++
+      this.pos++
     }
+    const name = this.source.slice(nameStart, this.pos)
 
     if (!name) {
       return null
@@ -1203,28 +1240,20 @@ export class TemplateParser {
     let value: string | ExpressionNode | null = null
     this.skipWhitespace()
 
-    if (this.source[this.pos] === '=') {
+    if (this.pos < this.source.length && this.source.charCodeAt(this.pos) === 61) { // '='
       this.advance()
       this.skipWhitespace()
 
-      const quote = this.source[this.pos]
-      if (quote === '"' || quote === '\'') {
+      const quoteCode = this.source.charCodeAt(this.pos)
+      if (quoteCode === 34 || quoteCode === 39) { // '"' | '\''
+        const quote = this.source[this.pos]
         this.advance()
-        let attrValue = ''
-        while (this.pos < this.source.length && this.source[this.pos] !== quote) {
-          attrValue += this.source[this.pos]
-          this.advance()
-        }
+        const valStart = this.pos
+        const closeQuote = this.source.indexOf(quote, valStart)
+        const valEnd = closeQuote === -1 ? this.source.length : closeQuote
+        this.advanceTo(valEnd)
         this.advance() // Skip closing quote
-
-        // Check if value contains expression
-        if (attrValue.includes('{{') || attrValue.includes('{!!')) {
-          // For simplicity, treat whole value as expression if it contains one
-          value = attrValue
-        }
-        else {
-          value = attrValue
-        }
+        value = this.source.slice(valStart, valEnd)
       }
     }
 
@@ -1249,19 +1278,16 @@ export class TemplateParser {
     this.advance()
 
     // Find </script>
-    let content = ''
-    while (this.pos < this.source.length) {
-      if (this.source.slice(this.pos).match(/^<\/script>/i)) {
-        break
-      }
-      content += this.source[this.pos]
-      this.advance()
-    }
+    const contentStart = this.pos
+    SCRIPT_CLOSE_RE.lastIndex = contentStart
+    const closeMatch = SCRIPT_CLOSE_RE.exec(this.source)
+    const contentEnd = closeMatch ? closeMatch.index : this.source.length
+    this.advanceTo(contentEnd)
 
     // Skip </script>
     this.advance(9)
 
-    return createScript(content, attributes, {
+    return createScript(this.source.slice(contentStart, contentEnd), attributes, {
       start,
       end: this.getPosition(),
       source: this.filePath,
@@ -1285,28 +1311,55 @@ export class TemplateParser {
     this.advance()
 
     // Find </style>
-    let content = ''
-    while (this.pos < this.source.length) {
-      if (this.source.slice(this.pos).match(/^<\/style>/i)) {
-        break
-      }
-      content += this.source[this.pos]
-      this.advance()
-    }
+    const contentStart = this.pos
+    STYLE_CLOSE_RE.lastIndex = contentStart
+    const closeMatch = STYLE_CLOSE_RE.exec(this.source)
+    const contentEnd = closeMatch ? closeMatch.index : this.source.length
+    this.advanceTo(contentEnd)
 
     // Skip </style>
     this.advance(8)
 
-    return createStyle(content, attributes, scoped, {
+    return createStyle(this.source.slice(contentStart, contentEnd), attributes, scoped, {
       start,
       end: this.getPosition(),
       source: this.filePath,
     })
   }
 
+  private advanceTo(targetPos: number): void {
+    const target = targetPos > this.source.length ? this.source.length : targetPos
+    if (target <= this.pos) {
+      return
+    }
+    let nl = this.source.indexOf('\n', this.pos)
+    if (nl === -1 || nl >= target) {
+      this.column += target - this.pos
+      this.pos = target
+      return
+    }
+    let lastNl = nl
+    while (nl !== -1 && nl < target) {
+      this.line++
+      lastNl = nl
+      nl = this.source.indexOf('\n', nl + 1)
+    }
+    this.column = target - lastNl - 1
+    this.pos = target
+  }
+
   private advance(count: number = 1): void {
-    for (let i = 0; i < count && this.pos < this.source.length; i++) {
-      if (this.source[this.pos] === '\n') {
+    this.advanceTo(this.pos + count)
+  }
+
+  private skipWhitespace(): void {
+    const len = this.source.length
+    while (this.pos < len) {
+      const ch = this.source.charCodeAt(this.pos)
+      if (!isAsciiWhitespace(ch) && !(ch > 127 && /\s/.test(this.source[this.pos]))) {
+        break
+      }
+      if (ch === 10) {
         this.line++
         this.column = 0
       }
@@ -1314,12 +1367,6 @@ export class TemplateParser {
         this.column++
       }
       this.pos++
-    }
-  }
-
-  private skipWhitespace(): void {
-    while (this.pos < this.source.length && /\s/.test(this.source[this.pos])) {
-      this.advance()
     }
   }
 
