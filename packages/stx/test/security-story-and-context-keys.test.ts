@@ -3,6 +3,9 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { processComputedDirectives } from '../src/computed'
+import { processJsDirectives } from '../src/js-ts'
+import { processLoops } from '../src/loops'
 import { processServerBindings } from '../src/server-bindings'
 import { createContext } from '../src/story/context'
 import { renderStoryVariant } from '../src/story/renderer'
@@ -34,6 +37,35 @@ describe('context key parameter-injection hardening', () => {
 
     expect(executed).toBe(false)
     expect(html).toBe('<div class="primary">Badge</div>')
+  })
+
+  it('ignores non-identifier destructuring keys in @for, @while, @computed, and @js', async () => {
+    ;(globalThis as any).__stx_ctx_probe = false
+    const crafted: Record<string, any> = {
+      '{x=(globalThis.__stx_ctx_probe=true)}': {},
+      items: ['a', 'b'],
+      n: 2,
+      count: 0,
+    }
+
+    const forOut = processLoops('@for(let i = 0; i < n; i++){{ i }}@endfor', crafted, 'test.stx')
+    expect(forOut).toBe('01')
+
+    const nestedForOut = processLoops('@for(const item of items)@if(true){{ item }}@endif@endfor', crafted, 'test.stx')
+    expect(nestedForOut).toBe('ab')
+
+    const whileOut = processLoops('@while(count < 1){{ count++ }}@endwhile', { ...crafted }, 'test.stx')
+    expect(whileOut).toBe('0')
+
+    const computedOut = processComputedDirectives('@computed(doubled, n * 2)', crafted, 'test.stx')
+    expect(computedOut).toContain('doubled = 4')
+
+    await processJsDirectives('@js\nconst greeting = "hi"\n@endjs', crafted, 'test.stx')
+    expect(crafted.greeting).toBe('hi')
+
+    const executed = Boolean((globalThis as any).__stx_ctx_probe)
+    delete (globalThis as any).__stx_ctx_probe
+    expect(executed).toBe(false)
   })
 
   it('rejects crafted prop keys and cross-site requests in stx story server', async () => {

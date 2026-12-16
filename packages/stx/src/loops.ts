@@ -52,7 +52,28 @@ import { splitTopLevelArgs } from './directive-arguments'
 import { ErrorCodes, inlineError } from './error-handling'
 import { escapeInterpolatedHtmlValue, findMustacheEnd, processExpressions, replaceInterpolations } from './expressions'
 import { findDirectiveBlocks, findMatchingDelimiter, findMatchingEndTag } from './parser'
-import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, SANITIZE_CACHE, safeEvaluate, safeEvaluateObject, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
+import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, isUsableParamName, SANITIZE_CACHE, safeEvaluate, safeEvaluateObject, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
+
+function safeContextParams(
+  context: Record<string, any>,
+  reserved?: ReadonlySet<string>,
+): { keys: string[], values: unknown[] } {
+  const keys: string[] = []
+  const values: unknown[] = []
+  for (const key of Object.keys(context)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype' || !isUsableParamName(key))
+      continue
+    if (reserved?.has(key))
+      continue
+    keys.push(key)
+    values.push(context[key])
+  }
+  return { keys, values }
+}
+
+const FOR_LOOP_RESERVED = new Set(['__stxRenderLoopValue'])
+const RECURSIVE_FOR_RESERVED = new Set(['__renderIteration'])
+const WHILE_LOOP_RESERVED = new Set(['__stxRenderLoopValue', '__stx_while_result', '__stx_while_max', '__stx_while_iter'])
 
 // Default loop configuration
 const DEFAULT_MAX_WHILE_ITERATIONS = 1000
@@ -1313,8 +1334,7 @@ function processForLoops(
       // Fast path: no nested directives. Compile the body into a JS template
       // literal so {{ expr }} interpolations evaluate inline against the
       // iter-var. This is faster than the recursive path for plain bodies.
-      const loopKeys = Object.keys(context)
-      const loopValues = Object.values(context)
+      const { keys: loopKeys, values: loopValues } = safeContextParams(context, FOR_LOOP_RESERVED)
 
       let processedContent = compileLoopContent(content)
 
@@ -1415,8 +1435,7 @@ function renderForLoopWithRecursion(args: {
 }): string {
   const { forExpr, content, iterVarNames, context, filePath, options } = args
 
-  const contextKeys = Object.keys(context)
-  const contextValues = Object.values(context)
+  const { keys: contextKeys, values: contextValues } = safeContextParams(context, RECURSIVE_FOR_RESERVED)
   const fp = filePath ?? 'inline.stx'
   let rendered = ''
 
@@ -1491,8 +1510,7 @@ function processWhileLoops(template: string, context: Record<string, any>, maxIt
     }
 
     try {
-      const loopKeys = Object.keys(context)
-      const loopValues = Object.values(context)
+      const { keys: loopKeys, values: loopValues } = safeContextParams(context, WHILE_LOOP_RESERVED)
 
       // Process break/continue directives
       // Escape backticks AND ${ to prevent template literal injection

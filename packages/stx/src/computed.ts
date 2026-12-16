@@ -18,6 +18,8 @@
  * ```
  */
 
+import { createSafeFunction, isExpressionSafe } from './safe-evaluator'
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -541,8 +543,11 @@ export function processComputedDirectives(
 
   return template.replace(computedRegex, (_, name, expression) => {
     try {
-      // Create computed in context
-      const fn = new Function(...Object.keys(context), `return ${expression}`)
+      if (!isExpressionSafe(expression)) {
+        return `<!-- computed error: ${name} - Unsafe expression -->`
+      }
+      // Create computed in context using safe-evaluator (filters param names and shadows host globals)
+      const fn = createSafeFunction(expression, Object.keys(context))
       const value = fn(...Object.values(context))
       ;(context as Record<string, unknown>)[name] = value
 

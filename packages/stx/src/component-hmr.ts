@@ -539,9 +539,18 @@ catch (error) {
         })()
       `
 
-      // Execute with context
-      const fn = new Function(...Object.keys(context), wrappedScript)
-      await fn(...Object.values(context))
+      // Execute with context (identifier keys only to prevent destructuring param injection)
+      const validParamRe = /^[A-Za-z_$][A-Za-z0-9_$]*$/
+      const keys: string[] = []
+      const values: unknown[] = []
+      for (const [k, v] of Object.entries(context)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype' || !validParamRe.test(k))
+          continue
+        keys.push(k)
+        values.push(v)
+      }
+      const fn = new Function(...keys, wrappedScript)
+      await fn(...values)
     }
 catch (error) {
       console.error(`[HMR] Script execution error:`, error)

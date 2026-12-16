@@ -1,6 +1,7 @@
 /* eslint-disable prefer-const, style/max-statements-per-line, no-super-linear-backtracking, regexp/no-unused-capturing-group */
 import * as path from 'node:path'
 import { getCachedRegex } from './performance-utils'
+import { isUsableParamName } from './safe-evaluator'
 import { createDetailedErrorMessage } from './utils'
 
 /**
@@ -104,8 +105,14 @@ async function processCodeBlocks(
         ...context,
         global: context,
       }
-      const keys = Object.keys(executionContext)
-      const values = Object.values(executionContext)
+      const keys: string[] = []
+      const values: unknown[] = []
+      for (const key of Object.keys(executionContext)) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype' || !isUsableParamName(key))
+          continue
+        keys.push(key)
+        values.push(executionContext[key])
+      }
 
       // For TypeScript, strip the TypeScript-specific syntax first
       let strippedContent = content.trim()
