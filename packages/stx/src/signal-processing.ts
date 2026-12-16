@@ -356,35 +356,60 @@ interface ClientLoopScope {
  * server conditional look reactive. Nested loops naturally contribute both
  * their own aliases and the aliases of their parents.
  */
+const CLIENT_LOOP_OPENING_TAG_RE = new RegExp(`<([a-zA-Z][\\w-]*)\\b(${TAG_ATTR_RUN})>`, 'iy')
+const CLIENT_LOOP_ATTR_RE = /(?:^|\s)(?::for|@for|x-for)\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const CLIENT_LOOP_TEST_COLON_AT = /[:@]for\s*=/
+const CLIENT_LOOP_TEST_XFOR = /\bx-for\s*=/
+const SELF_CLOSE_END_RE = /\/\s*>$/
+const CONDITION_ID_RE = /([a-zA-Z_$][\w$]*)/g
+const CONDITION_GETTER_RE = /([a-zA-Z_$][\w$]*)(?:\.[a-zA-Z_$][\w$]*)*\s*\(\s*\)/g
+const SINGLE_QUOTE_STR_RE = /'(?:\\.|[^'\\])*'/g
+const DOUBLE_QUOTE_STR_RE = /"(?:\\.|[^"\\])*"/g
+const TEMPLATE_STR_RE = /`(?:\\.|[^`\\])*`/g
+const balancedTagReCache = new Map<string, RegExp>()
+
+function isPrecededByDot(expr: string, index: number): boolean {
+  let j = index - 1
+  while (j >= 0) {
+    const ch = expr.charCodeAt(j)
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12 || ch === 11) {
+      j--
+      continue
+    }
+    return ch === 46 // '.'
+  }
+  return false
+}
+
 function collectClientLoopScopes(template: string): ClientLoopScope[] {
-  if (!/[:@]for\s*=/.test(template) && !/\bx-for\s*=/.test(template))
+  if (!template.includes('for'))
+    return []
+  if (!CLIENT_LOOP_TEST_COLON_AT.test(template) && !CLIENT_LOOP_TEST_XFOR.test(template))
     return []
 
-  const openingTag = new RegExp(`<([a-zA-Z][\\w-]*)\\b(${TAG_ATTR_RUN})>`, 'iy')
-  const loopAttr = /(?:^|\s)(?::for|@for|x-for)\s*=\s*(?:"([^"]*)"|'([^']*)')/i
   const starts = scanAtElementPosition(template, (html, index) => {
-    openingTag.lastIndex = index
-    const match = openingTag.exec(html)
-    if (!match || match.index !== index || !loopAttr.test(match[2]))
+    CLIENT_LOOP_OPENING_TAG_RE.lastIndex = index
+    const match = CLIENT_LOOP_OPENING_TAG_RE.exec(html)
+    if (!match || match.index !== index || !CLIENT_LOOP_ATTR_RE.test(match[2]))
       return -1
-    return openingTag.lastIndex
+    return CLIENT_LOOP_OPENING_TAG_RE.lastIndex
   })
 
   const scopes: ClientLoopScope[] = []
   for (const start of starts) {
-    openingTag.lastIndex = 0
-    const match = openingTag.exec(start.token)
+    CLIENT_LOOP_OPENING_TAG_RE.lastIndex = 0
+    const match = CLIENT_LOOP_OPENING_TAG_RE.exec(start.token)
     if (!match)
       continue
 
-    const attrMatch = match[2].match(loopAttr)
+    const attrMatch = match[2].match(CLIENT_LOOP_ATTR_RE)
     const parsed = parseLoopExpression(attrMatch?.[1] ?? attrMatch?.[2] ?? '')
     const vars = [parsed.itemVar, parsed.indexVar].filter(Boolean) as string[]
     if (vars.length === 0)
       continue
 
     const tag = match[1]
-    const isVoid = /\/\s*>$/.test(start.token) || VOID_ELEMENT_TAGS.has(tag.toLowerCase())
+    const isVoid = SELF_CLOSE_END_RE.test(start.token) || VOID_ELEMENT_TAGS.has(tag.toLowerCase())
     const end = isVoid ? start.end : findElementEnd(template, start.start, tag, start.end)
     if (end !== -1)
       scopes.push({ start: start.start, end, vars: new Set(vars) })
@@ -404,10 +429,11 @@ const JS_NON_VARS = new Set([
 
 /** Blank out string/template literals so identifiers inside them aren't counted. */
 function stripExprStrings(expr: string): string {
-  return expr
-    .replace(/'(?:\\.|[^'\\])*'/g, '\'\'')
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/`(?:\\.|[^`\\])*`/g, '``')
+  let out = expr
+  if (out.includes('\'')) out = out.replace(SINGLE_QUOTE_STR_RE, '\'\'')
+  if (out.includes('"')) out = out.replace(DOUBLE_QUOTE_STR_RE, '""')
+  if (out.includes('`')) out = out.replace(TEMPLATE_STR_RE, '``')
+  return out
 }
 
 /**
@@ -442,11 +468,11 @@ function conditionIsClientReactive(
 
   // Pass 1 — root identifiers (skip `.prop` accesses). A declared signal makes the
   // condition reactive; any server-context var makes it server-bound.
-  const idRe = /([a-zA-Z_$][\w$]*)/g
+  CONDITION_ID_RE.lastIndex = 0
   let m: RegExpExecArray | null
-  while ((m = idRe.exec(expr)) !== null) {
+  while ((m = CONDITION_ID_RE.exec(expr)) !== null) {
     const id = m[1]
-    if (expr.slice(0, m.index).trimEnd().endsWith('.'))
+    if (isPrecededByDot(expr, m.index))
       continue // property access — belongs to the root before the dot
     if (JS_NON_VARS.has(id))
       continue
@@ -456,24 +482,31 @@ function conditionIsClientReactive(
       refsServerVar = true
   }
 
+  if (refsServerVar)
+    return false
+  if (refsSignal)
+    return true
+
   // Pass 2 — ZERO-ARG getter calls. Signals/derived/store getters are read with no
   // arguments (`loading()`, `cart.count()`, `items()`); server helpers take args
   // (`formatDate(x)`, `count($items)`). Requiring empty parens keeps getters
   // reactive while leaving with-arg server-helper calls server-side — avoiding the
   // false positive where a helper that isn't in `context` looked client-reactive.
-  const getterRe = /([a-zA-Z_$][\w$]*)(?:\.[a-zA-Z_$][\w$]*)*\s*\(\s*\)/g
-  let c: RegExpExecArray | null
-  while ((c = getterRe.exec(expr)) !== null) {
-    const root = c[1]
-    if (expr.slice(0, c.index).trimEnd().endsWith('.'))
-      continue // chain root already handled by an earlier match
-    if (JS_NON_VARS.has(root) || (context && root in context))
-      continue
-    refsZeroArgGetter = true
+  if (expr.includes('(')) {
+    CONDITION_GETTER_RE.lastIndex = 0
+    let c: RegExpExecArray | null
+    while ((c = CONDITION_GETTER_RE.exec(expr)) !== null) {
+      const root = c[1]
+      if (isPrecededByDot(expr, c.index))
+        continue // chain root already handled by an earlier match
+      if (JS_NON_VARS.has(root) || (context && root in context))
+        continue
+      refsZeroArgGetter = true
+      break
+    }
   }
 
-  const signalDriven = refsSignal || refsZeroArgGetter
-  return signalDriven && !refsServerVar
+  return refsZeroArgGetter
 }
 
 /**
@@ -511,7 +544,8 @@ function branchToAttrElement(content: string, attrName: string, attrValue?: stri
 
 /** A PascalCase tag (`<Button>`) names a component, not an element. */
 function isComponentTagName(tag: string): boolean {
-  return /^[A-Z]/.test(tag)
+  const code = tag.charCodeAt(0)
+  return code >= 65 && code <= 90
 }
 
 /**
@@ -519,7 +553,19 @@ function isComponentTagName(tag: string): boolean {
  * If so, SINGLE_ELEMENT_RE matched across sibling elements rather than one root.
  */
 function isBalancedForTag(inner: string, tag: string): boolean {
-  const tokenRe = new RegExp(`<(/)?${tag}(?=[\\s/>])`, 'gi')
+  if (!inner.includes('</'))
+    return true
+  const key = tag.toLowerCase()
+  let tokenRe = balancedTagReCache.get(key)
+  if (!tokenRe) {
+    if (balancedTagReCache.size >= 256) {
+      const oldest = balancedTagReCache.keys().next().value
+      if (oldest !== undefined) balancedTagReCache.delete(oldest)
+    }
+    tokenRe = new RegExp(`<(/)?${key}(?=[\\s/>])`, 'gi')
+    balancedTagReCache.set(key, tokenRe)
+  }
+  tokenRe.lastIndex = 0
   let depth = 0
   let m: RegExpExecArray | null
   while ((m = tokenRe.exec(inner)) !== null) {
@@ -1152,11 +1198,28 @@ export function bindLoopInterpolations(html: string): string {
  * `<template>` is unwrapped rather than emitted, since a server loop repeats
  * real markup and a template element renders nothing.
  */
+const LOOP_ATTR_REGEXES = LOOP_ATTRS.map(attr => ({
+  attr,
+  execRe: new RegExp(`\\s${attr}="([^"]*)"`),
+  stripRe: new RegExp(`\\s${attr}="[^"]*"`),
+}))
+const SERVER_LOOP_KEY_ATTR_RE = /\s:key="[^"]*"/
+const SERVER_LOOP_CLOAK_ATTR_RE = /\sx-cloak(?=\s|$)/
+const FOR_END_RE = /@(for(?!each)\s*\(|endfor(?!each))/g
+const FOREACH_END_RE = /@(foreach\s*\(|endforeach)/g
+
 export function convertServerLoopAttributesToDirectives(
   template: string,
   context?: Record<string, any>,
 ): string {
-  if (!context || Object.keys(context).length === 0)
+  if (!context)
+    return template
+  let hasContextKey = false
+  for (const _ in context) {
+    hasContextKey = true
+    break
+  }
+  if (!hasContextKey)
     return template
   if (!LOOP_ATTRS.some(attr => template.includes(`${attr}=`)))
     return template
@@ -1174,13 +1237,23 @@ export function convertServerLoopAttributesToDirectives(
     const startIdx = match.index
     const startTagEnd = startIdx + openTag.length
 
-    const attrMatch = LOOP_ATTRS
-      .map(attr => ({ attr, m: new RegExp(`\\s${attr}="([^"]*)"`).exec(rawAttrs) }))
-      .find(entry => entry.m !== null)
-    if (!attrMatch || !attrMatch.m)
+    let matchedStripRe: RegExp | null = null
+    let matchedExpr: string | null = null
+    for (let k = 0; k < LOOP_ATTR_REGEXES.length; k++) {
+      const entry = LOOP_ATTR_REGEXES[k]
+      if (!rawAttrs.includes(entry.attr))
+        continue
+      const m = entry.execRe.exec(rawAttrs)
+      if (m) {
+        matchedStripRe = entry.stripRe
+        matchedExpr = m[1]
+        break
+      }
+    }
+    if (!matchedStripRe || matchedExpr === null)
       continue
 
-    const parsed = parseLoopExpression(attrMatch.m[1])
+    const parsed = parseLoopExpression(matchedExpr)
     if (!parsed.iterable || !parsed.itemVar)
       continue
 
@@ -1195,9 +1268,9 @@ export function convertServerLoopAttributesToDirectives(
     // The element minus its loop attribute and its key, which is a client
     // identity hint with nothing to identify once the rows are server markup.
     const cleanedAttrs = rawAttrs
-      .replace(new RegExp(`\\s${attrMatch.attr}="[^"]*"`), '')
-      .replace(/\s:key="[^"]*"/, '')
-      .replace(/\sx-cloak(?=\s|$)/, '')
+      .replace(matchedStripRe, '')
+      .replace(SERVER_LOOP_KEY_ATTR_RE, '')
+      .replace(SERVER_LOOP_CLOAK_ATTR_RE, '')
     const inner = output.slice(startTagEnd, end - `</${tag}>`.length)
     // Nested loops over this loop's own binding are server-side too.
     const nestedContext = { ...context, [parsed.itemVar]: undefined }
@@ -1229,6 +1302,9 @@ export function convertServerLoopAttributesToDirectives(
 }
 
 export function convertSignalLoopsToAttributes(template: string, context?: Record<string, any>): string {
+  if (!template.includes('@for'))
+    return template
+
   let output = template
 
     // Pattern to match @for(expr)...@endfor or @foreach(expr)...@endforeach
@@ -1251,8 +1327,9 @@ export function convertSignalLoopsToAttributes(template: string, context?: Recor
     let depth = 1
     let i = exprStart
     while (i < output.length && depth > 0) {
-      if (output[i] === '(') depth++
-      else if (output[i] === ')') depth--
+      const ch = output.charCodeAt(i)
+      if (ch === 40) depth++ // '('
+      else if (ch === 41) depth-- // ')'
       i++
     }
 
@@ -1261,20 +1338,6 @@ export function convertSignalLoopsToAttributes(template: string, context?: Recor
     let expr = output.substring(exprStart, i - 1).trim()
     const afterExpr = i
 
-    // Parse the loop expression to get the iterable side.
-    // Accepts ALL common forms:
-    //   Blade-style "iterable as item"
-    //   Blade-style "iterable as idx => item"
-    //   Blade-style "iterable as (item, idx)"           (Vue/Alpine parenthesized)
-    //   Blade-style "iterable as item, idx"             (JS destructure-ish)
-    //   JS-style    "item in iterable"
-    //   JS-style    "(item, idx) in iterable"
-    //   JS-style    "item of iterable"
-    //
-    // Previously the "as" regex accepted only "item" or "item, idx" — so
-    // `idx => item` / `(item, idx)` fell through to client-side conversion
-    // even when the iterable was server-side data. See tests in
-    // test/signal-processing.test.ts.
     const parsed = parseLoopExpression(expr)
 
     // Find matching @endfor or @endforeach. The span is needed before the
@@ -1282,9 +1345,7 @@ export function convertSignalLoopsToAttributes(template: string, context?: Recor
     const endTag = directive === 'for' ? '@endfor' : '@endforeach'
     let forDepth = 1
     let endIdx = afterExpr
-    const endRegex = directive === 'for'
-      ? new RegExp(`@(for(?!each)\\s*\\(|endfor(?!each))`, 'g')
-      : new RegExp(`@(${directive}\\s*\\(|end${directive})`, 'g')
+    const endRegex = directive === 'for' ? FOR_END_RE : FOREACH_END_RE
     endRegex.lastIndex = afterExpr
 
     let endMatch: RegExpExecArray | null
@@ -1536,14 +1597,14 @@ interface SignalScriptRange {
 }
 
 const SETUP_MARKER_SKIP_TAGS = new Set(['script', 'style', 'html', 'head', 'meta', 'link', 'title', '!doctype'])
+const SETUP_MARKER_OPENING_TAG_RE = new RegExp(`<([a-zA-Z][a-zA-Z0-9-]*)\\b(${TAG_ATTR_RUN})>`, 'iy')
 
 /** Choose an actual element, never tag-like text in comments, raw text or attributes. */
 function findSetupMarkerInsertion(template: string): number | null {
-  const openingTagRe = new RegExp(`<([a-zA-Z][a-zA-Z0-9-]*)\\b(${TAG_ATTR_RUN})>`, 'iy')
   let first: number | null = null
   const [body] = scanAtElementPosition(template, (html, index) => {
-    openingTagRe.lastIndex = index
-    const match = openingTagRe.exec(html)
+    SETUP_MARKER_OPENING_TAG_RE.lastIndex = index
+    const match = SETUP_MARKER_OPENING_TAG_RE.exec(html)
     if (!match) return -1
     const tag = match[1].toLowerCase()
     const end = index + match[0].length

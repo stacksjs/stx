@@ -144,6 +144,38 @@ function findNextOpenTag(html: string, startFrom: number): ParsedTag | null {
   }
 }
 
+const tagPairRegexCache = new Map<string, { openPattern: RegExp, closePattern: RegExp }>()
+
+interface DirectiveRegexSet {
+  hasRe: RegExp
+  dblRe: RegExp
+  sglRe: RegExp
+  rmDblRe: RegExp
+  rmSglRe: RegExp
+  rmBareRe: RegExp
+}
+const vueDirectiveRegexCache = new Map<string, DirectiveRegexSet>()
+
+// eslint-disable-next-line no-control-regex
+const V_IF_TRIVIA_RE = /(?:\s|<!--[\s\S]*?-->|\x00STX_HTML_COMMENT_\d+\x00)*/y
+
+function getDirectiveRegexSet(directive: string): DirectiveRegexSet {
+  let set = vueDirectiveRegexCache.get(directive)
+  if (!set) {
+    const escaped = directive.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    set = {
+      hasRe: new RegExp(`(?:^|\\s)${escaped}(?:=|\\s|$|>|/)`),
+      dblRe: new RegExp(`${escaped}="([^"]*)"`, 's'),
+      sglRe: new RegExp(`${escaped}='([^']*)'`, 's'),
+      rmDblRe: new RegExp(`\\s*${escaped}="[^"]*"`, 'g'),
+      rmSglRe: new RegExp(`\\s*${escaped}='[^']*'`, 'g'),
+      rmBareRe: new RegExp(`\\s*${escaped}(?=\\s|$|>|/)`, 'g'),
+    }
+    vueDirectiveRegexCache.set(directive, set)
+  }
+  return set
+}
+
 /**
  * Find the closing tag that matches an opening tag, handling nesting.
  * Returns the end index (after the closing tag) or -1 if not found.
@@ -151,8 +183,20 @@ function findNextOpenTag(html: string, startFrom: number): ParsedTag | null {
 function findClosingTag(html: string, tagName: string, afterOpenTag: number): number {
   let depth = 1
   let pos = afterOpenTag
-  const openPattern = new RegExp(`<${tagName}(?:\\s(?:[^>"']|"[^"]*"|'[^']*')*)?>`, 'gi')
-  const closePattern = new RegExp(`</${tagName}\\s*>`, 'gi')
+  const key = tagName.toLowerCase()
+  let pair = tagPairRegexCache.get(key)
+  if (!pair) {
+    if (tagPairRegexCache.size >= 256) {
+      const oldest = tagPairRegexCache.keys().next().value
+      if (oldest !== undefined) tagPairRegexCache.delete(oldest)
+    }
+    pair = {
+      openPattern: new RegExp(`<${key}(?:\\s(?:[^>"']|"[^"]*"|'[^']*')*)?>`, 'gi'),
+      closePattern: new RegExp(`</${key}\\s*>`, 'gi'),
+    }
+    tagPairRegexCache.set(key, pair)
+  }
+  const { openPattern, closePattern } = pair
 
   while (depth > 0 && pos < html.length) {
     openPattern.lastIndex = pos
@@ -217,7 +261,9 @@ function getElementRange(html: string, parsed: ParsedTag): { outerStart: number,
  * Check if an attribute string contains a specific Vue directive.
  */
 function hasVueDirective(attrs: string, directive: string): boolean {
-  return new RegExp(`(?:^|\\s)${directive.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:=|\\s|$|>|/)`).test(attrs)
+  if (!attrs.includes(directive))
+    return false
+  return getDirectiveRegexSet(directive).hasRe.test(attrs)
     || attrs.includes(` ${directive}=`)
     || attrs.includes(` ${directive} `)
     || attrs.trimEnd().endsWith(` ${directive}`)
@@ -228,10 +274,10 @@ function hasVueDirective(attrs: string, directive: string): boolean {
  * Returns the value or null if not found.
  */
 function extractDirectiveValue(attrs: string, directive: string): string | null {
-  // Match directive="value" or directive='value'
-  const escapedDirective = directive.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = attrs.match(new RegExp(`${escapedDirective}="([^"]*)"`, 's'))
-    || attrs.match(new RegExp(`${escapedDirective}='([^']*)'`, 's'))
+  if (!attrs.includes(directive))
+    return null
+  const { dblRe, sglRe } = getDirectiveRegexSet(directive)
+  const match = dblRe.exec(attrs) || sglRe.exec(attrs)
   return match ? match[1] : null
 }
 
@@ -239,11 +285,13 @@ function extractDirectiveValue(attrs: string, directive: string): string | null 
  * Remove a Vue directive from an attribute string.
  */
 function removeDirective(attrs: string, directive: string): string {
-  const escapedDirective = directive.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (!attrs.includes(directive))
+    return attrs
+  const { rmDblRe, rmSglRe, rmBareRe } = getDirectiveRegexSet(directive)
   return attrs
-    .replace(new RegExp(`\\s*${escapedDirective}="[^"]*"`, 'g'), '')
-    .replace(new RegExp(`\\s*${escapedDirective}='[^']*'`, 'g'), '')
-    .replace(new RegExp(`\\s*${escapedDirective}(?=\\s|$|>|/)`, 'g'), '')
+    .replace(rmDblRe, '')
+    .replace(rmSglRe, '')
+    .replace(rmBareRe, '')
 }
 
 /**
@@ -469,8 +517,8 @@ function transformVIfChain(html: string): string {
 
     while (chainContinues) {
       // Skip whitespace, raw HTML comments, and stx's masked HTML comment tokens between branches
-      // eslint-disable-next-line no-control-regex
-      const trivia = result.slice(nextSearchPos).match(/^(?:\s|<!--[\s\S]*?-->|\x00STX_HTML_COMMENT_\d+\x00)*/)
+      V_IF_TRIVIA_RE.lastIndex = nextSearchPos
+      const trivia = V_IF_TRIVIA_RE.exec(result)
       const triviaLength = trivia ? trivia[0].length : 0
 
       const nextTag = findNextOpenTag(result, nextSearchPos + triviaLength)
