@@ -117,6 +117,14 @@ export function isInsideTag(source: string, pos: number): boolean {
  * @param startPos - Position to start searching from (after the opening directive)
  * @returns The position of the matching end tag, or -1 if not found
  */
+const endTagPatternCache = new Map<string, { open: RegExp, close: RegExp }>()
+const directiveOpenPatternCache = new Map<string, RegExp>()
+const CONDITIONAL_BRANCH_RE = /@(?:if(?=\s*\()|endif(?![a-z])|elseif|else(?![a-z]))/y
+const IF_OPEN_RE = /@if\s*\(/g
+const IF_BLOCKS_CACHE_MAX = 64
+const IF_BLOCKS_CACHE_MAX_LEN = 16 * 1024
+const findIfBlocksCache = new Map<string, ParsedConditional[]>()
+
 export function findMatchingEndTag(
   source: string,
   startName: string,
@@ -125,8 +133,17 @@ export function findMatchingEndTag(
 ): number {
   let depth = 1
   let pos = startPos
-  const openPattern = new RegExp(`@${startName}\\s*\\(`, 'g')
-  const closePattern = new RegExp(`@${endName}(?![a-z])`, 'g')
+  const cacheKey = `${startName}\0${endName}`
+  let pair = endTagPatternCache.get(cacheKey)
+  if (!pair) {
+    pair = {
+      open: new RegExp(`@${startName}\\s*\\(`, 'g'),
+      close: new RegExp(`@${endName}(?![a-z])`, 'g'),
+    }
+    endTagPatternCache.set(cacheKey, pair)
+  }
+  const openPattern = pair.open
+  const closePattern = pair.close
 
   while (pos < source.length && depth > 0) {
     // Reset regex lastIndex
@@ -196,13 +213,12 @@ export function parseConditionalBlock(source: string, startPos: number): ParsedC
   let nestedDepth = 0
 
   // Match at each candidate offset without creating a suffix of the markup.
-  const branchPattern = /@(?:if(?=\s*\()|endif(?![a-z])|elseif|else(?![a-z]))/y
   while (currentPos < fullContent.length) {
     const atIdx = fullContent.indexOf('@', currentPos)
     if (atIdx === -1) break
     currentPos = atIdx
-    branchPattern.lastIndex = atIdx
-    const directive = branchPattern.exec(fullContent)?.[0]
+    CONDITIONAL_BRANCH_RE.lastIndex = atIdx
+    const directive = CONDITIONAL_BRANCH_RE.exec(fullContent)?.[0]
 
     // Ignore directive-looking tokens that are actually HTML attributes (inside a
     // `<...>` tag), e.g. the `<template @else>` markers the reactive-signal pass
@@ -294,15 +310,25 @@ export function parseConditionalBlock(source: string, startPos: number): ParsedC
  * Find all @if blocks in source (non-nested, outermost only)
  */
 export function findIfBlocks(source: string): ParsedConditional[] {
+  if (!source.includes('@if'))
+    return []
+
+  const cacheable = source.length <= IF_BLOCKS_CACHE_MAX_LEN
+  if (cacheable) {
+    const cached = findIfBlocksCache.get(source)
+    if (cached !== undefined)
+      return cached
+  }
+
   const results: ParsedConditional[] = []
-  const ifPattern = /@if\s*\(/g
-  let match = ifPattern.exec(source)
+  IF_OPEN_RE.lastIndex = 0
+  let match = IF_OPEN_RE.exec(source)
 
   while (match !== null) {
     // Check if this @if is inside a previously found block
     const isNested = results.some(r => match!.index > r.start && match!.index < r.end)
     if (isNested) {
-      match = ifPattern.exec(source)
+      match = IF_OPEN_RE.exec(source)
       continue
     }
 
@@ -310,10 +336,19 @@ export function findIfBlocks(source: string): ParsedConditional[] {
     if (parsed) {
       results.push(parsed)
       // Move pattern past this block to avoid re-matching
-      ifPattern.lastIndex = parsed.end
+      IF_OPEN_RE.lastIndex = parsed.end
     }
 
-    match = ifPattern.exec(source)
+    match = IF_OPEN_RE.exec(source)
+  }
+
+  if (cacheable) {
+    if (findIfBlocksCache.size >= IF_BLOCKS_CACHE_MAX) {
+      const oldest = findIfBlocksCache.keys().next().value
+      if (oldest !== undefined)
+        findIfBlocksCache.delete(oldest)
+    }
+    findIfBlocksCache.set(source, results)
   }
 
   return results
@@ -336,8 +371,15 @@ export function findDirectiveBlocks(
   directiveName: string,
   endDirectiveName: string,
 ): DirectiveMatch[] {
+  if (!source.includes(`@${directiveName}`))
+    return []
   const results: DirectiveMatch[] = []
-  const pattern = new RegExp(`@${directiveName}\\s*\\(`, 'g')
+  let pattern = directiveOpenPatternCache.get(directiveName)
+  if (!pattern) {
+    pattern = new RegExp(`@${directiveName}\\s*\\(`, 'g')
+    directiveOpenPatternCache.set(directiveName, pattern)
+  }
+  pattern.lastIndex = 0
   let match = pattern.exec(source)
 
   while (match !== null) {

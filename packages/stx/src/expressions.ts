@@ -1779,7 +1779,7 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
   const protectedBlocks: string[] = []
   const clientBodies: string[] = []
   const maskProtected = (src: string): string => {
-    if (!/<(?:script|style)\b/i.test(src))
+    if ((!src.includes('<s') && !src.includes('<S')) || !/<(?:script|style)\b/i.test(src))
       return src
     const base = protectedBlocks.length
     const openMustache = new MonotonicTokenCursor(src, '{{')
@@ -2155,18 +2155,36 @@ export async function processExpressionsChunked(template: string, context: Recor
   return step.value
 }
 
+const BARE_FILTER_NAME_RE = /^\w+$/
+
 /**
  * Apply filters to a value
  */
 export function applyFilters(value: any, filterExpression: string, context: Record<string, any>): any {
+  const trimmedExpr = filterExpression.trim()
   // No filters to apply
-  if (!filterExpression.trim()) {
+  if (!trimmedExpr) {
     return value
+  }
+
+  // Fast path: single bare filter without arguments or chaining (e.g. `currency`, `upper`, `trim`)
+  if (BARE_FILTER_NAME_RE.test(trimmedExpr)) {
+    const filterFn = customFilters[trimmedExpr] || defaultFilters[trimmedExpr]
+    if (!filterFn) {
+      throw new Error(`Filter not found: ${trimmedExpr}. Available filters: ${Object.keys(getAllFilters()).join(', ')}`)
+    }
+    try {
+      return filterFn(value, context)
+    }
+    catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error)
+      throw new Error(`Error applying filter '${trimmedExpr}': ${msg}`)
+    }
   }
 
   // Process each filter in sequence
   let result = value
-  let remainingExpression = filterExpression.trim()
+  let remainingExpression = trimmedExpr
 
   // Process filters one by one to handle complex parameters like objects
   while (remainingExpression.length > 0) {

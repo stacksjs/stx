@@ -850,6 +850,23 @@ function sanitizeObject(obj: unknown, depth = 0): unknown {
  */
 export function safeEvaluate<T = unknown>(expression: string, context: Record<string, unknown>): T | undefined {
   try {
+    const trimmed = expression.trim()
+    const fast = trySafeContextPath(trimmed, context)
+    if (fast === SIMPLE_PATH_THROW)
+      return undefined
+    if (fast !== SIMPLE_PATH_MISS) {
+      if (fast && typeof fast === 'object' && !Array.isArray(fast)) {
+        const cache = (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
+        let sanitized = cache?.get(fast)
+        if (sanitized === undefined) {
+          sanitized = sanitizeObject(fast)
+          cache?.set(fast, sanitized)
+        }
+        return sanitized as T
+      }
+      return fast as T
+    }
+
     const { keys, values } = buildSafeContextArgs(context)
     const func = createSafeFunction(expression, keys)
 
@@ -933,6 +950,17 @@ function reportWithheldConditionName(expression: string, name: string, context: 
 
 export function safeEvaluateCondition(expression: string, context: Record<string, unknown>): boolean {
   try {
+    const trimmed = expression.trim()
+    if (trimmed) {
+      const negated = trimmed.charCodeAt(0) === 33 && trimmed.charCodeAt(1) !== 33
+      const pathExpr = negated ? trimmed.slice(1).trimStart() : trimmed
+      const fast = trySafeContextPath(pathExpr, context)
+      if (fast === SIMPLE_PATH_THROW)
+        return false
+      if (fast !== SIMPLE_PATH_MISS)
+        return negated ? !fast : Boolean(fast)
+    }
+
     const { keys, values } = buildSafeContextArgs(context)
     let readMissingIdentifier = false
     const func = createSafeFunction(expression, keys, (name) => {
@@ -1208,9 +1236,106 @@ export function isUsableParamName(name: string): boolean {
 }
 
 export const SIMPLE_PATH_MISS = Symbol('stx.simple-path-miss')
+const SIMPLE_PATH_THROW = Symbol('stx.simple-path-throw')
 
 const SIMPLE_PATH_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
 const DUNDER_SEGMENT_RE = /__\w+__/
+
+/**
+ * Safe-context-equivalent fast path for plain identifier and dotted property
+ * reads (`item.inStock`, `items.length`, `user.name`) used by `safeEvaluate`
+ * and `safeEvaluateCondition`. Enforces the same `__`-prefix withholding,
+ * dangerous-key blocking, own-property-only traversal, and depth limit as
+ * `createSafeContext` / `sanitizeObject` without copying the full context or
+ * invoking `createSafeFunction`.
+ */
+function trySafeContextPath(
+  trimmedExpr: string,
+  context: Record<string, unknown>,
+): unknown {
+  if (!trimmedExpr || !SIMPLE_PATH_RE.test(trimmedExpr))
+    return SIMPLE_PATH_MISS
+
+  const firstDot = trimmedExpr.indexOf('.')
+  const root = firstDot === -1 ? trimmedExpr : trimmedExpr.slice(0, firstDot)
+  if (
+    root.startsWith('__')
+    || root === 'Object'
+    || root === 'undefined'
+    || root === 'NaN'
+    || root === 'Infinity'
+    || isDangerousContextKey(root)
+    || DANGEROUS_IDENTIFIERS.has(root)
+    || DANGEROUS_BRACKET_KEYS.has(root)
+    || RESERVED_PARAM_NAMES.has(root)
+    || DUNDER_SEGMENT_RE.test(root)
+  ) {
+    return SIMPLE_PATH_MISS
+  }
+  if (!Object.prototype.hasOwnProperty.call(context, root))
+    return SIMPLE_PATH_MISS
+
+  if (firstDot === -1)
+    return context[root]
+
+  // Validate all tail segments before dereferencing any property.
+  let segCount = 0
+  let segStart = firstDot + 1
+  while (segStart <= trimmedExpr.length) {
+    const nextDot = trimmedExpr.indexOf('.', segStart)
+    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
+    if (
+      seg.startsWith('__')
+      || DANGEROUS_IDENTIFIERS.has(seg)
+      || DANGEROUS_BRACKET_KEYS.has(seg)
+      || DUNDER_SEGMENT_RE.test(seg)
+    ) {
+      return SIMPLE_PATH_MISS
+    }
+    segCount++
+    if (segCount >= currentConfig.maxSanitizeDepth)
+      return SIMPLE_PATH_MISS
+    if (nextDot === -1)
+      break
+    segStart = nextDot + 1
+  }
+
+  let cur: unknown = context[root]
+  segStart = firstDot + 1
+  while (segStart <= trimmedExpr.length) {
+    const nextDot = trimmedExpr.indexOf('.', segStart)
+    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
+    if (cur === null || cur === undefined)
+      return SIMPLE_PATH_THROW
+    if (typeof cur === 'object') {
+      if (Array.isArray(cur)) {
+        if (seg === 'length')
+          cur = cur.length
+        else
+          return SIMPLE_PATH_MISS
+      }
+      else if (cur instanceof Date || cur instanceof RegExp || cur instanceof Map
+        || cur instanceof Set || cur instanceof Error) {
+        return SIMPLE_PATH_MISS
+      }
+      else {
+        cur = Object.prototype.hasOwnProperty.call(cur, seg)
+          ? (cur as Record<string, unknown>)[seg]
+          : undefined
+      }
+    }
+    else if (typeof cur === 'string' && seg === 'length') {
+      cur = cur.length
+    }
+    else {
+      return SIMPLE_PATH_MISS
+    }
+    if (nextDot === -1)
+      break
+    segStart = nextDot + 1
+  }
+  return cur
+}
 
 /**
  * Zero-allocation fast path for simple identifier and dotted property reads

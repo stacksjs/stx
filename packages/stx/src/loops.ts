@@ -52,7 +52,7 @@ import { splitTopLevelArgs } from './directive-arguments'
 import { ErrorCodes, inlineError } from './error-handling'
 import { escapeInterpolatedHtmlValue, findMustacheEnd, processExpressions, replaceInterpolations } from './expressions'
 import { findDirectiveBlocks, findMatchingDelimiter, findMatchingEndTag } from './parser'
-import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, SANITIZE_CACHE, safeEvaluate, safeEvaluateObject } from './safe-evaluator'
+import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, SANITIZE_CACHE, safeEvaluate, safeEvaluateObject, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 
 // Default loop configuration
 const DEFAULT_MAX_WHILE_ITERATIONS = 1000
@@ -277,13 +277,17 @@ function replaceWithBalancedParens(
  * @param context - The current loop iteration context
  * @returns Content with bindings evaluated and serialized
  */
+const SHORTHAND_PROP_RE = /:([a-zA-Z_][a-zA-Z0-9_-]*)(?=\s+[^=]|\s*\/?>|\s*$)/g
+const BOUND_PROP_RE = /:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g
+
 function processPropBindings(content: string, context: Record<string, any>): string {
   let result = content
 
   // First, expand shorthand :prop to :prop="prop"
   // Match :propName that is NOT followed by = (with optional whitespace)
   // The prop must be followed by whitespace, /> or > (end of tag attributes)
-  result = result.replace(/:([a-zA-Z_][a-zA-Z0-9_-]*)(?=\s+[^=]|\s*\/?>|\s*$)/g, (match, propName) => {
+  SHORTHAND_PROP_RE.lastIndex = 0
+  result = result.replace(SHORTHAND_PROP_RE, (match, propName) => {
     // Only expand if the prop name exists in context
     if (propName in context) {
       return `:${propName}="${propName}"`
@@ -295,26 +299,38 @@ function processPropBindings(content: string, context: Record<string, any>): str
   // Now process all :prop="expression" bindings
   let contextKeys: string[] | null = null
   let contextValues: unknown[] | null = null
-  result = result.replace(/:([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"/g, (match, propName, expression) => {
+  const clientSignals: string[] | undefined = Array.isArray(context.__stx_client_signal_names) && context.__stx_client_signal_names.length > 0
+    ? context.__stx_client_signal_names
+    : undefined
+  BOUND_PROP_RE.lastIndex = 0
+  result = result.replace(BOUND_PROP_RE, (match, propName, expression) => {
     try {
-      if (readsAnyName(expression, context.__stx_client_signal_names || []))
+      if (clientSignals && readsAnyName(expression, clientSignals))
         return match
-      // Evaluate the expression in the loop context using safe evaluation
-      if (contextKeys === null || contextValues === null) {
-        contextKeys = Object.keys(context)
-        contextValues = new Array<unknown>(contextKeys.length)
-        for (let i = 0; i < contextKeys.length; i++)
-          contextValues[i] = context[contextKeys[i]]
+
+      let value: unknown
+      const simpleVal = tryEvaluateSimplePath(expression.trim(), context)
+      if (simpleVal !== SIMPLE_PATH_MISS && simpleVal !== undefined) {
+        value = simpleVal
       }
-      let missingBinding = false
-      const evaluator = createSafeFunction(expression, contextKeys, () => { missingBinding = true })
-      const value = evaluator(...contextValues)
-      // Missing client state can still produce a serializable value: an
-      // unknown selection compared with a loop value evaluates to false, and
-      // a nullish expression can produce a fallback. Keep those bindings live
-      // rather than freezing the evaluator's missing-identifier retry result.
-      if (missingBinding)
-        return match
+      else {
+        // Evaluate the expression in the loop context using safe evaluation
+        if (contextKeys === null || contextValues === null) {
+          contextKeys = Object.keys(context)
+          contextValues = new Array<unknown>(contextKeys.length)
+          for (let i = 0; i < contextKeys.length; i++)
+            contextValues[i] = context[contextKeys[i]]
+        }
+        let missingBinding = false
+        const evaluator = createSafeFunction(expression, contextKeys, () => { missingBinding = true })
+        value = evaluator(...contextValues)
+        // Missing client state can still produce a serializable value: an
+        // unknown selection compared with a loop value evaluates to false, and
+        // a nullish expression can produce a fallback. Keep those bindings live
+        // rather than freezing the evaluator's missing-identifier retry result.
+        if (missingBinding)
+          return match
+      }
 
       // Serialize the value to JSON, then base64-encode it. base64 contains no
       // quotes, backslashes or angle brackets, so the payload survives both
