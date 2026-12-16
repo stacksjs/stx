@@ -412,6 +412,15 @@ const otherConversations = conversations.filter(c => !c.pinned)
           </div>
         @endforeach
 
+        <template :for="msg in sentMessages()">
+          <div class="chat-message own">
+            <div class="chat-message-content">
+              <div class="chat-message-bubble" :text="msg.content"></div>
+              <span class="chat-message-time" :text="msg.timestamp"></span>
+            </div>
+          </div>
+        </template>
+
         <div class="typing-indicator" ref="typingIndicator">
           <span>{{ selectedConversation.name }} is typing</span>
           <div class="typing-dots">
@@ -437,6 +446,12 @@ const otherConversations = conversations.filter(c => !c.pinned)
   </div>
 
   <script client>
+    // Reactive client-sent messages appended above the typing indicator
+    const sentMessages = state([]);
+
+    // Get refs using STX API
+    var refs = STX.useRefs();
+
     // Initialize Craft bridge for native sidebar
     window.craft = window.craft || {};
 
@@ -448,7 +463,7 @@ const otherConversations = conversations.filter(c => !c.pinned)
       var itemId = event.itemId;
 
       // Update web sidebar if visible (for consistency)
-      var webSidebar = document.querySelector('.stx-sidebar__nav');
+      var webSidebar = refs.app && refs.app.querySelector('.stx-sidebar__nav');
       if (webSidebar) {
         webSidebar.querySelectorAll('.stx-sidebar__item').forEach(function(item) {
           item.classList.remove('stx-sidebar__item--active');
@@ -463,36 +478,18 @@ const otherConversations = conversations.filter(c => !c.pinned)
       console.log('Filter by:', itemId);
     };
 
-    // Get refs using STX API
-    var refs = STX.useRefs();
-
     // Auto-resize textarea
-    refs.chatInput.addEventListener('input', function() {
-      this.style.height = 'auto';
-      this.style.height = Math.min(this.scrollHeight, 120) + 'px';
-    });
+    useEventListener('input', function() {
+      refs.chatInput.style.height = 'auto';
+      refs.chatInput.style.height = Math.min(refs.chatInput.scrollHeight, 120) + 'px';
+    }, { target: refs.chatInput });
 
     // Send message function
     function sendMessage() {
       var message = refs.chatInput.value.trim();
       if (!message) return;
 
-      var msgEl = STX.el('div', { class: 'chat-message own' },
-        STX.el('div', { class: 'chat-message-content' },
-          STX.el('div', { class: 'chat-message-bubble' }, message) +
-          STX.el('span', { class: 'chat-message-time' }, 'Just now')
-        )
-      );
-
-      refs.messages.insertBefore(
-        (function() {
-          var tmp = STX.el('div', {}, '');
-          tmp = refs.messages.cloneNode(false);
-          tmp.innerHTML = msgEl;
-          return tmp.firstChild;
-        })(),
-        refs.typingIndicator
-      );
+      sentMessages.set([...sentMessages(), { content: message, timestamp: 'Just now' }]);
 
       refs.chatInput.value = '';
       refs.chatInput.style.height = 'auto';
@@ -500,18 +497,18 @@ const otherConversations = conversations.filter(c => !c.pinned)
     }
 
     // Send button click
-    refs.sendBtn.addEventListener('click', sendMessage);
+    useEventListener('click', sendMessage, { target: refs.sendBtn });
 
     // Enter key to send
-    refs.chatInput.addEventListener('keydown', function(e) {
+    useEventListener('keydown', function(e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
       }
-    });
+    }, { target: refs.chatInput });
 
     // Conversation item click
-    refs.conversationList.addEventListener('click', function(e) {
+    useEventListener('click', function(e) {
       var item = e.target.closest('.conversation-item');
       if (item) {
         refs.conversationList.querySelectorAll('.conversation-item').forEach(function(i) {
@@ -519,12 +516,12 @@ const otherConversations = conversations.filter(c => !c.pinned)
         });
         item.classList.add('active');
       }
-    });
+    }, { target: refs.conversationList });
 
-    // Sidebar item click (using document selector since sidebar is a component)
-    var sidebarNav = document.querySelector('.stx-sidebar__nav');
+    // Sidebar item click (scoped via the app ref)
+    var sidebarNav = refs.app && refs.app.querySelector('.stx-sidebar__nav');
     if (sidebarNav) {
-      sidebarNav.addEventListener('click', function(e) {
+      useEventListener('click', function(e) {
         var item = e.target.closest('.stx-sidebar__item');
         if (item) {
           e.preventDefault();
@@ -533,11 +530,11 @@ const otherConversations = conversations.filter(c => !c.pinned)
           });
           item.classList.add('stx-sidebar__item--active');
         }
-      });
+      }, { target: sidebarNav });
     }
 
     // Tab click
-    refs.listTabs.addEventListener('click', function(e) {
+    useEventListener('click', function(e) {
       var tab = e.target.closest('.conversation-tab');
       if (tab) {
         refs.listTabs.querySelectorAll('.conversation-tab').forEach(function(t) {
@@ -545,13 +542,13 @@ const otherConversations = conversations.filter(c => !c.pinned)
         });
         tab.classList.add('active');
       }
-    });
+    }, { target: refs.listTabs });
 
     // Scroll messages to bottom
     refs.messages.scrollTop = refs.messages.scrollHeight;
 
     // Cmd+K to focus search (sidebar search input)
-    var searchInput = document.querySelector('.stx-sidebar__search-input');
+    var searchInput = refs.app && refs.app.querySelector('.stx-sidebar__search-input');
     STX.onKey('cmd+k', function() {
       if (searchInput) searchInput.focus();
     });

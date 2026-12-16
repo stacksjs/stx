@@ -174,25 +174,25 @@ const description = 'Complete examples of the Form component with validation, er
       <div id="multiStepForm" class="space-y-6">
         <!-- Step Indicator -->
         <div class="flex items-center justify-between">
-          <div class="step-item active">
+          <div class="step-item" :class="{ active: currentStep() === 1 }">
             <div class="step-number">1</div>
             <span class="text-sm">Account</span>
           </div>
           <div class="step-line"></div>
-          <div class="step-item">
+          <div class="step-item" :class="{ active: currentStep() === 2 }">
             <div class="step-number">2</div>
             <span class="text-sm">Profile</span>
           </div>
           <div class="step-line"></div>
-          <div class="step-item">
+          <div class="step-item" :class="{ active: currentStep() === 3 }">
             <div class="step-number">3</div>
             <span class="text-sm">Preferences</span>
           </div>
         </div>
 
         <!-- Step 1: Account -->
-        <div id="step1" class="step-content">
-          <Form id="accountForm" className="space-y-4">
+        <div id="step1" class="step-content" :show="currentStep() === 1">
+          <Form id="accountForm" ref="accountForm" className="space-y-4">
             <h3 class="text-lg font-semibold">Account Information</h3>
             <TextInput name="username" label="Username" required={true} />
             <EmailInput name="email" label="Email" required={true} />
@@ -204,8 +204,8 @@ const description = 'Complete examples of the Form component with validation, er
         </div>
 
         <!-- Step 2: Profile -->
-        <div id="step2" class="step-content hidden">
-          <Form id="profileForm" className="space-y-4">
+        <div id="step2" class="step-content" :show="currentStep() === 2">
+          <Form id="profileForm" ref="profileForm" className="space-y-4">
             <h3 class="text-lg font-semibold">Profile Information</h3>
             <TextInput name="firstName" label="First Name" required={true} />
             <TextInput name="lastName" label="Last Name" required={true} />
@@ -222,8 +222,8 @@ const description = 'Complete examples of the Form component with validation, er
         </div>
 
         <!-- Step 3: Preferences -->
-        <div id="step3" class="step-content hidden">
-          <Form id="preferencesForm" onSubmit={handleMultiStepSubmit} className="space-y-4">
+        <div id="step3" class="step-content" :show="currentStep() === 3">
+          <Form id="preferencesForm" ref="preferencesForm" onSubmit={handleMultiStepSubmit} className="space-y-4">
             <h3 class="text-lg font-semibold">Preferences</h3>
             <Checkbox name="newsletter" label="Subscribe to newsletter" />
             <Checkbox name="notifications" label="Enable notifications" />
@@ -278,30 +278,18 @@ const description = 'Complete examples of the Form component with validation, er
   </section>
 </div>
 
-<script>
-let currentStep = 1
+<script client>
+const currentStep = state(1)
 
 function nextStep() {
-  if (currentStep < 3) {
-    document.getElementById(`step${currentStep}`).classList.add('hidden')
-    document.querySelectorAll('.step-item')[currentStep - 1].classList.remove('active')
-
-    currentStep++
-
-    document.getElementById(`step${currentStep}`).classList.remove('hidden')
-    document.querySelectorAll('.step-item')[currentStep - 1].classList.add('active')
+  if (currentStep() < 3) {
+    currentStep.set(currentStep() + 1)
   }
 }
 
 function previousStep() {
-  if (currentStep > 1) {
-    document.getElementById(`step${currentStep}`).classList.add('hidden')
-    document.querySelectorAll('.step-item')[currentStep - 1].classList.remove('active')
-
-    currentStep--
-
-    document.getElementById(`step${currentStep}`).classList.remove('hidden')
-    document.querySelectorAll('.step-item')[currentStep - 1].classList.add('active')
+  if (currentStep() > 1) {
+    currentStep.set(currentStep() - 1)
   }
 }
 
@@ -331,29 +319,25 @@ function handleCancel() {
 }
 
 function handleMultiStepSubmit(values) {
-  // Collect all form values from all steps
-  const accountData = new FormData(document.getElementById('accountForm'))
-  const profileData = new FormData(document.getElementById('profileForm'))
-  const preferencesData = new FormData(document.getElementById('preferencesForm'))
+  // Collect all form values from all steps via template refs
+  const accountEl = useRef('accountForm').current
+  const profileEl = useRef('profileForm').current
+  const preferencesEl = useRef('preferencesForm').current
+  const accountData = accountEl ? new FormData(accountEl) : new FormData()
+  const profileData = profileEl ? new FormData(profileEl) : new FormData()
+  const preferencesData = preferencesEl ? new FormData(preferencesEl) : new FormData()
 
   const allData = {
     ...Object.fromEntries(accountData),
     ...Object.fromEntries(profileData),
-    ...Object.fromEntries(preferencesData)
+    ...Object.fromEntries(preferencesData),
   }
 
   console.log('Multi-step form completed:', allData)
   alert('Registration completed successfully!')
 
   // Reset to step 1
-  currentStep = 1
-  document.getElementById('step1').classList.remove('hidden')
-  document.getElementById('step2').classList.add('hidden')
-  document.getElementById('step3').classList.add('hidden')
-  document.querySelectorAll('.step-item').forEach((item, index) => {
-    if (index === 0) item.classList.add('active')
-    else item.classList.remove('active')
-  })
+  currentStep.set(1)
 }
 </script>
 

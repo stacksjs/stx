@@ -106,7 +106,7 @@
 
       <div class="flex items-center gap-2">
         <!-- Theme toggle — writes to localStorage; a DOM attribute flip is
-             still the cleanest way to re-evaluate every `[data-theme=...]`
+             still the cleanest way to re-evaluate every [data-theme=...]
              CSS selector, so we do that one side-effect by hand. -->
         <button class="w-9 h-9 rounded-full inline-flex items-center justify-center text-[color:var(--text-secondary)] border border-[color:var(--border)] hover:bg-[color:var(--bg-subtle)] hover:text-[color:var(--text)] transition-colors bg-transparent"
                 @click="toggleTheme()" aria-label="Toggle theme">
@@ -122,7 +122,7 @@
           <span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#FF3E54] border-2 border-[color:var(--bg)]" :show="favCount() > 0"></span>
         </StxLink>
 
-        <!-- User menu — `userMenuOpen` signal drives :show on the panel.
+        <!-- User menu — userMenuOpen signal drives :show on the panel.
              Avatar swaps between a neutral person icon (guest) and the user's
              initials (authed) so the control has a visible identity state. -->
         <div class="relative">
@@ -161,7 +161,7 @@
           </div>
         </div>
 
-        <!-- Mobile menu opener — bound to `mobileOpen` signal -->
+        <!-- Mobile menu opener — bound to mobileOpen signal -->
         <button class="lg:hidden w-10 h-10 rounded-lg inline-flex items-center justify-center text-[color:var(--text)] border border-[color:var(--border)] bg-transparent"
                 @click="mobileOpen.set(true)" aria-label="Open menu">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M3 6h18M3 12h18M3 18h18"/></svg>
@@ -170,9 +170,9 @@
     </div>
   </nav>
 
-  <!-- Mobile menu — transform class is bound to `mobileOpen` signal.
-       `lg:hidden` keeps this off desktop entirely.
-       `translate-x-full` is the default so the pane is off-screen before
+  <!-- Mobile menu — transform class is bound to mobileOpen signal.
+       lg:hidden keeps this off desktop entirely.
+       translate-x-full is the default so the pane is off-screen before
        reactive hydration runs (avoids a flash of the menu covering the page). -->
   <aside class="lg:hidden fixed inset-0 z-[100] p-6 overflow-y-auto transition-transform translate-x-full"
          style="background: var(--bg)"
@@ -198,15 +198,21 @@
     </nav>
   </aside>
 
-  <main>
+  <main ref="mainContent">
     @yield('content')
   </main>
 
   @include('footer.stx')
 
-  <!-- Toasts — populated by window._toast(). Transient disposable nodes are
-       the one case where signal-backed :for is more hassle than value. -->
-  <div data-toast-wrap class="fixed bottom-6 right-6 z-[200] flex flex-col-reverse gap-2.5 pointer-events-none" style="max-width: calc(100vw - 3rem)" aria-live="polite" aria-atomic="true"></div>
+  <!-- Toasts — rendered reactively from the toasts signal via window._toast(). -->
+  <div data-toast-wrap class="fixed bottom-6 right-6 z-[200] flex flex-col-reverse gap-2.5 pointer-events-none" style="max-width: calc(100vw - 3rem)" aria-live="polite" aria-atomic="true">
+    <template :for="toast in toasts()">
+      <div class="toast-anim pointer-events-auto flex items-center gap-3 py-3.5 px-4.5 rounded-lg text-sm font-medium bg-[color:var(--bg-elevated)] text-[color:var(--text)] border border-[color:var(--border)]" :style="toast.style">
+        <span style="font-weight:700; color:var(--text-muted)" :text="toast.icon"></span>
+        <span :text="toast.msg"></span>
+      </div>
+    </template>
+  </div>
 
   <script client>
     // ── Layout-scope reactive state. The setup function runs once per full
@@ -216,6 +222,8 @@
 
     const userMenuOpen = state(false)
     const mobileOpen   = state(false)
+    const toasts       = state([])
+    let nextToastId    = 0
 
     // ── Footer locale/currency pickers. Persisted to localStorage so the
     //    selection survives refresh. A production build would also push this
@@ -256,14 +264,14 @@
 
     // Close menus on outside-click / Escape. `@click.stop` on the panel and
     // the trigger button stops this from firing for in-menu clicks.
-    document.addEventListener('click', () => { if (userMenuOpen()) userMenuOpen.set(false) })
-    document.addEventListener('keydown', (e) => {
+    useEventListener('click', () => { if (userMenuOpen()) userMenuOpen.set(false) }, { target: document })
+    useEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return
       userMenuOpen.set(false)
       mobileOpen.set(false)
-    })
+    }, { target: document })
 
-    // Global favorite heart handler — delegated on body so it works on every
+    // Global favorite heart handler — delegated on document so it works on every
     // page that uses the `CarCard` component (home, search, favorites). Each
     // card's `.fav-btn` carries the car id; we look up that id in the shared
     // `favorites` store and flip it. Sync icon state after load + toggle.
@@ -276,12 +284,14 @@
     }
 
     function syncAllFavIcons() {
-      document.querySelectorAll('.fav-btn').forEach(syncFavIcon)
+      const root = useRef('mainContent').current
+      if (!root) return
+      root.querySelectorAll('.fav-btn').forEach(syncFavIcon)
     }
 
     // Click handler uses closest('.fav-btn') so the heart still works if the
     // click lands on the inner SVG.
-    document.addEventListener('click', function (e) {
+    useEventListener('click', function (e) {
       const btn = e.target && e.target.closest && e.target.closest('.fav-btn')
       if (!btn) return
       e.preventDefault()
@@ -291,34 +301,24 @@
       favorites.toggle(id)
       syncFavIcon(btn)
       window._toast && window._toast(favorites.has(id) ? 'Saved to favorites' : 'Removed from favorites', 'success')
-    })
+    }, { target: document })
 
     // Sync icons on every load (SPA nav included — stx:load fires after swap)
     onMount(syncAllFavIcons)
-    window.addEventListener('stx:load', syncAllFavIcons)
+    useEventListener('stx:load', syncAllFavIcons)
 
     // Toast API — one global helper other pages call via `window._toast`.
-    // We still create DOM nodes here because toasts are transient visitors
-    // not part of the template; a signal-backed `:for` over a toast list would
-    // work but offers no real benefit for disposable elements.
     if (!window._toast) {
       window._toast = function (msg, type) {
         type = type || 'info'
-        const wrap = document.querySelector('[data-toast-wrap]')
-        if (!wrap) return
+        const id = ++nextToastId
         const borderColor = type === 'success' ? '#10B981' : type === 'error' ? '#FF3E54' : '#3b82f6'
-        const el = document.createElement('div')
-        el.className = 'toast-anim pointer-events-auto flex items-center gap-3 py-3.5 px-4.5 rounded-lg text-sm font-medium bg-[color:var(--bg-elevated)] text-[color:var(--text)] border border-[color:var(--border)]'
-        el.style.cssText = 'max-width: 380px; box-shadow: 0 24px 48px -12px rgba(0,0,0,0.18); border-left: 3px solid ' + borderColor + ';'
         const icon = type === 'success' ? '✓' : type === 'error' ? '⚠' : 'ℹ'
-        el.innerHTML = '<span style="font-weight:700; color:var(--text-muted)">' + icon + '</span><span>' + msg + '</span>'
-        wrap.appendChild(el)
+        const style = 'max-width: 380px; box-shadow: 0 24px 48px -12px rgba(0,0,0,0.18); border-left: 3px solid ' + borderColor + ';'
+        toasts.set([...toasts(), { id, msg: String(msg), icon, style }])
         setTimeout(() => {
-          el.style.transition = 'opacity 0.3s, transform 0.3s'
-          el.style.opacity = '0'
-          el.style.transform = 'translateY(0.5rem)'
-          setTimeout(() => el.remove(), 320)
-        }, 3200)
+          toasts.set(toasts().filter(t => t.id !== id))
+        }, 3500)
       }
     }
   </script>
