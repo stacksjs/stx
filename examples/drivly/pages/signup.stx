@@ -16,16 +16,40 @@ useSeoMeta({
 
 <form onsubmit="return false" autocomplete="on" @submit.prevent="submit()">
   <div class="grid grid-cols-2 gap-3">
-    <label class="block"><span class="block text-[0.8125rem] font-medium mb-1.5">First name</span><input class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]" x-model="firstName" required autocomplete="given-name"></label>
-    <label class="block"><span class="block text-[0.8125rem] font-medium mb-1.5">Last name</span><input class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]" x-model="lastName" required autocomplete="family-name"></label>
+    <label class="block"><span class="block text-[0.8125rem] font-medium mb-1.5">First name</span><input
+      class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]"
+      x-model="firstName"
+      required
+      autocomplete="given-name"
+    ></label>
+    <label class="block"><span class="block text-[0.8125rem] font-medium mb-1.5">Last name</span><input
+      class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]"
+      x-model="lastName"
+      required
+      autocomplete="family-name"
+    ></label>
   </div>
   <label class="block mt-4">
     <span class="block text-[0.8125rem] font-medium mb-1.5">Email</span>
-    <input class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]" type="email" x-model="email" required autocomplete="email" placeholder="you@example.com">
+    <input
+      class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]"
+      type="email"
+      x-model="email"
+      required
+      autocomplete="email"
+      placeholder="you@example.com"
+    >
   </label>
   <label class="block mt-4">
     <span class="block text-[0.8125rem] font-medium mb-1.5">Password</span>
-    <input class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]" type="password" x-model="password" required minlength="8" autocomplete="new-password">
+    <input
+      class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-[0.9375rem]"
+      type="password"
+      x-model="password"
+      required
+      minlength="8"
+      autocomplete="new-password"
+    >
     <p class="m-0 mt-2 text-xs text-[color:var(--text-muted)]">At least 8 characters</p>
   </label>
 
@@ -35,14 +59,26 @@ useSeoMeta({
       <label class="p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
              :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': role() === 'guest', 'border-[color:var(--border)]': role() !== 'guest' }"
              @click="role.set('guest')">
-        <input type="radio" name="role" value="guest" :checked="role() === 'guest'" style="display: none">
+        <input
+          type="radio"
+          name="role"
+          value="guest"
+          :checked="role() === 'guest'"
+          style="display: none"
+        >
         <p class="m-0 font-semibold">🚗 Rent a car</p>
         <p class="m-0 mt-1 text-[0.8125rem] text-[color:var(--text-muted)]">Book cars from hosts</p>
       </label>
       <label class="p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
              :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': role() === 'host', 'border-[color:var(--border)]': role() !== 'host' }"
              @click="role.set('host')">
-        <input type="radio" name="role" value="host" :checked="role() === 'host'" style="display: none">
+        <input
+          type="radio"
+          name="role"
+          value="host"
+          :checked="role() === 'host'"
+          style="display: none"
+        >
         <p class="m-0 font-semibold">💰 Earn from my car</p>
         <p class="m-0 mt-1 text-[0.8125rem] text-[color:var(--text-muted)]">Become a host</p>
       </label>
@@ -50,7 +86,13 @@ useSeoMeta({
   </div>
 
   <label class="flex items-start gap-2 mt-5 text-[0.8125rem] text-[color:var(--text-muted)] leading-relaxed cursor-pointer">
-    <input type="checkbox" required class="mt-1 w-4 h-4" style="accent-color: #FF3E54" x-model="acceptTerms">
+    <input
+      type="checkbox"
+      required
+      class="mt-1 w-4 h-4"
+      style="accent-color: #FF3E54"
+      x-model="acceptTerms"
+    >
     <span>I agree to Drivly's <StxLink to="/terms" class="text-[#FF3E54]">Terms</StxLink> and <StxLink to="/privacy" class="text-[#FF3E54]">Privacy Policy</StxLink>.</span>
   </label>
 

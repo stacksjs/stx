@@ -63,7 +63,13 @@ const tabs = [
           <a href="/cars/{{ trip.carId }}"
              class="grid sm:grid-cols-[200px_1fr_auto] grid-cols-1 gap-6 p-4 items-center bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl transition-all hover:border-[color:var(--border-strong)] hover:-translate-y-0.5 text-[color:var(--text)]">
             <div class="rounded-xl overflow-hidden bg-[color:var(--bg-muted)]" style="aspect-ratio: 16/11">
-              <img src="{{ trip.car.image }}" alt="{{ trip.car.year }} {{ trip.car.make }} {{ trip.car.model }}" loading="lazy" decoding="async" class="w-full h-full object-cover">
+              <img
+                src="{{ trip.car.image }}"
+                alt="{{ trip.car.year }} {{ trip.car.make }} {{ trip.car.model }}"
+                loading="lazy"
+                decoding="async"
+                class="w-full h-full object-cover"
+              >
             </div>
             <div>
               <div class="flex items-center gap-2 mb-1 flex-wrap">
@@ -73,8 +79,28 @@ const tabs = [
               <h3 class="text-xl font-bold m-0">{{ trip.car.year }} {{ trip.car.make }} {{ trip.car.model }}</h3>
               <p class="text-[color:var(--text-muted)] m-0 mt-1 text-sm">Hosted by {{ trip.car.host.name }} · {{ trip.car.location }}</p>
               <div class="flex items-center gap-4 mt-2.5 text-sm flex-wrap">
-                <span class="flex items-center gap-1.5"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg><span class="tabular">{{ trip.from }} — {{ trip.to }}</span></span>
-                <span class="flex items-center gap-1.5"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 6v6l4 2"/></svg>Pickup at {{ trip.pickupTime }}</span>
+                <span class="flex items-center gap-1.5"><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                ><rect
+                  x="3"
+                  y="4"
+                  width="18"
+                  height="18"
+                  rx="2"
+                /><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg><span class="tabular">{{ trip.from }} — {{ trip.to }}</span></span>
+                <span class="flex items-center gap-1.5"><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                ><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 6v6l4 2"/></svg>Pickup at {{ trip.pickupTime }}</span>
               </div>
             </div>
             <div class="text-right">
@@ -96,7 +122,14 @@ const tabs = [
         <a href="/cars/{{ trip.carId }}"
            class="grid sm:grid-cols-[200px_1fr_auto] grid-cols-1 gap-6 p-4 items-center bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl transition-all hover:border-[color:var(--border-strong)] hover:-translate-y-0.5 text-[color:var(--text)]">
           <div class="rounded-xl overflow-hidden bg-[color:var(--bg-muted)]" style="aspect-ratio: 16/11">
-            <img src="{{ trip.car.image }}" alt="{{ trip.car.year }} {{ trip.car.make }} {{ trip.car.model }}" loading="lazy" decoding="async" class="w-full h-full object-cover" style="filter: saturate(0.8)">
+            <img
+              src="{{ trip.car.image }}"
+              alt="{{ trip.car.year }} {{ trip.car.make }} {{ trip.car.model }}"
+              loading="lazy"
+              decoding="async"
+              class="w-full h-full object-cover"
+              style="filter: saturate(0.8)"
+            >
           </div>
           <div>
             <div class="flex items-center gap-2 mb-1 flex-wrap">

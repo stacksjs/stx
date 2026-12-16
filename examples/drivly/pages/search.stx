@@ -89,10 +89,22 @@ const seatChips = [2, 4, 5, 7]
         <div class="relative h-1 rounded bg-[color:var(--bg-muted)] mt-5 mb-3">
           <div class="absolute h-full rounded bg-[#FF3E54]"
                :attr:style="'left: ' + priceFillLeft() + '%; right: ' + priceFillRight() + '%'"></div>
-          <input type="range" class="price-range-input" min="{{ minPrice }}" max="{{ maxPrice }}"
-                 x-model="priceMin" @input="clampPrice('min')">
-          <input type="range" class="price-range-input" min="{{ minPrice }}" max="{{ maxPrice }}"
-                 x-model="priceMax" @input="clampPrice('max')">
+          <input
+            type="range"
+            class="price-range-input"
+            min="{{ minPrice }}"
+            max="{{ maxPrice }}"
+            x-model="priceMin"
+            @input="clampPrice('min')"
+          >
+          <input
+            type="range"
+            class="price-range-input"
+            min="{{ minPrice }}"
+            max="{{ maxPrice }}"
+            x-model="priceMax"
+            @input="clampPrice('max')"
+          >
         </div>
       </div>
 
@@ -140,13 +152,28 @@ const seatChips = [2, 4, 5, 7]
       <div class="py-5">
         <h3 class="text-[0.9375rem] font-bold m-0 mb-3.5">Booking</h3>
         <label class="flex items-center gap-2 py-1.5 cursor-pointer text-sm">
-          <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" x-model="instantBook"> Instant book only
+          <input
+            type="checkbox"
+            class="w-4 h-4"
+            style="accent-color: #FF3E54"
+            x-model="instantBook"
+          > Instant book only
         </label>
         <label class="flex items-center gap-2 py-1.5 cursor-pointer text-sm">
-          <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" x-model="deliveryOnly"> Offers delivery
+          <input
+            type="checkbox"
+            class="w-4 h-4"
+            style="accent-color: #FF3E54"
+            x-model="deliveryOnly"
+          > Offers delivery
         </label>
         <label class="flex items-center gap-2 py-1.5 cursor-pointer text-sm">
-          <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" x-model="dealOnly"> On sale
+          <input
+            type="checkbox"
+            class="w-4 h-4"
+            style="accent-color: #FF3E54"
+            x-model="dealOnly"
+          > On sale
         </label>
       </div>
 
@@ -166,7 +193,14 @@ const seatChips = [2, 4, 5, 7]
         <div class="flex gap-2 items-center">
           <button class="lg:hidden inline-flex items-center gap-2 py-2 px-3.5 rounded-xl text-[0.8125rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors cursor-pointer"
                   @click="filtersOpen.set(true)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path stroke-linecap="round" stroke-linejoin="round" d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
             Filters
           </button>
           <select x-model="sortBy" class="py-2 px-3.5 rounded-lg text-[0.8125rem] bg-[color:var(--input-bg)] border border-[color:var(--border)] text-[color:var(--text)]">
@@ -177,12 +211,32 @@ const seatChips = [2, 4, 5, 7]
             <option value="trips">Most trips</option>
           </select>
           <div class="inline-flex rounded-lg overflow-hidden border border-[color:var(--border)] bg-[color:var(--bg-elevated)]">
-            <button class="py-2 px-3 border-0 cursor-pointer flex items-center"
-                    :class="{ 'bg-[color:var(--text)] text-[color:var(--bg)]': viewMode() === 'grid', 'bg-transparent text-[color:var(--text-muted)]': viewMode() !== 'grid' }"
-                    @click="viewMode.set('grid')" aria-label="Grid view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/></svg></button>
-            <button class="py-2 px-3 border-0 cursor-pointer flex items-center"
-                    :class="{ 'bg-[color:var(--text)] text-[color:var(--bg)]': viewMode() === 'list', 'bg-transparent text-[color:var(--text-muted)]': viewMode() !== 'list' }"
-                    @click="viewMode.set('list')" aria-label="List view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+            <button
+              class="py-2 px-3 border-0 cursor-pointer flex items-center"
+              :class="{ 'bg-[color:var(--text)] text-[color:var(--bg)]': viewMode() === 'grid', 'bg-transparent text-[color:var(--text-muted)]': viewMode() !== 'grid' }"
+              @click="viewMode.set('grid')"
+              aria-label="Grid view"
+            ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    ><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/></svg></button>
+            <button
+              class="py-2 px-3 border-0 cursor-pointer flex items-center"
+              :class="{ 'bg-[color:var(--text)] text-[color:var(--bg)]': viewMode() === 'list', 'bg-transparent text-[color:var(--text-muted)]': viewMode() !== 'list' }"
+              @click="viewMode.set('list')"
+              aria-label="List view"
+            ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    ><path stroke-linecap="round" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
           </div>
         </div>
       </div>
@@ -200,8 +254,12 @@ const seatChips = [2, 4, 5, 7]
 
       <!-- Cards rendered server-side. Each wrapper carries a data-car blob the
            filter effect reads on mount via the resultsGrid template ref. -->
-      <div data-results-grid ref="resultsGrid" class="grid md:grid-cols-3 sm:grid-cols-2 grid-cols-1 gap-5"
-           :class="{ 'view-list-grid': viewMode() === 'list' }">
+      <div
+        data-results-grid
+        ref="resultsGrid"
+        class="grid md:grid-cols-3 sm:grid-cols-2 grid-cols-1 gap-5"
+        :class="{ 'view-list-grid': viewMode() === 'list' }"
+      >
         @foreach (cardsData as entry)
           <div data-car='{{ entry.filterData }}'>
             @component('CarCard', { car: entry.car })
