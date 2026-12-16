@@ -86,34 +86,32 @@ export function renderIcon(iconData: IconData, props: IconProps = {}): string {
   const height = propHeight ?? size ?? iconData.height ?? 24
   const viewBox = iconData.viewBox || `0 0 ${iconData.width ?? 24} ${iconData.height ?? 24}`
 
-  // Build transform
-  const transforms: string[] = []
+  // Build transform without allocating intermediate arrays in the common case
+  let transform = ''
   if (hFlip)
-    transforms.push('scaleX(-1)')
+    transform = 'scaleX(-1)'
   if (vFlip)
-    transforms.push('scaleY(-1)')
+    transform = transform ? `${transform} scaleY(-1)` : 'scaleY(-1)'
   if (rotate) {
     const deg = typeof rotate === 'number' && rotate < 4 ? rotate * 90 : rotate
-    transforms.push(`rotate(${deg}deg)`)
+    const rot = `rotate(${deg}deg)`
+    transform = transform ? `${transform} ${rot}` : rot
   }
 
-  const transform = transforms.length > 0 ? transforms.join(' ') : ''
-  const transformStyle = transform ? `transform: ${transform};` : ''
+  let style = ''
+  if (transform && customStyle)
+    style = ` style="transform: ${transform}; ${customStyle}"`
+  else if (transform)
+    style = ` style="transform: ${transform};"`
+  else if (customStyle)
+    style = ` style="${customStyle}"`
 
-  // Build style
-  const styles: string[] = []
-  if (transformStyle)
-    styles.push(transformStyle)
-  if (customStyle)
-    styles.push(customStyle)
-
-  const style = styles.length > 0 ? ` style="${styles.join(' ')}"` : ''
   const classAttr = className ? ` class="${className}"` : ''
 
   // Replace currentColor in body if color is specified
   let body = iconData.body
-  if (color && color !== 'currentColor') {
-    body = body.replace(/currentColor/g, color)
+  if (color && color !== 'currentColor' && body.includes('currentColor')) {
+    body = body.replaceAll('currentColor', color)
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}"${classAttr}${style}>${body}</svg>`
