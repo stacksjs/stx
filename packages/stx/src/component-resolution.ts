@@ -17,13 +17,26 @@ import path from 'node:path'
  * 2. Insert hyphen before the last uppercase in a sequence of uppercase letters (before lowercase)
  * 3. Convert to lowercase
  */
+const PASCAL_TO_KEBAB_CACHE_MAX = 512
+const pascalToKebabCache = new Map<string, string>()
+
 export function pascalToKebab(str: string): string {
-  return str
+  const cached = pascalToKebabCache.get(str)
+  if (cached !== undefined)
+    return cached
+  const result = str
     // Insert hyphen between lowercase and uppercase: userCard → user-Card
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     // Insert hyphen between consecutive uppercase and lowercase: XMLParser → XML-Parser
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
     .toLowerCase()
+  if (pascalToKebabCache.size >= PASCAL_TO_KEBAB_CACHE_MAX) {
+    const oldest = pascalToKebabCache.keys().next().value
+    if (oldest !== undefined)
+      pascalToKebabCache.delete(oldest)
+  }
+  pascalToKebabCache.set(str, result)
+  return result
 }
 
 const pkgStxIndexCache = new Map<string, Map<string, string>>()
@@ -143,13 +156,38 @@ export function importedComponentPath(name: string, context?: ComponentLookupCon
  */
 export function owningPackageRoot(fromFile: string, projectRoot?: string): string | undefined {
   const root = projectRoot ? path.resolve(projectRoot) : undefined
-  let dir = path.dirname(path.resolve(fromFile))
+  const startDir = path.dirname(path.resolve(fromFile))
+  const active = componentResolution.getStore()
+  const memo = active?.active ? active.owningRoots : undefined
+  if (memo) {
+    const cached = memo.get(startDir)
+    if (cached !== undefined)
+      return cached === null || (root && cached === root) ? undefined : cached
+  }
+  let dir = startDir
+  const visited: string[] = []
   for (;;) {
-    if (fs.existsSync(path.join(dir, 'package.json')))
+    if (memo) {
+      const hit = memo.get(dir)
+      if (hit !== undefined) {
+        for (let i = 0; i < visited.length; i++) memo.set(visited[i]!, hit)
+        return hit === null || (root && hit === root) ? undefined : hit
+      }
+      visited.push(dir)
+    }
+    if (fs.existsSync(path.join(dir, 'package.json'))) {
+      if (memo) {
+        for (let i = 0; i < visited.length; i++) memo.set(visited[i]!, dir)
+      }
       return root && dir === root ? undefined : dir
+    }
     const parent = path.dirname(dir)
-    if (parent === dir)
+    if (parent === dir) {
+      if (memo) {
+        for (let i = 0; i < visited.length; i++) memo.set(visited[i]!, null)
+      }
       return undefined
+    }
     dir = parent
   }
 }
@@ -161,18 +199,25 @@ const componentResolution = new AsyncLocalStorage<{
   active: boolean
   directories: Map<string, readonly string[]>
   packageRoots: Map<string, readonly string[]>
+  owningRoots: Map<string, string | null>
 }>()
 
 /** Keep repeated package discovery in the render that observed the manifests. */
 export function withComponentResolutionMemos<T>(render: () => Promise<T>): Promise<T> {
   if (componentResolution.getStore()?.active) return render()
-  const memo = { active: true, directories: new Map<string, readonly string[]>(), packageRoots: new Map<string, readonly string[]>() }
+  const memo = {
+    active: true,
+    directories: new Map<string, readonly string[]>(),
+    packageRoots: new Map<string, readonly string[]>(),
+    owningRoots: new Map<string, string | null>(),
+  }
   return componentResolution.run(memo, async () => {
     try { return await render() }
     finally {
       memo.active = false
       memo.directories.clear()
       memo.packageRoots.clear()
+      memo.owningRoots.clear()
     }
   })
 }

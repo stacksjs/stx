@@ -162,23 +162,28 @@ export function uppercaseHtmlTagSkip(htmlTags: Set<string>): (tagName: string) =
   return (tagName: string) => !/[a-z]/.test(tagName) && known.has(tagName.toLowerCase())
 }
 
+function isAttrSpaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+}
+
 /** The index of the `>` that ends the opening tag scanned from `cursor`, past quoted values. */
 function openingTagEnd(html: string, cursor: number): number {
-  let quote = ''
-  for (let i = cursor; i < html.length; i++) {
-    const char = html[i]
-    if (quote) {
-      if (char === '\\') i++
-      else if (char === quote) quote = ''
+  const len = html.length
+  let quote = 0
+  for (let i = cursor; i < len; i++) {
+    const code = html.charCodeAt(i)
+    if (quote !== 0) {
+      if (code === 92) i++
+      else if (code === quote) quote = 0
     }
-    else if (char === '"' || char === '\'') {
-      quote = char
+    else if (code === 34 || code === 39) {
+      quote = code
     }
-    else if (char === '>') {
+    else if (code === 62) {
       return i
     }
   }
-  return html.length
+  return len
 }
 
 /**
@@ -252,44 +257,45 @@ export function findComponentTags(
     let currentPos = tagStart + 1 + tagName.length
 
     // Now find the end of this tag, respecting quoted strings
-    let inQuote: string | null = null
-    let attributesStart = currentPos
+    const htmlLen = html.length
+    let inQuote = 0
+    const attributesStart = currentPos
     let tagEnd = -1
     let isSelfClosing = false
 
-    while (currentPos < html.length) {
-      const char = html[currentPos]
+    while (currentPos < htmlLen) {
+      const code = html.charCodeAt(currentPos)
 
       // Handle quote state
-      if (inQuote) {
-        if (char === '\\' && currentPos + 1 < html.length) {
+      if (inQuote !== 0) {
+        if (code === 92 && currentPos + 1 < htmlLen) {
           // Skip escaped character
           currentPos += 2
           continue
         }
-        if (char === inQuote) {
-          inQuote = null
+        if (code === inQuote) {
+          inQuote = 0
         }
         currentPos++
         continue
       }
 
       // Not in quote - check for quote start
-      if (char === '"' || char === '\'') {
-        inQuote = char
+      if (code === 34 || code === 39) {
+        inQuote = code
         currentPos++
         continue
       }
 
       // Check for self-closing tag end
-      if (char === '/' && currentPos + 1 < html.length && html[currentPos + 1] === '>') {
+      if (code === 47 && currentPos + 1 < htmlLen && html.charCodeAt(currentPos + 1) === 62) {
         tagEnd = currentPos + 2
         isSelfClosing = true
         break
       }
 
       // Check for tag end
-      if (char === '>') {
+      if (code === 62) {
         tagEnd = currentPos + 1
         break
       }
@@ -424,14 +430,19 @@ export function findComponentTags(
  * live markup.
  */
 export function decodeAttributeEntities(value: string): string {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, '\'')
-    .replace(/&#x27;/gi, '\'')
-    // Last, so that `&amp;lt;` decodes to `&lt;` rather than to `<`.
-    .replace(/&amp;/g, '&')
+  if (!value.includes('&'))
+    return value
+  let out = value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+  if (out.includes('&#')) {
+    out = out
+      .replace(/&#0?39;/g, '\'')
+      .replace(/&#x27;/gi, '\'')
+  }
+  // Last, so that `&amp;lt;` decodes to `&lt;` rather than to `<`.
+  return out.replaceAll('&amp;', '&')
 }
 
 export function decodeStxProp(attrValue: string, options?: { debug?: boolean }): unknown {
@@ -474,22 +485,23 @@ export function decodeStxProp(attrValue: string, options?: { debug?: boolean }):
  * so a malformed tag degrades to one bad prop instead of a shattered tag.
  */
 export function readBracedValue(source: string, start: number): string {
+  const len = source.length
   let depth = 0
-  let quote = ''
+  let quote = 0
   let pos = start
-  while (pos < source.length) {
-    const char = source[pos]
-    if (quote) {
-      if (char === '\\') pos++
-      else if (char === quote) quote = ''
+  while (pos < len) {
+    const code = source.charCodeAt(pos)
+    if (quote !== 0) {
+      if (code === 92) pos++
+      else if (code === quote) quote = 0
     }
-    else if (char === '"' || char === '\'' || char === '`') {
-      quote = char
+    else if (code === 34 || code === 39 || code === 96) {
+      quote = code
     }
-    else if (char === '{') {
+    else if (code === 123) {
       depth++
     }
-    else if (char === '}') {
+    else if (code === 125) {
       depth--
       if (depth === 0)
         return source.slice(start, pos + 1)
@@ -515,6 +527,48 @@ export function unwrapBracedExpression(value: string): string | null {
   return trimmed.slice(1, -1).trim()
 }
 
+function readQuotedAttrValue(str: string, start: number, quoteCode: number, allowEscapes: boolean): { value: string, nextPos: number } {
+  const len = str.length
+  const quoteChar = quoteCode === 34 ? '"' : '\''
+  if (!allowEscapes) {
+    const close = str.indexOf(quoteChar, start)
+    if (close === -1)
+      return { value: str.slice(start), nextPos: len }
+    return { value: str.slice(start, close), nextPos: close + 1 }
+  }
+  const close = str.indexOf(quoteChar, start)
+  const slash = str.indexOf('\\', start)
+  // Fast path: no backslash before the closing quote (99% of attributes)
+  if (slash === -1 || (close !== -1 && close < slash)) {
+    if (close === -1)
+      return { value: str.slice(start), nextPos: len }
+    return { value: str.slice(start, close), nextPos: close + 1 }
+  }
+  let value = ''
+  let chunkStart = start
+  let pos = start
+  while (pos < len) {
+    const code = str.charCodeAt(pos)
+    if (code === 92 && pos + 1 < len) {
+      if (pos > chunkStart)
+        value += str.slice(chunkStart, pos)
+      pos++
+      chunkStart = pos
+      pos++
+      continue
+    }
+    if (code === quoteCode) {
+      if (pos > chunkStart)
+        value += str.slice(chunkStart, pos)
+      return { value, nextPos: pos + 1 }
+    }
+    pos++
+  }
+  if (pos > chunkStart)
+    value += str.slice(chunkStart, pos)
+  return { value, nextPos: len }
+}
+
 export function parseMultilineAttributes(attributesStr: string): Record<string, string> {
   const props: Record<string, string> = {}
   let pos = 0
@@ -522,34 +576,38 @@ export function parseMultilineAttributes(attributesStr: string): Record<string, 
 
   while (pos < len) {
     // Skip whitespace (including newlines)
-    while (pos < len && /\s/.test(attributesStr[pos])) {
+    while (pos < len && isAttrSpaceCode(attributesStr.charCodeAt(pos)))
       pos++
-    }
 
     if (pos >= len)
       break
 
     // Read attribute name
-    let name = ''
-    while (pos < len && !/[\s=]/.test(attributesStr[pos])) {
-      name += attributesStr[pos]
+    const nameStart = pos
+    while (pos < len) {
+      const c = attributesStr.charCodeAt(pos)
+      if (c === 61 || isAttrSpaceCode(c)) break
       pos++
     }
 
-    if (!name)
+    if (pos === nameStart)
       break
+    const name = attributesStr.slice(nameStart, pos)
 
     // Skip @ event attributes and : directive attributes (handled by event/directive processing)
-    if (name.startsWith('@') || name.startsWith(':')) {
+    const firstCode = name.charCodeAt(0)
+    if (firstCode === 64 || firstCode === 58) {
       // Skip to next attribute
-      while (pos < len && attributesStr[pos] !== '"' && attributesStr[pos] !== '\'') {
+      while (pos < len) {
+        const c = attributesStr.charCodeAt(pos)
+        if (c === 34 || c === 39) break
         pos++
       }
       if (pos < len) {
-        const quote = attributesStr[pos]
+        const quote = attributesStr.charCodeAt(pos)
         pos++
-        while (pos < len && attributesStr[pos] !== quote) {
-          if (attributesStr[pos] === '\\') pos++
+        while (pos < len && attributesStr.charCodeAt(pos) !== quote) {
+          if (attributesStr.charCodeAt(pos) === 92) pos++
           pos++
         }
         pos++
@@ -558,47 +616,26 @@ export function parseMultilineAttributes(attributesStr: string): Record<string, 
     }
 
     // Skip whitespace
-    while (pos < len && /\s/.test(attributesStr[pos])) {
+    while (pos < len && isAttrSpaceCode(attributesStr.charCodeAt(pos)))
       pos++
-    }
 
     // Check for = sign
-    if (pos < len && attributesStr[pos] === '=') {
+    if (pos < len && attributesStr.charCodeAt(pos) === 61) {
       pos++ // Skip =
 
       // Skip whitespace after =
-      while (pos < len && /\s/.test(attributesStr[pos])) {
+      while (pos < len && isAttrSpaceCode(attributesStr.charCodeAt(pos)))
         pos++
-      }
 
       // Read value
       let value = ''
-      if (pos < len && (attributesStr[pos] === '"' || attributesStr[pos] === '\'')) {
-        const quote = attributesStr[pos]
-        pos++ // Skip opening quote
-
-        // Read until closing quote, handling escapes
-        while (pos < len) {
-          const char = attributesStr[pos]
-
-          if (char === '\\' && pos + 1 < len) {
-            // Handle escape sequence - include the escaped character
-            pos++
-            value += attributesStr[pos]
-            pos++
-            continue
-          }
-
-          if (char === quote) {
-            pos++ // Skip closing quote
-            break
-          }
-
-          value += char
-          pos++
-        }
+      const valCode = pos < len ? attributesStr.charCodeAt(pos) : 0
+      if (valCode === 34 || valCode === 39) {
+        const quoted = readQuotedAttrValue(attributesStr, pos + 1, valCode, true)
+        value = quoted.value
+        pos = quoted.nextPos
       }
-      else if (attributesStr[pos] === '{') {
+      else if (valCode === 123) {
         // A JSX-style `prop={expr}` value. Not stx syntax (`:prop="expr"` is),
         // but it has to be consumed as ONE token regardless (stacksjs/stx#1956).
         // Reading to the next whitespace ended the value at `{{` and turned the
@@ -612,10 +649,10 @@ export function parseMultilineAttributes(attributesStr: string): Record<string, 
       }
       else {
         // Unquoted value (read until whitespace)
-        while (pos < len && !/\s/.test(attributesStr[pos])) {
-          value += attributesStr[pos]
+        const valStart = pos
+        while (pos < len && !isAttrSpaceCode(attributesStr.charCodeAt(pos)))
           pos++
-        }
+        value = attributesStr.slice(valStart, pos)
       }
 
       props[name] = value
@@ -634,60 +671,49 @@ export function parseAttributes(attributesStr: string, options?: { html?: boolea
   const attributes: ParsedAttribute[] = []
   let pos = 0
   const len = attributesStr.length
+  const allowEscapes = !options?.html
 
   while (pos < len) {
     // Skip whitespace
-    while (pos < len && /\s/.test(attributesStr[pos])) {
+    while (pos < len && isAttrSpaceCode(attributesStr.charCodeAt(pos)))
       pos++
-    }
 
     if (pos >= len)
       break
 
     // Read attribute name (until = or whitespace or end)
-    let name = ''
-    while (pos < len && !/[\s=]/.test(attributesStr[pos])) {
-      name += attributesStr[pos]
+    const nameStart = pos
+    while (pos < len) {
+      const c = attributesStr.charCodeAt(pos)
+      if (c === 61 || isAttrSpaceCode(c)) break
       pos++
     }
 
-    if (!name)
+    if (pos === nameStart)
       break
+    const name = attributesStr.slice(nameStart, pos)
 
     // Skip whitespace
-    while (pos < len && /\s/.test(attributesStr[pos])) {
+    while (pos < len && isAttrSpaceCode(attributesStr.charCodeAt(pos)))
       pos++
-    }
 
     // Check for = sign
-    if (pos < len && attributesStr[pos] === '=') {
+    if (pos < len && attributesStr.charCodeAt(pos) === 61) {
       pos++ // Skip =
 
       // Skip whitespace after =
-      while (pos < len && /\s/.test(attributesStr[pos])) {
+      while (pos < len && isAttrSpaceCode(attributesStr.charCodeAt(pos)))
         pos++
-      }
 
       // Read value
       let value = ''
-      if (pos < len && (attributesStr[pos] === '"' || attributesStr[pos] === '\'')) {
-        const quote = attributesStr[pos]
-        pos++ // Skip opening quote
-
-        while (pos < len && attributesStr[pos] !== quote) {
-          if (!options?.html && attributesStr[pos] === '\\' && pos + 1 < len) {
-            // Handle escape sequence
-            pos++
-            value += attributesStr[pos]
-          }
-          else {
-            value += attributesStr[pos]
-          }
-          pos++
-        }
-        if (pos < len) pos++ // Skip closing quote (with bounds check)
+      const valCode = pos < len ? attributesStr.charCodeAt(pos) : 0
+      if (valCode === 34 || valCode === 39) {
+        const quoted = readQuotedAttrValue(attributesStr, pos + 1, valCode, allowEscapes)
+        value = quoted.value
+        pos = quoted.nextPos
       }
-      else if (attributesStr[pos] === '{') {
+      else if (valCode === 123) {
         // A JSX-style `prop={expr}` value. Not stx syntax (`:prop="expr"` is),
         // but it has to be consumed as ONE token regardless (stacksjs/stx#1956).
         // Reading to the next whitespace ended the value at `{{` and turned the
@@ -701,10 +727,10 @@ export function parseAttributes(attributesStr: string, options?: { html?: boolea
       }
       else {
         // Unquoted value (read until whitespace)
-        while (pos < len && !/\s/.test(attributesStr[pos])) {
-          value += attributesStr[pos]
+        const valStart = pos
+        while (pos < len && !isAttrSpaceCode(attributesStr.charCodeAt(pos)))
           pos++
-        }
+        value = attributesStr.slice(valStart, pos)
       }
 
       attributes.push({ name, value })
