@@ -257,8 +257,11 @@ const popularSearches = ['Tesla', 'Jeep Wrangler', 'Convertible', 'SUVs with 7 s
         </div>
 
         <div class="flex gap-3 flex-wrap">
-          <StxLink to="/host/list" class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
-                   style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">Get started</StxLink>
+          <StxLink
+            to="/host/list"
+            class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
+            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+          >Get started</StxLink>
           <StxLink to="/about" class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors">Learn more</StxLink>
         </div>
       </div>
@@ -301,9 +304,9 @@ const popularSearches = ['Tesla', 'Jeep Wrangler', 'Convertible', 'SUVs with 7 s
 <!-- ── APP CTA ──────────────────────────────────────────
      Two-column at lg: copy on the left, stylised phone on the right.
      Sizing is tuned so the copy block and the phone are roughly the same
-     visual height — otherwise `items-center` would leave lots of empty
+     visual height — otherwise items-center would leave lots of empty
      space on one side. Phone stroke is darkened so the frame reads on
-     the light `bg-subtle` panel. -->
+     the light bg-subtle panel. -->
 <section class="py-12 pb-20">
   <div class="max-w-[1280px] mx-auto px-6">
     <div class="grid lg:grid-cols-[1.15fr_1fr] grid-cols-1 gap-12 lg:gap-16 items-center p-10 sm:p-14 lg:p-16 rounded-3xl bg-[color:var(--bg-subtle)] border border-[color:var(--border)] overflow-hidden">
@@ -318,7 +321,7 @@ const popularSearches = ['Tesla', 'Jeep Wrangler', 'Convertible', 'SUVs with 7 s
         <p class="text-[color:var(--text-muted)] text-lg leading-relaxed m-0 mb-8 max-w-[48ch]">Unlock cars without swapping keys, message hosts in-thread, and track pickup times — all from the Drivly app.</p>
 
         <!-- Store buttons: both fixed-width + same internal row layout so
-             the Apple and Google glyphs optically align. `items-center`
+             the Apple and Google glyphs optically align. items-center
              on the outer flex vertically centers icon against the
              two-line label block. -->
         <div class="flex items-center gap-3 flex-wrap">

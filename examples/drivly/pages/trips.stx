@@ -37,11 +37,14 @@ const tabs = [
       <h1 class="serif text-4xl sm:text-5xl m-0 mb-1.5">My trips</h1>
       <p class="text-[color:var(--text-muted)] m-0">Your rentals, past and upcoming.</p>
     </div>
-    <StxLink to="/search" class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
-             style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">Book another trip</StxLink>
+    <StxLink
+      to="/search"
+      class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
+      style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+    >Book another trip</StxLink>
   </div>
 
-  <!-- Tabs — active state driven by `tab` signal -->
+  <!-- Tabs — active state driven by tab signal -->
   <div class="flex gap-1 border-b border-[color:var(--border)] mb-8">
     @foreach (tabs as t)
       <button class="py-3.5 px-5 bg-transparent border-0 border-b-2 -mb-px cursor-pointer transition-colors"

@@ -89,8 +89,11 @@ const factors = [
           </div>
         </div>
 
-        <StxLink to="/host/list" class="inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px mt-6"
-                 style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">List my car →</StxLink>
+        <StxLink
+          to="/host/list"
+          class="inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px mt-6"
+          style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+        >List my car →</StxLink>
       </div>
     </div>
   </section>
@@ -128,8 +131,11 @@ const factors = [
   <section class="rounded-3xl p-12 text-center border" style="background: linear-gradient(135deg, rgba(255,62,84,0.1) 0%, rgba(147,51,234,0.08) 100%); border-color: rgba(255,62,84,0.25)">
     <h2 class="serif text-4xl sm:text-5xl m-0 mb-3">Ready to list?</h2>
     <p class="text-[color:var(--text-muted)] m-0 mb-8 text-lg max-w-[44ch] mx-auto leading-relaxed">Takes under 10 minutes. Your first payout lands within 48 hours of your first completed trip.</p>
-    <StxLink to="/host/list" class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
-             style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">Start listing</StxLink>
+    <StxLink
+      to="/host/list"
+      class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
+      style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+    >Start listing</StxLink>
   </section>
 
 </div>

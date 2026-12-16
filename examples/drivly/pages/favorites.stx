@@ -42,8 +42,11 @@ const allCars = cars
     </div>
     <h2 class="serif text-3xl m-0 mb-2">No favorites yet</h2>
     <p class="text-[color:var(--text-muted)] m-0 mb-6 max-w-[36ch] mx-auto">Tap the heart on any car to save it for later. Perfect for planning your next big trip.</p>
-    <StxLink to="/search" class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
-             style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">Find cars</StxLink>
+    <StxLink
+      to="/search"
+      class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
+      style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+    >Find cars</StxLink>
   </div>
 </div>
 
