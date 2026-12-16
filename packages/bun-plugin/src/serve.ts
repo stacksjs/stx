@@ -651,13 +651,28 @@ export function publicFileExists(requestPath: string, publicDir: string): boolea
  * Used so a crafted request path can't inject markup into the 404 page
  * (reflected-XSS guard).
  */
+const ASYNC_COMPONENT_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/
+const FORBIDDEN_COOKIE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+  const len = input.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    const ch = input.charCodeAt(i)
+    let esc: string
+    if (ch === 38) esc = '&amp;'
+    else if (ch === 60) esc = '&lt;'
+    else if (ch === 62) esc = '&gt;'
+    else if (ch === 34) esc = '&quot;'
+    else if (ch === 39) esc = '&#39;'
+    else continue
+    if (i > last) out += input.slice(last, i)
+    out += esc
+    last = i + 1
+  }
+  if (last === 0) return input
+  return last < len ? out + input.slice(last) : out
 }
 
 /**
@@ -2700,7 +2715,11 @@ function __stxOverlay(errs){
       const m = entry.re.exec(path)
       if (m) {
         const params: Record<string, string> = {}
-        entry.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1] ?? '') })
+        for (let i = 0; i < entry.names.length; i++) {
+          const raw = m[i + 1] ?? ''
+          try { params[entry.names[i]] = raw.includes('%') ? decodeURIComponent(raw) : raw }
+          catch { params[entry.names[i]] = raw }
+        }
         return { names: entry.middleware, params }
       }
     }
@@ -2712,13 +2731,27 @@ function __stxOverlay(errs){
     const out: Record<string, string> = {}
     const header = req.headers.get('cookie') || ''
     if (!header) return out
-    for (const part of header.split(/;\s*/)) {
-      const eq = part.indexOf('=')
-      if (eq === -1) continue
-      const k = part.slice(0, eq)
-      if (!k) continue
-      try { out[k] = decodeURIComponent(part.slice(eq + 1)) }
-      catch { out[k] = part.slice(eq + 1) }
+    let start = 0
+    const len = header.length
+    while (start < len) {
+      let end = header.indexOf(';', start)
+      if (end === -1) end = len
+      while (start < end && header.charCodeAt(start) <= 32) start++
+      const eq = header.indexOf('=', start)
+      if (eq !== -1 && eq < end) {
+        const k = header.slice(start, eq)
+        if (k && !FORBIDDEN_COOKIE_KEYS.has(k)) {
+          const raw = header.slice(eq + 1, end)
+          if (raw.includes('%')) {
+            try { out[k] = decodeURIComponent(raw) }
+            catch { out[k] = raw }
+          }
+          else {
+            out[k] = raw
+          }
+        }
+      }
+      start = end + 1
     }
     return out
   }
@@ -4357,7 +4390,12 @@ function __stxOverlay(errs){
       // The fragment's title was captured before this final translation pass.
       // Treat it as HTML text while translating, then return plain title text
       // to the router. Escaping first preserves literal entities in the title.
-      const titleHtml = escapeHtml(decodeURIComponent(fragmentTitle))
+      let decodedTitle = fragmentTitle
+      if (fragmentTitle.includes('%')) {
+        try { decodedTitle = decodeURIComponent(fragmentTitle) }
+        catch { decodedTitle = fragmentTitle }
+      }
+      const titleHtml = escapeHtml(decodedTitle)
       const translated = stx.applyTranslations(titleHtml, i18nConfig, locale)
       headers.set('X-STX-Title', encodeURIComponent(decodeTitleEntities(translated)))
     }
@@ -5045,7 +5083,7 @@ function __stxOverlay(errs){
               void redirectWithNext
 
               // Custom route handlers — matched by exact path
-              if (options.routes) {
+              if (options.routes && Object.hasOwn(options.routes, path)) {
                 const routeHandler = options.routes[path]
                 if (routeHandler) {
                   return routeHandler(req)
@@ -5057,8 +5095,17 @@ function __stxOverlay(errs){
 
               // Serve async components — renders a component and returns HTML fragment
               if (path.startsWith('/_stx/component/')) {
-                const componentName = decodeURIComponent(path.slice('/_stx/component/'.length))
+                let componentName: string
+                try {
+                  componentName = decodeURIComponent(path.slice('/_stx/component/'.length))
+                }
+                catch {
+                  return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...corsHeaders } })
+                }
                 if (componentName) {
+                  if (!ASYNC_COMPONENT_NAME_RE.test(componentName)) {
+                    return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...corsHeaders } })
+                  }
                   try {
                     const { processDirectives, defaultConfig } = await stxModule
                     const componentTemplate = `<${componentName} />`
@@ -5085,7 +5132,7 @@ function __stxOverlay(errs){
                   catch (e: any) {
                     if (e instanceof RenderAdmissionError)
                       throw e
-                    return new Response(`<div class="stx-async-error">${e.message}</div>`, {
+                    return new Response(`<div class="stx-async-error">${escapeHtml(String(e?.message ?? 'Component render failed'))}</div>`, {
                       status: 500,
                       headers: { 'Content-Type': 'text/html; charset=utf-8', ...corsHeaders },
                     })
@@ -5748,18 +5795,16 @@ function __stxOverlay(errs){
                   if (isInsidePublicRoot) {
                     try {
                       const file = Bun.file(resolvedPath)
-                      if (await file.exists()) {
-                        // Skip directories (Bun.file().exists() returns true for dirs in some versions)
-                        const stat = await file.stat().catch(() => null)
-                        if (stat && !stat.isDirectory()) {
-                          servedPublicFile = true
-                          return new Response(file, {
-                            headers: {
-                              'Content-Type': staticContentType(resolvedPath),
-                              'Cache-Control': staticCacheControl(resolvedPath),
-                            },
-                          })
-                        }
+                      // Single stat() call checks both existence and non-directory status
+                      const stat = await file.stat().catch(() => null)
+                      if (stat && !stat.isDirectory()) {
+                        servedPublicFile = true
+                        return new Response(file, {
+                          headers: {
+                            'Content-Type': staticContentType(resolvedPath),
+                            'Cache-Control': staticCacheControl(resolvedPath),
+                          },
+                        })
                       }
                     }
                     catch {

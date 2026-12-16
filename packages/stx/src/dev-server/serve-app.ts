@@ -36,7 +36,15 @@ import {
 import { resetHead } from '../head'
 import { extractPageMetaFromSource } from '../page-meta'
 import { clearComponentCache } from '../utils'
+import { escapeHtml } from '../expressions'
 import { extractPageResponseStatus, readResponseHeaders, readResponseStatus } from '../page-response'
+
+const ASYNC_COMPONENT_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/
+let imageServeModulePromise: Promise<typeof import('../image-optimization/serve')> | null = null
+function loadImageServeModule() {
+  imageServeModulePromise ??= import('../image-optimization/serve')
+  return imageServeModulePromise
+}
 import {
   buildCss,
   colors,
@@ -687,8 +695,17 @@ catch {
 
       // Serve async components — renders a component and returns HTML fragment
       if (url.pathname.startsWith('/_stx/component/')) {
-        const componentName = decodeURIComponent(url.pathname.slice('/_stx/component/'.length))
+        let componentName: string
+        try {
+          componentName = decodeURIComponent(url.pathname.slice('/_stx/component/'.length))
+        }
+        catch {
+          return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+        }
         if (componentName) {
+          if (!ASYNC_COMPONENT_NAME_RE.test(componentName)) {
+            return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+          }
           try {
             const componentTemplate = `<${componentName} />`
             const componentOpts = { ...buildConfig, autoShell: false }
@@ -696,7 +713,7 @@ catch {
             return new Response(html, { headers: { 'Content-Type': 'text/html' } })
           }
           catch (e: any) {
-            return new Response(`<div class="stx-async-error">${e.message}</div>`, { status: 500, headers: { 'Content-Type': 'text/html' } })
+            return new Response(`<div class="stx-async-error">${escapeHtml(String(e?.message ?? 'Component render failed'))}</div>`, { status: 500, headers: { 'Content-Type': 'text/html' } })
           }
         }
       }
@@ -704,7 +721,7 @@ catch {
       // Runtime image transform endpoint — `/_stx/img?src=…&w=…&f=webp` etc.
       // Lazy import keeps this off the cold path of pages that never call it.
       if (url.pathname === '/_stx/img') {
-        const { handleImageRequest } = await import('../image-optimization/serve')
+        const { handleImageRequest } = await loadImageServeModule()
         const imgResponse = await handleImageRequest(request, {
           publicDir: path.join(absoluteAppDir, publicDirName),
           cacheDir: stateDir(absoluteAppDir, 'cache', 'img'),
@@ -726,7 +743,7 @@ catch {
       }
 
       // Handle API routes from stx.config.ts (fallback)
-      if (apiRoutes[url.pathname]) {
+      if (Object.hasOwn(apiRoutes, url.pathname)) {
         try {
           return await apiRoutes[url.pathname](request)
         }
