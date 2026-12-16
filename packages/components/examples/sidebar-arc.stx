@@ -61,7 +61,12 @@ export const sections = [
 </head>
 <body class="grid min-h-screen place-items-center p-8">
   <div class="flex h-[92vh] w-[1020px] overflow-hidden rounded-[26px] shadow-[0_30px_90px_rgba(0,0,0,0.42),0_0_0_0.5px_rgba(0,0,0,0.14)]">
-    <Sidebar :sections="sections" theme="arc" width="248" placement="static">
+    <Sidebar
+      :sections="sections"
+      theme="arc"
+      width="248"
+      placement="static"
+    >
       <template #header>
         <SidebarHeader
           theme="arc"

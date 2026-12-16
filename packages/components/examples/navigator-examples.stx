@@ -243,7 +243,12 @@ function handleCustomNavigate(item) {
         <div class="flex gap-6">
           <div class="bg-white dark:bg-gray-800 rounded-lg p-6 w-64">
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Sidebar (Vertical)</h3>
-            <Navigator items={basicItems} active="home" variant="sidebar" orientation="vertical" />
+            <Navigator
+              items={basicItems}
+              active="home"
+              variant="sidebar"
+              orientation="vertical"
+            />
           </div>
         </div>
       </div>

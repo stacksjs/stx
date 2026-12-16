@@ -73,7 +73,12 @@ function openFromButton(event) {
     <p class="text-sm text-fg-muted">Right click, or focus something and press the menu key or Shift+F10. Arrows move, Right opens a submenu, a letter jumps to an item, Escape closes.</p>
   </header>
 
-  <ContextMenu id="demo-panel-menu" label="Result actions" :items="panelItems()" @select="onPanel($event)">
+  <ContextMenu
+    id="demo-panel-menu"
+    label="Result actions"
+    :items="panelItems()"
+    @select="onPanel($event)"
+  >
     <section class="flex flex-col gap-2 p-4 border border-line rounded-panel bg-surface" style="min-height: 9rem">
       <p class="text-sm font-semibold text-fg">One menu for a whole panel</p>
       <p class="text-sm text-fg-muted">Submenus two levels deep, a checked item, a disabled one, shortcuts, and an item in the danger colour.</p>
@@ -83,12 +88,22 @@ function openFromButton(event) {
     </section>
   </ContextMenu>
 
-  <ContextMenu id="demo-row-menu" label="User actions" :items="rowItems" @select="onRow($event)">
+  <ContextMenu
+    id="demo-row-menu"
+    label="User actions"
+    :items="rowItems"
+    @select="onRow($event)"
+  >
     <section class="flex flex-col gap-2 p-4 border border-line rounded-panel">
       <p class="text-sm font-semibold text-fg">A menu built for the row that was clicked</p>
       <ul class="flex flex-col text-sm">
         @foreach(row in rows)
-          <li tabindex="0" data-user="{{ row.id }}" data-name="{{ row.name }}" class="flex gap-4 px-2 py-1 rounded-control text-fg">
+          <li
+            tabindex="0"
+            data-user="{{ row.id }}"
+            data-name="{{ row.name }}"
+            class="flex gap-4 px-2 py-1 rounded-control text-fg"
+          >
             <span class="font-medium">{{ row.name }}</span>
             <span class="text-fg-muted">{{ row.email }}</span>
           </li>

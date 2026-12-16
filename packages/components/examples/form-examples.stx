@@ -159,7 +159,12 @@ const description = 'Complete examples of the Form component with validation, er
           <Button type="submit" variant="primary" className="flex-1">
             Save Changes
           </Button>
-          <Button type="button" variant="outline" className="flex-1" onClick={handleCancel}>
+          <Button
+            type="button"
+            variant="outline"
+            className="flex-1"
+            onClick={handleCancel}
+          >
             Cancel
           </Button>
         </div>
@@ -196,8 +201,18 @@ const description = 'Complete examples of the Form component with validation, er
             <h3 class="text-lg font-semibold">Account Information</h3>
             <TextInput name="username" label="Username" required={true} />
             <EmailInput name="email" label="Email" required={true} />
-            <PasswordInput name="password" label="Password" required={true} showStrength={true} />
-            <Button type="button" variant="primary" fullWidth onClick="nextStep()">
+            <PasswordInput
+              name="password"
+              label="Password"
+              required={true}
+              showStrength={true}
+            />
+            <Button
+              type="button"
+              variant="primary"
+              fullWidth
+              onClick="nextStep()"
+            >
               Next
             </Button>
           </Form>
@@ -209,12 +224,27 @@ const description = 'Complete examples of the Form component with validation, er
             <h3 class="text-lg font-semibold">Profile Information</h3>
             <TextInput name="firstName" label="First Name" required={true} />
             <TextInput name="lastName" label="Last Name" required={true} />
-            <NumberInput name="age" label="Age" min={18} max={120} />
+            <NumberInput
+              name="age"
+              label="Age"
+              min={18}
+              max={120}
+            />
             <div class="flex gap-4">
-              <Button type="button" variant="outline" className="flex-1" onClick="previousStep()">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                onClick="previousStep()"
+              >
                 Back
               </Button>
-              <Button type="button" variant="primary" className="flex-1" onClick="nextStep()">
+              <Button
+                type="button"
+                variant="primary"
+                className="flex-1"
+                onClick="nextStep()"
+              >
                 Next
               </Button>
             </div>
@@ -223,13 +253,23 @@ const description = 'Complete examples of the Form component with validation, er
 
         <!-- Step 3: Preferences -->
         <div id="step3" class="step-content" :show="currentStep() === 3">
-          <Form id="preferencesForm" ref="preferencesForm" onSubmit={handleMultiStepSubmit} className="space-y-4">
+          <Form
+            id="preferencesForm"
+            ref="preferencesForm"
+            onSubmit={handleMultiStepSubmit}
+            className="space-y-4"
+          >
             <h3 class="text-lg font-semibold">Preferences</h3>
             <Checkbox name="newsletter" label="Subscribe to newsletter" />
             <Checkbox name="notifications" label="Enable notifications" />
             <Checkbox name="terms" label="I agree to the terms and conditions" required={true} />
             <div class="flex gap-4">
-              <Button type="button" variant="outline" className="flex-1" onClick="previousStep()">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                onClick="previousStep()"
+              >
                 Back
               </Button>
               <Button type="submit" variant="primary" className="flex-1">

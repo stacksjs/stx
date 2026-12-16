@@ -54,7 +54,12 @@ function openUpdates() {
 </script>
 
 <div ref="settings-demo" class="settings-demo">
-  <SettingsWindow id="demo-settings" title="Settings" storageKey="demo-settings" v-model:pane="pane">
+  <SettingsWindow
+    id="demo-settings"
+    title="Settings"
+    storageKey="demo-settings"
+    v-model:pane="pane"
+  >
     <template #account>
       <button type="button" class="settings-demo-account">
         <span class="settings-demo-avatar" aria-hidden="true">AL</span>
@@ -67,7 +72,12 @@ function openUpdates() {
 
     <template #sidebar>
       <SettingsSidebarGroup>
-        <SettingsSidebarItem id="general" label="General" icon="i-f7-gear-alt-fill" tone="grey" />
+        <SettingsSidebarItem
+          id="general"
+          label="General"
+          icon="i-f7-gear-alt-fill"
+          tone="grey"
+        />
         <SettingsSidebarItem
           id="appearance"
           label="Appearance"
@@ -75,7 +85,12 @@ function openUpdates() {
           tone="ink"
           keywords="dark light theme accent"
         />
-        <SettingsSidebarItem id="notifications" label="Notifications" icon="i-f7-bell-fill" tone="red" />
+        <SettingsSidebarItem
+          id="notifications"
+          label="Notifications"
+          icon="i-f7-bell-fill"
+          tone="red"
+        />
       </SettingsSidebarGroup>
       <SettingsSidebarGroup>
         <SettingsSidebarItem
@@ -85,12 +100,22 @@ function openUpdates() {
           tone="grey"
           badge="1"
         />
-        <SettingsSidebarItem id="about" label="About" icon="i-f7-info-circle-fill" tone="blue" />
+        <SettingsSidebarItem
+          id="about"
+          label="About"
+          icon="i-f7-info-circle-fill"
+          tone="blue"
+        />
       </SettingsSidebarGroup>
     </template>
 
     <SettingsPane id="general" title="General" active>
-      <SettingsPaneHeader icon="i-f7-gear-alt-fill" tone="grey" title="General" description="Manage your overall setup and preferences, such as software updates, language, and more." />
+      <SettingsPaneHeader
+        icon="i-f7-gear-alt-fill"
+        tone="grey"
+        title="General"
+        description="Manage your overall setup and preferences, such as software updates, language, and more."
+      />
       <SettingsGroup>
         <SettingsRow
           label="About"
@@ -116,14 +141,24 @@ function openUpdates() {
         />
       </SettingsGroup>
       <SettingsGroup header="Startup">
-        <SettingsRow label="Open at login" description="Starts in the background when you sign in." setting="open-at-login" keywords="launch start boot">
+        <SettingsRow
+          label="Open at login"
+          description="Starts in the background when you sign in."
+          setting="open-at-login"
+          keywords="launch start boot"
+        >
           <Switch variant="mac" v-model:checked="openAtLogin" />
         </SettingsRow>
         <SettingsRow label="Device name" setting="device-name">
           <div style="width: 180px"><TextInput variant="mac" v-model:value="deviceName" /></div>
         </SettingsRow>
         <SettingsRow label="Recent items" setting="recent-items" keywords="documents apps servers">
-          <NumberInput variant="mac" v-model:value="recentItems" min="0" max="50" />
+          <NumberInput
+            variant="mac"
+            v-model:value="recentItems"
+            min="0"
+            max="50"
+          />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup footer="Resetting puts every setting in this window back where it started. Nothing on your disks is touched.">
@@ -139,17 +174,32 @@ function openUpdates() {
     <SettingsPane id="language" title="Language & Region" parent="general">
       <SettingsGroup>
         <SettingsRow label="Preferred language" setting="language">
-          <Select variant="mac" v-model:value="language" placeholder="" :options="[{ value: 'en', label: 'English' }, { value: 'de', label: 'Deutsch' }, { value: 'fr', label: 'Francais' }]" />
+          <Select
+            variant="mac"
+            v-model:value="language"
+            placeholder=""
+            :options="[{ value: 'en', label: 'English' }, { value: 'de', label: 'Deutsch' }, { value: 'fr', label: 'Francais' }]"
+          />
         </SettingsRow>
         <SettingsRow label="First day of week" setting="first-day">
-          <Select variant="mac" value="monday" placeholder="" :options="[{ value: 'sunday', label: 'Sunday' }, { value: 'monday', label: 'Monday' }]" />
+          <Select
+            variant="mac"
+            value="monday"
+            placeholder=""
+            :options="[{ value: 'sunday', label: 'Sunday' }, { value: 'monday', label: 'Monday' }]"
+          />
         </SettingsRow>
       </SettingsGroup>
     </SettingsPane>
 
     <SettingsPane id="appearance" title="Appearance" keywords="dark light theme">
       <SettingsGroup>
-        <SettingsRow label="Appearance" setting="appearance" multiline keywords="dark light auto mode">
+        <SettingsRow
+          label="Appearance"
+          setting="appearance"
+          multiline
+          keywords="dark light auto mode"
+        >
           <AppearancePicker :value="appearance()" @change="applyAppearance($event)" />
         </SettingsRow>
         <SettingsRow label="Liquid Glass" setting="glass" keywords="transparency clear tinted">
@@ -164,16 +214,31 @@ function openUpdates() {
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup header="Theme">
-        <SettingsRow label="Color" setting="accent" multiline keywords="accent colour tint">
+        <SettingsRow
+          label="Color"
+          setting="accent"
+          multiline
+          keywords="accent colour tint"
+        >
           <ColorSwatches v-model:value="accent" :options="accents" />
         </SettingsRow>
         <SettingsRow label="Text highlight color" setting="highlight">
-          <Select variant="mac" v-model:value="highlight" placeholder="" :options="[{ value: 'automatic', label: 'Automatic' }, { value: 'blue', label: 'Blue' }, { value: 'graphite', label: 'Graphite' }]" />
+          <Select
+            variant="mac"
+            v-model:value="highlight"
+            placeholder=""
+            :options="[{ value: 'automatic', label: 'Automatic' }, { value: 'blue', label: 'Blue' }, { value: 'graphite', label: 'Graphite' }]"
+          />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup header="Windows">
         <SettingsRow label="Sidebar icon size" setting="icon-size">
-          <Select variant="mac" v-model:value="iconSize" placeholder="" :options="[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]" />
+          <Select
+            variant="mac"
+            v-model:value="iconSize"
+            placeholder=""
+            :options="[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]"
+          />
         </SettingsRow>
         <SettingsRow label="Tint window background with wallpaper color" setting="tint" keywords="wallpaper">
           <Switch variant="mac" v-model:checked="tint" />
@@ -181,7 +246,12 @@ function openUpdates() {
       </SettingsGroup>
       <SettingsGroup>
         <SettingsRow label="Show scroll bars" layout="stacked" setting="scroll-bars">
-          <RadioGroup variant="mac" value="auto" @change="scrollBars.set($event)" :options="[{ value: 'auto', label: 'Automatically based on mouse or trackpad' }, { value: 'scrolling', label: 'When scrolling' }, { value: 'always', label: 'Always' }]" />
+          <RadioGroup
+            variant="mac"
+            value="auto"
+            @change="scrollBars.set($event)"
+            :options="[{ value: 'auto', label: 'Automatically based on mouse or trackpad' }, { value: 'scrolling', label: 'When scrolling' }, { value: 'always', label: 'Always' }]"
+          />
         </SettingsRow>
       </SettingsGroup>
     </SettingsPane>
@@ -192,7 +262,12 @@ function openUpdates() {
           <Switch variant="mac" v-model:checked="allowNotifications" />
         </SettingsRow>
         <SettingsRow label="Show previews" setting="previews">
-          <Select variant="mac" v-model:value="previews" placeholder="" :options="[{ value: 'always', label: 'Always' }, { value: 'unlocked', label: 'When Unlocked' }, { value: 'never', label: 'Never' }]" />
+          <Select
+            variant="mac"
+            v-model:value="previews"
+            placeholder=""
+            :options="[{ value: 'always', label: 'Always' }, { value: 'unlocked', label: 'When Unlocked' }, { value: 'never', label: 'Never' }]"
+          />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup header="Alerts" footer="Badges are the red counts on an app's icon.">
@@ -203,7 +278,12 @@ function openUpdates() {
           <Switch variant="mac" v-model:checked="badges" />
         </SettingsRow>
         <SettingsRow label="Summary" description="Collect less urgent notifications and deliver them together." setting="summary">
-          <SegmentedControl variant="mac" v-model:value="summary" label="Summary" :options="[{ value: 'off', label: 'Off' }, { value: 'daily', label: 'Daily' }, { value: 'twice', label: 'Twice a day' }]" />
+          <SegmentedControl
+            variant="mac"
+            v-model:value="summary"
+            label="Summary"
+            :options="[{ value: 'off', label: 'Off' }, { value: 'daily', label: 'Daily' }, { value: 'twice', label: 'Twice a day' }]"
+          />
         </SettingsRow>
       </SettingsGroup>
     </SettingsPane>
@@ -225,7 +305,12 @@ function openUpdates() {
     </SettingsPane>
 
     <SettingsPane id="about" title="About" keywords="version licence serial">
-      <SettingsPaneHeader icon="i-f7-info-circle-fill" tone="blue" title="Demo App" description="Version 2.3 (build 418)" />
+      <SettingsPaneHeader
+        icon="i-f7-info-circle-fill"
+        tone="blue"
+        title="Demo App"
+        description="Version 2.3 (build 418)"
+      />
       <SettingsGroup>
         <SettingsRow label="Name" setting="about-name"><span class="settings-demo-value">Studio Mac</span></SettingsRow>
         <SettingsRow label="Licence" setting="about-licence"><span class="settings-demo-value">Personal</span></SettingsRow>
