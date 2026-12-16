@@ -120,7 +120,12 @@ const { title, items } = withDefaults(
       <!-- Test 1: x-text and x-model -->
       <h2>1. Two-way Binding (x-model + x-text)</h2>
       <div class="panel">
-        <input x-model="name" type="text" placeholder="Enter your name" style="width: 250px;">
+        <input
+          x-model="name"
+          type="text"
+          placeholder="Enter your name"
+          style="width: 250px;"
+        >
         <p>Hello, <strong x-text="name"></strong>!</p>
       </div>
 
@@ -141,8 +146,11 @@ const { title, items } = withDefaults(
         <button @click="showPanel = !showPanel">
           <span x-text="showPanel ? 'Hide Panel' : 'Show Panel'"></span>
         </button>
-        <div x-show="showPanel" x-transition
-             style="margin-top: 1rem; padding: 1rem; background: rgba(78, 204, 163, 0.2); border-radius: 6px;">
+        <div
+          x-show="showPanel"
+          x-transition
+          style="margin-top: 1rem; padding: 1rem; background: rgba(78, 204, 163, 0.2); border-radius: 6px;"
+        >
           This panel uses the default x-transition (scale + fade)
         </div>
       </div>
@@ -204,7 +212,12 @@ const { title, items } = withDefaults(
       <!-- Test 8: x-ref -->
       <h2>8. Element References (x-ref)</h2>
       <div class="panel">
-        <input x-ref="testInput" type="text" placeholder="I can be focused programmatically" style="width: 300px;">
+        <input
+          x-ref="testInput"
+          type="text"
+          placeholder="I can be focused programmatically"
+          style="width: 300px;"
+        >
         <div style="margin-top: 0.5rem;">
           <button @click="$refs.testInput.focus()">Focus Input</button>
           <button @click="$refs.testInput.value = 'Hello from x-ref!'">Set Value</button>

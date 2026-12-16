@@ -374,8 +374,12 @@ const { text, variant, disabled } = withDefaults(
           <div x-show="activeTab === 'tab1'" class="card">
             <h4>Tab 1 Content</h4>
             <p style="color: var(--text-secondary);">Form state is preserved when switching tabs:</p>
-            <input type="text" x-model="formValue" placeholder="Type something..."
-                   style="margin-top: 0.5rem; padding: 0.5rem; border-radius: 4px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); width: 100%;">
+            <input
+              type="text"
+              x-model="formValue"
+              placeholder="Type something..."
+              style="margin-top: 0.5rem; padding: 0.5rem; border-radius: 4px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); width: 100%;"
+            >
           </div>
           <div x-show="activeTab === 'tab2'" class="card">
             <h4>Tab 2 Content</h4>

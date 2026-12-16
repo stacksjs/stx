@@ -24,9 +24,26 @@ const theme = derived(() => compact()
   </div>
   <Card id="sample-card">
     <section :if="shown" class="flex flex-col gap-4">
-      <TextInput id="sample-name" name="name" label="Name" :value="draft" @input="draft.set($event)" />
-      <Checkbox id="sample-consent" label="Consent" :checked="consent" @change="consent.set($event)" />
-      <Switch id="sample-alerts" name="alerts" label="Alerts" :checked="alerts" @change="alerts.set($event)" />
+      <TextInput
+        id="sample-name"
+        name="name"
+        label="Name"
+        :value="draft"
+        @input="draft.set($event)"
+      />
+      <Checkbox
+        id="sample-consent"
+        label="Consent"
+        :checked="consent"
+        @change="consent.set($event)"
+      />
+      <Switch
+        id="sample-alerts"
+        name="alerts"
+        label="Alerts"
+        :checked="alerts"
+        @change="alerts.set($event)"
+      />
     </section>
   </Card>
   <p id="sample-status" class="py-4" :text="draft + ' | consent=' + consent + ' | alerts=' + alerts"></p>

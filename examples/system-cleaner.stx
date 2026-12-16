@@ -608,7 +608,10 @@ const healthColor = healthScore >= 80 ? '#34C759' : healthScore >= 60 ? '#FF9500
   </style>
 </head>
 <body>
-  <div class="app" ref="app" x-data="{
+  <div
+    class="app"
+    ref="app"
+    x-data="{
     activePanel: 'dashboard',
     selectedItems: [],
     searchQuery: '',
@@ -645,7 +648,8 @@ const healthColor = healthScore >= 80 ? '#34C759' : healthScore >= 60 ? '#FF9500
       toasts.appendChild(toast);
       setTimeout(() => toast.remove(), 3000);
     }
-  }">
+  }"
+  >
 
     <!-- Sidebar -->
     <aside class="sidebar">
@@ -711,11 +715,21 @@ const healthColor = healthScore >= 80 ? '#34C759' : healthScore >= 60 ? '#FF9500
               <div class="health-ring-container">
                 <div class="health-ring">
                   <svg viewBox="0 0 100 100">
-                    <circle class="health-ring-bg" cx="50" cy="50" r="42" />
-                    <circle class="health-ring-fill" cx="50" cy="50" r="42"
+                    <circle
+                      class="health-ring-bg"
+                      cx="50"
+                      cy="50"
+                      r="42"
+                    />
+                    <circle
+                      class="health-ring-fill"
+                      cx="50"
+                      cy="50"
+                      r="42"
                       stroke="{{ healthColor }}"
                       stroke-dasharray="{{ 2 * Math.PI * 42 }}"
-                      stroke-dashoffset="{{ 2 * Math.PI * 42 * (1 - healthScore / 100) }}" />
+                      stroke-dashoffset="{{ 2 * Math.PI * 42 * (1 - healthScore / 100) }}"
+                    />
                   </svg>
                   <div class="health-ring-text">
                     <span class="health-score" style="color: {{ healthColor }}">{{ healthScore }}</span>
@@ -888,7 +902,12 @@ const healthColor = healthScore >= 80 ? '#34C759' : healthScore >= 60 ? '#FF9500
               <tbody>
                 @foreach(startupItems as item)
                   <tr x-show="isRowVisible('{{ item.category }}', '{{ item.disabled }}')">
-                    <td><input type="checkbox" class="check" :checked="isSelected('{{ item.id }}')" @click="toggleItem('{{ item.id }}')" /></td>
+                    <td><input
+                      type="checkbox"
+                      class="check"
+                      :checked="isSelected('{{ item.id }}')"
+                      @click="toggleItem('{{ item.id }}')"
+                    /></td>
                     <td>
                       <div>
                         <span class="item-icon">{{ item.icon }}</span>
@@ -995,7 +1014,12 @@ const healthColor = healthScore >= 80 ? '#34C759' : healthScore >= 60 ? '#FF9500
                 <tbody>
                   @foreach(browserExtensions as ext)
                     <tr>
-                      <td><input type="checkbox" class="check" :checked="isSelected('{{ ext.id }}')" @click="toggleItem('{{ ext.id }}')" /></td>
+                      <td><input
+                        type="checkbox"
+                        class="check"
+                        :checked="isSelected('{{ ext.id }}')"
+                        @click="toggleItem('{{ ext.id }}')"
+                      /></td>
                       <td>
                         <div class="item-name">{{ ext.browserIcon }} {{ ext.name }}</div>
                         @if(ext.description)
@@ -1093,7 +1117,12 @@ const healthColor = healthScore >= 80 ? '#34C759' : healthScore >= 60 ? '#FF9500
               <tbody>
                 @foreach(topCPU as proc)
                   <tr>
-                    <td><input type="checkbox" class="check" :checked="isSelected('{{ proc.id }}')" @click="toggleItem('{{ proc.id }}')" /></td>
+                    <td><input
+                      type="checkbox"
+                      class="check"
+                      :checked="isSelected('{{ proc.id }}')"
+                      @click="toggleItem('{{ proc.id }}')"
+                    /></td>
                     <td>
                       <div class="item-name">{{ proc.name }}</div>
                       <div class="item-path" title="{{ proc.fullCommand }}">{{ proc.fullCommand }}</div>
