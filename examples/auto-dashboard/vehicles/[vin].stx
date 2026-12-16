@@ -199,13 +199,24 @@ const vehicleDb = {
 
 @section('content')
       <div id="vehiclePage">
-        {{-- Loading state replaced by JS --}}
-        <div id="vehicleLoading" class="text-center py-20">
+        {{-- Loading state replaced by STX reactivity --}}
+        <div id="vehicleLoading" :show="vehicleLoading()" class="text-center py-20">
           <p style="color: var(--text-muted)">Loading vehicle data...</p>
         </div>
-        <div id="vehicleContent" style="display: none;"></div>
-        <div id="vehicleNotFound" style="display: none;" class="text-center py-20">
-          <svg class="w-16 h-16 mx-auto mb-4" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+        <div id="vehicleContent" :show="!!vehicleData()" :html="vehicleHtml()"></div>
+        <div id="vehicleNotFound" :show="!vehicleLoading() && !vehicleData()" class="text-center py-20">
+          <svg
+            class="w-16 h-16 mx-auto mb-4"
+            style="color: var(--text-muted)"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          ><path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.5"
+            d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+          /></svg>
           <h2 class="text-xl font-semibold mb-2" style="color: var(--text-primary)">Vehicle Not Found</h2>
           <p class="text-sm mb-6" style="color: var(--text-muted)">The VIN you requested was not found in our database.</p>
           <a href="/vehicles" class="px-6 py-2.5 rounded-lg text-sm font-medium text-white" style="background: var(--btn-primary-bg); text-decoration: none;">Back to Vehicles</a>
@@ -230,19 +241,18 @@ const vehicleDb = {
       '3FMTK3SU8NMA72841': { year: 2023, make: 'Ford', model: 'Mustang Mach-E', color: 'Grabber Blue Metallic', mileage: '29,870', plate: 'MCE-2245', body: 'SUV', status: 'Complete', insurer: 'USAA', owner: { name: 'Jennifer Liu', phone: '(206) 555-0512', email: 'j.liu@email.com', address: '2201 Westlake Ave, Seattle, WA 98121' }, adas: { required: true, preScan: 'Completed', postScan: 'Completed', calibrations: ['Forward Camera', 'Blind Spot Monitor', 'Parking Sensors'], estCost: '$550–$1,200' }, repairs: [ { date: '2026-02-18', estimateId: 'EST-4756', desc: 'Front-end collision repair', cost: '$14,230', status: 'Completed' }, { date: '2025-10-01', estimateId: 'EST-4510', desc: 'Charging port surround repair', cost: '$3,870', status: 'Completed' }, { date: '2025-05-15', estimateId: 'EST-4270', desc: 'Hail damage — PDR', cost: '$9,640', status: 'Completed' }, { date: '2024-11-30', estimateId: 'EST-3895', desc: 'Rear bumper replacement', cost: '$11,200', status: 'Completed' } ], financial: { totalEstimates: 15, totalSpent: '$38,940', avgRepair: '$2,596', claims: 6, outstanding: '$0' } },
     }
 
+    const vehicleLoading = state(true)
+    const vehicleData = state(null)
+    const vehicleHtml = state('')
+
     // Get VIN from route params or URL path
     var vin = (window.__routeParams && window.__routeParams.vin) || window.location.pathname.split('/').pop() || ''
     vin = decodeURIComponent(vin).toUpperCase()
     var v = db[vin]
 
     if (!v) {
-      document.getElementById('vehicleLoading').style.display = 'none'
-      document.getElementById('vehicleNotFound').style.display = ''
+      vehicleLoading.set(false)
     } else {
-      document.getElementById('vehicleLoading').style.display = 'none'
-      var el = document.getElementById('vehicleContent')
-      el.style.display = ''
-
       var statusClass = stx.badgeClass(v.status, 'status')
 
       // Build repair timeline
@@ -279,7 +289,7 @@ const vehicleDb = {
         adasHtml += '</div></div>'
       }
 
-      el.innerHTML = ''
+      var renderedHtml = ''
         // Breadcrumb
         + '<div class="flex items-center gap-2 mb-6 text-sm" style="color: var(--text-muted);">'
         + '<a href="/vehicles" style="color: var(--text-accent); text-decoration: none;">Vehicles</a>'
@@ -363,5 +373,11 @@ const vehicleDb = {
         + adasHtml
 
         + '</div></div>'
+
+      batch(function() {
+        vehicleHtml.set(renderedHtml)
+        vehicleData.set(v)
+        vehicleLoading.set(false)
+      })
     }
 </script>

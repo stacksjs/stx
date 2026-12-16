@@ -92,7 +92,17 @@ const topCustomers = [
         </div>
         <div class="flex items-center gap-3">
           <button onclick="openAddCustomerForm()" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            /></svg>
             Add Customer
           </button>
         </div>
@@ -110,22 +120,52 @@ const topCustomers = [
       <div class="glass rounded-xl p-4 mb-8 fade-in">
         <div class="flex flex-col md:flex-row gap-3">
           <div class="flex-1">
-            <input id="customerSearch" type="text" placeholder="Search by name, email, phone, or VIN..." oninput="filterCustomers()" class="w-full rounded-lg px-4 py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)" />
+            <input
+              ref="customerSearch"
+              id="customerSearch"
+              type="text"
+              placeholder="Search by name, email, phone, or VIN..."
+              oninput="filterCustomers()"
+              class="w-full rounded-lg px-4 py-2.5 text-sm focus:outline-none"
+              style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary)"
+            />
           </div>
-          <select id="statusFilter" onchange="filterCustomers()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="statusFilter"
+            id="statusFilter"
+            onchange="filterCustomers()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="">All Statuses</option>
             <option value="Active Repair">Active Repair</option>
             <option value="Pending Pickup">Pending Pickup</option>
             <option value="Completed">Completed</option>
             <option value="New">New</option>
           </select>
-          <select id="sortFilter" onchange="filterCustomers()" class="rounded-lg py-2.5 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem">
+          <select
+            ref="sortFilter"
+            id="sortFilter"
+            onchange="filterCustomers()"
+            class="rounded-lg py-2.5 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+          >
             <option value="recent">Sort: Recent</option>
             <option value="name">Sort: Name</option>
             <option value="vehicles">Sort: Vehicles</option>
           </select>
           <button onclick="filterCustomers()" class="px-4 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+            /></svg>
             Search
           </button>
         </div>
@@ -156,7 +196,20 @@ const topCustomers = [
               </thead>
               <tbody id="customerTableBody">
                 @foreach (customers as idx => customer)
-                  <tr class="clickable customer-row" data-name="{{ customer.name.toLowerCase() }}" data-email="{{ customer.email }}" data-phone="{{ customer.phone }}" data-vins="{{ customer.vins.toLowerCase() }}" data-status="{{ customer.status }}" data-vehicles="{{ customer.vehicles }}" data-lastvisit="{{ customer.lastVisit }}" style="border-bottom: 1px solid var(--row-border)" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'" onclick="openCustomerDetail({{ idx }})">
+                  <tr
+                    class="clickable customer-row"
+                    data-name="{{ customer.name.toLowerCase() }}"
+                    data-email="{{ customer.email }}"
+                    data-phone="{{ customer.phone }}"
+                    data-vins="{{ customer.vins.toLowerCase() }}"
+                    data-status="{{ customer.status }}"
+                    data-vehicles="{{ customer.vehicles }}"
+                    data-lastvisit="{{ customer.lastVisit }}"
+                    style="border-bottom: 1px solid var(--row-border)"
+                    onmouseover="this.style.background='var(--row-hover)'"
+                    onmouseout="this.style.background='transparent'"
+                    onclick="openCustomerDetail({{ idx }})"
+                  >
                     <td class="px-5 py-3.5">
                       <div>
                         <span class="font-medium" style="color: var(--text-secondary)">{{ customer.name }}</span>
@@ -186,7 +239,18 @@ const topCustomers = [
           </div>
           {{-- Empty state --}}
           <div id="emptyState" class="empty-state" style="display: none;">
-            <svg class="w-12 h-12 mx-auto mb-3" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <svg
+              class="w-12 h-12 mx-auto mb-3"
+              style="color: var(--text-muted)"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.5"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+            /></svg>
             <p class="text-sm font-medium" style="color: var(--text-tertiary)">No customers match your filters</p>
             <p class="text-xs mt-1" style="color: var(--text-muted)">Try adjusting your search or filter criteria</p>
             <button onclick="clearFilters()" class="mt-3 px-4 py-2 rounded-lg text-xs font-medium" style="background: var(--btn-action-bg); border: 1px solid var(--btn-action-border); color: var(--btn-action-text)">Clear Filters</button>
@@ -654,10 +718,17 @@ const topCustomers = [
       })
     }
 
+    const customerSearchRef = useRef('customerSearch')
+    const statusFilterRef = useRef('statusFilter')
+    const sortFilterRef = useRef('sortFilter')
+    const selectedMessageTemplate = state('vehicle-received')
+    const selectedMessageChannel = state('sms')
+    const activeMessageCustomerIdx = state(-1)
+
     function clearFilters() {
-      document.getElementById('customerSearch').value = ''
-      document.getElementById('statusFilter').value = ''
-      document.getElementById('sortFilter').value = 'recent'
+      if (customerSearchRef.current) customerSearchRef.current.value = ''
+      if (statusFilterRef.current) statusFilterRef.current.value = ''
+      if (sortFilterRef.current) sortFilterRef.current.value = 'recent'
       filterCustomers()
     }
 
@@ -783,12 +854,15 @@ const topCustomers = [
       stx.detail.open(html)
     }
 
-    // Open send message slide-over
-    function openSendMessage(idx) {
+    // Render send message slide-over HTML from reactive state
+    function renderSendMessageHtml(idx) {
       var c = customerDetails[idx]
-      if (!c) return
+      if (!c) return ''
+      var templateKey = selectedMessageTemplate()
+      var channelVal = selectedMessageChannel()
+      var tmpl = messageTemplates[templateKey] || messageTemplates['vehicle-received']
 
-      var html = ''
+      return ''
         + '<div style="display: flex; align-items: center; justify-content: space-between; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-main);">'
         + '<div>'
         + '<h2 style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">Send Update</h2>'
@@ -802,12 +876,12 @@ const topCustomers = [
         // Template selection
         + '<div class="detail-section">'
         + '<div class="detail-label">Message Template</div>'
-        + '<select id="msgTemplate" onchange="updateMessagePreview()" style="width: 100%; padding: 0.625rem; border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary); padding-left: 0.75rem; padding-right: 2rem;">'
-        + '<option value="vehicle-received">Vehicle Received</option>'
-        + '<option value="estimate-ready">Estimate Ready</option>'
-        + '<option value="repair-progress">Repair In Progress</option>'
-        + '<option value="ready-pickup">Ready for Pickup</option>'
-        + '<option value="followup-survey">Follow-up Survey</option>'
+        + '<select id="msgTemplate" onchange="updateMessagePreview(this.value)" style="width: 100%; padding: 0.625rem; border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-primary); padding-left: 0.75rem; padding-right: 2rem;">'
+        + '<option value="vehicle-received"' + (templateKey === 'vehicle-received' ? ' selected' : '') + '>Vehicle Received</option>'
+        + '<option value="estimate-ready"' + (templateKey === 'estimate-ready' ? ' selected' : '') + '>Estimate Ready</option>'
+        + '<option value="repair-progress"' + (templateKey === 'repair-progress' ? ' selected' : '') + '>Repair In Progress</option>'
+        + '<option value="ready-pickup"' + (templateKey === 'ready-pickup' ? ' selected' : '') + '>Ready for Pickup</option>'
+        + '<option value="followup-survey"' + (templateKey === 'followup-survey' ? ' selected' : '') + '>Follow-up Survey</option>'
         + '</select>'
         + '</div>'
 
@@ -816,13 +890,13 @@ const topCustomers = [
         + '<div class="detail-label">Channel</div>'
         + '<div style="display: flex; gap: 0.75rem;">'
         + '<label style="flex: 1; display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid var(--border-input); background: var(--bg-input); cursor: pointer; font-size: 0.875rem; color: var(--text-secondary);">'
-        + '<input type="radio" name="msgChannel" value="sms" checked style="accent-color: var(--text-accent);"> SMS'
+        + '<input type="radio" name="msgChannel" value="sms"' + (channelVal === 'sms' ? ' checked' : '') + ' onchange="selectedMessageChannel.set(this.value)" style="accent-color: var(--text-accent);"> SMS'
         + '</label>'
         + '<label style="flex: 1; display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid var(--border-input); background: var(--bg-input); cursor: pointer; font-size: 0.875rem; color: var(--text-secondary);">'
-        + '<input type="radio" name="msgChannel" value="email" style="accent-color: var(--text-accent);"> Email'
+        + '<input type="radio" name="msgChannel" value="email"' + (channelVal === 'email' ? ' checked' : '') + ' onchange="selectedMessageChannel.set(this.value)" style="accent-color: var(--text-accent);"> Email'
         + '</label>'
         + '<label style="flex: 1; display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid var(--border-input); background: var(--bg-input); cursor: pointer; font-size: 0.875rem; color: var(--text-secondary);">'
-        + '<input type="radio" name="msgChannel" value="both" style="accent-color: var(--text-accent);"> Both'
+        + '<input type="radio" name="msgChannel" value="both"' + (channelVal === 'both' ? ' checked' : '') + ' onchange="selectedMessageChannel.set(this.value)" style="accent-color: var(--text-accent);"> Both'
         + '</label>'
         + '</div>'
         + '</div>'
@@ -831,8 +905,8 @@ const topCustomers = [
         + '<div class="detail-section">'
         + '<div class="detail-label">Message Preview</div>'
         + '<div id="msgPreview" style="padding: 1rem; border-radius: 0.5rem; background: var(--bg-subtle); border: 1px solid var(--border-main);">'
-        + '<p style="font-size: 0.8125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.5rem;">Vehicle Received</p>'
-        + '<p style="font-size: 0.8125rem; color: var(--text-tertiary); line-height: 1.5;">We have received your vehicle at our facility. Our team will begin the assessment process shortly. We will keep you updated on the progress.</p>'
+        + '<p style="font-size: 0.8125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.5rem;">' + tmpl.subject + '</p>'
+        + '<p style="font-size: 0.8125rem; color: var(--text-tertiary); line-height: 1.5;">' + tmpl.body + '</p>'
         + '<p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.75rem;">— AutoEstimate</p>'
         + '</div>'
         + '</div>'
@@ -841,26 +915,29 @@ const topCustomers = [
         + '<div class="detail-section">'
         + '<button onclick="sendMessage(\'' + c.name + '\')" style="width: 100%; padding: 0.75rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 600; color: white; background: var(--btn-primary-bg); border: none; cursor: pointer;">Send Message</button>'
         + '</div>'
+    }
 
-      openSlideOver(html)
+    // Open send message slide-over
+    function openSendMessage(idx) {
+      var c = customerDetails[idx]
+      if (!c) return
+      activeMessageCustomerIdx.set(idx)
+      selectedMessageTemplate.set('vehicle-received')
+      selectedMessageChannel.set('sms')
+      openSlideOver(renderSendMessageHtml(idx))
     }
 
     // Update message preview based on template selection
-    function updateMessagePreview() {
-      var select = document.getElementById('msgTemplate')
-      var preview = document.getElementById('msgPreview')
-      if (!select || !preview) return
-      var tmpl = messageTemplates[select.value]
-      if (!tmpl) return
-      preview.innerHTML = '<p style="font-size: 0.8125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.5rem;">' + tmpl.subject + '</p>'
-        + '<p style="font-size: 0.8125rem; color: var(--text-tertiary); line-height: 1.5;">' + tmpl.body + '</p>'
-        + '<p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.75rem;">— AutoEstimate</p>'
+    function updateMessagePreview(templateKey) {
+      if (!templateKey || !messageTemplates[templateKey]) return
+      selectedMessageTemplate.set(templateKey)
+      var idx = activeMessageCustomerIdx()
+      if (idx >= 0) openSlideOver(renderSendMessageHtml(idx))
     }
 
     // Send message action
     function sendMessage(customerName) {
-      var channel = document.querySelector('input[name="msgChannel"]:checked')
-      var channelVal = channel ? channel.value : 'sms'
+      var channelVal = selectedMessageChannel() || 'sms'
       var channelLabel = channelVal === 'both' ? 'SMS & Email' : channelVal.toUpperCase()
       closeSlideOver()
       showToast('Message sent to ' + customerName + ' via ' + channelLabel, 'success')

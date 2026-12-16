@@ -80,14 +80,30 @@ function csiBarColor(csi) {
           <p class="text-sm mt-1" style="color: var(--text-muted)">DRP relationships, performance metrics, and contact directory</p>
         </div>
         <div class="flex items-center gap-3">
-          <select class="rounded-lg py-2 text-sm focus:outline-none" style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem" id="statusFilter" onchange="filterCards()">
+          <select
+            ref="statusFilter"
+            class="rounded-lg py-2 text-sm focus:outline-none"
+            style="background: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-tertiary); padding-left: 0.75rem; padding-right: 2rem"
+            id="statusFilter"
+            onchange="filterCards()"
+          >
             <option value="all">All Partners</option>
             <option value="Active DRP">Active DRP</option>
             <option value="Preferred">Preferred</option>
             <option value="Standard">Standard</option>
           </select>
           <button onclick="showToast('Add Partner form coming soon', 'info')" class="px-4 py-2 rounded-lg text-sm font-medium text-white flex items-center gap-2" style="background: var(--btn-primary-bg)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            /></svg>
             Add Partner
           </button>
         </div>
@@ -96,7 +112,12 @@ function csiBarColor(csi) {
       {{-- Summary KPIs --}}
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         @foreach (summaryKpis as kpi)
-          <div class="glass rounded-xl p-5 kpi-card transition-all duration-300 glow-{{ kpi.color }} fade-in" role="button" tabindex="0" onclick="showToast('{{ kpi.label }}: {{ kpi.value }}', 'info')">
+          <div
+            class="glass rounded-xl p-5 kpi-card transition-all duration-300 glow-{{ kpi.color }} fade-in"
+            role="button"
+            tabindex="0"
+            onclick="showToast('{{ kpi.label }}: {{ kpi.value }}', 'info')"
+          >
             <div class="flex items-center justify-between mb-3">
               <span class="text-xs font-medium uppercase tracking-wider" style="color: var(--text-tertiary)">{{ kpi.label }}</span>
               <span class="text-lg">{{ kpi.icon }}</span>
@@ -109,12 +130,35 @@ function csiBarColor(csi) {
       {{-- Search and Sort Bar --}}
       <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6">
         <div class="relative flex-1">
-          <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-          <input type="text" id="searchInput" class="search-input" placeholder="Search insurers by name..." oninput="filterCards()" />
+          <svg
+            class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4"
+            style="color: var(--text-muted)"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          ><path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+          /></svg>
+          <input
+            ref="searchInput"
+            type="text"
+            id="searchInput"
+            class="search-input"
+            placeholder="Search insurers by name..."
+            oninput="filterCards()"
+          />
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs font-medium whitespace-nowrap" style="color: var(--text-muted)">Sort by:</span>
-          <select id="sortSelect" class="sort-select" onchange="sortCards()">
+          <select
+            ref="sortSelect"
+            id="sortSelect"
+            class="sort-select"
+            onchange="sortCards()"
+          >
             <option value="name">Name</option>
             <option value="estimates">Estimates</option>
             <option value="revenue">Revenue</option>
@@ -125,9 +169,17 @@ function csiBarColor(csi) {
       </div>
 
       {{-- Insurer Cards Grid --}}
-      <div id="insurerGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 mb-8">
+      <div ref="insurerGrid" id="insurerGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 mb-8">
         @foreach (insurers as insurer)
-          <div class="glass rounded-xl p-5 insurer-card transition-all duration-300 fade-in" data-name="{{ insurer.name }}" data-status="{{ insurer.drpStatus }}" data-estimates="{{ insurer.estimates }}" data-revenue="{{ insurer.revenue }}" data-cycle="{{ insurer.avgCycle }}" data-csi="{{ insurer.csi }}">
+          <div
+            class="glass rounded-xl p-5 insurer-card transition-all duration-300 fade-in"
+            data-name="{{ insurer.name }}"
+            data-status="{{ insurer.drpStatus }}"
+            data-estimates="{{ insurer.estimates }}"
+            data-revenue="{{ insurer.revenue }}"
+            data-cycle="{{ insurer.avgCycle }}"
+            data-csi="{{ insurer.csi }}"
+          >
 
             {{-- Card Header: Name + DRP Badge --}}
             <div class="flex items-start justify-between mb-4">
@@ -137,7 +189,18 @@ function csiBarColor(csi) {
 
             {{-- Contact Info --}}
             <div class="flex items-center gap-2 mb-4">
-              <svg class="w-4 h-4 flex-shrink-0" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+              <svg
+                class="w-4 h-4 flex-shrink-0"
+                style="color: var(--text-muted)"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+                d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
+              /></svg>
               <div>
                 <span class="text-sm" style="color: var(--text-secondary)">{{ insurer.contact }}</span>
                 <span class="text-xs ml-2" style="color: var(--text-muted)">{{ insurer.phone }}</span>
@@ -187,8 +250,19 @@ function csiBarColor(csi) {
       </div>
 
       {{-- No Results Message --}}
-      <div id="noResults" class="hidden text-center py-12">
-        <svg class="w-12 h-12 mx-auto mb-3" style="color: var(--text-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+      <div id="noResults" :show="noResultsVisible()" class="text-center py-12">
+        <svg
+          class="w-12 h-12 mx-auto mb-3"
+          style="color: var(--text-muted)"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        ><path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="1.5"
+          d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+        /></svg>
         <p class="text-sm font-medium" style="color: var(--text-tertiary)">No insurers match your search</p>
         <p class="text-xs mt-1" style="color: var(--text-muted)">Try a different search term or filter</p>
       </div>
@@ -543,11 +617,18 @@ function csiBarColor(csi) {
       openSlideOver(html)
     }
 
+    const searchInputRef = useRef('searchInput')
+    const statusFilterRef = useRef('statusFilter')
+    const sortSelectRef = useRef('sortSelect')
+    const insurerGridRef = useRef('insurerGrid')
+    const noResultsVisible = state(false)
+
     // Search and filter
     function filterCards() {
-      var query = (document.getElementById('searchInput').value || '').toLowerCase()
-      var statusFilter = document.getElementById('statusFilter').value
-      var cards = document.querySelectorAll('#insurerGrid .insurer-card')
+      var query = ((searchInputRef.current && searchInputRef.current.value) || '').toLowerCase()
+      var statusFilter = (statusFilterRef.current && statusFilterRef.current.value) || 'all'
+      var grid = insurerGridRef.current
+      var cards = grid ? grid.querySelectorAll('.insurer-card') : []
       var visibleCount = 0
 
       for (var i = 0; i < cards.length; i++) {
@@ -563,13 +644,14 @@ function csiBarColor(csi) {
         }
       }
 
-      document.getElementById('noResults').style.display = visibleCount === 0 ? 'block' : 'none'
+      noResultsVisible.set(visibleCount === 0)
     }
 
     // Sort cards
     function sortCards() {
-      var sortBy = document.getElementById('sortSelect').value
-      var grid = document.getElementById('insurerGrid')
+      var sortBy = (sortSelectRef.current && sortSelectRef.current.value) || 'name'
+      var grid = insurerGridRef.current
+      if (!grid) return
       var cards = Array.prototype.slice.call(grid.querySelectorAll('.insurer-card'))
 
       cards.sort(function(a, b) {
