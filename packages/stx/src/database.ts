@@ -763,6 +763,64 @@ function createMySQLAdapter(config: ConnectionConfig): DatabaseAdapter {
 // Query Builder
 // =============================================================================
 
+const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const SAFE_QUALIFIED_IDENT_RE = /^(?:[A-Za-z_][A-Za-z0-9_]*\.)?(?:[A-Za-z_][A-Za-z0-9_]*|\*)(?:\s+[aA][sS]\s+[A-Za-z_][A-Za-z0-9_]*)?$/
+const ALLOWED_QUERY_OPERATORS = new Set([
+  '=', '!=', '<>', '<', '<=', '>', '>=',
+  'like', 'not like', 'ilike',
+  'in', 'not in', 'is null', 'is not null', 'between',
+])
+
+function assertIdentifier(name: string, label: string = 'column'): string {
+  if (typeof name !== 'string' || !SAFE_IDENT_RE.test(name)) {
+    throw new Error(`Invalid ${label} name: ${String(name)}`)
+  }
+  return name
+}
+
+function assertQualifiedIdentifier(name: string, label: string = 'column'): string {
+  if (typeof name !== 'string' || !SAFE_QUALIFIED_IDENT_RE.test(name)) {
+    throw new Error(`Invalid ${label} name: ${String(name)}`)
+  }
+  return name
+}
+
+function quoteIdentifier(name: string, connection?: string, label: string = 'column'): string {
+  const valid = assertIdentifier(name, label)
+  const connName = connection || databaseConfig.default
+  const driver = databaseConfig.connections[connName]?.driver
+  return driver === 'mysql' ? `\`${valid}\`` : `"${valid}"`
+}
+
+function assertOperator(operator: string): QueryOperator {
+  if (typeof operator !== 'string' || !ALLOWED_QUERY_OPERATORS.has(operator.toLowerCase())) {
+    throw new Error(`Invalid SQL operator: ${String(operator)}`)
+  }
+  return operator as QueryOperator
+}
+
+function assertOrderDirection(direction: unknown): 'asc' | 'desc' {
+  if (typeof direction !== 'string') {
+    throw new Error(`Invalid ORDER BY direction: ${String(direction)}`)
+  }
+  const normalized = direction.toLowerCase()
+  if (normalized !== 'asc' && normalized !== 'desc') {
+    throw new Error(`Invalid ORDER BY direction: ${direction}`)
+  }
+  return normalized
+}
+
+function assertNonNegativeInteger(value: unknown, label: string): number {
+  if (typeof value === 'boolean' || value === null || value === undefined || value === '') {
+    throw new Error(`${label} must be a non-negative integer`)
+  }
+  const num = Number(value)
+  if (!Number.isInteger(num) || num < 0) {
+    throw new Error(`${label} must be a non-negative integer`)
+  }
+  return num
+}
+
 /**
  * Fluent query builder class
  */
@@ -786,7 +844,7 @@ export class QueryBuilder {
    */
   constructor(table?: string) {
     if (table) {
-      this._table = table
+      this._table = assertQualifiedIdentifier(table, 'table')
     }
   }
 
@@ -794,7 +852,7 @@ export class QueryBuilder {
    * Set the table to query
    */
   table(name: string): this {
-    this._table = name
+    this._table = assertQualifiedIdentifier(name, 'table')
     return this
   }
 
@@ -817,7 +875,8 @@ export class QueryBuilder {
    * Set columns to select
    */
   select(...columns: (string | RawExpression)[]): this {
-    this._columns = columns.length > 0 ? columns : ['*']
+    const validated = columns.map(col => typeof col === 'string' ? assertQualifiedIdentifier(col, 'column') : col)
+    this._columns = validated.length > 0 ? validated : ['*']
     return this
   }
 
@@ -825,11 +884,12 @@ export class QueryBuilder {
    * Add columns to select
    */
   addSelect(...columns: (string | RawExpression)[]): this {
+    const validated = columns.map(col => typeof col === 'string' ? assertQualifiedIdentifier(col, 'column') : col)
     if (this._columns[0] === '*') {
-      this._columns = columns
+      this._columns = validated
     }
     else {
-      this._columns.push(...columns)
+      this._columns.push(...validated)
     }
     return this
   }
@@ -846,16 +906,17 @@ export class QueryBuilder {
    * Add a where clause
    */
   where(column: string, operatorOrValue: QueryOperator | unknown, value?: unknown): this {
+    const validColumn = assertQualifiedIdentifier(column, 'column')
     let operator: QueryOperator = '='
     let actualValue: unknown = operatorOrValue
 
     if (value !== undefined) {
-      operator = operatorOrValue as QueryOperator
+      operator = assertOperator(operatorOrValue as string)
       actualValue = value
     }
 
     this._wheres.push({
-      column,
+      column: validColumn,
       operator,
       value: actualValue,
       boolean: 'and',
@@ -868,16 +929,17 @@ export class QueryBuilder {
    * Add an OR where clause
    */
   orWhere(column: string, operatorOrValue: QueryOperator | unknown, value?: unknown): this {
+    const validColumn = assertQualifiedIdentifier(column, 'column')
     let operator: QueryOperator = '='
     let actualValue: unknown = operatorOrValue
 
     if (value !== undefined) {
-      operator = operatorOrValue as QueryOperator
+      operator = assertOperator(operatorOrValue as string)
       actualValue = value
     }
 
     this._wheres.push({
-      column,
+      column: validColumn,
       operator,
       value: actualValue,
       boolean: 'or',
@@ -891,7 +953,7 @@ export class QueryBuilder {
    */
   whereIn(column: string, values: unknown[]): this {
     this._wheres.push({
-      column,
+      column: assertQualifiedIdentifier(column, 'column'),
       operator: 'in',
       value: values,
       boolean: 'and',
@@ -904,7 +966,7 @@ export class QueryBuilder {
    */
   whereNotIn(column: string, values: unknown[]): this {
     this._wheres.push({
-      column,
+      column: assertQualifiedIdentifier(column, 'column'),
       operator: 'not in',
       value: values,
       boolean: 'and',
@@ -917,7 +979,7 @@ export class QueryBuilder {
    */
   whereNull(column: string): this {
     this._wheres.push({
-      column,
+      column: assertQualifiedIdentifier(column, 'column'),
       operator: 'is null',
       value: null,
       boolean: 'and',
@@ -930,7 +992,7 @@ export class QueryBuilder {
    */
   whereNotNull(column: string): this {
     this._wheres.push({
-      column,
+      column: assertQualifiedIdentifier(column, 'column'),
       operator: 'is not null',
       value: null,
       boolean: 'and',
@@ -943,7 +1005,7 @@ export class QueryBuilder {
    */
   whereBetween(column: string, min: unknown, max: unknown): this {
     this._wheres.push({
-      column,
+      column: assertQualifiedIdentifier(column, 'column'),
       operator: 'between',
       value: [min, max],
       boolean: 'and',
@@ -956,7 +1018,7 @@ export class QueryBuilder {
    */
   whereLike(column: string, pattern: string): this {
     this._wheres.push({
-      column,
+      column: assertQualifiedIdentifier(column, 'column'),
       operator: 'like',
       value: pattern,
       boolean: 'and',
@@ -968,7 +1030,13 @@ export class QueryBuilder {
    * Add an inner join
    */
   join(table: string, first: string, operator: string, second: string): this {
-    this._joins.push({ type: 'inner', table, first, operator, second })
+    this._joins.push({
+      type: 'inner',
+      table: assertQualifiedIdentifier(table, 'table'),
+      first: assertQualifiedIdentifier(first, 'column'),
+      operator: assertOperator(operator),
+      second: assertQualifiedIdentifier(second, 'column'),
+    })
     return this
   }
 
@@ -976,7 +1044,13 @@ export class QueryBuilder {
    * Add a left join
    */
   leftJoin(table: string, first: string, operator: string, second: string): this {
-    this._joins.push({ type: 'left', table, first, operator, second })
+    this._joins.push({
+      type: 'left',
+      table: assertQualifiedIdentifier(table, 'table'),
+      first: assertQualifiedIdentifier(first, 'column'),
+      operator: assertOperator(operator),
+      second: assertQualifiedIdentifier(second, 'column'),
+    })
     return this
   }
 
@@ -984,7 +1058,13 @@ export class QueryBuilder {
    * Add a right join
    */
   rightJoin(table: string, first: string, operator: string, second: string): this {
-    this._joins.push({ type: 'right', table, first, operator, second })
+    this._joins.push({
+      type: 'right',
+      table: assertQualifiedIdentifier(table, 'table'),
+      first: assertQualifiedIdentifier(first, 'column'),
+      operator: assertOperator(operator),
+      second: assertQualifiedIdentifier(second, 'column'),
+    })
     return this
   }
 
@@ -992,7 +1072,10 @@ export class QueryBuilder {
    * Add order by clause
    */
   orderBy(column: string, direction: 'asc' | 'desc' = 'asc'): this {
-    this._orders.push({ column, direction })
+    this._orders.push({
+      column: assertQualifiedIdentifier(column, 'column'),
+      direction: assertOrderDirection(direction),
+    })
     return this
   }
 
@@ -1007,7 +1090,7 @@ export class QueryBuilder {
    * Add group by clause
    */
   groupBy(...columns: string[]): this {
-    this._groupBy.push(...columns)
+    this._groupBy.push(...columns.map(col => assertQualifiedIdentifier(col, 'column')))
     return this
   }
 
@@ -1015,7 +1098,12 @@ export class QueryBuilder {
    * Add having clause
    */
   having(column: string, operator: QueryOperator, value: unknown): this {
-    this._having.push({ column, operator, value, boolean: 'and' })
+    this._having.push({
+      column: assertQualifiedIdentifier(column, 'column'),
+      operator: assertOperator(operator),
+      value,
+      boolean: 'and',
+    })
     return this
   }
 
@@ -1023,7 +1111,7 @@ export class QueryBuilder {
    * Set limit
    */
   limit(count: number): this {
-    this._limit = count
+    this._limit = assertNonNegativeInteger(count, 'limit')
     return this
   }
 
@@ -1038,7 +1126,7 @@ export class QueryBuilder {
    * Set offset
    */
   offset(count: number): this {
-    this._offset = count
+    this._offset = assertNonNegativeInteger(count, 'offset')
     return this
   }
 
@@ -1144,7 +1232,8 @@ export class QueryBuilder {
    * Get count of results
    */
   async count(column: string = '*'): Promise<number> {
-    const result = await this.select(raw(`COUNT(${column}) as count`)).first()
+    const validCol = assertQualifiedIdentifier(column, 'column')
+    const result = await this.select(raw(`COUNT(${validCol}) as count`)).first()
     return Number(result?.count || 0)
   }
 
@@ -1152,7 +1241,8 @@ export class QueryBuilder {
    * Get maximum value
    */
   async max(column: string): Promise<number | null> {
-    const result = await this.select(raw(`MAX(${column}) as max`)).first()
+    const validCol = assertQualifiedIdentifier(column, 'column')
+    const result = await this.select(raw(`MAX(${validCol}) as max`)).first()
     return result?.max as number | null
   }
 
@@ -1160,7 +1250,8 @@ export class QueryBuilder {
    * Get minimum value
    */
   async min(column: string): Promise<number | null> {
-    const result = await this.select(raw(`MIN(${column}) as min`)).first()
+    const validCol = assertQualifiedIdentifier(column, 'column')
+    const result = await this.select(raw(`MIN(${validCol}) as min`)).first()
     return result?.min as number | null
   }
 
@@ -1168,7 +1259,8 @@ export class QueryBuilder {
    * Get sum of values
    */
   async sum(column: string): Promise<number> {
-    const result = await this.select(raw(`SUM(${column}) as sum`)).first()
+    const validCol = assertQualifiedIdentifier(column, 'column')
+    const result = await this.select(raw(`SUM(${validCol}) as sum`)).first()
     return Number(result?.sum || 0)
   }
 
@@ -1176,7 +1268,8 @@ export class QueryBuilder {
    * Get average of values
    */
   async avg(column: string): Promise<number | null> {
-    const result = await this.select(raw(`AVG(${column}) as avg`)).first()
+    const validCol = assertQualifiedIdentifier(column, 'column')
+    const result = await this.select(raw(`AVG(${validCol}) as avg`)).first()
     return result?.avg as number | null
   }
 
@@ -1185,10 +1278,13 @@ export class QueryBuilder {
    */
   async insert(data: Row): Promise<unknown> {
     const columns = Object.keys(data)
+    if (columns.length === 0)
+      throw new Error('Cannot insert an empty row')
+    const quotedColumns = columns.map(col => quoteIdentifier(col, this._connection))
     const placeholders = columns.map(() => '?').join(', ')
-    const values = Object.values(data)
+    const values = columns.map(col => data[col])
 
-    const sql = `INSERT INTO ${this._table} (${columns.join(', ')}) VALUES (${placeholders})`
+    const sql = `INSERT INTO ${quoteIdentifier(this._table, this._connection, 'table')} (${quotedColumns.join(', ')}) VALUES (${placeholders})`
     const adapter = getAdapter(this._connection)
 
     invalidateCacheForTable(this._table)
@@ -1203,10 +1299,13 @@ export class QueryBuilder {
       return
 
     const columns = Object.keys(rows[0])
+    if (columns.length === 0)
+      throw new Error('Cannot insert an empty row')
+    const quotedColumns = columns.map(col => quoteIdentifier(col, this._connection))
     const placeholders = rows.map(() => `(${columns.map(() => '?').join(', ')})`).join(', ')
-    const values = rows.flatMap(row => Object.values(row))
+    const values = rows.flatMap(row => columns.map(col => row[col]))
 
-    const sql = `INSERT INTO ${this._table} (${columns.join(', ')}) VALUES ${placeholders}`
+    const sql = `INSERT INTO ${quoteIdentifier(this._table, this._connection, 'table')} (${quotedColumns.join(', ')}) VALUES ${placeholders}`
     const adapter = getAdapter(this._connection)
 
     invalidateCacheForTable(this._table)
@@ -1217,15 +1316,19 @@ export class QueryBuilder {
    * Update rows
    */
   async update(data: Row): Promise<number> {
+    const columns = Object.keys(data)
+    if (columns.length === 0)
+      return 0
+
     // Reset bindings and build where clause first to populate bindings
     this._bindings = []
     const whereClause = this.buildWhereClause()
     const whereBindings = [...this._bindings]
 
-    const sets = Object.keys(data).map(col => `${col} = ?`).join(', ')
-    const values = [...Object.values(data), ...whereBindings]
+    const sets = columns.map(col => `${quoteIdentifier(col, this._connection)} = ?`).join(', ')
+    const values = [...columns.map(col => data[col]), ...whereBindings]
 
-    const sql = `UPDATE ${this._table} SET ${sets}${whereClause}`
+    const sql = `UPDATE ${quoteIdentifier(this._table, this._connection, 'table')} SET ${sets}${whereClause}`
 
     const adapter = getAdapter(this._connection)
     invalidateCacheForTable(this._table)
@@ -1236,11 +1339,12 @@ export class QueryBuilder {
    * Increment a column value
    */
   async increment(column: string, amount: number = 1): Promise<number> {
+    const quotedCol = quoteIdentifier(column, this._connection)
     // Reset bindings and build where clause first to populate bindings
     this._bindings = []
     const whereClause = this.buildWhereClause()
 
-    const sql = `UPDATE ${this._table} SET ${column} = ${column} + ?${whereClause}`
+    const sql = `UPDATE ${quoteIdentifier(this._table, this._connection, 'table')} SET ${quotedCol} = ${quotedCol} + ?${whereClause}`
 
     const adapter = getAdapter(this._connection)
     invalidateCacheForTable(this._table)
@@ -1324,16 +1428,16 @@ export class QueryBuilder {
 
     // Order by
     if (this._orders.length > 0) {
-      sql += ` ORDER BY ${this._orders.map(o => `${o.column} ${o.direction.toUpperCase()}`).join(', ')}`
+      sql += ` ORDER BY ${this._orders.map(o => `${assertQualifiedIdentifier(o.column, 'column')} ${assertOrderDirection(o.direction).toUpperCase()}`).join(', ')}`
     }
 
     // Limit and offset
     if (this._limit !== undefined) {
-      sql += ` LIMIT ${this._limit}`
+      sql += ` LIMIT ${assertNonNegativeInteger(this._limit, 'limit')}`
     }
 
     if (this._offset !== undefined) {
-      sql += ` OFFSET ${this._offset}`
+      sql += ` OFFSET ${assertNonNegativeInteger(this._offset, 'offset')}`
     }
 
     return { sql, bindings: this._bindings }
@@ -1519,7 +1623,12 @@ export function defineModel(name: string, definition: ModelDefinition): Model {
     },
 
     async update(attributes: Row): Promise<number> {
-      return query(definition.table).update(attributes)
+      const fillable = definition.fillable
+        ? Object.fromEntries(
+            Object.entries(attributes).filter(([key]) => definition.fillable!.includes(key)),
+          )
+        : attributes
+      return query(definition.table).update(fillable)
     },
 
     async destroy(ids: unknown | unknown[]): Promise<number> {
@@ -1618,7 +1727,9 @@ function createModelInstance(model: Model, row: Row): ModelInstance {
       const changes: Row = {}
       for (const key of Object.keys(attributes)) {
         if (attributes[key] !== original[key]) {
-          changes[key] = attributes[key]
+          if (!definition.fillable || definition.fillable.includes(key)) {
+            changes[key] = attributes[key]
+          }
         }
       }
 
