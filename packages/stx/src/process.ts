@@ -3245,21 +3245,28 @@ async function processOtherDirectives(
   const eventBindings = (context.__stx_event_bindings || []) as import('./events').ParsedEvent[]
   let clientScriptsTransformed = false
   if (hasScripts) {
-    const clientScriptMatches: { match: string, attrs: string, content: string }[] = []
+    const clientScriptMatches: { start: number, end: number, attrs: string, content: string }[] = []
     const hasColonDirectives = /\s:[a-z][\w.-]*\s*=/.test(output)
     for (const s of scanScriptTags(output, {
       skipAttrs: /\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
     })) {
       if (scriptAttributes(s.attrs).has('server'))
         continue
-      clientScriptMatches.push({ match: s.fullMatch, attrs: s.attrs, content: s.body })
+      clientScriptMatches.push({ start: s.start, end: s.end, attrs: s.attrs, content: s.body })
     }
 
-    for (const { match, attrs, content } of clientScriptMatches) {
-      clientScriptsTransformed = true
-      validateClientScript(content, filePath, options.strict, context.__originalFilePath as string | undefined)
-      const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
-      output = output.replace(match, () => scriptResult)
+    if (clientScriptMatches.length > 0) {
+      const parts: string[] = []
+      let cursor = 0
+      for (const { start, end, attrs, content } of clientScriptMatches) {
+        clientScriptsTransformed = true
+        validateClientScript(content, filePath, options.strict, context.__originalFilePath as string | undefined)
+        const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
+        parts.push(output.slice(cursor, start), scriptResult)
+        cursor = end
+      }
+      parts.push(output.slice(cursor))
+      output = parts.join('')
     }
   }
   if (clientScriptsTransformed) {

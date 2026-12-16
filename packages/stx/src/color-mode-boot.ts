@@ -376,6 +376,9 @@ function hoistBeforeRuntimeScripts(html: string): string {
  * A no-op when the document has no boot script or it is already in place.
  */
 export function hoistColorModeBootScript(html: string): string {
+  if (!html.includes(COLOR_MODE_BOOT_MARKER))
+    return html
+
   const tag = BOOT_SCRIPT_TAG.exec(html)
   if (!tag)
     return html

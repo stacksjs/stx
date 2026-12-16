@@ -511,21 +511,10 @@ export function injectSeoTags(
   if (hasUserSeo) {
     return html
   }
-  if (
-    /<meta\s+(?:[^>]*\s)?property=["']og:title["']/i.test(html)
-    || /<meta\s+(?:[^>]*\s)?name=["']og:title["']/i.test(html)
-    || /<meta\s+(?:[^>]*\s)?name=["']twitter:title["']/i.test(html)
-  ) {
-    return html
-  }
-
   // Check if document has a head tag
   if (!html.includes('<head>') && !html.includes('<head ')) {
     return html
   }
-
-  // Check if title is already set
-  const hasTitle = html.includes('<title>') || html.includes('</title>')
 
   // The page's own <title> and <meta name="description"> rank below anything
   // the render context supplies but above every configured default. A page that
@@ -534,6 +523,19 @@ export function injectSeoTags(
   // <meta name="description"> ahead of its own -- so link previews and search
   // engines saw the placeholder instead of what the page says about itself.
   const pageHead = headSection(html)
+  if (
+    /(?:og|twitter):title/i.test(pageHead) && (
+      /<meta\s+(?:[^>]*\s)?property=["']og:title["']/i.test(pageHead)
+      || /<meta\s+(?:[^>]*\s)?name=["']og:title["']/i.test(pageHead)
+      || /<meta\s+(?:[^>]*\s)?name=["']twitter:title["']/i.test(pageHead)
+    )
+  ) {
+    return html
+  }
+
+  // Check if title is already set
+  const hasTitle = html.includes('<title>') || html.includes('</title>')
+
   const pageTitle = readPageTitle(pageHead)
   const pageDescription = readPageDescription(pageHead)
 
