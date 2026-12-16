@@ -17,6 +17,18 @@ export interface FormatterOptions {
   trimTrailingWhitespace?: boolean
 }
 
+const SELF_CLOSING_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'area', 'base', 'col', 'embed', 'source', 'track', 'wbr'])
+const BLOCK_DIRECTIVES = ['if', 'unless', 'foreach', 'for', 'while', 'section', 'push', 'component', 'slot', 'markdown', 'wrap', 'error']
+const OPENING_TAG_NAME_RE = /<(\w+)/
+const CLOSING_TAG_NAME_RE = /<\/(\w+)>/
+const COMPLETE_ELEMENT_RE = /<(\w+)(?:\s[^>]*)?>[\s\S]*?<\/\1>/
+const SCRIPT_OPEN_TAG_RE = /<script\b/i
+const SCRIPT_CLOSE_TAG_RE = /<\/script>/i
+const PROTECTED_FINAL_TAG_RE = /(<(?:pre|code|textarea)\b[^>]*>)([\s\S]*?)(<\/(?:pre|code|textarea)>)/gi
+const PROTECTED_FINAL_RESTORE_RE = /__STX_FMT_PROTECTED_(\d+)__/g
+const PROTECTED_BLOCK_RESTORE_RE = /__PROTECTED_BLOCK_(\d+)__/g
+const CRLF_NORMALIZE_RE = /\r\n?/g
+
 const DEFAULT_OPTIONS: Required<FormatterOptions> = {
   indentSize: 2,
   useTabs: false,
@@ -60,7 +72,7 @@ export function formatStxContent(content: string, options: FormatterOptions = {}
   if (opts.trimTrailingWhitespace) {
     // Protect preformatted tags so trailing spaces before </pre>, </code>, </textarea> are preserved
     const protectedFinal: string[] = []
-    formatted = formatted.replace(/(<(?:pre|code|textarea)\b[^>]*>)([\s\S]*?)(<\/(?:pre|code|textarea)>)/gi, (match) => {
+    formatted = formatted.replace(PROTECTED_FINAL_TAG_RE, (match) => {
       const idx = protectedFinal.length
       protectedFinal.push(match)
       return `__STX_FMT_PROTECTED_${idx}__`
@@ -68,11 +80,15 @@ export function formatStxContent(content: string, options: FormatterOptions = {}
     formatted = formatted.replace(/[ \t]+$/gm, '')
     // Also remove whitespace before closing tags (but only when there's content before it on the same line)
     formatted = formatted.replace(/(\S)[ \t]+(<\/[^>]+>)/g, '$1$2')
-    formatted = formatted.replace(/__STX_FMT_PROTECTED_(\d+)__/g, (_, idx) => protectedFinal[Number(idx)] ?? '')
+    if (protectedFinal.length > 0) {
+      formatted = formatted.replace(PROTECTED_FINAL_RESTORE_RE, (_, idx) => protectedFinal[Number(idx)] ?? '')
+    }
   }
 
   // Normalize line endings and ensure file ends with newline
-  formatted = formatted.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  if (formatted.includes('\r')) {
+    formatted = formatted.replace(CRLF_NORMALIZE_RE, '\n')
+  }
   if (!formatted.endsWith('\n')) {
     formatted += '\n'
   }
@@ -138,7 +154,9 @@ export function formatMarkdownContent(content: string, options: FormatterOptions
   }
 
   // Normalize line endings and ensure file ends with newline
-  formatted = formatted.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  if (formatted.includes('\r')) {
+    formatted = formatted.replace(CRLF_NORMALIZE_RE, '\n')
+  }
   if (!formatted.endsWith('\n')) {
     formatted += '\n'
   }
@@ -213,22 +231,23 @@ function splitInlineTags(content: string): string {
   })
 
   // Split directives onto their own lines FIRST (before other processing)
-  // Split opening block directives - need to handle nested parentheses and quotes
-  result = result.replace(/(@(?:if|foreach|for|while|unless|section|component|slot|push|prepend|error|auth|guest|can)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
-  // Split closing directives
-  result = result.replace(/(@end\w+)/g, '\n$1\n')
-  // Split middle directives - put `elseif` before `else` so `@elseif(...)` is never split into `@else` + `if(...)`
-  result = result.replace(/(@(?:elseif|else|empty)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
-  // Split standalone directives (csrf, method, etc.)
-  result = result.replace(/(@(?:csrf|method|include|extends|yield|stack|vite|asset)(?:\([^)]*\))?)/g, '\n$1\n')
+  if (result.includes('@')) {
+    // Split opening block directives - need to handle nested parentheses and quotes
+    result = result.replace(/(@(?:if|foreach|for|while|unless|section|component|slot|push|prepend|error|auth|guest|can)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
+    // Split closing directives
+    result = result.replace(/(@end\w+)/g, '\n$1\n')
+    // Split middle directives - put `elseif` before `else` so `@elseif(...)` is never split into `@else` + `if(...)`
+    result = result.replace(/(@(?:elseif|else|empty)(?:\((?:[^()'"]|'[^']*'|"[^"]*"|\((?:[^()'"]|'[^']*'|"[^"]*")*\))*\))?)/g, '\n$1\n')
+    // Split standalone directives (csrf, method, etc.)
+    result = result.replace(/(@(?:csrf|method|include|extends|yield|stack|vite|asset)(?:\([^)]*\))?)/g, '\n$1\n')
+  }
 
   // Split opening tags onto new lines (unless there's text before them)
   // But not for empty self-closing elements
   result = result.replace(/(?<=>)(<(?!\/)[^>]+>)/g, (match, _p1, offset, string) => {
     // Don't split if this is immediately followed by its closing tag (empty element)
-    const after = string.substring(offset + match.length, Math.min(string.length, offset + match.length + 20))
-    const tagName = match.match(/<(\w+)/)?.[1]
-    if (tagName && after.match(new RegExp(`^<\/${tagName}>`))) {
+    const tagName = OPENING_TAG_NAME_RE.exec(match)?.[1]
+    if (tagName && string.startsWith(`</${tagName}>`, offset + match.length)) {
       return match // Keep empty elements together
     }
     return `\n${match}`
@@ -259,20 +278,23 @@ function splitInlineTags(content: string): string {
   // But skip empty elements (opening tag immediately followed by closing with no content)
   result = result.replace(/(<\/[^>]+>)(?=<|$)/g, (match, _p1, offset, string) => {
     // Check if this closing tag is part of an empty element (e.g., <script></script>)
-    const before = string.substring(Math.max(0, offset - 20), offset)
-    const tagName = match.match(/<\/(\w+)>/)?.[1]
-    // Only skip newline if opening tag is immediately before closing tag (empty element)
-    const emptyPattern = new RegExp(`<${tagName}[^>]*>$`)
-    if (tagName && before.match(emptyPattern)) {
-      return match // Don't add newline for empty elements
+    const tagName = CLOSING_TAG_NAME_RE.exec(match)?.[1]
+    if (tagName && offset > 0 && string.charCodeAt(offset - 1) === 62) { // '>'
+      const before = string.substring(Math.max(0, offset - 20), offset)
+      const openIdx = before.lastIndexOf(`<${tagName}`)
+      if (openIdx !== -1 && before.indexOf('>', openIdx) === before.length - 1) {
+        return match // Don't add newline for empty elements
+      }
     }
     return `${match}\n`
   })
 
   // Restore protected blocks
-  result = result.replace(new RegExp(`${placeholder}(\\d+)__`, 'g'), (_match, index) => {
-    return protectedBlocks[Number.parseInt(index, 10)]
-  })
+  if (protectedBlocks.length > 0) {
+    result = result.replace(PROTECTED_BLOCK_RESTORE_RE, (_match, index) => {
+      return protectedBlocks[Number.parseInt(index, 10)]
+    })
+  }
 
   // Clean up multiple consecutive newlines
   result = result.replace(/\n{2,}/g, '\n')
@@ -311,8 +333,8 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
     }
 
     // Track script tag state - but handle opening/closing script tags normally first
-    const hasScriptOpen = trimmed.match(/<script\b/i)
-    const hasScriptClose = trimmed.match(/<\/script>/i)
+    const hasScriptOpen = SCRIPT_OPEN_TAG_RE.test(trimmed)
+    const hasScriptClose = SCRIPT_CLOSE_TAG_RE.test(trimmed)
 
     // If we're inside a script tag content (not the opening/closing tags), preserve formatting
     if (inScriptTag && !hasScriptClose) {
@@ -322,9 +344,10 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
 
     // Check if this line is just a closing tag marker (like a lone ">")
     const isJustClosingBracket = trimmed === '>'
+    const hasCompleteTag = hasCompleteElement(trimmed)
 
     // Handle mixed inline content (text + tags on same line) - keep inline
-    if (hasCompleteElement(trimmed) && !trimmed.startsWith('<') && !trimmed.startsWith('@')) {
+    if (hasCompleteTag && !trimmed.startsWith('<') && !trimmed.startsWith('@')) {
       formattedLines.push(indent.repeat(indentLevel) + trimmed)
       continue
     }
@@ -338,7 +361,6 @@ function formatHtml(content: string, options: Required<FormatterOptions>): strin
     const isClosingTag = trimmed.startsWith('</')
     const isOpeningTag = trimmed.startsWith('<') && !isClosingTag && !isComment && !isDocType
     const isSelfClosing = trimmed.includes('/>') || isSelfClosingTag(trimmed)
-    const hasCompleteTag = hasCompleteElement(trimmed)
 
     // Decrease indent BEFORE printing closing tags/directives
     if (isClosingTag || isClosingDirective) {
@@ -420,15 +442,12 @@ function formatStxDirectives(content: string, options: Required<FormatterOptions
  * Check if a tag is self-closing
  */
 function isSelfClosingTag(line: string): boolean {
-  const selfClosingTags = ['br', 'hr', 'img', 'input', 'meta', 'link', 'area', 'base', 'col', 'embed', 'source', 'track', 'wbr']
-
   if (line.includes('/>'))
     return true
 
-  const tagMatch = line.match(/<(\w+)/)
+  const tagMatch = OPENING_TAG_NAME_RE.exec(line)
   if (tagMatch) {
-    const tagName = tagMatch[1]
-    return selfClosingTags.includes(tagName.toLowerCase())
+    return SELF_CLOSING_TAGS.has(tagMatch[1].toLowerCase())
   }
 
   return false
@@ -438,18 +457,18 @@ function isSelfClosingTag(line: string): boolean {
  * Check if a line contains a complete element (opening and closing tag on same line)
  */
 function hasCompleteElement(line: string): boolean {
+  if (!line.includes('</'))
+    return false
   // Match patterns like <tag>...</tag> or <tag attr="value">...</tag>
-  const completeElementRegex = /<(\w+)(?:\s[^>]*)?>[\s\S]*?<\/\1>/
-  return completeElementRegex.test(line)
+  return COMPLETE_ELEMENT_RE.test(line)
 }
 
 /**
  * Check if a directive opens a block that needs closing
  */
 function isOpeningDirective(line: string): boolean {
-  const blockDirectives = ['if', 'unless', 'foreach', 'for', 'while', 'section', 'push', 'component', 'slot', 'markdown', 'wrap', 'error']
-
-  for (const directive of blockDirectives) {
+  for (let i = 0; i < BLOCK_DIRECTIVES.length; i++) {
+    const directive = BLOCK_DIRECTIVES[i]
     if (line.startsWith(`@${directive}`)) {
       return !line.includes(`@end${directive}`) // Not a single-line directive
     }

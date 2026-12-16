@@ -52,10 +52,14 @@ interface DangerousPatternCheck {
   message: string
 }
 
+interface CompiledDirectivePair extends DirectivePair {
+  openRegex: RegExp
+}
+
 /**
  * Directive pairs to check for proper opening/closing
  */
-const DIRECTIVE_PAIRS: DirectivePair[] = [
+const DIRECTIVE_PAIRS: CompiledDirectivePair[] = [
   { open: '@if', close: '@endif', name: 'if' },
   { open: '@unless', close: '@endunless', name: 'unless' },
   { open: '@foreach', close: '@endforeach', name: 'foreach' },
@@ -75,7 +79,33 @@ const DIRECTIVE_PAIRS: DirectivePair[] = [
   { open: '@once', close: '@endonce', name: 'once' },
   { open: '@markdown', close: '@endmarkdown', name: 'markdown' },
   { open: '@component', close: '@endcomponent', name: 'component' },
-]
+].map(pair => ({
+  ...pair,
+  openRegex: new RegExp(`${pair.open}(?:\\s|\\()`, 'g'),
+}))
+
+const DIRECTIVE_START_RE = /@[a-z]+/i
+const DIRECTIVE_NAME_RE = /@([a-z]+)/gi
+
+function countSubstring(haystack: string, needle: string): number {
+  let count = 0
+  let pos = haystack.indexOf(needle)
+  const step = needle.length
+  while (pos !== -1) {
+    count++
+    pos = haystack.indexOf(needle, pos + step)
+  }
+  return count
+}
+
+function countRegexMatches(text: string, regex: RegExp): number {
+  regex.lastIndex = 0
+  let count = 0
+  while (regex.exec(text) !== null) {
+    count++
+  }
+  return count
+}
 
 /**
  * Checks for malformed directive syntax
@@ -146,8 +176,13 @@ export function validateTemplate(template: string): TemplateValidationResult {
  * Validate expression bracket pairs ({{ }})
  */
 function validateExpressionBrackets(template: string, errors: TemplateValidationError[]): void {
-  const expressionOpens = (template.match(/\{\{/g) || []).length
-  const expressionCloses = (template.match(/\}\}/g) || []).length
+  const hasOpen = template.includes('{{')
+  const hasClose = template.includes('}}')
+  if (!hasOpen && !hasClose) {
+    return
+  }
+  const expressionOpens = hasOpen ? countSubstring(template, '{{') : 0
+  const expressionCloses = hasClose ? countSubstring(template, '}}') : 0
 
   if (expressionOpens !== expressionCloses) {
     errors.push({
@@ -166,17 +201,25 @@ function validateDirectivePairs(
   errors: TemplateValidationError[],
   warnings: TemplateValidationError[],
 ): void {
-  for (const pair of DIRECTIVE_PAIRS) {
-    const openRegex = new RegExp(`${pair.open}(?:\\s|\\()`, 'g')
-    const closeRegex = new RegExp(pair.close, 'g')
+  if (!template.includes('@')) {
+    return
+  }
 
-    const openCount = (template.match(openRegex) || []).length
-    let closeCount = (template.match(closeRegex) || []).length
+  for (let i = 0; i < DIRECTIVE_PAIRS.length; i++) {
+    const pair = DIRECTIVE_PAIRS[i]
+    const hasOpen = template.includes(pair.open)
+    const hasClose = template.includes(pair.close)
+    const hasAltClose = pair.altClose !== undefined && template.includes(pair.altClose)
+    if (!hasOpen && !hasClose && !hasAltClose) {
+      continue
+    }
+
+    const openCount = hasOpen ? countRegexMatches(template, pair.openRegex) : 0
+    let closeCount = hasClose ? countSubstring(template, pair.close) : 0
 
     // Check for alternate close tags
-    if (pair.altClose) {
-      const altCloseRegex = new RegExp(pair.altClose, 'g')
-      closeCount += (template.match(altCloseRegex) || []).length
+    if (hasAltClose && pair.altClose) {
+      closeCount += countSubstring(template, pair.altClose)
     }
 
     if (openCount > closeCount) {
@@ -200,7 +243,12 @@ function validateDirectivePairs(
  * Validate directive syntax
  */
 function validateDirectiveSyntax(template: string, warnings: TemplateValidationError[]): void {
-  for (const check of MALFORMED_DIRECTIVE_CHECKS) {
+  if (!template.includes('@')) {
+    return
+  }
+
+  for (let i = 0; i < MALFORMED_DIRECTIVE_CHECKS.length; i++) {
+    const check = MALFORMED_DIRECTIVE_CHECKS[i]
     if (check.pattern.test(template)) {
       warnings.push({
         type: 'syntax',
@@ -215,7 +263,12 @@ function validateDirectiveSyntax(template: string, warnings: TemplateValidationE
  * Validate for security-related patterns
  */
 function validateSecurityPatterns(template: string, errors: TemplateValidationError[]): void {
-  for (const check of DANGEROUS_PATTERN_CHECKS) {
+  if (!template.includes('{{')) {
+    return
+  }
+
+  for (let i = 0; i < DANGEROUS_PATTERN_CHECKS.length; i++) {
+    const check = DANGEROUS_PATTERN_CHECKS[i]
     if (check.pattern.test(template)) {
       errors.push({
         type: 'expression',
@@ -234,10 +287,20 @@ function validateSecurityPatterns(template: string, errors: TemplateValidationEr
  * @returns Line and column numbers (1-indexed)
  */
 export function getPositionInfo(template: string, position: number): { line: number, column: number } {
-  const lines = template.slice(0, position).split('\n')
+  const limit = position < 0
+    ? Math.max(0, template.length + position)
+    : Math.min(position, template.length)
+  let line = 1
+  let lastNewline = -1
+  let pos = template.indexOf('\n')
+  while (pos !== -1 && pos < limit) {
+    line++
+    lastNewline = pos
+    pos = template.indexOf('\n', pos + 1)
+  }
   return {
-    line: lines.length,
-    column: lines[lines.length - 1].length + 1,
+    line,
+    column: limit - lastNewline,
   }
 }
 
@@ -334,7 +397,7 @@ export function validateDirective(
  * @returns Whether the template contains any stx directives
  */
 export function hasDirectives(template: string): boolean {
-  return /@[a-z]+/i.test(template) || /\{\{/.test(template)
+  return template.includes('{{') || (template.includes('@') && DIRECTIVE_START_RE.test(template))
 }
 
 /**
@@ -344,10 +407,15 @@ export function hasDirectives(template: string): boolean {
  * @returns Array of directive names (without @ prefix)
  */
 export function extractDirectiveNames(template: string): string[] {
-  const matches = template.matchAll(/@([a-z]+)/gi)
-  const names = new Set<string>()
+  if (!template.includes('@')) {
+    return []
+  }
 
-  for (const match of matches) {
+  const names = new Set<string>()
+  DIRECTIVE_NAME_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = DIRECTIVE_NAME_RE.exec(template)) !== null) {
     const name = match[1].toLowerCase()
     // Filter out end tags
     if (!name.startsWith('end')) {
