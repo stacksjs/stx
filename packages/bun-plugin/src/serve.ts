@@ -5100,11 +5100,11 @@ function __stxOverlay(errs){
                   componentName = decodeURIComponent(path.slice('/_stx/component/'.length))
                 }
                 catch {
-                  return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...corsHeaders } })
+                  return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
                 }
                 if (componentName) {
                   if (!ASYNC_COMPONENT_NAME_RE.test(componentName)) {
-                    return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...corsHeaders } })
+                    return new Response('Invalid component name', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
                   }
                   try {
                     const { processDirectives, defaultConfig } = await stxModule
@@ -5126,7 +5126,7 @@ function __stxOverlay(errs){
                       req,
                     )
                     return new Response(html, {
-                      headers: { 'Content-Type': 'text/html; charset=utf-8', ...corsHeaders },
+                      headers: { 'Content-Type': 'text/html; charset=utf-8' },
                     })
                   }
                   catch (e: any) {
@@ -5134,7 +5134,7 @@ function __stxOverlay(errs){
                       throw e
                     return new Response(`<div class="stx-async-error">${escapeHtml(String(e?.message ?? 'Component render failed'))}</div>`, {
                       status: 500,
-                      headers: { 'Content-Type': 'text/html; charset=utf-8', ...corsHeaders },
+                      headers: { 'Content-Type': 'text/html; charset=utf-8' },
                     })
                   }
                 }

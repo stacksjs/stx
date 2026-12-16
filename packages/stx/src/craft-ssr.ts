@@ -14,6 +14,8 @@
  */
 
 import type { CraftComponentConfig } from './craft-components'
+import { createSafeFunction, isExpressionSafe, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
+import { toScriptJson } from './script-json'
 
 // ============================================================================
 // Types
@@ -576,7 +578,7 @@ function renderAttributes(
       attrs.push(` ${key}`)
     }
     else if (value !== false && value !== null && value !== undefined) {
-      const strValue = interpolateExpressions(String(value), context)
+      const strValue = interpolateExpressions(String(value), context, false)
       attrs.push(` ${key}="${escapeHTML(strValue)}"`)
     }
   }
@@ -632,10 +634,10 @@ function addHydrationMarkers(
     dynamicParts: Array.from(compiled.dynamicParts.entries()),
   }
 
-  // Add hydration script
+  // Add hydration script (escape JSON for script-tag context to prevent </script> breakout)
   const hydrationScript = `
 <script data-craft-hydration>
-  window.__CRAFT_HYDRATION__ = ${JSON.stringify(data)};
+  window.__CRAFT_HYDRATION__ = ${toScriptJson(data)};
 </script>`
 
   return {
@@ -800,64 +802,45 @@ function hasExpression(str: string): boolean {
 }
 
 /**
- * Interpolate template expressions
+ * Interpolate template expressions in a single pass so substituted values
+ * from `{{ }}` are never re-scanned as `{!! !!}` or another expression.
  */
 function interpolateExpressions(
   str: string,
   context: Record<string, unknown>,
+  escapeMustache = true,
 ): string {
-  // Handle {{ }} expressions (escaped)
-  let result = str.replace(/\{\{\s*(.+?)\s*\}\}/g, (_match, expr) => {
+  return str.replace(/\{!!\s*([\s\S]+?)\s*!!\}|\{\{\s*([\s\S]+?)\s*\}\}/g, (_match, rawExpr, escapedExpr) => {
+    const expr = (rawExpr ?? escapedExpr).trim()
     try {
-      const value = evaluateExpression(expr.trim(), context)
-      return escapeHTML(String(value ?? ''))
+      const value = evaluateExpression(expr, context)
+      const text = String(value ?? '')
+      if (rawExpr !== undefined || !escapeMustache)
+        return text
+      return escapeHTML(text)
     }
     catch {
       return ''
     }
   })
-
-  // Handle {!! !!} expressions (unescaped)
-  result = result.replace(/\{!!\s*(.+?)\s*!!\}/g, (_match, expr) => {
-    try {
-      const value = evaluateExpression(expr.trim(), context)
-      return String(value ?? '')
-    }
-    catch {
-      return ''
-    }
-  })
-
-  return result
 }
 
 /**
- * Simple expression evaluator
+ * Sandboxed expression evaluator backed by safe-evaluator.
  */
 function evaluateExpression(
   expr: string,
   context: Record<string, unknown>,
 ): unknown {
-  // Simple property access
-  if (/^[\w.]+$/.test(expr)) {
-    const parts = expr.split('.')
-    let value: unknown = context
+  const fast = tryEvaluateSimplePath(expr, context)
+  if (fast !== SIMPLE_PATH_MISS)
+    return fast
 
-    for (const part of parts) {
-      if (value && typeof value === 'object' && part in value) {
-        value = (value as Record<string, unknown>)[part]
-      }
-      else {
-        return undefined
-      }
-    }
+  if (!isExpressionSafe(expr))
+    return undefined
 
-    return value
-  }
-
-  // For complex expressions, use Function constructor (be careful with security)
   try {
-    const fn = new Function(...Object.keys(context), `return ${expr}`)
+    const fn = createSafeFunction(expr, Object.keys(context))
     return fn(...Object.values(context))
   }
   catch {
