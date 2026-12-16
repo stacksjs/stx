@@ -187,7 +187,7 @@ const seatChips = [2, 4, 5, 7]
         </div>
       </div>
 
-      <!-- Active-filter chip row — rendered from `activeChips` derived signal -->
+      <!-- Active-filter chip row — rendered from activeChips derived signal -->
       <div class="flex-wrap gap-2 mb-5" :show="activeChips().length > 0" style="display: flex">
         <template :for="chip in activeChips()">
           <button class="inline-flex items-center gap-1.5 py-1.5 px-2.5 rounded-full text-xs font-medium text-[#FF3E54] bg-[rgba(255,62,84,0.1)] border border-[rgba(255,62,84,0.25)] cursor-pointer"
@@ -198,11 +198,9 @@ const seatChips = [2, 4, 5, 7]
         </template>
       </div>
 
-      <!-- Cards rendered server-side. Each wrapper carries a `data-car` blob the
-           filter effect reads via a single `querySelectorAll` on mount. Using
-           `data-results-grid` instead of an id keeps the SPA-routing semantics
-           clean — no global id collisions if the page ever appears twice. -->
-      <div data-results-grid class="grid md:grid-cols-3 sm:grid-cols-2 grid-cols-1 gap-5"
+      <!-- Cards rendered server-side. Each wrapper carries a data-car blob the
+           filter effect reads on mount via the resultsGrid template ref. -->
+      <div data-results-grid ref="resultsGrid" class="grid md:grid-cols-3 sm:grid-cols-2 grid-cols-1 gap-5"
            :class="{ 'view-list-grid': viewMode() === 'list' }">
         @foreach (cardsData as entry)
           <div data-car='{{ entry.filterData }}'>
@@ -295,10 +293,9 @@ const seatChips = [2, 4, 5, 7]
   }
 
   onMount(() => {
-    // Init-time DOM traversal — one `querySelector` to find the wrapper, one to
-    // collect the server-rendered cards. After this, all visibility flips flow
-    // through the reactive `effect` below.
-    const grid = document.querySelector('[data-results-grid]')
+    // Init-time DOM traversal via the resultsGrid ref. After this, all
+    // visibility flips flow through the reactive effect below.
+    const grid = useRef('resultsGrid').current
     if (!grid) return
     const cards = Array.from(grid.querySelectorAll('[data-car]'))
       .map(el => ({ el, data: JSON.parse(el.dataset.car) }))
@@ -320,11 +317,11 @@ const seatChips = [2, 4, 5, 7]
         else { icon.setAttribute('fill', 'none'); icon.style.stroke = 'currentColor' }
       }
       syncHeart()
-      btn.addEventListener('click', function (e) {
+      useEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation()
         favorites.toggle(id); syncHeart()
         window._toast && window._toast(favorites.has(id) ? 'Saved to favorites' : 'Removed from favorites', 'success')
-      })
+      }, { target: btn })
     })
 
     // The one effect that drives the grid. Re-runs on every filter/sort change.

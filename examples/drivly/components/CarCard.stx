@@ -12,8 +12,8 @@ const thumb = car.image.replace(/[?&]w=\d+/, '') + (car.image.includes('?') ? '&
   <!-- Image container with skeleton placeholder behind it -->
   <div class="relative overflow-hidden skeleton" style="aspect-ratio: 16 / 11">
     <StxLink to="{{ carHref }}" aria-label="{{ car.year }} {{ car.make }} {{ car.model }}" class="block h-full">
-      <!-- `eager` loading for the first 4 cards keeps hero + featured-row visible immediately;
-           everything else falls back to browser lazy via `loading="auto"`. `decoding=async`
+      <!-- eager loading for the first 4 cards keeps hero + featured-row visible immediately;
+           everything else falls back to browser lazy via loading="auto". decoding=async
            lets Safari/Chrome decode off-main-thread. -->
       <img src="{{ car.image }}" alt="{{ car.year }} {{ car.make }} {{ car.model }}"
            loading="{{ eager ? 'eager' : 'lazy' }}" decoding="async" fetchpriority="{{ eager ? 'high' : 'auto' }}"

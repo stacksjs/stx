@@ -60,7 +60,7 @@ const stepTitles = {
 
   <!-- Wizard -->
   <section class="bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-3xl overflow-hidden max-w-[920px] mx-auto">
-    <!-- Wizard header — `step` signal drives title + progress bar -->
+    <!-- Wizard header — step signal drives title + progress bar -->
     <div class="py-5 px-8 border-b border-[color:var(--border)] bg-[color:var(--bg-subtle)] flex justify-between items-center">
       <div>
         <p class="m-0 text-[0.8125rem] font-semibold text-[color:var(--text-muted)] uppercase tracking-wider">Step <span :text="step">1</span> of 5</p>

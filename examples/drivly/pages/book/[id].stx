@@ -54,7 +54,7 @@ const steps = [
   <h1 class="serif text-4xl sm:text-5xl m-0 mb-2">Book your trip</h1>
   <p class="text-[color:var(--text-muted)] m-0 mb-8">Almost there. Just a few details.</p>
 
-  <!-- Stepper — active/done state driven by `currentStep` signal via :class -->
+  <!-- Stepper — active/done state driven by currentStep signal via :class -->
   <div class="flex items-center gap-0 mb-10">
     @foreach (steps as s)
       <div class="flex items-center gap-2.5 text-[0.8125rem] font-medium transition-colors"
@@ -295,8 +295,11 @@ const steps = [
         <p class="text-[color:var(--text-muted)] max-w-[48ch] mx-auto m-0 mb-6 leading-relaxed">{{ car.host.name }} is typically {{ car.host.responseTime }} to respond. You'll get pickup details and a trip checklist by email.</p>
 
         <div class="flex gap-3 justify-center flex-wrap">
-          <StxLink to="/trips" class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
-                   style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">View my trips</StxLink>
+          <StxLink
+            to="/trips"
+            class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px"
+            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+          >View my trips</StxLink>
           <StxLink to="/search" class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors">Browse more cars</StxLink>
         </div>
       </section>
