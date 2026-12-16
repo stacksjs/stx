@@ -1104,8 +1104,8 @@ async function processCustomElementTags(
   // component-processing.ts for defense.
   // What the page's own client script declares or imports, for the props of
   // the components below it (and, through the context, in their slots).
-  const declaredOnClient = clientScriptNames(output)
-  if (declaredOnClient.size > 0) {
+  const declaredOnClient = /<script\b/i.test(output) ? clientScriptNames(output) : null
+  if (declaredOnClient && declaredOnClient.size > 0) {
     const inherited = Array.isArray(context.__stx_client_declared_names) ? context.__stx_client_declared_names as string[] : []
     context.__stx_client_declared_names = [...new Set([...inherited, ...declaredOnClient])]
   }
@@ -1122,8 +1122,10 @@ async function processCustomElementTags(
   let loopScopes: ReturnType<typeof reactiveLoopScopes> = []
 
   // Process kebab-case components (e.g., <my-component />)
-  const kebabPattern = /[a-z][a-z0-9]*-[a-z0-9-]*/
-  output = await processTagsWithParser(output, kebabPattern, false)
+  if (output.includes('-')) {
+    const kebabPattern = /[a-z][a-z0-9]*-[a-z0-9-]*/
+    output = await processTagsWithParser(output, kebabPattern, false)
+  }
 
   // Process PascalCase components (e.g., <MyComponent />) - skip HTML tags
   // SHOUTED in caps (<STYLE>, <DIV>), which are elements, not components.
@@ -1150,7 +1152,7 @@ async function processCustomElementTags(
 
     if (scriptRangesSource !== result) {
       scriptRangesSource = result
-      scriptRanges = scanHtmlScriptElements(result)
+      scriptRanges = /<script\b/i.test(result) ? scanHtmlScriptElements(result) : []
     }
 
     // Find all matching component tags outside `<script>` elements
@@ -1867,13 +1869,17 @@ export async function processComponents(
 
   // Step 2: Process ES `import { X } from 'pkg'` statements in <script> blocks
   // and register matching .stx files as component tags.
-  let output = await processESImports(template, context, filePath, options, dependencies)
+  let output = /<script\b/i.test(template)
+    ? await processESImports(template, context, filePath, options, dependencies)
+    : template
 
   // Step 3: Process @import directives
-  output = await processImports(output, context, filePath, options, dependencies)
+  if (output.includes('@import'))
+    output = await processImports(output, context, filePath, options, dependencies)
 
   // Step 3: Process @component directives
-  output = await processComponentDirectives(output, context, filePath, options, dependencies)
+  if (output.includes('@component'))
+    output = await processComponentDirectives(output, context, filePath, options, dependencies)
 
   // Step 4: Process custom element tags (builtins + file-based)
   // Run multiple passes — builtins nested inside other builtins (e.g., <Icon>
@@ -1886,23 +1892,29 @@ export async function processComponents(
   // recursive pass treats the example as live markup and renders it into
   // every component instance.
   const nestedComments: string[] = []
-  for (let pass = 0; pass < 3; pass++) {
-    // The key names everything the placeholder depends on: the prefix, which is
-    // fixed here, and the offset it counts from. Two masks sharing it produce
-    // the same placeholders for the same input, which is what makes the result
-    // interchangeable.
-    const commentOffset = nestedComments.length
-    const masked = maskAtElementPosition(
-      output,
-      matchHtmlComment,
-      (_token, index) => `\x00STX_COMPONENT_COMMENT_${commentOffset + index}\x00`,
-      `STX_COMPONENT_COMMENT:${commentOffset}`,
-    )
-    nestedComments.push(...masked.tokens)
+  if (output.includes('<')) {
+    for (let pass = 0; pass < 3; pass++) {
+      // The key names everything the placeholder depends on: the prefix, which is
+      // fixed here, and the offset it counts from. Two masks sharing it produce
+      // the same placeholders for the same input, which is what makes the result
+      // interchangeable.
+      const before = output
+      let passInput = output
+      if (output.includes('<!--')) {
+        const commentOffset = nestedComments.length
+        const masked = maskAtElementPosition(
+          output,
+          matchHtmlComment,
+          (_token, index) => `\x00STX_COMPONENT_COMMENT_${commentOffset + index}\x00`,
+          `STX_COMPONENT_COMMENT:${commentOffset}`,
+        )
+        nestedComments.push(...masked.tokens)
+        passInput = masked.output
+      }
 
-    const before = output
-    output = await processCustomElementTags(masked.output, context, filePath, options, dependencies)
-    if (output === before) break // No more changes — all builtins resolved
+      output = await processCustomElementTags(passInput, context, filePath, options, dependencies)
+      if (output === passInput || output === before) break // No more changes — all builtins resolved
+    }
   }
 
   if (nestedComments.length > 0) {

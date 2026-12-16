@@ -98,10 +98,12 @@ export function buildRuntimeGlobalsDestructure(
     ? STX_RUNTIME_GLOBALS.filter(name => !exclude.includes(name))
     : STX_RUNTIME_GLOBALS
   if (source !== undefined) {
-    names = names.filter((name) => {
-      const escaped = name.replace(/[$()*+.?[\\\]^{|}-]/g, '\\$&')
-      return new RegExp(`(^|[^\\w$])${escaped}(?![\\w$])`).test(source)
-    })
+    const used = new Set<string>()
+    const identRe = /(?<![\w$])([A-Za-z_$][\w$]*)(?![\w$])/g
+    let match: RegExpExecArray | null
+    while ((match = identRe.exec(source)) !== null)
+      used.add(match[1])
+    names = names.filter(name => used.has(name))
   }
   return `${declaration} { ${names.join(', ')} } = window.stx;`
 }
@@ -302,38 +304,57 @@ function hasLivePatternFast(template: string, patterns: readonly RegExp[]): bool
 
 const RUNTIME_NEEDED_PATTERNS: readonly RegExp[] = [HAS_EVENT_HANDLER, ...TEMPLATE_REACTIVE_PATTERNS]
 
+function hasReactivePatternTrigger(html: string): boolean {
+  return html.includes('@') || html.includes(':') || html.includes('x-data') || html.includes('data-stx')
+}
+
+function hasAnyRuntimeTrigger(html: string): boolean {
+  return hasReactivePatternTrigger(html)
+    || html.includes('{{')
+    || html.includes('{!!')
+    || /<script\b/i.test(html)
+    || (html.includes('=') && /\son[a-z][a-z0-9]*\s*=/i.test(html))
+}
+
 export function templateHasReactiveContext(template: string, filePath?: string): boolean {
-  if (!template)
+  if (!template || !hasAnyRuntimeTrigger(template))
     return false
-  if (hasLivePatternFast(template, TEMPLATE_REACTIVE_PATTERNS))
+  if (hasReactivePatternTrigger(template) && hasLivePatternFast(template, TEMPLATE_REACTIVE_PATTERNS))
     return true
   // Quoted syntax is not syntax: a docs page showing `:if="open"` inside a code
   // sample is text, and counting it shipped the runtime to pages that never
   // use it (#1835).
-  const live = blankInertHtmlRegions(template)
-  return liveTemplateHasReactiveContext(live, filePath)
+  const hasInertCandidate = template.includes('<!--') || /<(?:pre|code|script)\b/i.test(template)
+  const live = hasInertCandidate ? blankInertHtmlRegions(template) : template
+  return liveTemplateHasReactiveContext(live, filePath, !hasInertCandidate)
 }
 
 /** Test a template whose inert text regions have already been blanked. */
-function liveTemplateHasReactiveContext(live: string, filePath?: string): boolean {
-  if (TEMPLATE_REACTIVE_PATTERNS.some(pattern => pattern.test(live)))
+function liveTemplateHasReactiveContext(live: string, filePath?: string, patternsAlreadyChecked = false): boolean {
+  if (!patternsAlreadyChecked && hasReactivePatternTrigger(live) && TEMPLATE_REACTIVE_PATTERNS.some(pattern => pattern.test(live)))
     return true
   // API names in visible text do not make a template reactive. Scan only
   // script bodies, inline handlers and interpolation expressions for calls.
-  for (const script of scanHtmlScriptElements(live)) {
-    const attrs = scriptAttributes(script.attrs)
-    if (attrs.has('src') || !scriptContainsCode(attrs)) continue
-    const code = live.slice(script.bodyStart, script.bodyEnd)
-    if (usesReactiveRuntime(code) || (filePath && importsSignalDeclarations(code, filePath)))
-      return true
+  if (/<script\b/i.test(live)) {
+    for (const script of scanHtmlScriptElements(live)) {
+      const attrs = scriptAttributes(script.attrs)
+      if (attrs.has('src') || !scriptContainsCode(attrs)) continue
+      const code = live.slice(script.bodyStart, script.bodyEnd)
+      if (usesReactiveRuntime(code) || (filePath && importsSignalDeclarations(code, filePath)))
+        return true
+    }
   }
-  for (const handler of inlineEventHandlers(live)) {
-    if (usesReactiveRuntime(handler))
-      return true
+  if (live.includes('=')) {
+    for (const handler of inlineEventHandlers(live)) {
+      if (usesReactiveRuntime(handler))
+        return true
+    }
   }
-  for (const expression of live.matchAll(/\{\{([\s\S]*?)\}\}|\{!!([\s\S]*?)!!\}/g)) {
-    if (usesReactiveRuntime(expression[1] ?? expression[2]!))
-      return true
+  if (live.includes('{{') || live.includes('{!!')) {
+    for (const expression of live.matchAll(/\{\{([\s\S]*?)\}\}|\{!!([\s\S]*?)!!\}/g)) {
+      if (usesReactiveRuntime(expression[1] ?? expression[2]!))
+        return true
+    }
   }
   return false
 }
@@ -356,15 +377,18 @@ function liveTemplateHasReactiveContext(live: string, filePath?: string): boolea
  * signal-processing.ts would close a cycle through client-script.ts.
  */
 export function templateNeedsRuntime(template: string, filePath?: string): boolean {
-  if (!template)
+  if (!template || !hasAnyRuntimeTrigger(template))
     return false
-  if (hasLivePatternFast(template, RUNTIME_NEEDED_PATTERNS))
+  if (hasReactivePatternTrigger(template) && hasLivePatternFast(template, RUNTIME_NEEDED_PATTERNS))
     return true
   // Blanked for the same reason as above: `@click="go()"` inside a code sample
   // is documentation, not a handler (#1835). Share this copy with the reactive
   // context test instead of rebuilding the complete page a second time (#1945).
-  const live = blankInertHtmlRegions(template)
-  return HAS_EVENT_HANDLER.test(live) || liveTemplateHasReactiveContext(live, filePath)
+  const hasInertCandidate = template.includes('<!--') || /<(?:pre|code|script)\b/i.test(template)
+  const live = hasInertCandidate ? blankInertHtmlRegions(template) : template
+  if (hasInertCandidate && live.includes('@') && HAS_EVENT_HANDLER.test(live))
+    return true
+  return liveTemplateHasReactiveContext(live, filePath, !hasInertCandidate)
 }
 
 /**

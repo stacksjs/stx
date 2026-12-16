@@ -185,22 +185,23 @@ else {
 /**
  * Checks if the template contains any animation directives
  */
-function hasAnimationDirectives(template: string): boolean {
-  // More specific patterns that indicate actual stx animation usage
-  const animationDirectives = [
-    /@animate\b/, // @animate directive
-    /@transition\b/, // @transition directive
-    /@scroll(?:Animate)?\s*\(/, // A scroll animation takes arguments. An event binding uses "=".
-    /@staggered\b/, // @staggered directive
-    /@sequence\b/, // @sequence directive
-    /@motion\b/, // @motion directive
-    /@animationGroup\b/, // @animationGroup directive
-    /\bstx-transition\b/, // stx transition class
-    /\bstx-(?:fade|scale|flip|rotate|slide|from-|observe)\b/, // stx animation classes
-    /data-animate=['"](?:auto|true|false)['"]/, // Animation data attribute
-  ]
+const ANIMATION_DIRECTIVE_PATTERNS: readonly RegExp[] = [
+  /@animate\b/, // @animate directive
+  /@transition\b/, // @transition directive
+  /@scroll(?:Animate)?\s*\(/, // A scroll animation takes arguments. An event binding uses "=".
+  /@staggered\b/, // @staggered directive
+  /@sequence\b/, // @sequence directive
+  /@motion\b/, // @motion directive
+  /@animationGroup\b/, // @animationGroup directive
+  /\bstx-transition\b/, // stx transition class
+  /\bstx-(?:fade|scale|flip|rotate|slide|from-|observe)\b/, // stx animation classes
+  /data-animate=['"](?:auto|true|false)['"]/, // Animation data attribute
+]
 
-  return animationDirectives.some(pattern => pattern.test(template))
+function hasAnimationDirectives(template: string): boolean {
+  if (!template.includes('@') && !template.includes('stx-') && !template.includes('data-animate'))
+    return false
+  return ANIMATION_DIRECTIVE_PATTERNS.some(pattern => pattern.test(template))
 }
 
 /**

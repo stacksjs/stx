@@ -614,6 +614,8 @@ const SCRIPT_CLOSE_TAG = /<\/script>/gi
 const STYLE_CLOSE_TAG = /<\/style>/gi
 
 export function addCloakToConditionalDirectives(html: string): string {
+  if (!html.includes(':') && !html.includes('@') && !html.includes('x-'))
+    return html
   const tagStartRe = /<[a-z][\w-]*/gi
   let result = ''
   let lastIndex = 0

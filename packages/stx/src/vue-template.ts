@@ -265,8 +265,9 @@ function replaceTagAttrs(html: string, parsed: ParsedTag, newAttrs: string): str
  * Quick check to avoid unnecessary processing.
  */
 export function hasVueTemplateSyntax(template: string): boolean {
-  return /\bv-(?:if|else-if|else|for|show|model|html|text|pre|once|cloak|memo|bind|on|slot)\b/.test(template)
-    || sameNameBinding.test(template)
+  if (template.includes('v-') && /\bv-(?:if|else-if|else|for|show|model|html|text|pre|once|cloak|memo|bind|on|slot)\b/.test(template))
+    return true
+  return template.includes(':') && sameNameBinding.test(template)
 }
 
 const sameNameBinding = /\s(?:v-bind)?:[a-zA-Z_][\w-]*(?=[\s/>])(?!\s*=)/

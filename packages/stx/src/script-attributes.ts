@@ -15,7 +15,7 @@ export function scriptContainsCode(attributes: ReadonlyMap<string, string | true
 
 /** Native inline event handlers are executable even without a client block. */
 export function* inlineEventHandlers(html: string): Iterable<string> {
-  if (!/\son[a-z][a-z0-9]*\s*=/i.test(html))
+  if (!html.includes('=') || !/\son[a-z][a-z0-9]*\s*=/i.test(html))
     return
 
   for (const tag of scanHtmlTags(html)) {

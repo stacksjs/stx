@@ -2051,82 +2051,87 @@ async function processDirectivesInternal(
   // default) would always fall through to its default — visible bug
   // report on pet-store: every product page had the same generic
   // <title> and og:title.
-  // Pass 1: Extract inline sections with a quoted string literal:
-  //   @section('name', 'value')
-  output = output.replace(/@section\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/g, (_, name, value) => {
-    sections[name] = value
-    return ''
-  })
-
-  // Pass 2: Extract inline sections with an expression as the second arg.
-  // The capture greedily takes everything between the comma and the
-  // closing paren so identifiers, member accesses (`product.name`),
-  // template literals, ternaries, and function calls all flow through
-  // — anything `safeEvaluate` can interpret. We only run this when
-  // the body has at least one non-quoted character, so a malformed
-  // `@section('title', '…)` (mismatched quotes, unlikely but possible)
-  // doesn't get force-evaluated.
-  output = output.replace(/@section\(\s*['"]([^'"]+)['"]\s*,\s*([^)]+?)\s*\)/g, (full, name, expr) => {
-    // Skip strings already wrapped in matching quotes — those were the
-    // shape pass 1 should have caught; if we see one here it means
-    // pass 1's regex didn't match for some reason (e.g. mismatched
-    // quote characters). Don't try to evaluate it as an expression.
-    if (/^(['"]).*\1$/.test(expr.trim()))
-      return full
-    try {
-      const value = safeEvaluate(expr.trim(), context)
-      // safeEvaluate returns undefined for an unrecognized identifier;
-      // leave the directive in place rather than silently emitting an
-      // empty section, so the missed reference is debuggable.
-      if (value === undefined)
-        return full
-      // Keep evaluated section values as data until the layout gives them an
-      // HTML context. Substituting String(value) here lets the next directive
-      // pass execute supplied @js text and skips attribute/URL escaping.
-      const inlineValues = context.__stx_inline_section_values ??= []
-      const index = inlineValues.push(value) - 1
-      sections[name] = `{{ __stx_inline_section_values[${index}] }}`
+  if (output.includes('@section')) {
+    // Pass 1: Extract inline sections with a quoted string literal:
+    //   @section('name', 'value')
+    output = output.replace(/@section\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/g, (_, name, value) => {
+      sections[name] = value
       return ''
-    }
-    catch {
-      // Evaluation failure — fall back to leaving the directive in
-      // place. The unprocessed `@section(…)` is a clearer signal in
-      // the rendered HTML than a silently empty value.
-      return full
-    }
-  })
+    })
 
-  // Pass 3: Extract block sections: @section('name')...@endsection
-  output = output.replace(/@section\(\s*['"]([^'"]+)['"]\s*\)([\s\S]*?)(?:@endsection|@show)/g, (_, name, content) => {
-    // Process @parent directive in sections
-    if (content.includes('@parent')) {
-      sections[name] = content.replace('@parent', PARENT_PLACEHOLDER)
-    }
-    else {
-      sections[name] = content.trim()
-    }
-    return ''
-  })
+    // Pass 2: Extract inline sections with an expression as the second arg.
+    // The capture greedily takes everything between the comma and the
+    // closing paren so identifiers, member accesses (`product.name`),
+    // template literals, ternaries, and function calls all flow through
+    // — anything `safeEvaluate` can interpret. We only run this when
+    // the body has at least one non-quoted character, so a malformed
+    // `@section('title', '…)` (mismatched quotes, unlikely but possible)
+    // doesn't get force-evaluated.
+    output = output.replace(/@section\(\s*['"]([^'"]+)['"]\s*,\s*([^)]+?)\s*\)/g, (full, name, expr) => {
+      // Skip strings already wrapped in matching quotes — those were the
+      // shape pass 1 should have caught; if we see one here it means
+      // pass 1's regex didn't match for some reason (e.g. mismatched
+      // quote characters). Don't try to evaluate it as an expression.
+      if (/^(['"]).*\1$/.test(expr.trim()))
+        return full
+      try {
+        const value = safeEvaluate(expr.trim(), context)
+        // safeEvaluate returns undefined for an unrecognized identifier;
+        // leave the directive in place rather than silently emitting an
+        // empty section, so the missed reference is debuggable.
+        if (value === undefined)
+          return full
+        // Keep evaluated section values as data until the layout gives them an
+        // HTML context. Substituting String(value) here lets the next directive
+        // pass execute supplied @js text and skips attribute/URL escaping.
+        const inlineValues = context.__stx_inline_section_values ??= []
+        const index = inlineValues.push(value) - 1
+        sections[name] = `{{ __stx_inline_section_values[${index}] }}`
+        return ''
+      }
+      catch {
+        // Evaluation failure — fall back to leaving the directive in
+        // place. The unprocessed `@section(…)` is a clearer signal in
+        // the rendered HTML than a silently empty value.
+        return full
+      }
+    })
+
+    // Pass 3: Extract block sections: @section('name')...@endsection
+    output = output.replace(/@section\(\s*['"]([^'"]+)['"]\s*\)([\s\S]*?)(?:@endsection|@show)/g, (_, name, content) => {
+      // Process @parent directive in sections
+      if (content.includes('@parent')) {
+        sections[name] = content.replace('@parent', PARENT_PLACEHOLDER)
+      }
+      else {
+        sections[name] = content.trim()
+      }
+      return ''
+    })
+  }
 
   // Add sections to context
   context.__sections = sections
 
   // Replace yield/slot with section content (@slot is preferred, @yield is legacy)
-  output = output.replace(/@(?:yield|slot)\(\s*['"]([^'"]+)['"](?:,\s*['"]([^'"]+)['"])?\)/g, (_, name, defaultContent) => {
-    return sections[name] || defaultContent || ''
-  })
+  if (output.includes('@yield') || output.includes('@slot')) {
+    output = output.replace(/@(?:yield|slot)\(\s*['"]([^'"]+)['"](?:,\s*['"]([^'"]+)['"])?\)/g, (_, name, defaultContent) => {
+      return sections[name] || defaultContent || ''
+    })
+  }
 
   // Replace {{ slot }} with content section (simpler syntax for layouts)
   // Only do this when `slot` is not explicitly defined in the context (e.g., as a component prop)
   // so that component templates can use {{ slot }} as a normal expression
-  if (!('slot' in context) || context.slot === undefined) {
+  if ((!('slot' in context) || context.slot === undefined) && output.includes('slot') && output.includes('{{')) {
     output = output.replace(/\{\{\s*slot\s*\}\}/g, () => {
       return sections.content || ''
     })
   }
 
   // Replace @stack directives with their content
-  output = processStackReplacements(output, stacks)
+  if (output.includes('@stack'))
+    output = processStackReplacements(output, stacks)
 
   // Salvage view-level <script> / <style> blocks before the layout swallows
   // them. When a view uses @extends + explicit @section('content'), anything
@@ -2459,9 +2464,13 @@ function prepareDirectiveContext(context: Record<string, any>, opts: StxOptions)
 
   const envPrefix = opts.envPrefix || 'STX_PUBLIC_'
   const publicEnv: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith(envPrefix) && value !== undefined)
-      publicEnv[key] = value
+  const env = process.env
+  for (const key in env) {
+    if (key.startsWith(envPrefix)) {
+      const value = env[key]
+      if (value !== undefined)
+        publicEnv[key] = value
+    }
   }
   context.$env = publicEnv
 }
@@ -2972,10 +2981,12 @@ async function processOtherDirectives(
 
   // Add x-cloak to elements containing unresolved {{ }} expressions (preserved for client-side).
   if (output.includes('<')) {
-    if (output.includes('{{'))
+    if (output.includes('{{')) {
       output = addCloakToUnresolvedExpressions(output)
+      if (output.includes('$'))
+        output = processTemplateBindings(output)
+    }
     output = addCloakToConditionalDirectives(output)
-    output = processTemplateBindings(output)
   }
 
   // Process x-element directives (x-data, x-model, x-text, etc.)
