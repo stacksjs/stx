@@ -2978,13 +2978,17 @@ async function processOtherDirectives(
     output = processMetaDirectives(output, context, filePath, opts)
     output = processStructuredData(output, context, filePath)
     output = processSeoDirective(output, context, filePath, opts)
-    output = processCspDirectives(output, context, filePath, opts)
     output = processJsonDirective(output, context)
     output = processOnceDirective(output)
     output = processMemoDirective(output)
     if (!opts.skipEventDirectives && output.includes('<'))
       output = processEventDirectives(output, context, filePath)
   }
+
+  // CSP directives also mint `context.cspNonce` when nonce-based CSP is
+  // enabled, even for templates without `@` directives.
+  if (output.includes('@csp') || (opts.csp?.enabled && opts.csp.useNonce))
+    output = processCspDirectives(output, context, filePath, opts)
 
   // Process reactive directives (x-data, x-model, x-show, etc.) - Alpine-style reactivity
   if (output.includes('<')) {
