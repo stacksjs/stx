@@ -101,7 +101,13 @@ const trustFacts = [
         <details class="bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl overflow-hidden">
           <summary class="py-4.5 px-6 font-semibold text-base flex justify-between items-center cursor-pointer list-none">
             <span>{{ item.q }}</span>
-            <svg class="w-4 h-4 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
+            <svg
+              class="w-4 h-4 transition-transform"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="px-6 pb-5 text-[color:var(--text-secondary)] leading-relaxed text-[0.9375rem]">{{ item.a }}</div>
         </details>

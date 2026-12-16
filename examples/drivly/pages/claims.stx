@@ -95,7 +95,13 @@ const notCovers = [
       @foreach (covers as c)
         <div class="p-6 bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl">
           <div class="flex items-center gap-3 mb-2">
-            <svg class="w-5 h-5 text-emerald-500 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            <svg
+              class="w-5 h-5 text-emerald-500 flex-shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+            ><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
             <h3 class="text-base font-bold m-0">{{ c.title }}</h3>
           </div>
           <p class="text-[color:var(--text-muted)] m-0 text-sm leading-relaxed">{{ c.body }}</p>
@@ -109,7 +115,13 @@ const notCovers = [
     <div class="max-w-[680px] mx-auto flex flex-col gap-3">
       @foreach (notCovers as item)
         <div class="flex items-start gap-3 p-4 bg-[color:var(--bg-subtle)] border border-[color:var(--border)] rounded-xl">
-          <svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M15 9l-6 6M9 9l6 6"/></svg>
+          <svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0 mt-0.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          ><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M15 9l-6 6M9 9l6 6"/></svg>
           <span class="text-[color:var(--text-secondary)] text-sm leading-relaxed">{{ item }}</span>
         </div>
       @endforeach

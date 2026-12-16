@@ -106,7 +106,13 @@ const perks = [
     <div class="grid md:grid-cols-2 grid-cols-1 gap-3 max-w-[720px] mx-auto">
       @foreach (perks as p)
         <div class="flex items-start gap-3 p-4 bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-xl">
-          <svg class="w-5 h-5 text-[#FF3E54] flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          <svg
+            class="w-5 h-5 text-[#FF3E54] flex-shrink-0 mt-0.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
           <p class="m-0 text-sm text-[color:var(--text-secondary)]">{{ p }}</p>
         </div>
       @endforeach

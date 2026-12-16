@@ -109,7 +109,14 @@ const steps = [
           <div class="flex flex-col gap-2.5">
             <label class="flex items-center gap-3 p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
                    :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': pickup() === 'host', 'border-[color:var(--border)]': pickup() !== 'host' }">
-              <input type="radio" name="pickup" value="host" :checked="pickup() === 'host'" @change="pickup.set('host')" style="accent-color: #FF3E54">
+              <input
+                type="radio"
+                name="pickup"
+                value="host"
+                :checked="pickup() === 'host'"
+                @change="pickup.set('host')"
+                style="accent-color: #FF3E54"
+              >
               <div>
                 <p class="m-0 font-semibold text-[0.9375rem]">Meet the host · Free</p>
                 <p class="text-[color:var(--text-muted)] m-0 mt-0.5 text-[0.8125rem]">{{ car.location }}</p>
@@ -118,7 +125,14 @@ const steps = [
             @if (car.deliveryAvailable)
               <label class="flex items-center gap-3 p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
                      :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': pickup() === 'delivery', 'border-[color:var(--border)]': pickup() !== 'delivery' }">
-                <input type="radio" name="pickup" value="delivery" :checked="pickup() === 'delivery'" @change="pickup.set('delivery')" style="accent-color: #FF3E54">
+                <input
+                  type="radio"
+                  name="pickup"
+                  value="delivery"
+                  :checked="pickup() === 'delivery'"
+                  @change="pickup.set('delivery')"
+                  style="accent-color: #FF3E54"
+                >
                 <div>
                   <p class="m-0 font-semibold text-[0.9375rem]">Host delivery · From $49</p>
                   <p class="text-[color:var(--text-muted)] m-0 mt-0.5 text-[0.8125rem]">Delivered to your address, hotel, or airport</p>
@@ -165,8 +179,11 @@ const steps = [
 
         <div class="flex justify-between mt-8">
           <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors cursor-pointer" @click="goto(1)">Back</button>
-          <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer"
-                  style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)" @click="goto(3)">Continue</button>
+          <button
+            class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer"
+            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+            @click="goto(3)"
+          >Continue</button>
         </div>
       </section>
 
@@ -180,7 +197,12 @@ const steps = [
             <label class="flex items-center gap-3 p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
                    :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': extrasSet().has('{{ ex.id }}'), 'border-[color:var(--border)]': !extrasSet().has('{{ ex.id }}') }"
                    @click="toggleExtra('{{ ex.id }}')">
-              <input type="checkbox" class="w-4 h-4" style="accent-color: #FF3E54" :checked="extrasSet().has('{{ ex.id }}')">
+              <input
+                type="checkbox"
+                class="w-4 h-4"
+                style="accent-color: #FF3E54"
+                :checked="extrasSet().has('{{ ex.id }}')"
+              >
               <div class="flex-1">
                 <p class="m-0 font-semibold text-[0.9375rem]">{{ ex.label }}</p>
                 <p class="text-[color:var(--text-muted)] m-0 mt-0.5 text-[0.8125rem]">{{ ex.desc }}</p>
@@ -192,8 +214,11 @@ const steps = [
 
         <div class="flex justify-between mt-8">
           <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors cursor-pointer" @click="goto(2)">Back</button>
-          <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer"
-                  style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)" @click="goto(4)">Continue</button>
+          <button
+            class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer"
+            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+            @click="goto(4)"
+          >Continue</button>
         </div>
       </section>
 
@@ -223,8 +248,11 @@ const steps = [
 
         <div class="flex justify-between mt-8">
           <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors cursor-pointer" @click="goto(3)">Back</button>
-          <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer"
-                  style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)" @click="validateDriverAndAdvance()">Continue</button>
+          <button
+            class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer"
+            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+            @click="validateDriverAndAdvance()"
+          >Continue</button>
         </div>
       </section>
 
@@ -235,8 +263,33 @@ const steps = [
         <div class="flex flex-col gap-2.5 mb-7">
           <label class="flex items-center gap-3 p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
                  :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': payMethod() === 'card', 'border-[color:var(--border)]': payMethod() !== 'card' }">
-            <input type="radio" name="payment" value="card" :checked="payMethod() === 'card'" @change="payMethod.set('card')" style="accent-color: #FF3E54">
-            <svg width="28" height="20" viewBox="0 0 32 22" fill="none"><rect width="32" height="22" rx="4" fill="#1a1f71"/><text x="16" y="15" font-family="Arial" font-size="9" font-weight="700" fill="white" text-anchor="middle">VISA</text></svg>
+            <input
+              type="radio"
+              name="payment"
+              value="card"
+              :checked="payMethod() === 'card'"
+              @change="payMethod.set('card')"
+              style="accent-color: #FF3E54"
+            >
+            <svg
+              width="28"
+              height="20"
+              viewBox="0 0 32 22"
+              fill="none"
+            ><rect
+              width="32"
+              height="22"
+              rx="4"
+              fill="#1a1f71"
+            /><text
+              x="16"
+              y="15"
+              font-family="Arial"
+              font-size="9"
+              font-weight="700"
+              fill="white"
+              text-anchor="middle"
+            >VISA</text></svg>
             <div class="flex-1">
               <p class="m-0 font-semibold">Visa ending in 4242</p>
               <p class="text-[color:var(--text-muted)] m-0 mt-0.5 text-[0.8125rem]">Default · Expires 05/28</p>
@@ -244,13 +297,27 @@ const steps = [
           </label>
           <label class="flex items-center gap-3 p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
                  :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': payMethod() === 'apple', 'border-[color:var(--border)]': payMethod() !== 'apple' }">
-            <input type="radio" name="payment" value="apple" :checked="payMethod() === 'apple'" @change="payMethod.set('apple')" style="accent-color: #FF3E54">
+            <input
+              type="radio"
+              name="payment"
+              value="apple"
+              :checked="payMethod() === 'apple'"
+              @change="payMethod.set('apple')"
+              style="accent-color: #FF3E54"
+            >
             <span class="text-xl"></span>
             <div class="flex-1"><p class="m-0 font-semibold">Apple Pay</p></div>
           </label>
           <label class="flex items-center gap-3 p-4 border-[1.5px] rounded-xl cursor-pointer transition-all"
                  :class="{ 'border-[#FF3E54] bg-[rgba(255,62,84,0.1)]': payMethod() === 'google', 'border-[color:var(--border)]': payMethod() !== 'google' }">
-            <input type="radio" name="payment" value="google" :checked="payMethod() === 'google'" @change="payMethod.set('google')" style="accent-color: #FF3E54">
+            <input
+              type="radio"
+              name="payment"
+              value="google"
+              :checked="payMethod() === 'google'"
+              @change="payMethod.set('google')"
+              style="accent-color: #FF3E54"
+            >
             <span class="text-xl">G</span>
             <div class="flex-1"><p class="m-0 font-semibold">Google Pay</p></div>
           </label>
@@ -259,7 +326,15 @@ const steps = [
         </div>
 
         <div class="p-4 bg-[color:var(--bg-subtle)] rounded-xl text-sm mb-6 flex gap-3">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2" class="flex-shrink-0"><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4"/></svg>
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#10B981"
+            stroke-width="2"
+            class="flex-shrink-0"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4"/></svg>
           <div>
             <p class="m-0 font-semibold">Free cancellation</p>
             <p class="text-[color:var(--text-muted)] m-0 mt-0.5 text-[0.8125rem]">Up to 24 hours before trip start. After that, a partial refund applies.</p>
@@ -267,7 +342,12 @@ const steps = [
         </div>
 
         <label class="flex items-start gap-2 mb-6 text-sm text-[color:var(--text-secondary)] leading-relaxed cursor-pointer">
-          <input type="checkbox" class="mt-1 w-4 h-4" style="accent-color: #FF3E54" x-model="acceptTerms">
+          <input
+            type="checkbox"
+            class="mt-1 w-4 h-4"
+            style="accent-color: #FF3E54"
+            x-model="acceptTerms"
+          >
           <span>I agree to Drivly's <a href="/about" class="text-[#FF3E54]">Terms of Service</a>, the host's trip rules, and understand that my payment method will only be charged once the host confirms. Free cancellation up to 24 hours before pickup.</span>
         </label>
 
@@ -275,12 +355,23 @@ const steps = [
 
         <div class="flex justify-between">
           <button class="py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors cursor-pointer" @click="goto(4)">Back</button>
-          <button class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
-                  :disabled="isProcessing()" @click="reserve()">
+          <button
+            class="inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px border-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)"
+            :disabled="isProcessing()"
+            @click="reserve()"
+          >
             <span :show="!isProcessing()">Reserve now</span>
             <span :show="isProcessing()" class="inline-flex items-center gap-2"><span style="display:inline-block; width: 16px; height: 16px; border: 2px solid white; border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite"></span> Processing...</span>
-            <svg :show="!isProcessing()" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>
+            <svg
+              :show="!isProcessing()"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+            ><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>
           </button>
         </div>
       </section>
@@ -288,7 +379,14 @@ const steps = [
       <!-- STEP 6: Success -->
       <section class="animate-fade-in bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl py-12 px-7 text-center" :show="currentStep() === 6">
         <div class="w-20 h-20 rounded-full bg-[rgba(255,62,84,0.1)] inline-flex items-center justify-center mb-6">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#FF3E54" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          <svg
+            width="36"
+            height="36"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#FF3E54"
+            stroke-width="3"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
         </div>
         <h2 class="serif text-3xl m-0 mb-2">Trip booked!</h2>
         <p class="text-[color:var(--text-muted)] m-0 mb-2 text-lg">Reservation <span class="tabular font-bold text-[color:var(--text)]">#DRV-<span :text="bookingRef">482913</span></span></p>
@@ -311,7 +409,13 @@ const steps = [
       <div class="bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl overflow-hidden"
            style="box-shadow: 0 4px 16px rgba(0,0,0,0.06)">
         <div class="relative" style="aspect-ratio: 16/11; background: var(--bg-muted)">
-          <img src="{{ car.image }}" alt="{{ car.make }} {{ car.model }}" loading="eager" decoding="async" class="w-full h-full object-cover">
+          <img
+            src="{{ car.image }}"
+            alt="{{ car.make }} {{ car.model }}"
+            loading="eager"
+            decoding="async"
+            class="w-full h-full object-cover"
+          >
         </div>
         <div class="px-5 pt-5 pb-1">
           <p class="m-0 font-bold">{{ car.year }} {{ car.make }} {{ car.model }}</p>

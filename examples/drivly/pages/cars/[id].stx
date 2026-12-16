@@ -120,13 +120,26 @@ const tabs = [
     </div>
     <div class="flex gap-2">
       <button class="inline-flex items-center gap-2 py-2 px-3.5 rounded-xl text-[0.8125rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors" @click="share()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        ><path stroke-linecap="round" stroke-linejoin="round" d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>
         Share
       </button>
       <button class="inline-flex items-center gap-2 py-2 px-3.5 rounded-xl text-[0.8125rem] font-semibold text-[color:var(--text)] bg-transparent border border-[color:var(--border-strong)] hover:bg-[color:var(--bg-subtle)] transition-colors" @click="toggleFav()">
-        <svg width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke-linejoin="round"
-             :attr:fill="isFav() ? '#FF3E54' : 'none'"
-             :attr:stroke="isFav() ? '#FF3E54' : 'currentColor'"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          stroke-width="2"
+          stroke-linejoin="round"
+          :attr:fill="isFav() ? '#FF3E54' : 'none'"
+          :attr:stroke="isFav() ? '#FF3E54' : 'currentColor'"
+        ><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
         <span :text="favLabel">Save</span>
       </button>
     </div>
@@ -136,9 +149,13 @@ const tabs = [
   <div class="gallery-grid">
     @foreach (galleryItems as idx => src)
       <div class="gallery-cell" @click="openLightbox({{ idx }})">
-        <img src="{{ src }}" alt="{{ car.make }} {{ car.model }} photo {{ idx + 1 }}"
-             loading="{{ idx === 0 ? 'eager' : 'lazy' }}" decoding="async"
-             fetchpriority="{{ idx === 0 ? 'high' : 'auto' }}">
+        <img
+          src="{{ src }}"
+          alt="{{ car.make }} {{ car.model }} photo {{ idx + 1 }}"
+          loading="{{ idx === 0 ? 'eager' : 'lazy' }}"
+          decoding="async"
+          fetchpriority="{{ idx === 0 ? 'high' : 'auto' }}"
+        >
       </div>
     @endforeach
   </div>
@@ -182,12 +199,60 @@ const tabs = [
 
         <h3 class="text-lg font-bold mt-8 mb-4">Specs</h3>
         <div class="grid md:grid-cols-2 grid-cols-1 gap-x-8">
-          <div class="flex gap-3 items-center py-2.5"><svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3-3 3 3m-3-3v12"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Transmission</p><p class="m-0 mt-0.5 font-medium">{{ car.transmission }}</p></div></div>
-          <div class="flex gap-3 items-center py-2.5"><svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Fuel type</p><p class="m-0 mt-0.5 font-medium">{{ car.fuelType }}</p></div></div>
-          <div class="flex gap-3 items-center py-2.5"><svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM20 8v6M17 11h6"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Seats</p><p class="m-0 mt-0.5 font-medium">{{ car.seats }} seats</p></div></div>
-          <div class="flex gap-3 items-center py-2.5"><svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="18" height="18" rx="2"/><path stroke-linecap="round" d="M9 3v18M15 3v18"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Doors</p><p class="m-0 mt-0.5 font-medium">{{ car.doors }} doors</p></div></div>
-          <div class="flex gap-3 items-center py-2.5"><svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" stroke-linejoin="round" d="M14 4h6l-6 6V4zM16 17v5l6-6h-5l-1 1zM3 3l6 6M3 3v6h6M21 21l-6-6M21 21v-6h-6"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">MPG / Range</p><p class="m-0 mt-0.5 font-medium">{{ car.mpg }}{{ car.range ? ' · ' + car.range : '' }}</p></div></div>
-          <div class="flex gap-3 items-center py-2.5"><svg class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 6v6l4 2"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Category</p><p class="m-0 mt-0.5 font-medium">{{ car.category }}</p></div></div>
+          <div class="flex gap-3 items-center py-2.5"><svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3-3 3 3m-3-3v12"/><rect
+            x="3"
+            y="3"
+            width="18"
+            height="18"
+            rx="2"
+          /></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Transmission</p><p class="m-0 mt-0.5 font-medium">{{ car.transmission }}</p></div></div>
+          <div class="flex gap-3 items-center py-2.5"><svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+          ><path stroke-linecap="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Fuel type</p><p class="m-0 mt-0.5 font-medium">{{ car.fuelType }}</p></div></div>
+          <div class="flex gap-3 items-center py-2.5"><svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM20 8v6M17 11h6"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Seats</p><p class="m-0 mt-0.5 font-medium">{{ car.seats }} seats</p></div></div>
+          <div class="flex gap-3 items-center py-2.5"><svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+          ><rect
+            x="3"
+            y="3"
+            width="18"
+            height="18"
+            rx="2"
+          /><path stroke-linecap="round" d="M9 3v18M15 3v18"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Doors</p><p class="m-0 mt-0.5 font-medium">{{ car.doors }} doors</p></div></div>
+          <div class="flex gap-3 items-center py-2.5"><svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M14 4h6l-6 6V4zM16 17v5l6-6h-5l-1 1zM3 3l6 6M3 3v6h6M21 21l-6-6M21 21v-6h-6"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">MPG / Range</p><p class="m-0 mt-0.5 font-medium">{{ car.mpg }}{{ car.range ? ' · ' + car.range : '' }}</p></div></div>
+          <div class="flex gap-3 items-center py-2.5"><svg
+            class="w-5 h-5 text-[color:var(--text-muted)] flex-shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+          ><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 6v6l4 2"/></svg><div><p class="m-0 text-xs text-[color:var(--text-muted)] uppercase tracking-wider">Category</p><p class="m-0 mt-0.5 font-medium">{{ car.category }}</p></div></div>
         </div>
       </section>
 
@@ -198,7 +263,14 @@ const tabs = [
         <div class="flex flex-wrap gap-2">
           @foreach (car.features as feat)
             <span class="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-full text-sm text-[color:var(--text-secondary)] bg-[color:var(--bg-subtle)] border border-[color:var(--border)]">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#10B981"
+                stroke-width="2.5"
+              ><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
               {{ feat }}
             </span>
           @endforeach
@@ -212,7 +284,15 @@ const tabs = [
         <ul class="list-none p-0 m-0 flex flex-col gap-3">
           @foreach (tripRules as rule)
             <li class="flex gap-3 items-start text-[0.9375rem]">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="flex-shrink-0 mt-0.5 text-[color:var(--text-muted)]"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 8v4M12 16h.01"/></svg>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                class="flex-shrink-0 mt-0.5 text-[color:var(--text-muted)]"
+              ><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 8v4M12 16h.01"/></svg>
               <span>{{ rule }}</span>
             </li>
           @endforeach
@@ -283,7 +363,14 @@ const tabs = [
         </div>
         @if (car.deliveryAvailable)
           <div class="bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-xl mt-4 p-4 flex gap-3 items-center">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7h-3V4H3a1 1 0 0 0-1 1v11h2M20 7l3 4v5h-2M20 7v9M6 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#10B981"
+              stroke-width="2"
+            ><path stroke-linecap="round" stroke-linejoin="round" d="M20 7h-3V4H3a1 1 0 0 0-1 1v11h2M20 7l3 4v5h-2M20 7v9M6 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
             <div>
               <p class="m-0 font-semibold">Delivery available</p>
               <p class="text-[color:var(--text-muted)] m-0 mt-0.5 text-sm">Host delivers to hotels, airports, and nearby neighborhoods. Fee calculated at booking.</p>
@@ -315,11 +402,21 @@ const tabs = [
         <div class="grid grid-cols-2 border border-[color:var(--border)] rounded-xl overflow-hidden mb-2">
           <label class="p-3 border-r border-[color:var(--border)] cursor-pointer block">
             <span class="text-[0.6875rem] font-semibold uppercase tracking-wider text-[color:var(--text-muted)] block">Trip start</span>
-            <input type="date" x-model="fromDate" :attr:min="todayStr" class="border-0 bg-transparent outline-0 text-[color:var(--text)] text-sm w-full py-0.5">
+            <input
+              type="date"
+              x-model="fromDate"
+              :attr:min="todayStr"
+              class="border-0 bg-transparent outline-0 text-[color:var(--text)] text-sm w-full py-0.5"
+            >
           </label>
           <label class="p-3 cursor-pointer block">
             <span class="text-[0.6875rem] font-semibold uppercase tracking-wider text-[color:var(--text-muted)] block">Trip end</span>
-            <input type="date" x-model="toDate" :attr:min="fromDate" class="border-0 bg-transparent outline-0 text-[color:var(--text)] text-sm w-full py-0.5">
+            <input
+              type="date"
+              x-model="toDate"
+              :attr:min="fromDate"
+              class="border-0 bg-transparent outline-0 text-[color:var(--text)] text-sm w-full py-0.5"
+            >
           </label>
         </div>
         <p class="m-0 mb-2 text-[0.8125rem] text-[#FF3E54]" :show="dateError()" :text="dateError"></p>
@@ -368,14 +465,29 @@ const tabs = [
            class="inline-flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px mt-2"
            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">
           Continue to book
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>
         </a>
 
         <p class="text-[color:var(--text-muted)] text-center m-0 mt-3 text-[0.8125rem]">You won't be charged yet</p>
       </div>
 
       <div class="bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-2xl p-5 mt-4 flex gap-3">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FF3E54" stroke-width="1.75" class="flex-shrink-0"><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="#FF3E54"
+          stroke-width="1.75"
+          class="flex-shrink-0"
+        ><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         <div>
           <p class="m-0 font-semibold text-[0.9375rem]">Every trip is protected</p>
           <p class="text-[color:var(--text-muted)] m-0 mt-1 text-[0.8125rem] leading-relaxed">Liability insurance up to $750K. 24/7 customer support. Free cancellation up to 24 hours.</p>
