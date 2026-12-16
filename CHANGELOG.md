@@ -1,5 +1,132 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1039...v0.2.1040)
+
+## ✨ Features
+
+- **stx**: add Pickier plugin with reactivity/event/selector autofix rules and max-attributes-per-line formatting ([511b7d1](https://github.com/stacksjs/stx/commit/511b7d1)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **native**: add streamlined universal grid, focus, and data-viz primitives ([bf8fd08](https://github.com/stacksjs/stx/commit/bf8fd08)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: add tvOS, Bonjour, window, and power runtime types, composables, and HMR server ([9407b2d](https://github.com/stacksjs/stx/commit/9407b2d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: add 2D weighted CSS Grid, platform variants, SVG gradients, and TV focus IR ([7e4a485](https://github.com/stacksjs/stx/commit/7e4a485)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **ts-css**: share one engine load between concurrent callers ([426ae05](https://github.com/stacksjs/stx/commit/426ae05)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **formatter**: handle balanced brace attribute values and clean GraphViewDemo and unified-chat Sidebar ([e42c04e](https://github.com/stacksjs/stx/commit/e42c04e)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: keep canReuseDataResponse self-contained for client embedding and always mint CSP nonces when enabled ([f79f690](https://github.com/stacksjs/stx/commit/f79f690)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: keep native primitives as last-resort fallback and align runtime source tests with layered scopes ([2ccbddf](https://github.com/stacksjs/stx/commit/2ccbddf)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **ci**: resolve typecheck errors in theme, js-ts, and native composables and format matcher and sanitizer ([33679aa](https://github.com/stacksjs/stx/commit/33679aa)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **security**: validate SQL identifiers, operators, directions, numeric limits/offsets, and fillable model updates in database query builder ([9a9edee](https://github.com/stacksjs/stx/commit/9a9edee)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **security**: filter non-identifier context parameter keys in loops, computed, js/ts directives, and component HMR ([7c4ab22](https://github.com/stacksjs/stx/commit/7c4ab22)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **security**: validate story server prop keys, enforce same-origin render checks, and filter server-binding parameter names ([c0c6362](https://github.com/stacksjs/stx/commit/c0c6362)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **security**: single-pass sandboxed Craft SSR interpolation, script-safe hydration JSON, and drop wildcard CORS on async component route ([2b9ee4b](https://github.com/stacksjs/stx/commit/2b9ee4b)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **deploy**: prevent path traversal and sync I/O in bun-server adapter and harden static/cloud adapters ([22c9b86](https://github.com/stacksjs/stx/commit/22c9b86)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: fix keep-alive LRU eviction, coalesce lazy loads, prevent error XSS, and guard circular errors ([afda063](https://github.com/stacksjs/stx/commit/afda063)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: update bound HMR port, reap dead WS clients, cache script, and avoid selector injection ([a657c58](https://github.com/stacksjs/stx/commit/a657c58)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: coalesce image transforms atomically, fix sibling-prefix traversal, and bound image cache ([ef25f27](https://github.com/stacksjs/stx/commit/ef25f27)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: harden cookie composables, bound fetch/asyncData caches, and trim ts-css disk read syscall ([3706f71](https://github.com/stacksjs/stx/commit/3706f71)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **serve**: prevent async component template injection & XSS, harden decoding/cookies, and halve static stat syscalls ([0a216cb](https://github.com/stacksjs/stx/commit/0a216cb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: harden edge/dev decoding & XSS, bound KV/cache memory, and group API routes ([1ed6b45](https://github.com/stacksjs/stx/commit/1ed6b45)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **bun-plugin**: bound render-report sample memory, fix percentile(0), and reuse dir listings ([cd743c8](https://github.com/stacksjs/stx/commit/cd743c8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: guard named routes against prototype keys and optimize path checks ([2434de4](https://github.com/stacksjs/stx/commit/2434de4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **bun-plugin**: prevent concurrent render-cache temp file races and optimize request helpers ([f4ec0e8](https://github.com/stacksjs/stx/commit/f4ec0e8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: resolve universal primitives on web SSR, format Grid gap px, and keep Sparkline strokes crisp ([0146716](https://github.com/stacksjs/stx/commit/0146716)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: cache compiled expression slots, loop contexts, and @if blocks ([8ccb84b](https://github.com/stacksjs/stx/commit/8ccb84b)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: fast-path x-element and isset/empty scans, single-pass conditional cloaking, and memoize projectRelative realpath (#1945) ([fff36ef](https://github.com/stacksjs/stx/commit/fff36ef)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: single-pass client script splice and fast-path SEO and color-mode head checks (#1945) ([8270546](https://github.com/stacksjs/stx/commit/8270546)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: scope component slot cache context to observed identifiers and bound preamble head scan (#1945) ([036fb83](https://github.com/stacksjs/stx/commit/036fb83)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **iconify-generator**: parallelize icon writes, hoist regexes, and harden prefix/icon lookups ([3d5a9ea](https://github.com/stacksjs/stx/commit/3d5a9ea)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: cache Intl formatters and harden i18n, theme, and prop-validation lookups ([e8485e8](https://github.com/stacksjs/stx/commit/e8485e8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: cache layout scans, zero-alloc route sort, and harden middleware cookies/queries ([b7d0823](https://github.com/stacksjs/stx/commit/b7d0823)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: eliminate O(N^2) client-script scans, cache pkg exports, and halve bundler stat syscalls ([7dbfaa4](https://github.com/stacksjs/stx/commit/7dbfaa4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: cache server-script package entry lookups and fast-path require/prop scans ([90a1653](https://github.com/stacksjs/stx/commit/90a1653)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize view-composers, document injection, streaming, and span-based repeated-asset externalization ([80dbc35](https://github.com/stacksjs/stx/commit/80dbc35)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize module registry name scanning and build feature identifier checks ([c3a9137](https://github.com/stacksjs/stx/commit/c3a9137)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: cache regexes and add fast-exits in signal-processing and vue-template ([e72d7ff](https://github.com/stacksjs/stx/commit/e72d7ff)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: precompile validator regexes and eliminate per-tag/per-line allocations in formatter ([ac457b6](https://github.com/stacksjs/stx/commit/ac457b6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: single-pass placeholder replacement, fast hydration, and zero-cost asset fingerprinter fast-paths ([2542b10](https://github.com/stacksjs/stx/commit/2542b10)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: cache highlighter CSS/token classes, fast-path escapeHtml, and dedupe init ([9c184cd](https://github.com/stacksjs/stx/commit/9c184cd)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize production server & SSR routing, bound session memory, and harden cookies ([125ca98](https://github.com/stacksjs/stx/commit/125ca98)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: eliminate O(N^2) tail-slice regex loops in AST parser and scope extractors ([d700503](https://github.com/stacksjs/stx/commit/d700503)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize native HTML-to-IR and utility style compilation ([779f986](https://github.com/stacksjs/stx/commit/779f986)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize source-maps VLQ/indexing and native inline-style parsing ([fd6cc1c](https://github.com/stacksjs/stx/commit/fd6cc1c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize component attribute parsing, tag scanning, entity decoding, and pascalToKebab ([42603cf](https://github.com/stacksjs/stx/commit/42603cf)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize component-tag checks, CSP hash/nonce scans, and cache CSP compilation ([3d1e845](https://github.com/stacksjs/stx/commit/3d1e845)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: O(1) file-extension check, fast layout metadata scan, idempotent manifest, and progress timer fix ([e96122a](https://github.com/stacksjs/stx/commit/e96122a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize markdown, head/SEO helpers, and harden codeblock restore ([197fad2](https://github.com/stacksjs/stx/commit/197fad2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize tokenizer, expression parser, and fix escaped-quote balancing ([93398de](https://github.com/stacksjs/stx/commit/93398de)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: fast-path safe path evaluation, cache directive blocks, and optimize filter dispatch ([bbfb642](https://github.com/stacksjs/stx/commit/bbfb642)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **iconify-core**: avoid intermediate array and regex allocations in renderIcon ([865640c](https://github.com/stacksjs/stx/commit/865640c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize HTTP compression, response cache, cache policy, and i18n lookup ([bad475f](https://github.com/stacksjs/stx/commit/bad475f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: add fast-exit guards to directive processors and O(1) static route rules ([c62eac2](https://github.com/stacksjs/stx/commit/c62eac2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize interpolation context scanner, tag attributes, and script body scan ([8a02cda](https://github.com/stacksjs/stx/commit/8a02cda)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: optimize CSS minification, keyframe normalization, and HTML mustache scan ([4ce4544](https://github.com/stacksjs/stx/commit/4ce4544)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: fast-path server bindings, includes, and stack directive scanning ([36f80ff](https://github.com/stacksjs/stx/commit/36f80ff)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: skip unused conditional passes and cache/optimize scoped CSS compilation ([e63607f](https://github.com/stacksjs/stx/commit/e63607f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **signals**: eliminate scope copying and proxy closure allocations in client runtime ([20aa2f4](https://github.com/stacksjs/stx/commit/20aa2f4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: add O(1) static route lookup, sticky pattern compiler, and harden cookie parsing ([f5bb930](https://github.com/stacksjs/stx/commit/f5bb930)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **sanitizer**: precompile option lookup sets and fast-path plain text and URLs ([be9069d](https://github.com/stacksjs/stx/commit/be9069d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: skip redundant passes and allocations on plain templates in render pipeline ([19dbbac](https://github.com/stacksjs/stx/commit/19dbbac)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: cache Intl formatters, hoist loop/expression invariants, and speed up identifier scans ([822adee](https://github.com/stacksjs/stx/commit/822adee)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: cache expression preparation, shadow globals in body, and optimize safe evaluator ([6c57f93](https://github.com/stacksjs/stx/commit/6c57f93)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: fast-path HTML escaping, template syntax neutralization, and URL safety checks ([33f0048](https://github.com/stacksjs/stx/commit/33f0048)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: skip unused directive passes and redundant async awaits in render pipeline (#1945) ([578ad13](https://github.com/stacksjs/stx/commit/578ad13)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: add simple-path expression fast path and hoist loop invariants (#1945) ([28407af](https://github.com/stacksjs/stx/commit/28407af)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## ♻️ Code Refactoring
+
+- **examples**: migrate stacks-homepage, soccer-fantasy, and marketing-page to STX reactivity and attribute wrapping ([1e1bd56](https://github.com/stacksjs/stx/commit/1e1bd56)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate form-demo, disk-scope, and licenses to STX reactivity and attribute wrapping ([cab38d1](https://github.com/stacksjs/stx/commit/cab38d1)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate pizza-haus, trailbuddy, demo, and fitness-coach to STX reactivity and attribute wrapping ([e804e1d](https://github.com/stacksjs/stx/commit/e804e1d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate craft-components-demo, hello-world, and defer-teleport-demo to STX reactivity and attribute wrapping ([bfa7de1](https://github.com/stacksjs/stx/commit/bfa7de1)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate inference-test, complex, type-inference-test, and ultrarunner-paw to STX reactivity and lint rules ([0d9e240](https://github.com/stacksjs/stx/commit/0d9e240)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate imageoptim app to STX signals, refs, directives, and useEventListener ([135126c](https://github.com/stacksjs/stx/commit/135126c)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate auto-dashboard schedule, estimates, reports, and index to STX reactivity and attribute wrapping ([99285fd](https://github.com/stacksjs/stx/commit/99285fd)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate auto-dashboard layout, parts, vehicles, and production to STX reactivity and attribute wrapping ([fb0085a](https://github.com/stacksjs/stx/commit/fb0085a)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate auto-dashboard insurers, customers, vehicle detail, and marketing to STX reactivity and attribute wrapping ([9b5f975](https://github.com/stacksjs/stx/commit/9b5f975)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate drivly layout, unified-chat, and form-examples to STX signals, refs, and useEventListener ([c82de94](https://github.com/stacksjs/stx/commit/c82de94)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **drivly**: use STX useRef/useEventListener in search and clean booking, host, and CarCard templates ([2063cf2](https://github.com/stacksjs/stx/commit/2063cf2)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: migrate button, input, theme, and SplitPane demos to STX reactivity and wrapped props ([33ed2ca](https://github.com/stacksjs/stx/commit/33ed2ca)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 📝 Documentation
+
+- **stx**: document Pickier plugin and format calendar, SettingsDemo, and drivly car page ([e004d9c](https://github.com/stacksjs/stx/commit/e004d9c)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **benchmarks**: refresh Bun 1.4.3 benchmark results, fix inflated ops/sec units, and document regression suite ([bbe0c9d](https://github.com/stacksjs/stx/commit/bbe0c9d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 💄 Styles
+
+- **components**: wrap attributes in sidebar and theme examples ([5d936d4](https://github.com/stacksjs/stx/commit/5d936d4)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **components**: wrap attributes in ContextMenuDemo, SettingsDemo, form, navigator, and sidebar-arc examples ([2dce5a4](https://github.com/stacksjs/stx/commit/2dce5a4)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in reactive-test, shared-controls, showcase-new-features, and system-cleaner ([5c3866c](https://github.com/stacksjs/stx/commit/5c3866c)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in ultrarunner-paw-races, form-validation-demo, head-example, and homepage ([b1c418a](https://github.com/stacksjs/stx/commit/b1c418a)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in marketing-page components and ultrarunner-paw pages ([d6709e4](https://github.com/stacksjs/stx/commit/d6709e4)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in example components and marketing-page navigation ([4d237d1](https://github.com/stacksjs/stx/commit/4d237d1)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in drivly footer, unified-chat, buddy-ios, and Button ([ee3d242](https://github.com/stacksjs/stx/commit/ee3d242)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in drivly press, search, signup, trips, and trust pages ([8fb9520](https://github.com/stacksjs/stx/commit/8fb9520)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in drivly help, host, index, and login pages ([76aa8f5](https://github.com/stacksjs/stx/commit/76aa8f5)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in drivly community, contact, earnings, favorites, and forgot pages ([078e250](https://github.com/stacksjs/stx/commit/078e250)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in drivly about, book, careers, car detail, and claims pages ([96145b5](https://github.com/stacksjs/stx/commit/96145b5)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **examples**: wrap attributes in drivly components and layouts ([3daf415](https://github.com/stacksjs/stx/commit/3daf415)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **drivly**: apply STX Pickier attribute-wrapping and remove HTML comment backticks in 5 pages ([979318d](https://github.com/stacksjs/stx/commit/979318d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## ✅ Tests
+
+- **signals**: align scope-lifecycle runtime assertion with layerTemplateScopes ([ef312fd](https://github.com/stacksjs/stx/commit/ef312fd)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **native**: align SVG defs, button focus, and grid row track assertions ([11cba9f](https://github.com/stacksjs/stx/commit/11cba9f)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **native**: align IR style drops and primitive inventories with new universal primitives ([b745a9f](https://github.com/stacksjs/stx/commit/b745a9f)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1040 ([192f185](https://github.com/stacksjs/stx/commit/192f185)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1038...v0.2.1039)
 
 ## 🐛 Bug Fixes
