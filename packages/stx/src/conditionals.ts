@@ -222,8 +222,27 @@ export function processSwitchStatements(template: string, context: Record<string
  */
 const HAS_CONDITIONAL_DIRECTIVE = /@(?:if|unless|switch|isset|empty|env|production|development|staging|testing|auth|guest|can|cannot)(?![a-z])/
 
+type IfBlocks = ReturnType<typeof findIfBlocks>
+
+const IF_BLOCKS_CACHE_LIMIT = 256
+const IF_BLOCKS_MAX_LENGTH = 16384
+const ifBlocksCache = new Map<string, IfBlocks>()
+
+function getCachedIfBlocks(template: string): IfBlocks {
+  if (template.length > IF_BLOCKS_MAX_LENGTH)
+    return findIfBlocks(template)
+  const cached = ifBlocksCache.get(template)
+  if (cached !== undefined)
+    return cached
+  const blocks = findIfBlocks(template)
+  if (ifBlocksCache.size >= IF_BLOCKS_CACHE_LIMIT)
+    ifBlocksCache.clear()
+  ifBlocksCache.set(template, blocks)
+  return blocks
+}
+
 function maskScripts(template: string): { masked: string, scripts: string[] } {
-  if (!/<script\b/i.test(template))
+  if ((!template.includes('<s') && !template.includes('<S')) || !/<script\b/i.test(template))
     return { masked: template, scripts: [] }
 
   const scripts: string[] = []
@@ -256,7 +275,7 @@ export function processConditionals(template: string, context: Record<string, an
   const { masked, scripts } = maskScripts(template)
   // If every conditional keyword lived inside a <script> block (for example
   // the signals runtime), nothing outside scripts can match — return verbatim.
-  if (!HAS_CONDITIONAL_DIRECTIVE.test(masked))
+  if (scripts.length > 0 && !HAS_CONDITIONAL_DIRECTIVE.test(masked))
     return template
 
   const processed = processConditionalsIn(masked, context, filePath)
@@ -347,8 +366,9 @@ function processConditionalsIn(template: string, context: Record<string, any>, f
 
   // Process @if, @else, @elseif directives using the new parser
   const processIfStatements = () => {
-    // Find all @if blocks using proper balanced parsing
-    const ifBlocks = findIfBlocks(output)
+    // Find all @if blocks using proper balanced parsing (cached for repeated
+    // templates and loop bodies)
+    const ifBlocks = getCachedIfBlocks(output)
     if (ifBlocks.length === 0) {
       return false
     }

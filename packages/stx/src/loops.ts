@@ -50,7 +50,7 @@ import type { StxOptions } from './types'
 import { processConditionals } from './conditionals'
 import { splitTopLevelArgs } from './directive-arguments'
 import { ErrorCodes, inlineError } from './error-handling'
-import { escapeInterpolatedHtmlValue, findMustacheEnd, processExpressions, replaceInterpolations } from './expressions'
+import { canUseCompiledDoubleFastPath, escapeInterpolatedHtmlValue, findMustacheEnd, getCompiledDoubleTemplate, processExpressions, renderCompiledDoubleTemplate, replaceInterpolations } from './expressions'
 import { findDirectiveBlocks, findMatchingDelimiter, findMatchingEndTag } from './parser'
 import { createSafeFunction, freeIdentifiers, isExpressionSafe, isForExpressionSafe, isUsableParamName, SANITIZE_CACHE, safeEvaluate, safeEvaluateObject, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 
@@ -677,12 +677,17 @@ function processForelse(template: string, context: Record<string, any>): string 
 
     try {
       let array: unknown
-      if (isExpressionSafe(arrayExpr)) {
-        const arrayFn = createSafeFunction(arrayExpr, Object.keys(context))
+      const trimmedForelseArray = arrayExpr.trim()
+      const fastForelseArray = tryEvaluateSimplePath(trimmedForelseArray, context)
+      if (fastForelseArray !== SIMPLE_PATH_MISS) {
+        array = fastForelseArray
+      }
+      else if (isExpressionSafe(trimmedForelseArray)) {
+        const arrayFn = createSafeFunction(trimmedForelseArray, Object.keys(context))
         array = arrayFn(...Object.values(context))
       }
-else {
-        array = safeEvaluate(arrayExpr, context)
+      else {
+        array = safeEvaluate(trimmedForelseArray, context)
       }
 
       let replacement: string
@@ -941,7 +946,11 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
         // Evaluate array expression using safe evaluation
         const trimmedArrayExpr = arrayExpr.trim()
         let array: unknown
-        if (isExpressionSafe(trimmedArrayExpr)) {
+        const fastArray = tryEvaluateSimplePath(trimmedArrayExpr, ctx)
+        if (fastArray !== SIMPLE_PATH_MISS) {
+          array = fastArray
+        }
+        else if (isExpressionSafe(trimmedArrayExpr)) {
           const arrayFn = createSafeFunction(trimmedArrayExpr, Object.keys(ctx))
           array = arrayFn(...Object.values(ctx))
         }
@@ -1077,6 +1086,85 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
         // One set of sanitized copies for every iteration (see SANITIZE_CACHE);
         // a nested loop inherits its parent's through the spread below.
         const sanitizeCache = (ctx as Record<symbol, unknown>)[SANITIZE_CACHE] ?? new WeakMap<object, unknown>()
+
+        // Fast path for pure expression-only @foreach bodies: compile the loop
+        // body's double-mustache slots once and reuse a single iteration context
+        // object across rows instead of allocating fresh spreads and rescanning
+        // HTML/expression syntax on every item.
+        const canUsePureExprFastLoop = !contentHasForelse
+          && !contentHasInnerLoop
+          && !contentHasConditional
+          && !contentHasControl
+          && !contentHasPropBinding
+          && !contentHasComponent
+          && !contentHasInclude
+          && contentHasExpr
+          && !arrayDestructure
+          && !objectDestructure
+          && !(filteredClientSignals && filteredClientSignals.length > 0)
+          && canUseCompiledDoubleFastPath(content, ctx)
+        const compiledBody = canUsePureExprFastLoop ? getCompiledDoubleTemplate(content) : null
+
+        if (compiledBody !== null && compiledBody.allSimplePaths) {
+          const count = items.length
+          const lastIndex = count - 1
+          const fastChunks = new Array<string>(count)
+          const loopContext = {
+            index: 0,
+            iteration: 1,
+            first: true,
+            last: count === 1,
+            count,
+          }
+          const itemContext: Record<string, any> = {
+            ...ctx,
+            loop: loopContext,
+            $loop: loopContext,
+            [SANITIZE_CACHE]: sanitizeCache,
+          }
+          if (filteredClientSignals)
+            itemContext.__stx_client_signal_names = filteredClientSignals
+
+          for (let index = 0; index < count; index++) {
+            if (index % 16 === 0) yield
+            const item = items[index]
+            loopContext.index = index
+            loopContext.iteration = index + 1
+            loopContext.first = index === 0
+            loopContext.last = index === lastIndex
+
+            if (indexName) {
+              if (!commaIsValueIndex && isObjectEntries && Array.isArray(item) && item.length === 2) {
+                itemContext[indexName] = item[0]
+                itemContext[itemName] = item[1]
+              }
+              else {
+                itemContext[itemName] = item
+                itemContext[indexName] = index
+              }
+            }
+            else {
+              itemContext[itemName] = item
+            }
+
+            let processedContent = renderCompiledDoubleTemplate(compiledBody, itemContext, filePath)
+            if (processedContent !== content) {
+              if (processedContent.includes(':') && /:[a-zA-Z_]/.test(processedContent))
+                processedContent = processPropBindings(processedContent, itemContext)
+              if (processedContent.includes('@')) {
+                if (processedContent.includes('@component'))
+                  processedContent = preEvaluateComponentProps(processedContent, itemContext)
+                if (processedContent.includes('@include') || processedContent.includes('@partial'))
+                  processedContent = preEvaluateIncludeData(processedContent, itemContext)
+              }
+            }
+            fastChunks[index] = processedContent
+          }
+
+          result = result.substring(0, start) + fastChunks.join('') + result.substring(end)
+          continue
+        }
+
         for (let index = 0; index < items.length; index++) {
           if (index % 16 === 0) yield
           const item = items[index]

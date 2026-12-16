@@ -55,6 +55,7 @@ export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): vo
   currentConfig = { ...currentConfig, ...config }
   expressionPlans.clear()
   preparedExpressions.clear()
+  safeContextPathCache.clear()
 }
 
 /**
@@ -64,6 +65,7 @@ export function resetSafeEvaluatorConfig(): void {
   currentConfig = { ...defaultConfig }
   expressionPlans.clear()
   preparedExpressions.clear()
+  safeContextPathCache.clear()
 }
 
 /**
@@ -1241,20 +1243,12 @@ const SIMPLE_PATH_THROW = Symbol('stx.simple-path-throw')
 const SIMPLE_PATH_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
 const DUNDER_SEGMENT_RE = /__\w+__/
 
-/**
- * Safe-context-equivalent fast path for plain identifier and dotted property
- * reads (`item.inStock`, `items.length`, `user.name`) used by `safeEvaluate`
- * and `safeEvaluateCondition`. Enforces the same `__`-prefix withholding,
- * dangerous-key blocking, own-property-only traversal, and depth limit as
- * `createSafeContext` / `sanitizeObject` without copying the full context or
- * invoking `createSafeFunction`.
- */
-function trySafeContextPath(
-  trimmedExpr: string,
-  context: Record<string, unknown>,
-): unknown {
+const SAFE_CONTEXT_PATH_CACHE_LIMIT = 512
+const safeContextPathCache = new Map<string, readonly string[] | null>()
+
+function parseSafeContextPath(trimmedExpr: string): readonly string[] | null {
   if (!trimmedExpr || !SIMPLE_PATH_RE.test(trimmedExpr))
-    return SIMPLE_PATH_MISS
+    return null
 
   const firstDot = trimmedExpr.indexOf('.')
   const root = firstDot === -1 ? trimmedExpr : trimmedExpr.slice(0, firstDot)
@@ -1270,15 +1264,13 @@ function trySafeContextPath(
     || RESERVED_PARAM_NAMES.has(root)
     || DUNDER_SEGMENT_RE.test(root)
   ) {
-    return SIMPLE_PATH_MISS
+    return null
   }
-  if (!Object.prototype.hasOwnProperty.call(context, root))
-    return SIMPLE_PATH_MISS
 
   if (firstDot === -1)
-    return context[root]
+    return [root]
 
-  // Validate all tail segments before dereferencing any property.
+  const segments: string[] = [root]
   let segCount = 0
   let segStart = firstDot + 1
   while (segStart <= trimmedExpr.length) {
@@ -1290,21 +1282,61 @@ function trySafeContextPath(
       || DANGEROUS_BRACKET_KEYS.has(seg)
       || DUNDER_SEGMENT_RE.test(seg)
     ) {
-      return SIMPLE_PATH_MISS
+      return null
     }
     segCount++
     if (segCount >= currentConfig.maxSanitizeDepth)
-      return SIMPLE_PATH_MISS
+      return null
+    segments.push(seg)
     if (nextDot === -1)
       break
     segStart = nextDot + 1
   }
 
+  return segments
+}
+
+function getParsedSafeContextPath(trimmedExpr: string): readonly string[] | null {
+  const cached = safeContextPathCache.get(trimmedExpr)
+  if (cached !== undefined)
+    return cached
+
+  const parsed = parseSafeContextPath(trimmedExpr)
+  if (safeContextPathCache.size >= SAFE_CONTEXT_PATH_CACHE_LIMIT)
+    safeContextPathCache.clear()
+  safeContextPathCache.set(trimmedExpr, parsed)
+  return parsed
+}
+
+/**
+ * Safe-context-equivalent fast path for plain identifier and dotted property
+ * reads (`item.inStock`, `items.length`, `user.name`) used by `safeEvaluate`
+ * and `safeEvaluateCondition`. Enforces the same `__`-prefix withholding,
+ * dangerous-key blocking, own-property-only traversal, and depth limit as
+ * `createSafeContext` / `sanitizeObject` without copying the full context or
+ * invoking `createSafeFunction`.
+ */
+function trySafeContextPath(
+  trimmedExpr: string,
+  context: Record<string, unknown>,
+): unknown {
+  if (!trimmedExpr)
+    return SIMPLE_PATH_MISS
+
+  const segments = getParsedSafeContextPath(trimmedExpr)
+  if (segments === null)
+    return SIMPLE_PATH_MISS
+
+  const root = segments[0]
+  if (!Object.prototype.hasOwnProperty.call(context, root))
+    return SIMPLE_PATH_MISS
+
+  if (segments.length === 1)
+    return context[root]
+
   let cur: unknown = context[root]
-  segStart = firstDot + 1
-  while (segStart <= trimmedExpr.length) {
-    const nextDot = trimmedExpr.indexOf('.', segStart)
-    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
+  for (let i = 1; i < segments.length; i++) {
+    const seg = segments[i]
     if (cur === null || cur === undefined)
       return SIMPLE_PATH_THROW
     if (typeof cur === 'object') {
@@ -1330,11 +1362,100 @@ function trySafeContextPath(
     else {
       return SIMPLE_PATH_MISS
     }
+  }
+  return cur
+}
+
+/**
+ * Parse and safety-validate a plain identifier or dotted property path once,
+ * returning its segments or `null` if it contains operators, calls, globals,
+ * reserved words, or dangerous/dunder segments.
+ */
+export function parseSafeSimplePath(trimmedExpr: string): readonly string[] | null {
+  if (!trimmedExpr || !SIMPLE_PATH_RE.test(trimmedExpr))
+    return null
+
+  const firstDot = trimmedExpr.indexOf('.')
+  if (firstDot === -1) {
+    if (
+      trimmedExpr === 'Object'
+      || trimmedExpr === 'undefined'
+      || trimmedExpr === 'NaN'
+      || trimmedExpr === 'Infinity'
+      || DANGEROUS_IDENTIFIERS.has(trimmedExpr)
+      || DANGEROUS_BRACKET_KEYS.has(trimmedExpr)
+      || RESERVED_PARAM_NAMES.has(trimmedExpr)
+      || DUNDER_SEGMENT_RE.test(trimmedExpr)
+    ) {
+      return null
+    }
+    return [trimmedExpr]
+  }
+
+  const root = trimmedExpr.slice(0, firstDot)
+  if (
+    root === 'Object'
+    || root === 'undefined'
+    || root === 'NaN'
+    || root === 'Infinity'
+    || DANGEROUS_IDENTIFIERS.has(root)
+    || DANGEROUS_BRACKET_KEYS.has(root)
+    || RESERVED_PARAM_NAMES.has(root)
+    || DUNDER_SEGMENT_RE.test(root)
+  ) {
+    return null
+  }
+
+  const segments: string[] = [root]
+  let segStart = firstDot + 1
+  while (segStart <= trimmedExpr.length) {
+    const nextDot = trimmedExpr.indexOf('.', segStart)
+    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
+    if (
+      DANGEROUS_IDENTIFIERS.has(seg)
+      || DANGEROUS_BRACKET_KEYS.has(seg)
+      || DUNDER_SEGMENT_RE.test(seg)
+    ) {
+      return null
+    }
+    segments.push(seg)
     if (nextDot === -1)
       break
     segStart = nextDot + 1
   }
-  return cur
+  return segments
+}
+
+/**
+ * Evaluate a pre-validated simple path returned by {@link parseSafeSimplePath}
+ * against an own context binding with zero regex or string-splitting overhead.
+ */
+export function evaluateParsedSimplePath(
+  segments: readonly string[],
+  context: Record<string, unknown>,
+): unknown {
+  const root = segments[0]
+  if (!Object.prototype.hasOwnProperty.call(context, root))
+    return SIMPLE_PATH_MISS
+
+  let cur: any = context[root]
+  const len = segments.length
+  if (len === 1)
+    return cur
+
+  try {
+    for (let i = 1; i < len; i++) {
+      if (cur === null || cur === undefined)
+        return undefined
+      cur = cur[segments[i]]
+    }
+    return cur
+  }
+  catch (e) {
+    if (e instanceof TypeError)
+      return undefined
+    return SIMPLE_PATH_MISS
+  }
 }
 
 /**

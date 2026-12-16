@@ -37,11 +37,11 @@ export { findMustacheEnd } from './mustache-span'
 import fs from 'node:fs'
 import { isDevelopment } from './env'
 import { stripCommentsAndLiterals } from './strip-literals'
-import { createSafeFunction, getExpressionSafetyRule, safeEvaluate, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
+import { createSafeFunction, evaluateParsedSimplePath, getExpressionSafetyRule, parseSafeSimplePath, safeEvaluate, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 import { componentClientSignalNames, createDetailedErrorMessage, SIGNAL_COMPOSABLE_CALL } from './utils'
 import { createPlaceholder } from './placeholder'
 import { neutralizeTemplateSyntax } from './template-syntax-escape'
-import { classifyHtmlInterpolation, UnsafeInterpolationContextError } from './interpolation-context'
+import { classifyHtmlInterpolation, type HtmlInterpolationContext, UnsafeInterpolationContextError } from './interpolation-context'
 import { isDangerousUrl, UNSAFE_URL_PREFIX, urlAttributeKind } from './url-safety'
 import { maskAtElementPosition, matchScriptElement, matchStyleElement, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, type TokenMatcher } from './html-masking'
 import { importsSignalDeclarations } from './imported-signals'
@@ -808,17 +808,13 @@ export function escapeInterpolatedHtmlValue(
   }
 }
 
-function escapeInContext(
+function escapeWithClassifiedContext(
   source: string,
   offset: number,
   raw: string,
-  attributeFragment: boolean,
+  context: HtmlInterpolationContext,
   interpolationLength: number,
 ): string {
-  if (!attributeFragment && !source.includes('<'))
-    return escapeHtmlValue(raw)
-
-  const context = classifyHtmlInterpolation(source, offset, attributeFragment)
   let escaped = escapeHtmlValue(raw)
 
   if (!context)
@@ -873,6 +869,20 @@ function escapeInContext(
     return UNSAFE_URL_PREFIX + escaped
 
   return escaped
+}
+
+function escapeInContext(
+  source: string,
+  offset: number,
+  raw: string,
+  attributeFragment: boolean,
+  interpolationLength: number,
+): string {
+  if (!attributeFragment && !source.includes('<'))
+    return escapeHtmlValue(raw)
+
+  const context = classifyHtmlInterpolation(source, offset, attributeFragment)
+  return escapeWithClassifiedContext(source, offset, raw, context, interpolationLength)
 }
 
 /** Serialize a resolved DOM value using the same policy as {{ value }}. */
@@ -2110,6 +2120,258 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
   return output
 }
 
+const COMPILED_DOUBLE_CACHE_LIMIT = 256
+const COMPILED_DOUBLE_MAX_LENGTH = 16384
+
+interface CompiledDoubleSlot {
+  staticBefore: string
+  match: string
+  offset: number
+  rawExpr: string
+  trimmedExpr: string
+  kind: 'eval' | 'placeholder' | 'literal'
+  simplePath: readonly string[] | null
+  htmlCtx: HtmlInterpolationContext
+  safePrimitiveFastPath: boolean
+}
+
+export interface CompiledDoubleTemplate {
+  source: string
+  hasTags: boolean
+  allSimplePaths: boolean
+  slots: CompiledDoubleSlot[]
+  tail: string
+}
+
+const compiledDoubleCache = new Map<string, CompiledDoubleTemplate | null>()
+
+function isSafePrimitiveHtmlContext(htmlCtx: HtmlInterpolationContext): boolean {
+  if (!htmlCtx)
+    return true
+  if (htmlCtx.kind !== 'attribute' || htmlCtx.quote === null)
+    return false
+  const attr = htmlCtx.name.toLowerCase()
+  if (/^on[a-z]/.test(attr) || attr === 'style' || attr === 'srcdoc')
+    return false
+  return !urlAttributeKind(attr) || htmlCtx.valuePrefix.trim() !== ''
+}
+
+function compileDoubleTemplate(template: string): CompiledDoubleTemplate | null {
+  if (template.length > COMPILED_DOUBLE_MAX_LENGTH)
+    return null
+  if (!template.includes('{{') || template.includes('{{{') || template.includes('{!!'))
+    return null
+  if ((template.includes('<s') || template.includes('<S')) && /<(?:script|style)\b/i.test(template))
+    return null
+  if (usesSignalsInScript(template))
+    return null
+
+  const hasTags = template.includes('<')
+  if (hasTags && collectSlotScopes(template).length > 0)
+    return null
+
+  const slots: CompiledDoubleSlot[] = []
+  let allSimplePaths = true
+  let cursor = 0
+
+  for (;;) {
+    const open = template.indexOf('{{', cursor)
+    if (open === -1)
+      break
+    const close = findMustacheEnd(template, open, 2)
+    if (close === -1)
+      break
+
+    const matchEnd = close + 2
+    const match = template.slice(open, matchEnd)
+    const rawExpr = template.slice(open + 2, close)
+    const trimmedExpr = rawExpr.trim()
+    const staticBefore = template.slice(cursor, open)
+
+    if (hasTags && isBraceLiteralInBinding(template, open, rawExpr)) {
+      slots.push({
+        staticBefore,
+        match,
+        offset: open,
+        rawExpr,
+        trimmedExpr,
+        kind: 'literal',
+        simplePath: null,
+        htmlCtx: null,
+        safePrimitiveFastPath: false,
+      })
+    }
+    else if (PLACEHOLDER_EXPR_RE.test(trimmedExpr)) {
+      slots.push({
+        staticBefore,
+        match,
+        offset: open,
+        rawExpr,
+        trimmedExpr,
+        kind: 'placeholder',
+        simplePath: null,
+        htmlCtx: null,
+        safePrimitiveFastPath: false,
+      })
+    }
+    else {
+      const simplePath = trimmedExpr.includes('|') ? null : parseSafeSimplePath(trimmedExpr)
+      if (simplePath === null)
+        allSimplePaths = false
+      const htmlCtx = hasTags ? classifyHtmlInterpolation(template, open, false) : null
+      slots.push({
+        staticBefore,
+        match,
+        offset: open,
+        rawExpr,
+        trimmedExpr,
+        kind: 'eval',
+        simplePath,
+        htmlCtx,
+        safePrimitiveFastPath: isSafePrimitiveHtmlContext(htmlCtx),
+      })
+    }
+
+    cursor = matchEnd
+  }
+
+  return {
+    source: template,
+    hasTags,
+    allSimplePaths,
+    slots,
+    tail: template.slice(cursor),
+  }
+}
+
+export function canUseCompiledDoubleFastPath(template: string, context: Record<string, any> | undefined): boolean {
+  if (!context || typeof context !== 'object')
+    return false
+  if (template.length > COMPILED_DOUBLE_MAX_LENGTH)
+    return false
+  if (context.__stx_signals_gate === true)
+    return false
+  if (context.__stx_buildMode === 'compile')
+    return false
+  if (context.__stx_native_screen === true)
+    return false
+  if (Array.isArray(context.__stx_client_signal_names) && context.__stx_client_signal_names.length > 0)
+    return false
+  if (Array.isArray(context.__stx_preserved_client_expressions) && context.__stx_preserved_client_expressions.length > 0)
+    return false
+  if (inheritedClientLoopNames(context).length > 0)
+    return false
+  return true
+}
+
+export function getCompiledDoubleTemplate(template: string): CompiledDoubleTemplate | null {
+  if (template.length > COMPILED_DOUBLE_MAX_LENGTH)
+    return null
+  const cached = compiledDoubleCache.get(template)
+  if (cached !== undefined)
+    return cached
+
+  const compiled = compileDoubleTemplate(template)
+  if (compiledDoubleCache.size >= COMPILED_DOUBLE_CACHE_LIMIT)
+    compiledDoubleCache.clear()
+  compiledDoubleCache.set(template, compiled)
+  return compiled
+}
+
+export function renderCompiledDoubleTemplate(
+  plan: CompiledDoubleTemplate,
+  context: Record<string, any>,
+  filePath: string,
+): string {
+  const slots = plan.slots
+  const len = slots.length
+  if (len === 0)
+    return plan.source
+
+  let out = ''
+  for (let i = 0; i < len; i++) {
+    const slot = slots[i]
+    if (slot.staticBefore)
+      out += slot.staticBefore
+
+    if (slot.kind === 'literal') {
+      out += slot.match
+      continue
+    }
+    if (slot.kind === 'placeholder') {
+      continue
+    }
+
+    let rejection: ExpressionRejection | undefined
+    try {
+      let value: any
+      if (slot.simplePath !== null) {
+        value = evaluateParsedSimplePath(slot.simplePath, context)
+        if (value === SIMPLE_PATH_MISS) {
+          value = evaluateExpression(slot.rawExpr, context, false, (r) => {
+            rejection = r
+          })
+        }
+      }
+      else {
+        value = evaluateExpression(slot.rawExpr, context, false, (r) => {
+          rejection = r
+        })
+      }
+
+      if (rejection)
+        warnRejectedExpression(rejection, slot.match, filePath, plan.source)
+
+      if (value === undefined || value === null)
+        continue
+
+      if (slot.safePrimitiveFastPath && (typeof value === 'number' || typeof value === 'boolean')) {
+        out += String(value)
+        continue
+      }
+
+      const raw = String(value)
+      if (!plan.hasTags) {
+        out += escapeHtmlValue(raw)
+      }
+      else {
+        try {
+          out += escapeWithClassifiedContext(plan.source, slot.offset, raw, slot.htmlCtx, slot.match.length)
+        }
+        catch (escapeError) {
+          if (escapeError instanceof UnsafeInterpolationContextError)
+            escapeError.locate(plan.source, slot.offset)
+          throw escapeError
+        }
+      }
+    }
+    catch (error: unknown) {
+      if (error instanceof UnsafeInterpolationContextError)
+        throw error
+
+      const directFuncMatch = DIRECT_FUNCTION_CALL_RE.exec(slot.trimmedExpr)
+      if (directFuncMatch && !EXPRESSION_JS_BUILTINS.has(directFuncMatch[1]) && !(directFuncMatch[1] in context)) {
+        out += slot.match
+        continue
+      }
+
+      const msg = error instanceof Error ? error.message : String(error)
+      out += createDetailedErrorMessage(
+        'Expression',
+        `Error evaluating: {{ ${slot.trimmedExpr} }}: ${msg}`,
+        filePath,
+        plan.source,
+        slot.offset,
+        slot.match,
+      )
+    }
+  }
+
+  if (plan.tail)
+    out += plan.tail
+  return out
+}
+
 /**
  * The expression pass as every nested caller uses it: one uninterrupted sweep.
  *
@@ -2118,6 +2380,13 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
  * break, so this entry point cannot become async without rewriting that.
  */
 export function processExpressions(template: string, context: Record<string, any>, filePath: string): string {
+  if (!template.includes('{{') && !template.includes('{!!'))
+    return template
+  if (canUseCompiledDoubleFastPath(template, context)) {
+    const compiled = getCompiledDoubleTemplate(template)
+    if (compiled !== null)
+      return renderCompiledDoubleTemplate(compiled, context, filePath)
+  }
   return runToCompletion(processExpressionsPass(template, context, filePath, Number.POSITIVE_INFINITY))
 }
 
