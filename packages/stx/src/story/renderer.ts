@@ -5,7 +5,20 @@
 
 import type { ServerStoryFile, StoryContext } from './types'
 import fs from 'node:fs'
+import { isUsableParamName } from '../safe-evaluator'
 import { extractVariables } from '../utils'
+
+const BLOCKED_STORY_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function assignSafeProps(target: Record<string, any>, props: Record<string, any> | undefined): void {
+  if (!props || typeof props !== 'object' || Array.isArray(props))
+    return
+  for (const [key, value] of Object.entries(props)) {
+    if (BLOCKED_STORY_PROP_KEYS.has(key) || !isUsableParamName(key))
+      continue
+    target[key] = value
+  }
+}
 
 /**
  * Story render options
@@ -94,10 +107,9 @@ export async function renderStoryComponent(
       }
     }
 
-    // Override with provided props (these take precedence)
-    if (options.props) {
-      Object.assign(propsContext, options.props)
-    }
+    // Override with provided props (these take precedence), accepting only
+    // safe identifier keys so crafted prop names cannot inject code or mutate prototypes.
+    assignSafeProps(propsContext, options.props)
 
     // Process the template
     const dependencies = new Set<string>()
@@ -243,8 +255,9 @@ export async function renderInlineTemplate(
   try {
     const { processDirectives } = await import('../process')
 
-    // Build context with props
-    const context: Record<string, any> = { ...props }
+    // Build context with safe identifier props only
+    const context: Record<string, any> = {}
+    assignSafeProps(context, props)
 
     // Extract variables from script tags
     const scriptContent = extractScripts(template)

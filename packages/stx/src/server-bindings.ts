@@ -27,6 +27,7 @@ import { isRuntimeOwnedColonAttr } from './runtime-globals'
 import type { HtmlTagToken } from './html-masking'
 import { scanHtmlTags } from './html-masking'
 import { parseAttributes } from './component-processing'
+import { isUsableParamName } from './safe-evaluator'
 
 /** Boolean HTML attributes that should render as attribute-present/absent */
 const BOOLEAN_ATTRS = new Set([
@@ -416,13 +417,19 @@ export function processServerBindings(
           continue
         }
 
-        const contextKeys = Object.keys(context)
-        const contextValues = new Array<unknown>(contextKeys.length)
-        for (let i = 0; i < contextKeys.length; i++)
-          contextValues[i] = context[contextKeys[i]]
+        const rawKeys = Object.keys(context)
+        const contextKeys: string[] = []
+        const contextValues: unknown[] = []
+        for (let i = 0; i < rawKeys.length; i++) {
+          const key = rawKeys[i]
+          if (key === '__proto__' || key === 'constructor' || key === 'prototype' || !isUsableParamName(key))
+            continue
+          contextKeys.push(key)
+          contextValues.push(context[key])
+        }
 
         // Preserve parameter order in the key: the caller supplies values in
-        // the corresponding Object.values order, and expressions may mutate
+        // the corresponding contextValues order, and expressions may mutate
         // the context's shape between bindings.
         const compileKey = bindingCacheKey(contextKeys, expression)
         let fn = compiledBindings.get(compileKey)

@@ -16,6 +16,31 @@ import { getShortcutsModalHtml, getShortcutsScript, getShortcutsStyles } from '.
 import { getPerformanceScript } from './performance'
 import { PresetsManager } from './presets'
 import { renderStoryVariant } from './renderer'
+import { isUsableParamName } from '../safe-evaluator'
+
+const BLOCKED_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function sanitizeStoryProps(raw: unknown): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return undefined
+  const clean: Record<string, any> = Object.create(null)
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (BLOCKED_PROP_KEYS.has(key) || !isUsableParamName(key))
+      continue
+    clean[key] = value
+  }
+  return clean
+}
+
+function isCrossSiteRequest(req: Request, url: URL): boolean {
+  const secFetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
+  if (secFetchSite === 'cross-site')
+    return true
+  const origin = req.headers.get('origin')
+  if (origin && origin !== url.origin)
+    return true
+  return false
+}
 
 /**
  * Server options
@@ -235,6 +260,9 @@ async function handleApiRequest(
   // GET /api/render/:storyId/:variantId - Render a story variant
   if (pathname.startsWith('/api/render/')) {
     const url = new URL(req.url)
+    if (isCrossSiteRequest(req, url)) {
+      return new Response('Forbidden', { status: 403 })
+    }
     const parts = pathname.slice('/api/render/'.length).split('/')
     const storyId = parts[0]
     const variantId = parts[1] || 'default'
@@ -244,7 +272,7 @@ async function handleApiRequest(
     const propsParam = url.searchParams.get('props')
     if (propsParam) {
       try {
-        customProps = JSON.parse(propsParam)
+        customProps = sanitizeStoryProps(JSON.parse(propsParam))
       }
       catch {
         // Ignore invalid JSON
