@@ -70,11 +70,23 @@ const offices = [
       <div class="grid md:grid-cols-2 grid-cols-1 gap-4">
         <label>
           <span class="block text-xs font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1.5">Your name</span>
-          <input type="text" name="name" required x-model="contactName" class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm">
+          <input
+            type="text"
+            name="name"
+            required
+            x-model="contactName"
+            class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm"
+          >
         </label>
         <label>
           <span class="block text-xs font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1.5">Email</span>
-          <input type="email" name="email" required x-model="contactEmail" class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm">
+          <input
+            type="email"
+            name="email"
+            required
+            x-model="contactEmail"
+            class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm"
+          >
         </label>
       </div>
       <label>
@@ -85,7 +97,13 @@ const offices = [
       </label>
       <label>
         <span class="block text-xs font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1.5">Message</span>
-        <textarea rows="5" name="message" required x-model="contactMessage" class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm resize-none"></textarea>
+        <textarea
+          rows="5"
+          name="message"
+          required
+          x-model="contactMessage"
+          class="w-full py-3 px-4 border border-[color:var(--border)] rounded-xl bg-[color:var(--input-bg)] text-[color:var(--text)] text-sm resize-none"
+        ></textarea>
       </label>
       <button type="submit" class="self-start inline-flex items-center gap-2 py-3.5 px-6 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-colors border-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed" :disabled="contactSending()">
         <span :show="!contactSending()">Send message</span>

@@ -38,7 +38,14 @@ const allCars = cars
 
   <div class="text-center py-20 px-4" :show="!hasFavs()">
     <div class="w-20 h-20 rounded-full bg-[rgba(255,62,84,0.1)] inline-flex items-center justify-center mb-5">
-      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#FF3E54" stroke-width="1.8"><path stroke-linejoin="round" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+      <svg
+        width="36"
+        height="36"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#FF3E54"
+        stroke-width="1.8"
+      ><path stroke-linejoin="round" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
     </div>
     <h2 class="serif text-3xl m-0 mb-2">No favorites yet</h2>
     <p class="text-[color:var(--text-muted)] m-0 mb-6 max-w-[36ch] mx-auto">Tap the heart on any car to save it for later. Perfect for planning your next big trip.</p>

@@ -47,7 +47,13 @@ const enforcement = [
     <div class="flex flex-col gap-3">
       @foreach (dos as d)
         <div class="flex items-start gap-3 p-4 bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-xl">
-          <svg class="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          <svg
+            class="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+          ><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
           <span class="text-[color:var(--text-secondary)] leading-relaxed">{{ d }}</span>
         </div>
       @endforeach
@@ -59,7 +65,13 @@ const enforcement = [
     <div class="flex flex-col gap-3">
       @foreach (donts as d)
         <div class="flex items-start gap-3 p-4 bg-[color:var(--bg-elevated)] border border-[color:var(--border)] rounded-xl">
-          <svg class="w-5 h-5 text-[#FF3E54] flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M15 9l-6 6M9 9l6 6"/></svg>
+          <svg
+            class="w-5 h-5 text-[#FF3E54] flex-shrink-0 mt-0.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          ><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M15 9l-6 6M9 9l6 6"/></svg>
           <span class="text-[color:var(--text-secondary)] leading-relaxed">{{ d }}</span>
         </div>
       @endforeach
