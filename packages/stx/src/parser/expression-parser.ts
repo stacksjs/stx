@@ -25,6 +25,9 @@ export interface ExpressionMatch {
  * Find all template expressions in source ({{ }} and {!! !!})
  */
 export function findExpressions(source: string): ExpressionMatch[] {
+  if (!source.includes('{{') && !source.includes('{!!'))
+    return []
+
   const results: ExpressionMatch[] = []
   let pos = 0
 
@@ -57,13 +60,14 @@ export function findExpressions(source: string): ExpressionMatch[] {
     }
 
     // Check for triple braces {{{ which should be treated as raw
-    if (!isRaw && source.slice(startPos, startPos + 3) === '{{{') {
+    const isTriple = !isRaw && source.charCodeAt(startPos + 2) === 123
+    if (isTriple) {
       isRaw = true
     }
 
-    const openDelim = isRaw ? (source.slice(startPos, startPos + 3) === '{{{' ? '{{{' : '{!!') : '{{'
-    const closeDelim = isRaw ? (openDelim === '{{{' ? '}}}' : '!!}') : '}}'
-    const exprStart = startPos + openDelim.length
+    const openLen = isRaw ? 3 : 2
+    const closeDelim = isRaw ? (isTriple ? '}}}' : '!!}') : '}}'
+    const exprStart = startPos + openLen
 
     // Find the closing delimiter using proper parsing
     const endPos = findExpressionEnd(source, exprStart, closeDelim)
@@ -92,79 +96,64 @@ export function findExpressions(source: string): ExpressionMatch[] {
 }
 
 /**
- * Check whether the character at `pos` is escaped by an odd number of preceding backslashes.
- */
-function isEscaped(source: string, pos: number): boolean {
-  let backslashes = 0
-  for (let j = pos - 1; j >= 0 && source[j] === '\\'; j--) {
-    backslashes++
-  }
-  return backslashes % 2 === 1
-}
-
-/**
  * Find the end of an expression, respecting strings and nested structures
  */
 function findExpressionEnd(source: string, startPos: number, closeDelim: string): number {
+  const len = source.length
+  const closeFirst = closeDelim.charCodeAt(0)
   let pos = startPos
-  let inString: string | null = null
-  const depth = { paren: 0, bracket: 0, brace: 0 }
+  let inString = 0
+  let parenDepth = 0
+  let bracketDepth = 0
+  let braceDepth = 0
   let inTemplateExpr = 0
+  let escaped = false
 
-  while (pos < source.length) {
-    const char = source[pos]
+  while (pos < len) {
+    const code = source.charCodeAt(pos)
 
-    // Handle escape sequences (count consecutive backslashes so `"a\\"` closes cleanly)
-    if (inString && isEscaped(source, pos)) {
+    // Handle escape sequences (toggle so `"a\\"` closes cleanly)
+    if (inString !== 0 && escaped) {
+      escaped = false
       pos++
       continue
     }
+    if (inString !== 0 && code === 92) {
+      escaped = true
+      pos++
+      continue
+    }
+    escaped = false
 
     // Handle string entry/exit
-    if ((char === '"' || char === '\'') && !inString) {
-      inString = char
+    if (inString === 0 && (code === 34 || code === 39 || code === 96)) {
+      inString = code
       pos++
       continue
     }
-    if (char === inString && inString !== '`') {
-      inString = null
-      pos++
-      continue
-    }
-
-    // Handle template string
-    if (char === '`' && !inString) {
-      inString = '`'
-      pos++
-      continue
-    }
-    if (char === '`' && inString === '`' && inTemplateExpr === 0) {
-      inString = null
-      pos++
-      continue
-    }
-
-    // Handle template expression ${
-    if (inString === '`' && char === '$' && source[pos + 1] === '{') {
-      inTemplateExpr++
-      pos += 2
-      continue
-    }
-
-    // Handle nested braces in template expressions
-    if (inTemplateExpr > 0) {
-      if (char === '{') {
+    if (inString !== 0) {
+      if (inString !== 96) {
+        if (code === inString)
+          inString = 0
+        pos++
+        continue
+      }
+      if (code === 36 && source.charCodeAt(pos + 1) === 123) {
         inTemplateExpr++
+        pos += 2
+        continue
       }
-      else if (char === '}') {
-        inTemplateExpr--
+      if (inTemplateExpr > 0) {
+        if (code === 123)
+          inTemplateExpr++
+        else if (code === 125)
+          inTemplateExpr--
+        pos++
+        continue
       }
-      pos++
-      continue
-    }
-
-    // Skip if in string
-    if (inString) {
+      if (code === 96) {
+        inString = 0
+      }
       pos++
       continue
     }
@@ -172,33 +161,19 @@ function findExpressionEnd(source: string, startPos: number, closeDelim: string)
     // Check for closing delimiter BEFORE decrementing brace depth so tight
     // object literals like `{{ {a: 1}}}` match their own `}` first and only
     // terminate at `}}` once brace depth is back to 0.
-    if (depth.paren === 0 && depth.bracket === 0 && depth.brace === 0) {
-      if (source.slice(pos, pos + closeDelim.length) === closeDelim) {
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && code === closeFirst) {
+      if (source.startsWith(closeDelim, pos)) {
         return pos
       }
     }
 
     // Track delimiters
-    if (char === '(') {
-      depth.paren++
-    }
-    else if (char === ')') {
-      depth.paren--
-    }
-    else if (char === '[') {
-      depth.bracket++
-    }
-    else if (char === ']') {
-      depth.bracket--
-    }
-    else if (char === '{') {
-      depth.brace++
-    }
-    else if (char === '}') {
-      if (depth.brace > 0) {
-        depth.brace--
-      }
-    }
+    if (code === 40) parenDepth++
+    else if (code === 41) parenDepth--
+    else if (code === 91) bracketDepth++
+    else if (code === 93) bracketDepth--
+    else if (code === 123) braceDepth++
+    else if (code === 125 && braceDepth > 0) braceDepth--
 
     pos++
   }
@@ -279,101 +254,80 @@ function parseFilter(filterExpr: string): FilterCall | null {
  * Parse comma-separated arguments, respecting nesting
  */
 export function parseArguments(argsString: string): string[] {
+  if (!argsString.includes(',')) {
+    const trimmed = argsString.trim()
+    return trimmed ? [trimmed] : []
+  }
+
   const args: string[] = []
-  let current = ''
-  const depth = { paren: 0, bracket: 0, brace: 0 }
-  let inString: string | null = null
+  const len = argsString.length
+  let segStart = 0
+  let parenDepth = 0
+  let bracketDepth = 0
+  let braceDepth = 0
+  let inString = 0
   let inTemplateExpr = 0
+  let escaped = false
 
-  for (let i = 0; i < argsString.length; i++) {
-    const char = argsString[i]
+  for (let i = 0; i < len; i++) {
+    const code = argsString.charCodeAt(i)
 
-    // Handle escape sequences (count consecutive backslashes so `"a\\"` closes cleanly)
-    if (inString && isEscaped(argsString, i)) {
-      current += char
+    // Handle escape sequences (toggle so `"a\\"` closes cleanly)
+    if (inString !== 0 && escaped) {
+      escaped = false
       continue
     }
+    if (inString !== 0 && code === 92) {
+      escaped = true
+      continue
+    }
+    escaped = false
 
     // Handle string entry/exit
-    if ((char === '"' || char === '\'') && !inString) {
-      inString = char
-      current += char
+    if (inString === 0 && (code === 34 || code === 39 || code === 96)) {
+      inString = code
       continue
     }
-    if (char === inString && inString !== '`') {
-      inString = null
-      current += char
-      continue
-    }
-
-    // Handle template string
-    if (char === '`' && !inString) {
-      inString = '`'
-      current += char
-      continue
-    }
-    if (char === '`' && inString === '`' && inTemplateExpr === 0) {
-      inString = null
-      current += char
-      continue
-    }
-
-    // Handle template expression
-    if (inString === '`' && char === '$' && argsString[i + 1] === '{') {
-      inTemplateExpr++
-      current += '${'
-      i++ // Skip the '{' to avoid double-counting
-      continue
-    }
-    if (inTemplateExpr > 0 && char === '{') {
-      inTemplateExpr++
-      current += char
-      continue
-    }
-    if (inTemplateExpr > 0 && char === '}') {
-      inTemplateExpr--
-      current += char
-      continue
-    }
-
-    // Skip if in string
-    if (inString) {
-      current += char
+    if (inString !== 0) {
+      if (inString !== 96) {
+        if (code === inString)
+          inString = 0
+        continue
+      }
+      if (code === 36 && argsString.charCodeAt(i + 1) === 123) {
+        inTemplateExpr++
+        i++ // Skip the '{' to avoid double-counting
+        continue
+      }
+      if (inTemplateExpr > 0) {
+        if (code === 123)
+          inTemplateExpr++
+        else if (code === 125)
+          inTemplateExpr--
+        continue
+      }
+      if (code === 96) {
+        inString = 0
+      }
       continue
     }
 
     // Track delimiters
-    if (char === '(') {
-      depth.paren++
+    if (code === 40) parenDepth++
+    else if (code === 41) parenDepth--
+    else if (code === 91) bracketDepth++
+    else if (code === 93) bracketDepth--
+    else if (code === 123) braceDepth++
+    else if (code === 125) braceDepth--
+    else if (code === 44 && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      args.push(argsString.slice(segStart, i).trim())
+      segStart = i + 1
     }
-    else if (char === ')') {
-      depth.paren--
-    }
-    else if (char === '[') {
-      depth.bracket++
-    }
-    else if (char === ']') {
-      depth.bracket--
-    }
-    else if (char === '{') {
-      depth.brace++
-    }
-    else if (char === '}') {
-      depth.brace--
-    }
-
-    // Check for comma at top level
-    if (char === ',' && depth.paren === 0 && depth.bracket === 0 && depth.brace === 0) {
-      args.push(current.trim())
-      current = ''
-      continue
-    }
-
-    current += char
   }
 
-  if (current.trim()) {
-    args.push(current.trim())
+  const tail = argsString.slice(segStart).trim()
+  if (tail) {
+    args.push(tail)
   }
 
   return args

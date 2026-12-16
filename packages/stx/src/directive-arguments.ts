@@ -89,10 +89,15 @@ export function replaceDirectiveCalls(
   replace: (args: string, call: string) => string,
   onUnterminated: (call: string) => string,
 ): string {
+  const calls = findDirectiveCalls(template, pattern)
+  if (calls.length === 0)
+    return template
+
   let output = ''
   let cursor = 0
 
-  for (const found of findDirectiveCalls(template, pattern)) {
+  for (let i = 0; i < calls.length; i++) {
+    const found = calls[i]!
     output += template.slice(cursor, found.start)
     if (found.end === -1) {
       output += onUnterminated(found.call)
@@ -115,44 +120,48 @@ export function replaceDirectiveCalls(
  * caller can still tell `'title'` (the word) from `title` (a variable).
  */
 export function splitTopLevelArgs(args: string): string[] {
-  const parts: string[] = []
-  let depth = 0
-  let quote: string | null = null
-  let current = ''
-
-  for (let i = 0; i < args.length; i++) {
-    const char = args[i]
-
-    if (quote) {
-      current += char
-      if (char === '\\' && i + 1 < args.length) {
-        current += args[++i]
-        continue
-      }
-      if (char === quote)
-        quote = null
-      continue
-    }
-
-    if (char === '\'' || char === '"' || char === '`') {
-      quote = char
-    }
-    else if (char === '(' || char === '[' || char === '{') {
-      depth++
-    }
-    else if (char === ')' || char === ']' || char === '}') {
-      depth--
-    }
-    else if (char === ',' && depth === 0) {
-      parts.push(current.trim())
-      current = ''
-      continue
-    }
-    current += char
+  if (!args.includes(',')) {
+    const trimmed = args.trim()
+    return trimmed ? [trimmed] : []
   }
 
-  if (current.trim())
-    parts.push(current.trim())
+  const parts: string[] = []
+  const len = args.length
+  let depth = 0
+  let quote = 0
+  let segStart = 0
+
+  for (let i = 0; i < len; i++) {
+    const code = args.charCodeAt(i)
+
+    if (quote !== 0) {
+      if (code === 92 && i + 1 < len) {
+        i++
+        continue
+      }
+      if (code === quote)
+        quote = 0
+      continue
+    }
+
+    if (code === 39 || code === 34 || code === 96) {
+      quote = code
+    }
+    else if (code === 40 || code === 91 || code === 123) {
+      depth++
+    }
+    else if (code === 41 || code === 93 || code === 125) {
+      depth--
+    }
+    else if (code === 44 && depth === 0) {
+      parts.push(args.slice(segStart, i).trim())
+      segStart = i + 1
+    }
+  }
+
+  const tail = args.slice(segStart).trim()
+  if (tail)
+    parts.push(tail)
 
   return parts
 }

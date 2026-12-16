@@ -49,6 +49,93 @@ export interface TokenizerState {
 // Tokenizer
 // =============================================================================
 
+const MULTI_CHAR_OPERATORS: readonly string[] = [
+  '===',
+  '!==',
+  '>>>',
+  '...',
+  '==',
+  '!=',
+  '<=',
+  '>=',
+  '&&',
+  '||',
+  '??',
+  '++',
+  '--',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '**',
+  '=>',
+  '?.',
+  '<<',
+  '>>',
+  '&=',
+  '|=',
+  '^=',
+]
+
+// First-character lookup for multi-char operators to skip scanning on unrelated chars
+const MULTI_OP_BY_FIRST: Record<number, readonly string[]> = Object.create(null)
+for (const op of MULTI_CHAR_OPERATORS) {
+  const first = op.charCodeAt(0)
+  const list = MULTI_OP_BY_FIRST[first]
+  MULTI_OP_BY_FIRST[first] = list ? [...list, op] : [op]
+}
+
+function isSpaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+}
+
+function isDigitCode(code: number): boolean {
+  return code >= 48 && code <= 57
+}
+
+function isHexOrUnderscore(code: number): boolean {
+  return (code >= 48 && code <= 57)
+    || (code >= 65 && code <= 70)
+    || (code >= 97 && code <= 102)
+    || code === 95
+}
+
+function isAlphaCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+function isIdentStartCode(code: number): boolean {
+  return isAlphaCode(code) || code === 95 || code === 36
+}
+
+function isIdentPartCode(code: number): boolean {
+  return isAlphaCode(code) || isDigitCode(code) || code === 95 || code === 36
+}
+
+function isSingleCharOperatorCode(code: number): boolean {
+  switch (code) {
+    case 43: // +
+    case 45: // -
+    case 42: // *
+    case 47: // /
+    case 37: // %
+    case 60: // <
+    case 62: // >
+    case 61: // =
+    case 33: // !
+    case 38: // &
+    case 124: // |
+    case 94: // ^
+    case 126: // ~
+    case 63: // ?
+    case 58: // :
+      return true
+    default:
+      return false
+  }
+}
+
 /**
  * Tokenizer for template expressions
  */
@@ -102,131 +189,110 @@ export class Tokenizer {
     const start = this.pos
     const startLine = this.line
     const startColumn = this.column
-    const char = this.source[this.pos]
+    const code = this.source.charCodeAt(this.pos)
 
     // Whitespace
-    if (/\s/.test(char)) {
+    if (isSpaceCode(code)) {
       return this.readWhitespace(start, startLine, startColumn)
     }
 
     // Comments
-    if (char === '/' && this.peek(1) === '/') {
-      return this.readLineComment(start, startLine, startColumn)
-    }
-    if (char === '/' && this.peek(1) === '*') {
-      return this.readBlockComment(start, startLine, startColumn)
+    if (code === 47) { // '/'
+      const nextCode = this.source.charCodeAt(this.pos + 1)
+      if (nextCode === 47) {
+        return this.readLineComment(start, startLine, startColumn)
+      }
+      if (nextCode === 42) {
+        return this.readBlockComment(start, startLine, startColumn)
+      }
     }
 
     // Strings
-    if (char === '"' || char === '\'') {
-      return this.readString(char, start, startLine, startColumn)
+    if (code === 34 || code === 39) {
+      return this.readString(code, start, startLine, startColumn)
     }
-    if (char === '`') {
+    if (code === 96) {
       return this.readTemplateString(start, startLine, startColumn)
     }
 
     // Numbers
-    if (/\d/.test(char) || (char === '.' && /\d/.test(this.peek(1) || ''))) {
+    if (isDigitCode(code) || (code === 46 && isDigitCode(this.source.charCodeAt(this.pos + 1)))) {
       return this.readNumber(start, startLine, startColumn)
     }
 
     // Identifiers and keywords
-    if (/[a-z_$]/i.test(char)) {
+    if (isIdentStartCode(code)) {
       return this.readIdentifier(start, startLine, startColumn)
     }
 
     // Template expression markers
-    if (this.context === 'template' && char === '{') {
-      if (this.peek(1) === '{' && this.peek(2) === '{') {
+    if (this.context === 'template' && code === 123) {
+      const next1 = this.source.charCodeAt(this.pos + 1)
+      const next2 = this.source.charCodeAt(this.pos + 2)
+      if (next1 === 123 && next2 === 123) {
         this.advance(3)
         return { type: 'RAW_START', value: '{{{', start, end: this.pos, line: startLine, column: startColumn }
       }
-      if (this.peek(1) === '{') {
+      if (next1 === 123) {
         this.advance(2)
         return { type: 'EXPRESSION_START', value: '{{', start, end: this.pos, line: startLine, column: startColumn }
       }
-      if (this.peek(1) === '!' && this.peek(2) === '!') {
+      if (next1 === 33 && next2 === 33) {
         this.advance(3)
         return { type: 'RAW_START', value: '{!!', start, end: this.pos, line: startLine, column: startColumn }
       }
     }
 
-    if (this.context === 'template' && char === '}') {
-      if (this.peek(1) === '}' && this.peek(2) === '}') {
+    if (this.context === 'template' && code === 125) {
+      const next1 = this.source.charCodeAt(this.pos + 1)
+      if (next1 === 125 && this.source.charCodeAt(this.pos + 2) === 125) {
         this.advance(3)
         return { type: 'RAW_END', value: '}}}', start, end: this.pos, line: startLine, column: startColumn }
       }
-      if (this.peek(1) === '}') {
+      if (next1 === 125) {
         this.advance(2)
         return { type: 'EXPRESSION_END', value: '}}', start, end: this.pos, line: startLine, column: startColumn }
       }
     }
 
-    if (this.context === 'template' && char === '!' && this.peek(1) === '!' && this.peek(2) === '}') {
+    if (this.context === 'template' && code === 33 && this.source.charCodeAt(this.pos + 1) === 33 && this.source.charCodeAt(this.pos + 2) === 125) {
       this.advance(3)
       return { type: 'RAW_END', value: '!!}', start, end: this.pos, line: startLine, column: startColumn }
     }
 
     // Directive markers
-    if (char === '@' && /[a-z]/i.test(this.peek(1) || '')) {
+    if (code === 64 && isAlphaCode(this.source.charCodeAt(this.pos + 1))) {
       return this.readDirective(start, startLine, startColumn)
     }
 
-    // Operators (multi-char first)
-    const operators = [
-      '===',
-      '!==',
-      '==',
-      '!=',
-      '<=',
-      '>=',
-      '&&',
-      '||',
-      '??',
-      '++',
-      '--',
-      '+=',
-      '-=',
-      '*=',
-      '/=',
-      '%=',
-      '**',
-      '=>',
-      '?.',
-      '...',
-      '<<',
-      '>>',
-      '>>>',
-      '&=',
-      '|=',
-      '^=',
-    ]
-    for (const op of operators) {
-      if (this.source.slice(this.pos, this.pos + op.length) === op) {
-        this.advance(op.length)
-        return { type: 'OPERATOR', value: op, start, end: this.pos, line: startLine, column: startColumn }
+    // Operators (multi-char first, indexed by leading char code)
+    const candidates = MULTI_OP_BY_FIRST[code]
+    if (candidates !== undefined) {
+      for (let i = 0; i < candidates.length; i++) {
+        const op = candidates[i]!
+        if (this.source.startsWith(op, this.pos)) {
+          this.advance(op.length)
+          return { type: 'OPERATOR', value: op, start, end: this.pos, line: startLine, column: startColumn }
+        }
       }
     }
 
+    const char = this.source[this.pos]!
+
     // Single char operators
-    if (/[+\-*/%<>=!&|^~?:]/.test(char)) {
+    if (isSingleCharOperatorCode(code)) {
       this.advance()
       return { type: 'OPERATOR', value: char, start, end: this.pos, line: startLine, column: startColumn }
     }
 
-    // Punctuation
-    if (/[()[\]{},;.]/.test(char)) {
-      this.advance()
-      return { type: 'PUNCTUATION', value: char, start, end: this.pos, line: startLine, column: startColumn }
-    }
-
-    // Unknown character - advance and return as punctuation
+    // Punctuation or unknown character
     this.advance()
     return { type: 'PUNCTUATION', value: char, start, end: this.pos, line: startLine, column: startColumn }
   }
 
   private readWhitespace(start: number, startLine: number, startColumn: number): Token {
-    while (this.pos < this.source.length && /\s/.test(this.source[this.pos])) {
+    const len = this.source.length
+    while (this.pos < len && isSpaceCode(this.source.charCodeAt(this.pos))) {
       this.advance()
     }
     return {
@@ -241,7 +307,8 @@ export class Tokenizer {
 
   private readLineComment(start: number, startLine: number, startColumn: number): Token {
     this.advance(2) // skip //
-    while (this.pos < this.source.length && this.source[this.pos] !== '\n') {
+    const len = this.source.length
+    while (this.pos < len && this.source.charCodeAt(this.pos) !== 10) {
       this.advance()
     }
     return {
@@ -256,8 +323,9 @@ export class Tokenizer {
 
   private readBlockComment(start: number, startLine: number, startColumn: number): Token {
     this.advance(2) // skip /*
-    while (this.pos < this.source.length - 1) {
-      if (this.source[this.pos] === '*' && this.source[this.pos + 1] === '/') {
+    const limit = this.source.length - 1
+    while (this.pos < limit) {
+      if (this.source.charCodeAt(this.pos) === 42 && this.source.charCodeAt(this.pos + 1) === 47) {
         this.advance(2)
         break
       }
@@ -273,15 +341,16 @@ export class Tokenizer {
     }
   }
 
-  private readString(quote: string, start: number, startLine: number, startColumn: number): Token {
+  private readString(quoteCode: number, start: number, startLine: number, startColumn: number): Token {
     this.advance() // skip opening quote
-    while (this.pos < this.source.length) {
-      const char = this.source[this.pos]
-      if (char === '\\') {
+    const len = this.source.length
+    while (this.pos < len) {
+      const code = this.source.charCodeAt(this.pos)
+      if (code === 92) {
         this.advance(2) // skip escaped character
         continue
       }
-      if (char === quote) {
+      if (code === quoteCode) {
         this.advance() // skip closing quote
         break
       }
@@ -306,22 +375,23 @@ export class Tokenizer {
     // adversarial input designed to stack-overflow the consumer. We bail
     // out of the loop rather than throw so the tokenizer stays forgiving.
     const MAX_TEMPLATE_NESTING = 256
+    const len = this.source.length
 
-    while (this.pos < this.source.length) {
-      const char = this.source[this.pos]
+    while (this.pos < len) {
+      const code = this.source.charCodeAt(this.pos)
 
-      if (char === '\\') {
+      if (code === 92) {
         this.advance(2) // skip escaped character
         continue
       }
 
       // Handle nested template expressions ${...}
-      if (char === '$' && this.peek(1) === '{') {
+      if (code === 36 && this.source.charCodeAt(this.pos + 1) === 123) {
         if (depth >= MAX_TEMPLATE_NESTING) {
           // Walk to end-of-source and bail — the result token captures what
           // we saw, and downstream parsers get a well-formed "template
           // string" that simply stopped scanning.
-          this.pos = this.source.length
+          this.pos = len
           break
         }
         this.advance(2)
@@ -329,19 +399,19 @@ export class Tokenizer {
         continue
       }
 
-      if (char === '{' && depth > 0) {
+      if (code === 123 && depth > 0) {
         depth++
         this.advance()
         continue
       }
 
-      if (char === '}' && depth > 0) {
+      if (code === 125 && depth > 0) {
         depth--
         this.advance()
         continue
       }
 
-      if (char === '`' && depth === 0) {
+      if (code === 96 && depth === 0) {
         this.advance() // skip closing backtick
         break
       }
@@ -360,12 +430,13 @@ export class Tokenizer {
   }
 
   private readNumber(start: number, startLine: number, startColumn: number): Token {
+    const len = this.source.length
     // Handle hex, octal, binary
-    if (this.source[this.pos] === '0') {
-      const next = this.peek(1)?.toLowerCase()
-      if (next === 'x' || next === 'o' || next === 'b') {
+    if (this.source.charCodeAt(this.pos) === 48) {
+      const next = this.source.charCodeAt(this.pos + 1) | 32
+      if (next === 120 || next === 111 || next === 98) { // x, o, b
         this.advance(2)
-        while (this.pos < this.source.length && /[\da-f_]/i.test(this.source[this.pos])) {
+        while (this.pos < len && isHexOrUnderscore(this.source.charCodeAt(this.pos))) {
           this.advance()
         }
         return {
@@ -380,31 +451,38 @@ export class Tokenizer {
     }
 
     // Regular number (including decimals and exponents)
-    while (this.pos < this.source.length && /[\d_]/.test(this.source[this.pos])) {
+    while (this.pos < len) {
+      const c = this.source.charCodeAt(this.pos)
+      if (!isDigitCode(c) && c !== 95) break
       this.advance()
     }
 
     // Decimal part
-    if (this.source[this.pos] === '.' && (this.context === 'javascript' || /\d/.test(this.peek(1) || ''))) {
+    if (this.source.charCodeAt(this.pos) === 46 && (this.context === 'javascript' || isDigitCode(this.source.charCodeAt(this.pos + 1)))) {
       this.advance()
-      while (this.pos < this.source.length && /[\d_]/.test(this.source[this.pos])) {
+      while (this.pos < len) {
+        const c = this.source.charCodeAt(this.pos)
+        if (!isDigitCode(c) && c !== 95) break
         this.advance()
       }
     }
 
     // Exponent part
-    if (/e/i.test(this.source[this.pos] || '')) {
+    if ((this.source.charCodeAt(this.pos) | 32) === 101) { // 'e' | 'E'
       this.advance()
-      if (/[+-]/.test(this.source[this.pos] || '')) {
+      const sign = this.source.charCodeAt(this.pos)
+      if (sign === 43 || sign === 45) {
         this.advance()
       }
-      while (this.pos < this.source.length && /[\d_]/.test(this.source[this.pos])) {
+      while (this.pos < len) {
+        const c = this.source.charCodeAt(this.pos)
+        if (!isDigitCode(c) && c !== 95) break
         this.advance()
       }
     }
 
     // BigInt suffix
-    if (this.source[this.pos] === 'n') {
+    if (this.source.charCodeAt(this.pos) === 110) {
       this.advance()
     }
 
@@ -419,7 +497,8 @@ export class Tokenizer {
   }
 
   private readIdentifier(start: number, startLine: number, startColumn: number): Token {
-    while (this.pos < this.source.length && /[\w$]/.test(this.source[this.pos])) {
+    const len = this.source.length
+    while (this.pos < len && isIdentPartCode(this.source.charCodeAt(this.pos))) {
       this.advance()
     }
     return {
@@ -434,7 +513,8 @@ export class Tokenizer {
 
   private readDirective(start: number, startLine: number, startColumn: number): Token {
     this.advance() // skip @
-    while (this.pos < this.source.length && /[a-z]/i.test(this.source[this.pos])) {
+    const len = this.source.length
+    while (this.pos < len && isAlphaCode(this.source.charCodeAt(this.pos))) {
       this.advance()
     }
     return {
@@ -448,8 +528,9 @@ export class Tokenizer {
   }
 
   private advance(count: number = 1): void {
-    for (let i = 0; i < count && this.pos < this.source.length; i++) {
-      if (this.source[this.pos] === '\n') {
+    const len = this.source.length
+    for (let i = 0; i < count && this.pos < len; i++) {
+      if (this.source.charCodeAt(this.pos) === 10) {
         this.line++
         this.column = 0
       }
@@ -494,23 +575,25 @@ export function findMatchingDelimiter(
   closeChar: string,
   startPos: number = 0,
 ): number {
+  const openCode = openChar.charCodeAt(0)
+  const closeCode = closeChar.charCodeAt(0)
+  const len = source.length
   let depth = 0
   let pos = startPos
-  let inString: string | null = null
+  let inString = 0
   let inTemplateExpr = 0
-
   let isEscaped = false
 
-  while (pos < source.length) {
-    const char = source[pos]
+  while (pos < len) {
+    const code = source.charCodeAt(pos)
 
     // Handle escape sequences — proper toggle for consecutive backslashes
-    if (inString && isEscaped) {
+    if (inString !== 0 && isEscaped) {
       isEscaped = false
       pos++
       continue
     }
-    if (inString && char === '\\') {
+    if (inString !== 0 && code === 92) {
       isEscaped = true
       pos++
       continue
@@ -518,52 +601,41 @@ export function findMatchingDelimiter(
     isEscaped = false
 
     // Handle string entry/exit
-    if ((char === '"' || char === '\'' || char === '`') && !inString) {
-      inString = char
+    if (inString === 0 && (code === 34 || code === 39 || code === 96)) {
+      inString = code
       pos++
       continue
     }
-    if (char === inString && inString !== '`') {
-      inString = null
-      pos++
-      continue
-    }
-
-    // Handle template string expression ${
-    if (inString === '`' && char === '$' && source[pos + 1] === '{') {
-      inTemplateExpr++
-      pos += 2
-      continue
-    }
-
-    // Handle template expression closing }
-    if (inTemplateExpr > 0 && char === '}') {
-      inTemplateExpr--
-      if (inTemplateExpr === 0 && inString === '`') {
-        // Back in template string
+    if (inString !== 0) {
+      if (inString !== 96) {
+        if (code === inString)
+          inString = 0
+        pos++
+        continue
+      }
+      // Template literal handling
+      if (code === 36 && source.charCodeAt(pos + 1) === 123) {
+        inTemplateExpr++
+        pos += 2
+        continue
+      }
+      if (inTemplateExpr > 0 && code === 125) {
+        inTemplateExpr--
+        pos++
+        continue
+      }
+      if (code === 96 && inTemplateExpr === 0) {
+        inString = 0
       }
       pos++
       continue
     }
 
-    // Handle template string end
-    if (char === '`' && inString === '`' && inTemplateExpr === 0) {
-      inString = null
-      pos++
-      continue
-    }
-
-    // Skip if in string
-    if (inString) {
-      pos++
-      continue
-    }
-
     // Track depth
-    if (char === openChar) {
+    if (code === openCode) {
       depth++
     }
-    else if (char === closeChar) {
+    else if (code === closeCode) {
       depth--
       if (depth === 0) {
         return pos
@@ -583,112 +655,99 @@ export function extractBalancedExpression(source: string, startPos: number): {
   expression: string
   endPos: number
 } {
+  const len = source.length
   let pos = startPos
-  const depth = { paren: 0, bracket: 0, brace: 0 }
-  let inString: string | null = null
+  let parenDepth = 0
+  let bracketDepth = 0
+  let braceDepth = 0
+  let inString = 0
   let inTemplateExpr = 0
+  let isEscaped = false
 
-  while (pos < source.length) {
-    const char = source[pos]
-    const prevChar = pos > 0 ? source[pos - 1] : ''
+  while (pos < len) {
+    const code = source.charCodeAt(pos)
 
-    // Handle escape sequences in strings
-    if (prevChar === '\\' && inString) {
+    // Handle escape sequences in strings (toggle so 'foo\\' closes cleanly)
+    if (inString !== 0 && isEscaped) {
+      isEscaped = false
       pos++
       continue
     }
+    if (inString !== 0 && code === 92) {
+      isEscaped = true
+      pos++
+      continue
+    }
+    isEscaped = false
 
     // Handle string entry/exit
-    if ((char === '"' || char === '\'') && !inString) {
-      inString = char
+    if (inString === 0 && (code === 34 || code === 39 || code === 96)) {
+      inString = code
       pos++
       continue
     }
-    if (char === inString && inString !== '`') {
-      inString = null
-      pos++
-      continue
-    }
-
-    // Handle template string
-    if (char === '`' && !inString) {
-      inString = '`'
-      pos++
-      continue
-    }
-    if (char === '`' && inString === '`' && inTemplateExpr === 0) {
-      inString = null
-      pos++
-      continue
-    }
-
-    // Handle template expression ${
-    if (inString === '`' && char === '$' && source[pos + 1] === '{') {
-      inTemplateExpr++
-      pos += 2
-      continue
-    }
-
-    // Handle nested braces in template expressions
-    if (inTemplateExpr > 0) {
-      if (char === '{') {
+    if (inString !== 0) {
+      if (inString !== 96) {
+        if (code === inString)
+          inString = 0
+        pos++
+        continue
+      }
+      if (code === 36 && source.charCodeAt(pos + 1) === 123) {
         inTemplateExpr++
+        pos += 2
+        continue
       }
-      else if (char === '}') {
-        inTemplateExpr--
+      if (inTemplateExpr > 0) {
+        if (code === 123)
+          inTemplateExpr++
+        else if (code === 125)
+          inTemplateExpr--
+        pos++
+        continue
       }
-      pos++
-      continue
-    }
-
-    // Skip if in string
-    if (inString) {
+      if (code === 96) {
+        inString = 0
+      }
       pos++
       continue
     }
 
     // Check for expression ending markers BEFORE tracking delimiters
-    if (depth.paren === 0 && depth.bracket === 0 && depth.brace === 0) {
-      // Expression ending markers (must check before counting braces)
-      if (source.slice(pos, pos + 2) === '}}' || source.slice(pos, pos + 3) === '!!}') {
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      if ((code === 125 && source.charCodeAt(pos + 1) === 125)
+        || (code === 33 && source.charCodeAt(pos + 1) === 33 && source.charCodeAt(pos + 2) === 125)) {
         break
       }
-      // Common statement terminators
-      if (char === ',' || char === ';') {
+      if (code === 44 || code === 59) {
         break
       }
     }
 
     // Track delimiters
-    if (char === '(') {
-      depth.paren++
+    if (code === 40) {
+      parenDepth++
     }
-    else if (char === ')') {
-      depth.paren--
-      // Stop if this closes something we didn't open
-      if (depth.paren < 0) {
+    else if (code === 41) {
+      parenDepth--
+      if (parenDepth < 0)
         break
-      }
     }
-    else if (char === '[') {
-      depth.bracket++
+    else if (code === 91) {
+      bracketDepth++
     }
-    else if (char === ']') {
-      depth.bracket--
-      // Stop if this closes something we didn't open
-      if (depth.bracket < 0) {
+    else if (code === 93) {
+      bracketDepth--
+      if (bracketDepth < 0)
         break
-      }
     }
-    else if (char === '{') {
-      depth.brace++
+    else if (code === 123) {
+      braceDepth++
     }
-    else if (char === '}') {
-      depth.brace--
-      // Stop if this closes something we didn't open
-      if (depth.brace < 0) {
+    else if (code === 125) {
+      braceDepth--
+      if (braceDepth < 0)
         break
-      }
     }
 
     pos++
@@ -704,121 +763,100 @@ export function extractBalancedExpression(source: string, startPos: number): {
  * Split expression by pipe (|) for filters, respecting nesting
  */
 export function splitByPipe(expression: string): string[] {
+  if (!expression.includes('|')) {
+    const trimmed = expression.trim()
+    return trimmed ? [trimmed] : []
+  }
+
   const parts: string[] = []
-  let current = ''
-  const depth = { paren: 0, bracket: 0, brace: 0 }
-  let inString: string | null = null
+  const len = expression.length
+  let segStart = 0
+  let escapedBuf = ''
+  let parenDepth = 0
+  let bracketDepth = 0
+  let braceDepth = 0
+  let inString = 0
   let inTemplateExpr = 0
+  let isEscaped = false
 
-  for (let i = 0; i < expression.length; i++) {
-    const char = expression[i]
-    const prevChar = i > 0 ? expression[i - 1] : ''
+  for (let i = 0; i < len; i++) {
+    const code = expression.charCodeAt(i)
 
-    // Handle escape sequences
-    if (prevChar === '\\' && inString) {
-      current += char
+    // Handle escape sequences in strings (toggle so 'foo\\' closes cleanly)
+    if (inString !== 0 && isEscaped) {
+      isEscaped = false
       continue
     }
+    if (inString !== 0 && code === 92) {
+      isEscaped = true
+      continue
+    }
+    isEscaped = false
 
     // Handle string entry/exit
-    if ((char === '"' || char === '\'') && !inString) {
-      inString = char
-      current += char
+    if (inString === 0 && (code === 34 || code === 39 || code === 96)) {
+      inString = code
       continue
     }
-    if (char === inString && inString !== '`') {
-      inString = null
-      current += char
-      continue
-    }
-
-    // Handle template string
-    if (char === '`' && !inString) {
-      inString = '`'
-      current += char
-      continue
-    }
-    if (char === '`' && inString === '`' && inTemplateExpr === 0) {
-      inString = null
-      current += char
-      continue
-    }
-
-    // Handle template expression ${
-    if (inString === '`' && char === '$' && expression[i + 1] === '{') {
-      inTemplateExpr++
-      current += char + expression[i + 1] // Add both $ and {
-      i++ // Skip the {
-      continue
-    }
-    if (inTemplateExpr > 0 && char === '{') {
-      inTemplateExpr++
-      current += char
-      continue
-    }
-    if (inTemplateExpr > 0 && char === '}') {
-      inTemplateExpr--
-      current += char
-      continue
-    }
-
-    // Skip if in string (includes template string outside of expressions)
-    if (inString) {
-      current += char
+    if (inString !== 0) {
+      if (inString !== 96) {
+        if (code === inString)
+          inString = 0
+        continue
+      }
+      if (code === 36 && expression.charCodeAt(i + 1) === 123) {
+        inTemplateExpr++
+        i++
+        continue
+      }
+      if (inTemplateExpr > 0) {
+        if (code === 123)
+          inTemplateExpr++
+        else if (code === 125)
+          inTemplateExpr--
+        continue
+      }
+      if (code === 96) {
+        inString = 0
+      }
       continue
     }
 
     // Track delimiters
-    if (char === '(') {
-      depth.paren++
+    if (code === 40) parenDepth++
+    else if (code === 41) parenDepth--
+    else if (code === 91) bracketDepth++
+    else if (code === 93) bracketDepth--
+    else if (code === 123) braceDepth++
+    else if (code === 125) braceDepth--
+    else if (code === 124) { // '|'
+      const prevCode = i > 0 ? expression.charCodeAt(i - 1) : 0
+      // Backslash-escaped pipe (`\|`) outside a string: drop the backslash.
+      if (prevCode === 92) {
+        escapedBuf += `${expression.slice(segStart, i - 1)}|`
+        segStart = i + 1
+        continue
+      }
+      // Split on top-level single pipe (not ||).
+      if (
+        expression.charCodeAt(i + 1) !== 124
+        && prevCode !== 124
+        && parenDepth === 0
+        && bracketDepth === 0
+        && braceDepth === 0
+      ) {
+        const piece = escapedBuf ? escapedBuf + expression.slice(segStart, i) : expression.slice(segStart, i)
+        parts.push(piece.trim())
+        escapedBuf = ''
+        segStart = i + 1
+      }
     }
-    else if (char === ')') {
-      depth.paren--
-    }
-    else if (char === '[') {
-      depth.bracket++
-    }
-    else if (char === ']') {
-      depth.bracket--
-    }
-    else if (char === '{') {
-      depth.brace++
-    }
-    else if (char === '}') {
-      depth.brace--
-    }
-
-    // Check for pipe when balanced and not || (logical OR). Skip when the
-    // pipe is backslash-escaped (`\|`) outside a string — this lets filter
-    // arguments include literal pipe characters without accidentally
-    // starting a new filter segment. We strip the escape from `current` so
-    // the caller sees a clean `|`.
-    if (
-      char === '|'
-      && expression[i + 1] !== '|'
-      && (i === 0 || expression[i - 1] !== '|')
-      && expression[i - 1] !== '\\'
-      && depth.paren === 0
-      && depth.bracket === 0
-      && depth.brace === 0
-    ) {
-      parts.push(current.trim())
-      current = ''
-      continue
-    }
-
-    // If previous char was the escape for `\|`, drop the backslash so the
-    // emitted segment contains the intended literal pipe.
-    if (char === '|' && expression[i - 1] === '\\' && !inString) {
-      current = current.slice(0, -1) + char
-      continue
-    }
-
-    current += char
   }
 
-  if (current.trim()) {
-    parts.push(current.trim())
+  const tail = escapedBuf ? escapedBuf + expression.slice(segStart) : expression.slice(segStart)
+  const trimmedTail = tail.trim()
+  if (trimmedTail) {
+    parts.push(trimmedTail)
   }
 
   return parts
