@@ -59,6 +59,8 @@ class Validator<T = any> implements PropValidator<T> {
   }
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 /**
  * PropTypes - collection of common validators
  */
@@ -151,8 +153,9 @@ export const PropTypes: {
    * @param validValues - Array of valid values
    */
   oneOf<T>(validValues: T[]): Validator<T> {
+    const valueSet = validValues.length > 4 ? new Set<unknown>(validValues) : null
     return new Validator(
-      value => validValues.includes(value),
+      value => valueSet ? valueSet.has(value) : validValues.includes(value),
       (value, propName, componentName) =>
       `Invalid prop \`${propName}\` of value \`${value}\` supplied to \`${componentName}\`, expected one of [${validValues.map(v => JSON.stringify(v)).join(', ')}].`,
     )
@@ -195,17 +198,20 @@ export const PropTypes: {
    * @param shape - Object shape definition
    */
   shape(shape: Record<string, Validator>): Validator {
+    const entries = Object.entries(shape)
     return new Validator(
       (value, propName, componentName) => {
         if (typeof value !== 'object' || value === null || Array.isArray(value))
           return false
 
-        // Check all required fields
-        for (const [key, validator] of Object.entries(shape)) {
-          if (validator.isRequired && !(key in value))
+        // Check all own fields against shape
+        for (let i = 0; i < entries.length; i++) {
+          const [key, validator] = entries[i]
+          const hasOwn = Object.prototype.hasOwnProperty.call(value, key)
+          if (validator.isRequired && !hasOwn)
             return false
 
-          if (key in value && !validator.validate(value[key], `${propName}.${key}`, componentName))
+          if (hasOwn && !validator.validate(value[key], `${propName}.${key}`, componentName))
             return false
         }
 
@@ -293,7 +299,11 @@ export const PropTypes: {
    */
   pattern(pattern: RegExp): Validator<string> {
     return new Validator(
-      value => typeof value === 'string' && pattern.test(value),
+      (value) => {
+        if (typeof value !== 'string') return false
+        if (pattern.global || pattern.sticky) pattern.lastIndex = 0
+        return pattern.test(value)
+      },
       (value, propName, componentName) =>
       `Invalid prop \`${propName}\` of value \`${value}\` supplied to \`${componentName}\`, expected value matching pattern ${pattern}.`,
     )
@@ -303,7 +313,7 @@ export const PropTypes: {
    * Email validator
    */
   email: new Validator<string>(
-    value => typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+    value => typeof value === 'string' && EMAIL_RE.test(value),
     (value, propName, componentName) =>
     `Invalid prop \`${propName}\` of value \`${value}\` supplied to \`${componentName}\`, expected valid email address.`,
   ),
@@ -375,7 +385,7 @@ export function validateProps(
 
   // Check each prop in schema
   for (const [propName, validator] of Object.entries(schema)) {
-    const propValue = props[propName]
+    const propValue = Object.prototype.hasOwnProperty.call(props, propName) ? props[propName] : undefined
     const isUndefined = propValue === undefined
 
     // Check required props

@@ -98,16 +98,35 @@ const defaultPluralRule: PluralRule = (count: number) => {
   return count === 1 ? 0 : 1
 }
 
+const INTERPOLATE_RE = /\{(\w+)\}/g
+const RTL_LOCALES = new Set(['ar', 'he', 'fa', 'ur', 'yi'])
+const MAX_FORMATTER_CACHE = 64
+
 /**
  * Get nested property from object by path
  */
 function getNestedProperty(obj: any, path: string): any {
-  return path.split('.').reduce((current, key) => {
-    if (current != null && typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, key)) {
-      return current[key]
-    }
+  if (obj == null || typeof obj !== 'object') {
     return undefined
-  }, obj)
+  }
+  const firstDot = path.indexOf('.')
+  if (firstDot === -1) {
+    return Object.prototype.hasOwnProperty.call(obj, path) ? obj[path] : undefined
+  }
+
+  let current = obj
+  let start = 0
+  let dot = firstDot
+  while (true) {
+    const key = dot === -1 ? path.slice(start) : path.slice(start, dot)
+    if (current == null || typeof current !== 'object' || !Object.prototype.hasOwnProperty.call(current, key)) {
+      return undefined
+    }
+    current = current[key]
+    if (dot === -1) return current
+    start = dot + 1
+    dot = path.indexOf('.', start)
+  }
 }
 
 function deepMergeMessages(target: Messages, source: Messages): Messages {
@@ -137,8 +156,13 @@ function deepMergeMessages(target: Messages, source: Messages): Messages {
  * Interpolate parameters in translation string
  */
 function interpolate(template: string, params: Record<string, any> = {}): string {
-  return template.replace(/\{(\w+)\}/g, (match, key) => {
-    return params[key] !== undefined ? String(params[key]) : match
+  if (!template.includes('{')) {
+    return template
+  }
+  return template.replace(INTERPOLATE_RE, (match, key) => {
+    return Object.prototype.hasOwnProperty.call(params, key) && params[key] !== undefined
+      ? String(params[key])
+      : match
   })
 }
 
@@ -178,20 +202,29 @@ export function createI18n(config: I18nConfig): I18n {
     warnMissing = true,
   } = config
 
+  const dateTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
+  const numberFormatCache = new Map<string, Intl.NumberFormat>()
+
+  function resolveRawTranslation(key: string): { found: boolean, value: unknown } {
+    let translation = Object.prototype.hasOwnProperty.call(messages, locale)
+      ? getNestedProperty(messages[locale], key)
+      : undefined
+
+    if (translation === undefined && fallbackLocale && Object.prototype.hasOwnProperty.call(messages, fallbackLocale)) {
+      translation = getNestedProperty(messages[fallbackLocale], key)
+    }
+
+    return { found: translation !== undefined, value: translation }
+  }
+
   /**
    * Get translation for key
    */
   function t(key: string, params: Record<string, any> = {}): string {
-    // Try current locale
-    let translation = getNestedProperty(messages[locale], key)
-
-    // Try fallback locale
-    if (translation === undefined && fallbackLocale) {
-      translation = getNestedProperty(messages[fallbackLocale], key)
-    }
+    const { found, value: translation } = resolveRawTranslation(key)
 
     // Handle missing translation
-    if (translation === undefined) {
+    if (!found) {
       if (missing) {
         const result = missing(locale, key)
         if (result) {
@@ -218,19 +251,46 @@ export function createI18n(config: I18nConfig): I18n {
    * Get pluralized translation
    */
   function tc(key: string, count: number, params: Record<string, any> = {}): string {
-    const translation = t(key, { ...params, count })
+    const mergedParams = { ...params, count }
+    const { found, value: raw } = resolveRawTranslation(key)
 
-    // If translation contains plural forms separated by |
-    if (translation.includes('|')) {
-      const forms = translation.split('|').map(s => s.trim())
-      const pluralRule = pluralRules[locale] || defaultPluralRule
-      const index = pluralRule(count, locale)
-
-      const form = forms[index] || forms[forms.length - 1]
-      return interpolate(form, { ...params, count })
+    let template: string
+    if (!found) {
+      if (missing) {
+        const result = missing(locale, key)
+        if (result) {
+          template = result
+        }
+        else {
+          if (warnMissing && typeof console !== 'undefined') {
+            console.warn(`[i18n] Missing translation for key "${key}" in locale "${locale}"`)
+          }
+          return key
+        }
+      }
+      else {
+        if (warnMissing && typeof console !== 'undefined') {
+          console.warn(`[i18n] Missing translation for key "${key}" in locale "${locale}"`)
+        }
+        return key
+      }
+    }
+    else {
+      template = typeof raw === 'string' ? raw : String(raw)
     }
 
-    return translation
+    // Split plural forms BEFORE interpolating user params so '|' in param values cannot corrupt form selection
+    if (template.includes('|')) {
+      const forms = template.split('|')
+      const pluralRule = Object.prototype.hasOwnProperty.call(pluralRules, locale)
+        ? pluralRules[locale]
+        : defaultPluralRule
+      const index = pluralRule(count, locale)
+      const form = (forms[index] ?? forms[forms.length - 1]).trim()
+      return interpolate(form, mergedParams)
+    }
+
+    return interpolate(template, mergedParams)
   }
 
   /**
@@ -238,42 +298,54 @@ export function createI18n(config: I18nConfig): I18n {
    */
   function d(date: Date | number, format = 'default'): string {
     const dateObj = typeof date === 'number' ? new Date(date) : date
-    const formatOptions = dateTimeFormats[format] || dateTimeFormats.default || {}
+    const cacheKey = `${locale}|${format}`
+    let formatter = dateTimeFormatCache.get(cacheKey)
+    if (!formatter) {
+      const formatOptions = (Object.prototype.hasOwnProperty.call(dateTimeFormats, format) ? dateTimeFormats[format] : undefined)
+        || (Object.prototype.hasOwnProperty.call(dateTimeFormats, 'default') ? dateTimeFormats.default : undefined)
+        || {}
+      formatter = new Intl.DateTimeFormat(locale, formatOptions)
+      if (dateTimeFormatCache.size >= MAX_FORMATTER_CACHE) {
+        dateTimeFormatCache.clear()
+      }
+      dateTimeFormatCache.set(cacheKey, formatter)
+    }
 
-    return new Intl.DateTimeFormat(locale, formatOptions).format(dateObj)
+    return formatter.format(dateObj)
   }
 
   /**
    * Format number
    */
   function n(value: number, format = 'default'): string {
-    const formatOptions = numberFormats[format] || numberFormats.default || {}
+    const cacheKey = `${locale}|${format}`
+    let formatter = numberFormatCache.get(cacheKey)
+    if (!formatter) {
+      const formatOptions = (Object.prototype.hasOwnProperty.call(numberFormats, format) ? numberFormats[format] : undefined)
+        || (Object.prototype.hasOwnProperty.call(numberFormats, 'default') ? numberFormats.default : undefined)
+        || {}
+      formatter = new Intl.NumberFormat(locale, formatOptions)
+      if (numberFormatCache.size >= MAX_FORMATTER_CACHE) {
+        numberFormatCache.clear()
+      }
+      numberFormatCache.set(cacheKey, formatter)
+    }
 
-    return new Intl.NumberFormat(locale, formatOptions).format(value)
+    return formatter.format(value)
   }
 
   /**
    * Check if translation exists
    */
   function te(key: string): boolean {
-    const translation = getNestedProperty(messages[locale], key)
-    if (translation !== undefined) {
-      return true
-    }
-
-    if (fallbackLocale) {
-      const fallbackTranslation = getNestedProperty(messages[fallbackLocale], key)
-      return fallbackTranslation !== undefined
-    }
-
-    return false
+    return resolveRawTranslation(key).found
   }
 
   /**
    * Set locale
    */
   function setLocale(newLocale: string): void {
-    if (!messages[newLocale]) {
+    if (!Object.prototype.hasOwnProperty.call(messages, newLocale)) {
       console.warn(`[i18n] Locale "${newLocale}" not found. Available locales: ${Object.keys(messages).join(', ')}`)
       return
     }
@@ -284,7 +356,10 @@ export function createI18n(config: I18nConfig): I18n {
    * Add messages for a locale
    */
   function addMessages(addLocale: string, newMessages: Messages): void {
-    if (!messages[addLocale]) {
+    if (addLocale === '__proto__' || addLocale === 'constructor' || addLocale === 'prototype') {
+      return
+    }
+    if (!Object.prototype.hasOwnProperty.call(messages, addLocale)) {
       messages[addLocale] = {}
     }
 
@@ -296,7 +371,9 @@ export function createI18n(config: I18nConfig): I18n {
    * Remove a locale
    */
   function removeLocale(removeLocale: string): void {
-    delete messages[removeLocale]
+    if (Object.prototype.hasOwnProperty.call(messages, removeLocale)) {
+      delete messages[removeLocale]
+    }
   }
 
   return {
@@ -524,9 +601,12 @@ export const numberFormats: Record<string, Intl.NumberFormatOptions> = {
  * @returns Whether locale is RTL
  */
 export function isRTL(locale: string): boolean {
-  const rtlLocales = ['ar', 'he', 'fa', 'ur', 'yi']
-  const lang = locale.split(/[-_]/)[0].toLowerCase()
-  return rtlLocales.includes(lang)
+  let end = locale.length
+  const dash = locale.indexOf('-')
+  if (dash !== -1 && dash < end) end = dash
+  const under = locale.indexOf('_')
+  if (under !== -1 && under < end) end = under
+  return RTL_LOCALES.has(locale.slice(0, end).toLowerCase())
 }
 
 /**

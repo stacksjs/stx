@@ -228,22 +228,35 @@ export const defaultTheme: Theme = {
   },
 }
 
+const CAMEL_TO_KEBAB_RE = /([A-Z])/g
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === 'object' && !Array.isArray(val)
+}
+
 /**
- * Deep merge two objects
+ * Deep merge two objects (prototype-pollution safe)
  */
 function deepMerge<T extends object>(target: T, source: Partial<T>): T {
-  const output = { ...target }
+  const output: Record<string, unknown> = { ...target }
 
-  for (const key in source) {
-    if (source[key] instanceof Object && key in target) {
-      output[key] = deepMerge(target[key] as any, source[key] as any)
+  for (const key of Object.keys(source)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      continue
+    }
+    const sourceVal = (source as Record<string, unknown>)[key]
+    const targetVal = Object.prototype.hasOwnProperty.call(target, key)
+      ? (target as Record<string, unknown>)[key]
+      : undefined
+    if (isPlainObject(sourceVal) && isPlainObject(targetVal)) {
+      output[key] = deepMerge(targetVal, sourceVal)
     }
     else {
-      output[key] = source[key] as any
+      output[key] = sourceVal
     }
   }
 
-  return output
+  return output as T
 }
 
 /**
@@ -285,6 +298,40 @@ export function getTheme(): Theme {
   return currentTheme
 }
 
+function pushPrefixedVars(
+  cssVars: string[],
+  prefix: string,
+  record: Record<string, string | undefined> | undefined,
+  kebab = false,
+): void {
+  if (!record) return
+  for (const key in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue
+    const value = record[key]
+    if (value) {
+      const name = kebab ? key.replace(CAMEL_TO_KEBAB_RE, '-$1').toLowerCase() : key
+      cssVars.push(`${prefix}${name}: ${value};`)
+    }
+  }
+}
+
+function setPrefixedVars(
+  style: CSSStyleDeclaration,
+  prefix: string,
+  record: Record<string, string | undefined> | undefined,
+  kebab = false,
+): void {
+  if (!record) return
+  for (const key in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue
+    const value = record[key]
+    if (value) {
+      const name = kebab ? key.replace(CAMEL_TO_KEBAB_RE, '-$1').toLowerCase() : key
+      style.setProperty(`${prefix}${name}`, value)
+    }
+  }
+}
+
 /**
  * Convert theme to CSS custom properties
  *
@@ -294,88 +341,17 @@ export function getTheme(): Theme {
 export function themeToCSSProperties(theme: Theme): string {
   const cssVars: string[] = []
 
-  // Colors
-  if (theme.colors) {
-    Object.entries(theme.colors).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--color-${key}: ${value};`)
-    })
-  }
-
-  // Typography
-  if (theme.typography?.fontFamily) {
-    Object.entries(theme.typography.fontFamily).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--font-${key}: ${value};`)
-    })
-  }
-
-  if (theme.typography?.fontSize) {
-    Object.entries(theme.typography.fontSize).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--text-${key}: ${value};`)
-    })
-  }
-
-  if (theme.typography?.fontWeight) {
-    Object.entries(theme.typography.fontWeight).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--font-weight-${key}: ${value};`)
-    })
-  }
-
-  if (theme.typography?.lineHeight) {
-    Object.entries(theme.typography.lineHeight).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--leading-${key}: ${value};`)
-    })
-  }
-
-  // Spacing
-  if (theme.spacing) {
-    Object.entries(theme.spacing).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--spacing-${key}: ${value};`)
-    })
-  }
-
-  // Border radius
-  if (theme.borderRadius) {
-    Object.entries(theme.borderRadius).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--radius-${key}: ${value};`)
-    })
-  }
-
-  // Shadows
-  if (theme.shadows) {
-    Object.entries(theme.shadows).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--shadow-${key}: ${value};`)
-    })
-  }
-
-  // Component overrides
-  if (theme.components?.button) {
-    Object.entries(theme.components.button).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--button-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}: ${value};`)
-    })
-  }
-
-  if (theme.components?.input) {
-    Object.entries(theme.components.input).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--input-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}: ${value};`)
-    })
-  }
-
-  if (theme.components?.card) {
-    Object.entries(theme.components.card).forEach(([key, value]) => {
-      if (value)
-        cssVars.push(`--card-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}: ${value};`)
-    })
-  }
+  pushPrefixedVars(cssVars, '--color-', theme.colors as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--font-', theme.typography?.fontFamily as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--text-', theme.typography?.fontSize as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--font-weight-', theme.typography?.fontWeight as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--leading-', theme.typography?.lineHeight as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--spacing-', theme.spacing as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--radius-', theme.borderRadius as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--shadow-', theme.shadows as Record<string, string | undefined>)
+  pushPrefixedVars(cssVars, '--button-', theme.components?.button as Record<string, string | undefined>, true)
+  pushPrefixedVars(cssVars, '--input-', theme.components?.input as Record<string, string | undefined>, true)
+  pushPrefixedVars(cssVars, '--card-', theme.components?.card as Record<string, string | undefined>, true)
 
   return `:root {\n  ${cssVars.join('\n  ')}\n}`
 }
@@ -398,90 +374,19 @@ export function applyTheme(theme: Theme, target?: HTMLElement): void {
   if (typeof document === 'undefined')
     return
 
-  const element = target || document.documentElement
+  const style = (target || document.documentElement).style
 
-  // Colors
-  if (theme.colors) {
-    Object.entries(theme.colors).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--color-${key}`, value)
-    })
-  }
-
-  // Typography
-  if (theme.typography?.fontFamily) {
-    Object.entries(theme.typography.fontFamily).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--font-${key}`, value)
-    })
-  }
-
-  if (theme.typography?.fontSize) {
-    Object.entries(theme.typography.fontSize).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--text-${key}`, value)
-    })
-  }
-
-  if (theme.typography?.fontWeight) {
-    Object.entries(theme.typography.fontWeight).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--font-weight-${key}`, value)
-    })
-  }
-
-  if (theme.typography?.lineHeight) {
-    Object.entries(theme.typography.lineHeight).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--leading-${key}`, value)
-    })
-  }
-
-  // Spacing
-  if (theme.spacing) {
-    Object.entries(theme.spacing).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--spacing-${key}`, value)
-    })
-  }
-
-  // Border radius
-  if (theme.borderRadius) {
-    Object.entries(theme.borderRadius).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--radius-${key}`, value)
-    })
-  }
-
-  // Shadows
-  if (theme.shadows) {
-    Object.entries(theme.shadows).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--shadow-${key}`, value)
-    })
-  }
-
-  // Component overrides
-  if (theme.components?.button) {
-    Object.entries(theme.components.button).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--button-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}`, value)
-    })
-  }
-
-  if (theme.components?.input) {
-    Object.entries(theme.components.input).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--input-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}`, value)
-    })
-  }
-
-  if (theme.components?.card) {
-    Object.entries(theme.components.card).forEach(([key, value]) => {
-      if (value)
-        element.style.setProperty(`--card-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}`, value)
-    })
-  }
+  setPrefixedVars(style, '--color-', theme.colors as Record<string, string | undefined>)
+  setPrefixedVars(style, '--font-', theme.typography?.fontFamily as Record<string, string | undefined>)
+  setPrefixedVars(style, '--text-', theme.typography?.fontSize as Record<string, string | undefined>)
+  setPrefixedVars(style, '--font-weight-', theme.typography?.fontWeight as Record<string, string | undefined>)
+  setPrefixedVars(style, '--leading-', theme.typography?.lineHeight as Record<string, string | undefined>)
+  setPrefixedVars(style, '--spacing-', theme.spacing as Record<string, string | undefined>)
+  setPrefixedVars(style, '--radius-', theme.borderRadius as Record<string, string | undefined>)
+  setPrefixedVars(style, '--shadow-', theme.shadows as Record<string, string | undefined>)
+  setPrefixedVars(style, '--button-', theme.components?.button as Record<string, string | undefined>, true)
+  setPrefixedVars(style, '--input-', theme.components?.input as Record<string, string | undefined>, true)
+  setPrefixedVars(style, '--card-', theme.components?.card as Record<string, string | undefined>, true)
 }
 
 /**
@@ -512,19 +417,22 @@ export function useTheme(): Theme {
  * ```
  */
 export function getThemeValue(path: string): any {
-  const keys = path.split('.')
   let value: any = currentTheme
+  let start = 0
+  let dot = path.indexOf('.')
 
-  for (const key of keys) {
-    if (value && typeof value === 'object' && key in value) {
+  while (true) {
+    const key = dot === -1 ? path.slice(start) : path.slice(start, dot)
+    if (value != null && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, key)) {
       value = value[key]
     }
     else {
       return undefined
     }
+    if (dot === -1) return value
+    start = dot + 1
+    dot = path.indexOf('.', start)
   }
-
-  return value
 }
 
 /**
