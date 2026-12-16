@@ -68,11 +68,23 @@ function openUpdates() {
     <template #sidebar>
       <SettingsSidebarGroup>
         <SettingsSidebarItem id="general" label="General" icon="i-f7-gear-alt-fill" tone="grey" />
-        <SettingsSidebarItem id="appearance" label="Appearance" icon="i-f7-circle-lefthalf-fill" tone="ink" keywords="dark light theme accent" />
+        <SettingsSidebarItem
+          id="appearance"
+          label="Appearance"
+          icon="i-f7-circle-lefthalf-fill"
+          tone="ink"
+          keywords="dark light theme accent"
+        />
         <SettingsSidebarItem id="notifications" label="Notifications" icon="i-f7-bell-fill" tone="red" />
       </SettingsSidebarGroup>
       <SettingsSidebarGroup>
-        <SettingsSidebarItem id="updates" label="Software Update" icon="i-f7-arrow-down-circle-fill" tone="grey" badge="1" />
+        <SettingsSidebarItem
+          id="updates"
+          label="Software Update"
+          icon="i-f7-arrow-down-circle-fill"
+          tone="grey"
+          badge="1"
+        />
         <SettingsSidebarItem id="about" label="About" icon="i-f7-info-circle-fill" tone="blue" />
       </SettingsSidebarGroup>
     </template>
@@ -80,9 +92,28 @@ function openUpdates() {
     <SettingsPane id="general" title="General" active>
       <SettingsPaneHeader icon="i-f7-gear-alt-fill" tone="grey" title="General" description="Manage your overall setup and preferences, such as software updates, language, and more." />
       <SettingsGroup>
-        <SettingsRow label="About" to="about" icon="i-f7-desktopcomputer" tone="grey" setting="general-about" />
-        <SettingsRow label="Software Update" to="updates" icon="i-f7-arrow-down-circle-fill" tone="grey" setting="general-updates" />
-        <SettingsRow label="Language & Region" to="language" icon="i-f7-globe" tone="blue" value="English" setting="general-language" />
+        <SettingsRow
+          label="About"
+          to="about"
+          icon="i-f7-desktopcomputer"
+          tone="grey"
+          setting="general-about"
+        />
+        <SettingsRow
+          label="Software Update"
+          to="updates"
+          icon="i-f7-arrow-down-circle-fill"
+          tone="grey"
+          setting="general-updates"
+        />
+        <SettingsRow
+          label="Language & Region"
+          to="language"
+          icon="i-f7-globe"
+          tone="blue"
+          value="English"
+          setting="general-language"
+        />
       </SettingsGroup>
       <SettingsGroup header="Startup">
         <SettingsRow label="Open at login" description="Starts in the background when you sign in." setting="open-at-login" keywords="launch start boot">
@@ -122,7 +153,14 @@ function openUpdates() {
           <AppearancePicker :value="appearance()" @change="applyAppearance($event)" />
         </SettingsRow>
         <SettingsRow label="Liquid Glass" setting="glass" keywords="transparency clear tinted">
-          <Slider v-model:value="glass" min="0" max="2" step="1" ticks width="240px" />
+          <Slider
+            v-model:value="glass"
+            min="0"
+            max="2"
+            step="1"
+            ticks
+            width="240px"
+          />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup header="Theme">

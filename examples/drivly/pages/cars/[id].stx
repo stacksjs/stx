@@ -166,7 +166,7 @@ const tabs = [
                 @click="messageHost()">Message host</button>
       </section>
 
-      <!-- Tabs — `activeTab` signal drives :class + :show -->
+      <!-- Tabs — activeTab signal drives :class + :show -->
       <div class="flex border-b border-[color:var(--border)] gap-1 mb-7 mt-8">
         @foreach (tabs as tab)
           <button class="py-3.5 px-4 bg-transparent text-[0.9375rem] cursor-pointer border-0 border-b-2 -mb-px transition-colors"
@@ -309,8 +309,8 @@ const tabs = [
           @endif
         </div>
 
-        <!-- Dates bind to fromDate/toDate signals via x-model. `min` on start
-             prevents booking in the past; `:attr:min` on end binds to fromDate
+        <!-- Dates bind to fromDate/toDate signals via x-model. min on start
+             prevents booking in the past; :attr:min on end binds to fromDate
              so end-before-start is unselectable in the native picker. -->
         <div class="grid grid-cols-2 border border-[color:var(--border)] rounded-xl overflow-hidden mb-2">
           <label class="p-3 border-r border-[color:var(--border)] cursor-pointer block">
@@ -363,7 +363,7 @@ const tabs = [
           </div>
         </div>
 
-        <!-- Anchor href is reactive via :attr:href — builds `/book/:id?from=…` from signals -->
+        <!-- Anchor href is reactive via :attr:href — builds /book/:id?from=… from signals -->
         <a :attr:href="continueHref()"
            class="inline-flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl text-[0.9375rem] font-semibold text-white bg-[#FF3E54] hover:bg-[#e63349] transition-all hover:-translate-y-px mt-2"
            style="box-shadow: 0 1px 0 rgba(0,0,0,0.08), 0 4px 16px rgba(255,62,84,0.2)">
@@ -488,7 +488,7 @@ const tabs = [
   function closeLightbox()   { lightboxIdx.set(null); document.body.style.overflow = '' }
 
   // Esc closes the lightbox. The one piece of true global-keyboard handling.
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLightbox() })
+  useEventListener('keydown', function (e) { if (e.key === 'Escape') closeLightbox() }, { target: document })
 </script>
 
 @endsection

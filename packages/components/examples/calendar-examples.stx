@@ -109,7 +109,9 @@ function handleBirthdayChange(date) {
         <Calendar
           minDate={today}
           disabledDates={weekends}
-          onChange={(date) => console.log('Meeting date:', date)}
+          onChange={(date)
+          =
+        > console.log('Meeting date:', date)}
         />
       </div>
     </section>
@@ -154,7 +156,9 @@ function handleBirthdayChange(date) {
           <Calendar
             locale="en-US"
             firstDayOfWeek={0}
-            onChange={(date) => console.log('US date:', date)}
+            onChange={(date)
+            =
+          > console.log('US date:', date)}
           />
         </div>
 
@@ -166,7 +170,9 @@ function handleBirthdayChange(date) {
           <Calendar
             locale="es-ES"
             firstDayOfWeek={1}
-            onChange={(date) => console.log('ES date:', date)}
+            onChange={(date)
+            =
+          > console.log('ES date:', date)}
           />
         </div>
 
@@ -178,7 +184,9 @@ function handleBirthdayChange(date) {
           <Calendar
             locale="fr-FR"
             firstDayOfWeek={1}
-            onChange={(date) => console.log('FR date:', date)}
+            onChange={(date)
+            =
+          > console.log('FR date:', date)}
           />
         </div>
       </div>
@@ -196,7 +204,9 @@ function handleBirthdayChange(date) {
         <Calendar
           showToday={false}
           highlightToday={false}
-          onChange={(date) => console.log('Minimal date:', date)}
+          onChange={(date)
+          =
+        > console.log('Minimal date:', date)}
         />
       </div>
     </section>
@@ -212,7 +222,9 @@ function handleBirthdayChange(date) {
       <div class="inline-block">
         <Calendar
           className="border-4 border-blue-500 shadow-2xl"
-          onChange={(date) => console.log('Custom date:', date)}
+          onChange={(date)
+          =
+        > console.log('Custom date:', date)}
         />
       </div>
     </section>
