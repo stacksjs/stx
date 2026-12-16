@@ -44,29 +44,42 @@ export interface RenderInputs {
  * too, since creating one (a new `.env.local`) can change what renders.
  */
 export async function renderInputsFingerprint(inputs: RenderInputs): Promise<string> {
+  const uniqueRoots = Array.from(new Set(inputs.roots))
+  const uniqueFiles = Array.from(new Set(inputs.files))
+
+  const [rootLineGroups, fileLines] = await Promise.all([
+    Promise.all(uniqueRoots.map(async (root) => {
+      const absolute = nodePath.resolve(root)
+      const entries = await nodeFs.readdir(absolute, { recursive: true, withFileTypes: true }).catch(() => null)
+      if (!entries) {
+        return [`root ${absolute} missing`]
+      }
+      // Dependency and hidden directories inside a root are skipped for cost.
+      // Hidden files are not: the watcher reacts to them, and an app can keep
+      // generated input in one. Only the part below the root is looked at, so
+      // a root that lives under a hidden directory still counts.
+      const files = entries
+        .filter(entry => entry.isFile() && WATCHED_EXTENSIONS.has(nodePath.extname(entry.name)))
+        .map(entry => nodePath.join(entry.parentPath, entry.name))
+        .filter(file => !nodePath.relative(absolute, nodePath.dirname(file)).split(nodePath.sep).some(part => part === 'node_modules' || part.startsWith('.')))
+      const stats = await Promise.all(files.map(file => nodeFs.stat(file).catch(() => null)))
+      return files.map((file, index) => `file ${file} ${stats[index]?.mtimeMs ?? 'gone'} ${stats[index]?.size ?? 0}`)
+    })),
+    Promise.all(uniqueFiles.map(async (file) => {
+      const stat = await nodeFs.stat(file).catch(() => null)
+      return `input ${nodePath.resolve(file)} ${stat ? `${stat.mtimeMs} ${stat.size}` : 'missing'}`
+    })),
+  ])
+
   const lines: string[] = []
-  for (const root of new Set(inputs.roots)) {
-    const absolute = nodePath.resolve(root)
-    const entries = await nodeFs.readdir(absolute, { recursive: true, withFileTypes: true }).catch(() => null)
-    if (!entries) {
-      lines.push(`root ${absolute} missing`)
-      continue
-    }
-    // Dependency and hidden directories inside a root are skipped for cost.
-    // Hidden files are not: the watcher reacts to them, and an app can keep
-    // generated input in one. Only the part below the root is looked at, so
-    // a root that lives under a hidden directory still counts.
-    const files = entries
-      .filter(entry => entry.isFile() && WATCHED_EXTENSIONS.has(nodePath.extname(entry.name)))
-      .map(entry => nodePath.join(entry.parentPath, entry.name))
-      .filter(file => !nodePath.relative(absolute, nodePath.dirname(file)).split(nodePath.sep).some(part => part === 'node_modules' || part.startsWith('.')))
-    const stats = await Promise.all(files.map(file => nodeFs.stat(file).catch(() => null)))
-    files.forEach((file, index) => lines.push(`file ${file} ${stats[index]?.mtimeMs ?? 'gone'} ${stats[index]?.size ?? 0}`))
+  for (let i = 0; i < rootLineGroups.length; i++) {
+    const group = rootLineGroups[i]
+    for (let j = 0; j < group.length; j++)
+      lines.push(group[j])
   }
-  for (const file of new Set(inputs.files)) {
-    const stat = await nodeFs.stat(file).catch(() => null)
-    lines.push(`input ${nodePath.resolve(file)} ${stat ? `${stat.mtimeMs} ${stat.size}` : 'missing'}`)
-  }
+  for (let i = 0; i < fileLines.length; i++)
+    lines.push(fileLines[i])
+
   lines.sort()
   lines.push(`extra ${JSON.stringify(inputs.extra)}`)
   return createHash('sha256').update(lines.join('\n')).digest('hex')
@@ -129,9 +142,15 @@ export function createRenderCacheStore(options: {
   buildId: () => string
 }): RenderCacheStore {
   let generation = 0
+  let writeSeq = 0
+  let dirReady: Promise<unknown> | null = null
   let fingerprint: Promise<string> | null = null
   const current = (): Promise<string> => (fingerprint ??= renderInputsFingerprint(options.inputs()))
   const fileFor = (key: string): string => nodePath.join(options.dir, `${createHash('sha256').update(key).digest('hex')}.json`)
+  const ensureDir = (): Promise<unknown> => (dirReady ??= nodeFs.mkdir(options.dir, { recursive: true }).catch((err) => {
+    dirReady = null
+    throw err
+  }))
 
   return {
     async begin() {
@@ -170,12 +189,21 @@ export function createRenderCacheStore(options: {
         status: entry.status,
         headers: entry.headers,
       }
-      await nodeFs.mkdir(options.dir, { recursive: true })
-      // Written aside and renamed, so a crash mid-write leaves no half entry.
+      await ensureDir()
+      // Written aside with a unique per-write suffix and renamed atomically,
+      // so concurrent writes for the same key never collide on one temp file
+      // and a crash mid-write leaves no half entry.
       const file = fileFor(key)
-      const temporary = `${file}.${process.pid}.tmp`
-      await Bun.write(temporary, JSON.stringify(stored))
-      await nodeFs.rename(temporary, file)
+      const temporary = `${file}.${process.pid}.${++writeSeq}.tmp`
+      try {
+        await Bun.write(temporary, JSON.stringify(stored))
+        await nodeFs.rename(temporary, file)
+      }
+      catch (err) {
+        dirReady = null
+        await nodeFs.rm(temporary, { force: true }).catch(() => {})
+        throw err
+      }
     },
 
     invalidate() {

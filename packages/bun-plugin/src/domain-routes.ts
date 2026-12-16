@@ -170,9 +170,7 @@ export function requestHost(req: Request): string {
   return host.replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase()
 }
 
-/** The params a host captures for a route, or null when it does not match. */
-export function matchDomain(host: string, route: DomainRoute): Record<string, string> | null {
-  const parts = host.split('.')
+function matchDomainParts(parts: readonly string[], route: DomainRoute): Record<string, string> | null {
   if (parts.length !== route.labels.length)
     return null
   const params: Record<string, string> = {}
@@ -192,9 +190,23 @@ export function matchDomain(host: string, route: DomainRoute): Record<string, st
   return params
 }
 
+/** The params a host captures for a route, or null when it does not match. */
+export function matchDomain(host: string, route: DomainRoute): Record<string, string> | null {
+  return matchDomainParts(host.split('.'), route)
+}
+
 /** Check the requested host and path before invoking any application handler. */
 export function isDomainRequestAllowed(host: string, pathname: string, request: Request, routes: DomainRoute[]): boolean {
-  const route = routes.find(route => matchDomain(host, route))
+  if (!routes.length)
+    return true
+  const parts = host.split('.')
+  let route: DomainRoute | undefined
+  for (let i = 0; i < routes.length; i++) {
+    if (matchDomainParts(parts, routes[i]!)) {
+      route = routes[i]
+      break
+    }
+  }
   if (!route?.only)
     return true
   if ((request.method !== 'GET' && request.method !== 'HEAD') || request.headers.has('upgrade'))
@@ -221,8 +233,10 @@ export function resolveDomainRoute(host: string, pathname: string, routes: Domai
     return null
   if (!isDomainRoot(pathname))
     return null
-  for (const route of routes) {
-    const params = matchDomain(host, route)
+  const parts = host.split('.')
+  for (let i = 0; i < routes.length; i++) {
+    const route = routes[i]!
+    const params = matchDomainParts(parts, route)
     if (!params)
       continue
     return route.to.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? ''))
@@ -242,8 +256,10 @@ export function resolveDomainRoute(host: string, pathname: string, routes: Domai
 export function resolveDomainElsewhere(host: string, pathname: string, search: string, routes: DomainRoute[], isAsset: (pathname: string) => boolean): string | null {
   if (!routes.length || isDomainRoot(pathname))
     return null
-  for (const route of routes) {
-    if (!matchDomain(host, route))
+  const parts = host.split('.')
+  for (let i = 0; i < routes.length; i++) {
+    const route = routes[i]!
+    if (!matchDomainParts(parts, route))
       continue
     if (!route.elsewhere || isAsset(pathname))
       return null

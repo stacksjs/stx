@@ -58,8 +58,14 @@ export type RenderPriority = 'foreground' | 'background'
 
 /** A caller can lower its own priority, never take priority above navigation. */
 export function renderRequestPriority(request?: Request): RenderPriority {
-  const purpose = `${request?.headers.get('purpose') || ''} ${request?.headers.get('sec-purpose') || ''}`
-  return purpose.toLowerCase().split(/[;,\s]+/).some(value => value === 'prefetch' || value === 'prerender')
+  if (!request)
+    return 'foreground'
+  const purpose = request.headers.get('purpose')
+  const secPurpose = request.headers.get('sec-purpose')
+  if (!purpose && !secPurpose)
+    return 'foreground'
+  const combined = purpose && secPurpose ? `${purpose} ${secPurpose}` : (purpose || secPurpose)!
+  return combined.toLowerCase().split(/[;,\s]+/).some(value => value === 'prefetch' || value === 'prerender')
     ? 'background'
     : 'foreground'
 }
@@ -88,6 +94,7 @@ export function createRenderAdmission(options: RenderAdmissionOptions = {}) {
   const waiting: WaitingRender[] = []
   let active = 0
   let activeBackground = 0
+  let waitingBackground = 0
 
   function release(priority: RenderPriority): void {
     active--
@@ -97,7 +104,9 @@ export function createRenderAdmission(options: RenderAdmissionOptions = {}) {
     while (active < concurrency && waiting.length) {
       const foreground = waiting.findIndex(entry => entry.priority === 'foreground')
       if (foreground < 0 && activeBackground >= backgroundConcurrency) break
-      waiting.splice(foreground < 0 ? 0 : foreground, 1)[0]?.start()
+      const next = waiting.splice(foreground < 0 ? 0 : foreground, 1)[0]
+      if (next?.priority === 'background') waitingBackground--
+      next?.start()
     }
   }
 
@@ -109,7 +118,7 @@ export function createRenderAdmission(options: RenderAdmissionOptions = {}) {
       if (priority === 'background') activeBackground++
       return
     }
-    if (waiting.length >= queueLimit || priority === 'background' && waiting.filter(entry => entry.priority === 'background').length >= backgroundQueueLimit)
+    if (waiting.length >= queueLimit || (priority === 'background' && waitingBackground >= backgroundQueueLimit))
       throw refuse(503, priority)
 
     await new Promise<void>((resolve, reject) => {
@@ -123,8 +132,10 @@ export function createRenderAdmission(options: RenderAdmissionOptions = {}) {
           return
         settled = true
         const index = waiting.indexOf(entry)
-        if (index !== -1)
+        if (index !== -1) {
           waiting.splice(index, 1)
+          if (priority === 'background') waitingBackground--
+        }
         cleanup()
         reject(refuse(status, priority, status === 503))
       }
@@ -144,6 +155,7 @@ export function createRenderAdmission(options: RenderAdmissionOptions = {}) {
       const timer = setTimeout(() => fail(503), timeoutMs)
       timer.unref?.()
       waiting.push(entry)
+      if (priority === 'background') waitingBackground++
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted)
         abort()
