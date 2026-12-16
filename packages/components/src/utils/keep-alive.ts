@@ -194,26 +194,32 @@ export function createKeepAlive(options: KeepAliveOptions = {}): KeepAlive {
     }
   }
 
+  // Pre-build O(1) lookup sets for array include/exclude filters
+  const includeSet = Array.isArray(include) ? new Set(include) : null
+  const excludeSet = Array.isArray(exclude) ? new Set(exclude) : null
+
   /**
    * Check if component type should be cached
    */
   function shouldCache(type: string): boolean {
     // Check exclude patterns first
     if (exclude) {
-      if (exclude instanceof RegExp && exclude.test(type)) {
-        return false
+      if (exclude instanceof RegExp) {
+        if (exclude.global || exclude.sticky) exclude.lastIndex = 0
+        if (exclude.test(type)) return false
       }
-      if (Array.isArray(exclude) && exclude.includes(type)) {
+      else if (excludeSet?.has(type)) {
         return false
       }
     }
 
     // Check include patterns
     if (include) {
-      if (include instanceof RegExp && !include.test(type)) {
-        return false
+      if (include instanceof RegExp) {
+        if (include.global || include.sticky) include.lastIndex = 0
+        if (!include.test(type)) return false
       }
-      if (Array.isArray(include) && !include.includes(type)) {
+      else if (includeSet && !includeSet.has(type)) {
         return false
       }
     }
@@ -224,11 +230,11 @@ export function createKeepAlive(options: KeepAliveOptions = {}): KeepAlive {
   /**
    * Check if cache entry is expired
    */
-  function isExpired(entry: CacheEntry): boolean {
+  function isExpired(entry: CacheEntry, now?: number): boolean {
     if (!ttl || !entry.expiresAt) {
       return false
     }
-    return Date.now() > entry.expiresAt
+    return (now ?? Date.now()) > entry.expiresAt
   }
 
   /**
@@ -259,7 +265,7 @@ export function createKeepAlive(options: KeepAliveOptions = {}): KeepAlive {
 
     // First entry is least recently used (Map maintains insertion order)
     const firstKey = cache.keys().next().value as string | undefined
-    if (!firstKey) {
+    if (firstKey === undefined) {
       return false
     }
     const entry = cache.get(firstKey)
@@ -297,8 +303,11 @@ export function createKeepAlive(options: KeepAliveOptions = {}): KeepAlive {
       return instance
     }
 
-    // Check cache size limit
-    if (cache.size >= max) {
+    // Refresh position if updating an existing key; otherwise evict LRU when full
+    if (cache.has(key)) {
+      cache.delete(key)
+    }
+    else if (cache.size >= max) {
       evictLRU()
     }
 
@@ -427,10 +436,10 @@ export function createKeepAlive(options: KeepAliveOptions = {}): KeepAlive {
   function prune(): number {
     let pruned = 0
 
-    // Remove expired entries
-    const _now = Date.now()
+    // Remove expired entries using a single clock read
+    const now = Date.now()
     for (const [key, entry] of cache.entries()) {
-      if (isExpired(entry)) {
+      if (isExpired(entry, now)) {
         log(`Pruning expired: ${key}`)
         remove(key)
         pruned++
@@ -594,7 +603,7 @@ export function createLRUCache<T = any>(maxSize: number) {
       // Evict oldest if over max size
       if (cache.size > maxSize) {
         const firstKey = cache.keys().next().value as string | undefined
-        if (firstKey) {
+        if (firstKey !== undefined) {
           cache.delete(firstKey)
         }
       }

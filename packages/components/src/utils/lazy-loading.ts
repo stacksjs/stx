@@ -139,17 +139,18 @@ export function lazyLoadComponent<T = any>(
   let state: LazyLoadState = 'idle'
   let module: T | undefined
   let error: Error | undefined
+  let inFlight: Promise<T> | null = null
 
   const loadWithRetry = async (attempt = 0): Promise<T> => {
     try {
-      if (state === 'loading' || state === 'loaded') {
-        if (module) {
-          return module
-        }
+      if (state === 'loaded' && module !== undefined) {
+        return module
       }
 
-      state = 'loading'
-      onLoading?.()
+      if (attempt === 0) {
+        state = 'loading'
+        onLoading?.()
+      }
 
       const loaded = await lazyLoadModule(importFn)
       module = loaded
@@ -174,6 +175,22 @@ export function lazyLoadComponent<T = any>(
     }
   }
 
+  const startLoad = (): Promise<T> => {
+    if (state === 'loaded' && module !== undefined) {
+      return Promise.resolve(module)
+    }
+    if (inFlight) {
+      return inFlight
+    }
+    const promise = loadWithRetry().finally(() => {
+      if (inFlight === promise) {
+        inFlight = null
+      }
+    })
+    inFlight = promise
+    return promise
+  }
+
   return {
     get state() {
       return state
@@ -184,8 +201,8 @@ export function lazyLoadComponent<T = any>(
     get error() {
       return error
     },
-    load: () => loadWithRetry(),
-    preload: () => loadWithRetry(),
+    load: startLoad,
+    preload: startLoad,
   }
 }
 
@@ -278,7 +295,11 @@ export function lazyLoad<T = any>(
             }
           }
           else {
-            element.innerHTML = `<div style="color: red;">Failed to load component: ${loadError.message}</div>`
+            const errorEl = element.ownerDocument.createElement('div')
+            errorEl.style.color = 'red'
+            errorEl.textContent = `Failed to load component: ${loadError instanceof Error ? loadError.message : String(loadError)}`
+            element.innerHTML = ''
+            element.appendChild(errorEl)
           }
         }
       }
@@ -406,7 +427,7 @@ export function createRouteLoader(routes: Record<string, () => Promise<any>>) {
      * Load component for route
      */
     async load(path: string): Promise<any> {
-      const importFn = routes[path]
+      const importFn = Object.prototype.hasOwnProperty.call(routes, path) ? routes[path] : undefined
       if (!importFn) {
         throw new Error(`No route found for path: ${path}`)
       }

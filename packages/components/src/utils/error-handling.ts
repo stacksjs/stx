@@ -37,6 +37,19 @@ export interface ErrorContext {
   docsUrl?: string
 }
 
+function safeStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value)
+  }
+  catch {
+    return String(value)
+  }
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 /**
  * Custom error class for component errors
  */
@@ -69,13 +82,13 @@ export class ComponentError extends Error {
     }
 
     if (context.received !== undefined) {
-      formatted += `\n  Received: ${JSON.stringify(context.received)}`
+      formatted += `\n  Received: ${safeStringify(context.received)}`
     }
 
     if (context.expected !== undefined) {
       const expected = Array.isArray(context.expected)
-        ? context.expected.map(v => JSON.stringify(v)).join(', ')
-        : JSON.stringify(context.expected)
+        ? context.expected.map(safeStringify).join(', ')
+        : safeStringify(context.expected)
       formatted += `\n  Expected: ${expected}`
     }
 
@@ -191,12 +204,12 @@ export const ErrorTypes = {
   /**
    * State update error
    */
-  stateUpdate(component: string, stateName: string, error: Error): ComponentError {
+  stateUpdate(component: string, stateName: string, error: unknown): ComponentError {
     return new ComponentError(
       component,
       `Failed to update state "${stateName}"`,
       {
-        details: error.message,
+        details: getErrorMessage(error),
       },
     )
   },
@@ -204,12 +217,12 @@ export const ErrorTypes = {
   /**
    * Event handler error
    */
-  eventHandler(component: string, eventName: string, error: Error): ComponentError {
+  eventHandler(component: string, eventName: string, error: unknown): ComponentError {
     return new ComponentError(
       component,
       `Error in "${eventName}" event handler`,
       {
-        details: error.message,
+        details: getErrorMessage(error),
       },
     )
   },
@@ -217,12 +230,12 @@ export const ErrorTypes = {
   /**
    * Render error
    */
-  render(component: string, error: Error): ComponentError {
+  render(component: string, error: unknown): ComponentError {
     return new ComponentError(
       component,
       'Failed to render component',
       {
-        details: error.message,
+        details: getErrorMessage(error),
       },
     )
   },
@@ -342,9 +355,9 @@ export function wrapErrorHandler<T extends (...args: any[]) => any>(
     try {
       const result = fn(...args)
 
-      // Handle async functions
-      if (result instanceof Promise) {
-        return result.catch((error) => {
+      // Handle async functions and thenables
+      if (result != null && typeof result.then === 'function') {
+        return result.catch((error: unknown) => {
           const wrappedError = ErrorTypes.eventHandler(component, eventName, error)
           handleError(wrappedError, { throwError: false })
           throw wrappedError
@@ -354,7 +367,7 @@ export function wrapErrorHandler<T extends (...args: any[]) => any>(
       return result
     }
     catch (error) {
-      const wrappedError = ErrorTypes.eventHandler(component, eventName, error as Error)
+      const wrappedError = ErrorTypes.eventHandler(component, eventName, error)
       handleError(wrappedError, { throwError: false })
       throw wrappedError
     }
