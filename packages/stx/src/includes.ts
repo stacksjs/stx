@@ -658,6 +658,15 @@ export async function processIncludes(
   dependencies: Set<string>,
   includeStack: Set<string> = new Set(),
 ): Promise<string> {
+  if (
+    !template.includes('@include')
+    && !template.includes('@partial')
+    && !template.includes('@once')
+    && !template.includes('@each')
+  ) {
+    return template
+  }
+
   // Siblings share the same ancestors, but completing one branch must not
   // leave its paths in the chain used to detect cycles in the next branch.
   const ancestors = new Set(includeStack).add(path.resolve(filePath))
@@ -671,27 +680,29 @@ export async function processIncludes(
   }
 
   // First handle partial alias (replace @partial with @include) using balanced parsing
-  let output = replaceDirectiveBalanced(template, '@partial', '@include')
+  let output = template.includes('@partial') ? replaceDirectiveBalanced(template, '@partial', '@include') : template
 
   // Process @once directive - content that should only be included once per request
   // Uses request-scoped store if available (context.__onceStore), otherwise falls back to global
-  const activeOnceStore = getOnceStore(context)
+  if (output.includes('@once')) {
+    const activeOnceStore = getOnceStore(context)
 
-  // eslint-disable-next-line pickier/no-unused-vars
-  output = output.replace(/@once([\s\S]*?)@endonce/g, (match, content, _offset) => {
-    // Create a unique key for this @once block based on content hash
-    const contentHash = content.trim()
-    const onceKey = `${filePath}:${contentHash}`
+    // eslint-disable-next-line pickier/no-unused-vars
+    output = output.replace(/@once([\s\S]*?)@endonce/g, (match, content, _offset) => {
+      // Create a unique key for this @once block based on content hash
+      const contentHash = content.trim()
+      const onceKey = `${filePath}:${contentHash}`
 
-    if (activeOnceStore.has(onceKey)) {
-      // Already included, return empty string
-      return ''
-    }
+      if (activeOnceStore.has(onceKey)) {
+        // Already included, return empty string
+        return ''
+      }
 
-    // Mark as included and return the content
-    activeOnceStore.add(onceKey)
-    return content
-  })
+      // Mark as included and return the content
+      activeOnceStore.add(onceKey)
+      return content
+    })
+  }
 
   // Process special include directives first
   // Process @includeIf directive — rewrite to @include if file exists (balanced parsing)
@@ -1765,39 +1776,56 @@ catch (e) {
  * ```
  */
 export function processStackPushDirectives(template: string, stacks: Record<string, string[]>): string {
+  if (!template.includes('@push') && !template.includes('@prepend'))
+    return template
+
   let result = template
 
-  // Process @push directives with balanced parsing
+  // Process @push / @prepend directives with balanced parsing (O(n) via global lastIndex)
   function processStackDirective(src: string, directive: string, endDirective: string, prepend: boolean): string {
+    const openToken = `@${directive}`
+    if (!src.includes(openToken))
+      return src
+
     let out = src
-    let processedAny = true
-    while (processedAny) {
-      processedAny = false
-      const pat = new RegExp(`@${directive}\\(['"]([^'"]+)['"]\\)`)
-      const m = out.match(pat)
-      if (!m || m.index === undefined) break
+    const pat = new RegExp(`@${directive}\\(['"]([^'"]+)['"]\\)`)
+    const openRe = new RegExp(`@${directive}\\(`, 'g')
+    const closeRe = new RegExp(`@${endDirective}(?![a-z])`, 'g')
+    const endTokenLen = endDirective.length + 1
+
+    while (true) {
+      const m = pat.exec(out)
+      if (!m) break
       const startPos = m.index
       const name = m[1]
       const contentStart = startPos + m[0].length
 
-      // Find matching end tag using balanced depth
-      const openRe = new RegExp(`@${directive}\\(`)
-      const closeRe = new RegExp(`@${endDirective}(?![a-z])`)
+      // Find matching end tag using balanced depth without O(n^2) slicing
       let depth = 1
       let searchPos = contentStart
       let endPos = -1
       while (depth > 0 && searchPos < out.length) {
-        const rem = out.slice(searchPos)
-        const nextOpenMatch = rem.match(openRe)
-        const nextCloseMatch = rem.match(closeRe)
-        const nextOpen = nextOpenMatch ? searchPos + nextOpenMatch.index! : Infinity
-        const nextClose = nextCloseMatch ? searchPos + nextCloseMatch.index! : Infinity
-        if (nextOpen < nextClose) { depth++; searchPos = nextOpen + (nextOpenMatch![0].length || 1) }
+        openRe.lastIndex = searchPos
+        closeRe.lastIndex = searchPos
+        const nextOpenMatch = openRe.exec(out)
+        const nextCloseMatch = closeRe.exec(out)
+        const nextOpen = nextOpenMatch ? nextOpenMatch.index : Infinity
+        const nextClose = nextCloseMatch ? nextCloseMatch.index : Infinity
+        if (nextOpen < nextClose) {
+          depth++
+          searchPos = nextOpen + (nextOpenMatch![0].length || 1)
+        }
         else if (nextClose < Infinity) {
           depth--
-          if (depth === 0) { endPos = nextClose; break }
-          searchPos = nextClose + endDirective.length + 1
-        } else break
+          if (depth === 0) {
+            endPos = nextClose
+            break
+          }
+          searchPos = nextClose + endTokenLen
+        }
+        else {
+          break
+        }
       }
       if (endPos === -1) break
 
@@ -1806,8 +1834,7 @@ export function processStackPushDirectives(template: string, stacks: Record<stri
       if (prepend) stacks[name].unshift(content)
       else stacks[name].push(content)
 
-      out = out.substring(0, startPos) + out.substring(endPos + `@${endDirective}`.length)
-      processedAny = true
+      out = out.substring(0, startPos) + out.substring(endPos + endTokenLen)
     }
     return out
   }
@@ -1841,6 +1868,9 @@ export function processStackPushDirectives(template: string, stacks: Record<stri
  * ```
  */
 export function processStackReplacements(template: string, stacks: Record<string, string[]>): string {
+  if (!template.includes('@stack'))
+    return template
+
   // Replace @stack directives with their content
   // eslint-disable-next-line pickier/no-unused-vars
   return template.replace(/@stack\(['"]([^'"]+)['"]\)/g, (match, name) => {

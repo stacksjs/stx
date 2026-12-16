@@ -233,6 +233,24 @@ export function siblingMarginChildren(template: string): Map<number, string> {
   return later
 }
 
+const SERVER_BINDING_BUILTINS = new Set([
+  'true', 'false', 'null', 'undefined', 'Math', 'JSON', 'String', 'Number',
+  'Array', 'Object', 'Date', 'parseInt', 'parseFloat',
+])
+
+function bindingCacheKey(contextKeys: readonly string[], expression: string): string {
+  if (expression.includes('\u0000') || expression.includes('\u0001'))
+    return JSON.stringify([contextKeys, expression])
+  let key = `${expression}\u0001`
+  for (let i = 0; i < contextKeys.length; i++) {
+    const k = contextKeys[i]
+    if (k.includes('\u0000') || k.includes('\u0001'))
+      return JSON.stringify([contextKeys, expression])
+    key += i === 0 ? k : `\u0000${k}`
+  }
+  return key
+}
+
 /**
  * Resolve a :class binding value to a class string.
  * Supports object syntax, array syntax, and string expressions.
@@ -240,13 +258,24 @@ export function siblingMarginChildren(template: string): Map<number, string> {
 function resolveClassBinding(value: unknown): string {
   if (typeof value === 'string') return value
   if (Array.isArray(value)) {
-    return value.filter(Boolean).map(v => resolveClassBinding(v)).join(' ')
+    const parts: string[] = []
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i]
+      if (item) {
+        const resolved = resolveClassBinding(item)
+        if (resolved) parts.push(resolved)
+      }
+    }
+    return parts.join(' ')
   }
   if (value && typeof value === 'object') {
-    return Object.entries(value)
-      .filter(([, active]) => active)
-      .map(([className]) => className)
-      .join(' ')
+    const parts: string[] = []
+    const record = value as Record<string, unknown>
+    for (const className in record) {
+      if (Object.prototype.hasOwnProperty.call(record, className) && record[className])
+        parts.push(className)
+    }
+    return parts.join(' ')
   }
   return value ? String(value) : ''
 }
@@ -377,21 +406,25 @@ export function processServerBindings(
       }
 
       try {
-        const contextKeys = Object.keys(context)
-        const contextValues = Object.values(context)
-
-        // Check if the expression references any known context variable
-        const identMatch = expression.match(/^([a-zA-Z_$][\w$]*)/)
-        if (identMatch && !contextKeys.includes(identMatch[1])
-          && !['true', 'false', 'null', 'undefined', 'Math', 'JSON', 'String', 'Number', 'Array', 'Object', 'Date', 'parseInt', 'parseFloat'].includes(identMatch[1])) {
+        // Check if the expression references any known context variable before
+        // allocating Object.keys / Object.values for client-only bindings.
+        const identMatch = /^([a-zA-Z_$][\w$]*)/.exec(expression)
+        if (identMatch
+          && !Object.prototype.hasOwnProperty.call(context, identMatch[1])
+          && !SERVER_BINDING_BUILTINS.has(identMatch[1])) {
           // Root identifier not in context — leave for client-side
           continue
         }
 
+        const contextKeys = Object.keys(context)
+        const contextValues = new Array<unknown>(contextKeys.length)
+        for (let i = 0; i < contextKeys.length; i++)
+          contextValues[i] = context[contextKeys[i]]
+
         // Preserve parameter order in the key: the caller supplies values in
         // the corresponding Object.values order, and expressions may mutate
         // the context's shape between bindings.
-        const compileKey = JSON.stringify([contextKeys, expression])
+        const compileKey = bindingCacheKey(contextKeys, expression)
         let fn = compiledBindings.get(compileKey)
         if (!fn) {
           // eslint-disable-next-line no-new-func
