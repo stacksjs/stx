@@ -567,15 +567,25 @@ const fmtTime = formatTime
   </style>
 </head>
 
-<body class="bg-slate-900 text-slate-100 min-h-screen antialiased" id="app-body">
+<body class="bg-slate-900 text-slate-100 min-h-screen antialiased" :class="{ light: isLightTheme() }" id="app-body">
   <!-- Header -->
   <header class="bg-slate-800/80 backdrop-blur-xl border-b border-slate-700/50 fixed top-0 left-0 right-0 z-50 h-14">
     <div class="flex justify-between items-center h-full px-4">
       <!-- Logo -->
       <div class="flex items-center gap-3">
         <div class="w-8 h-8 bg-gradient-to-br from-emerald-500 to-cyan-500 rounded-lg flex items-center justify-center">
-          <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          <svg
+            class="w-5 h-5 text-white"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M13 10V3L4 14h7v7l9-11h-7z"
+            />
           </svg>
         </div>
         <span class="text-lg font-bold gradient-text">FitCoach</span>
@@ -583,22 +593,76 @@ const fmtTime = formatTime
 
       <!-- Center Nav -->
       <div class="hidden md:flex items-center gap-1">
-        <button onclick="showTab('dashboard')" class="nav-tab px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500/20 text-emerald-400" data-tab="dashboard">Dashboard</button>
-        <button onclick="showTab('calendar')" class="nav-tab px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-700/50" data-tab="calendar">Calendar</button>
-        <button onclick="showTab('workouts')" class="nav-tab px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-700/50" data-tab="workouts">Workouts</button>
-        <button onclick="showTab('performance')" class="nav-tab px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-700/50" data-tab="performance">Performance</button>
-        <button onclick="showTab('plan')" class="nav-tab px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-700/50" data-tab="plan">Plan</button>
-        <button onclick="showTab('health')" class="nav-tab px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-700/50" data-tab="health">Health</button>
+        <button
+          onclick="showTab('dashboard')"
+          class="nav-tab px-4 py-2 rounded-lg text-sm font-medium"
+          :class="activeTab() === 'dashboard' ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-slate-700/50'"
+          data-tab="dashboard"
+        >Dashboard</button>
+        <button
+          onclick="showTab('calendar')"
+          class="nav-tab px-4 py-2 rounded-lg text-sm font-medium"
+          :class="activeTab() === 'calendar' ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-slate-700/50'"
+          data-tab="calendar"
+        >Calendar</button>
+        <button
+          onclick="showTab('workouts')"
+          class="nav-tab px-4 py-2 rounded-lg text-sm font-medium"
+          :class="activeTab() === 'workouts' ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-slate-700/50'"
+          data-tab="workouts"
+        >Workouts</button>
+        <button
+          onclick="showTab('performance')"
+          class="nav-tab px-4 py-2 rounded-lg text-sm font-medium"
+          :class="activeTab() === 'performance' ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-slate-700/50'"
+          data-tab="performance"
+        >Performance</button>
+        <button
+          onclick="showTab('plan')"
+          class="nav-tab px-4 py-2 rounded-lg text-sm font-medium"
+          :class="activeTab() === 'plan' ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-slate-700/50'"
+          data-tab="plan"
+        >Plan</button>
+        <button
+          onclick="showTab('health')"
+          class="nav-tab px-4 py-2 rounded-lg text-sm font-medium"
+          :class="activeTab() === 'health' ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-slate-700/50'"
+          data-tab="health"
+        >Health</button>
       </div>
 
       <!-- Right -->
       <div class="flex items-center gap-3">
         <button onclick="toggleTheme()" class="p-2 rounded-lg bg-slate-700/50 hover:bg-slate-700">
-          <svg id="theme-icon-sun" class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          <svg
+            id="theme-icon-sun"
+            class="w-4 h-4 text-amber-400"
+            :class="{ hidden: isLightTheme() }"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+            />
           </svg>
-          <svg id="theme-icon-moon" class="w-4 h-4 text-slate-400 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          <svg
+            id="theme-icon-moon"
+            class="w-4 h-4 text-slate-400"
+            :class="{ hidden: !isLightTheme() }"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
+            />
           </svg>
         </button>
         <div class="flex items-center gap-2">
@@ -613,7 +677,7 @@ const fmtTime = formatTime
   <main class="pt-14 min-h-screen">
 
     <!-- Dashboard Tab -->
-    <div id="tab-dashboard" class="tab-content p-4 lg:p-6">
+    <div id="tab-dashboard" class="tab-content p-4 lg:p-6" :class="{ hidden: activeTab() !== 'dashboard' }">
       <!-- Top Stats Bar -->
       <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
         <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50">
@@ -685,8 +749,18 @@ const fmtTime = formatTime
 
             <!-- Data points -->
             @foreach (pmcData as index => point)
-              <circle cx="{{ 100 * index }}" cy="{{ 180 - (point.ctl * 2) }}" r="4" class="fill-cyan-400" />
-              <circle cx="{{ 100 * index }}" cy="{{ 180 - (point.atl * 2) }}" r="4" class="fill-orange-400" />
+              <circle
+                cx="{{ 100 * index }}"
+                cy="{{ 180 - (point.ctl * 2) }}"
+                r="4"
+                class="fill-cyan-400"
+              />
+              <circle
+                cx="{{ 100 * index }}"
+                cy="{{ 180 - (point.atl * 2) }}"
+                r="4"
+                class="fill-orange-400"
+              />
             @endforeach
           </svg>
 
@@ -766,9 +840,25 @@ const fmtTime = formatTime
           <div class="flex items-center justify-center mb-6">
             <div class="relative">
               <svg class="w-32 h-32 compliance-ring" viewBox="0 0 100 100">
-                <circle class="compliance-ring-bg" cx="50" cy="50" r="42" fill="none" stroke-width="8" />
-                <circle class="compliance-ring-fill stroke-emerald-500" cx="50" cy="50" r="42" fill="none" stroke-width="8"
-                  stroke-dasharray="264" stroke-dashoffset="{{ 264 - (264 * weeklySummaries[0].compliance / 100) }}" stroke-linecap="round" />
+                <circle
+                  class="compliance-ring-bg"
+                  cx="50"
+                  cy="50"
+                  r="42"
+                  fill="none"
+                  stroke-width="8"
+                />
+                <circle
+                  class="compliance-ring-fill stroke-emerald-500"
+                  cx="50"
+                  cy="50"
+                  r="42"
+                  fill="none"
+                  stroke-width="8"
+                  stroke-dasharray="264"
+                  stroke-dashoffset="{{ 264 - (264 * weeklySummaries[0].compliance / 100) }}"
+                  stroke-linecap="round"
+                />
               </svg>
               <div class="absolute inset-0 flex flex-col items-center justify-center">
                 <span class="text-3xl font-bold">{{ weeklySummaries[0].compliance }}%</span>
@@ -872,15 +962,35 @@ const fmtTime = formatTime
     </div>
 
     <!-- Calendar Tab -->
-    <div id="tab-calendar" class="tab-content hidden p-4 lg:p-6">
+    <div id="tab-calendar" class="tab-content p-4 lg:p-6" :class="{ hidden: activeTab() !== 'calendar' }">
       <div class="flex items-center justify-between mb-6">
         <div class="flex items-center gap-4">
           <button class="p-2 hover:bg-slate-700/50 rounded-lg">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M15 19l-7-7 7-7"
+            /></svg>
           </button>
           <h1 class="text-xl font-bold">December 2024</h1>
           <button class="p-2 hover:bg-slate-700/50 rounded-lg">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            ><path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M9 5l7 7-7 7"
+            /></svg>
           </button>
         </div>
         <div class="flex items-center gap-2">
@@ -990,11 +1100,21 @@ const fmtTime = formatTime
     </div>
 
     <!-- Workouts Tab -->
-    <div id="tab-workouts" class="tab-content hidden p-4 lg:p-6">
+    <div id="tab-workouts" class="tab-content p-4 lg:p-6" :class="{ hidden: activeTab() !== 'workouts' }">
       <div class="flex items-center justify-between mb-6">
         <h1 class="text-xl font-bold">Workouts</h1>
         <button class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-sm font-medium flex items-center gap-2">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+          <svg
+            class="w-4 h-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          ><path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M12 4v16m8-8H4"
+          /></svg>
           New Workout
         </button>
       </div>
@@ -1157,7 +1277,7 @@ const fmtTime = formatTime
     </div>
 
     <!-- Performance Tab -->
-    <div id="tab-performance" class="tab-content hidden p-4 lg:p-6">
+    <div id="tab-performance" class="tab-content p-4 lg:p-6" :class="{ hidden: activeTab() !== 'performance' }">
       <h1 class="text-xl font-bold mb-6">Performance Analysis</h1>
 
       <div class="grid lg:grid-cols-2 gap-6 mb-6">
@@ -1262,7 +1382,7 @@ const fmtTime = formatTime
     </div>
 
     <!-- Plan Tab (ATP) -->
-    <div id="tab-plan" class="tab-content hidden p-4 lg:p-6">
+    <div id="tab-plan" class="tab-content p-4 lg:p-6" :class="{ hidden: activeTab() !== 'plan' }">
       <div class="flex items-center justify-between mb-6">
         <h1 class="text-xl font-bold">Annual Training Plan</h1>
         <div class="flex items-center gap-2 text-sm">
@@ -1337,7 +1457,7 @@ const fmtTime = formatTime
     </div>
 
     <!-- Health Tab -->
-    <div id="tab-health" class="tab-content hidden p-4 lg:p-6">
+    <div id="tab-health" class="tab-content p-4 lg:p-6" :class="{ hidden: activeTab() !== 'health' }">
       <h1 class="text-xl font-bold mb-6">Health & Recovery</h1>
 
       <!-- Today's Readiness -->
@@ -1345,8 +1465,18 @@ const fmtTime = formatTime
         <div class="bg-slate-800/50 rounded-xl border border-slate-700/50 p-4 card-hover">
           <div class="flex items-center gap-3 mb-2">
             <div class="w-10 h-10 bg-red-500/20 rounded-lg flex items-center justify-center">
-              <svg class="w-5 h-5 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+              <svg
+                class="w-5 h-5 text-red-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
+                />
               </svg>
             </div>
             <div class="text-xs text-slate-400">Resting HR</div>
@@ -1357,8 +1487,18 @@ const fmtTime = formatTime
         <div class="bg-slate-800/50 rounded-xl border border-slate-700/50 p-4 card-hover">
           <div class="flex items-center gap-3 mb-2">
             <div class="w-10 h-10 bg-purple-500/20 rounded-lg flex items-center justify-center">
-              <svg class="w-5 h-5 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              <svg
+                class="w-5 h-5 text-purple-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+                />
               </svg>
             </div>
             <div class="text-xs text-slate-400">HRV</div>
@@ -1376,8 +1516,18 @@ const fmtTime = formatTime
         <div class="bg-slate-800/50 rounded-xl border border-slate-700/50 p-4 card-hover">
           <div class="flex items-center gap-3 mb-2">
             <div class="w-10 h-10 bg-blue-500/20 rounded-lg flex items-center justify-center">
-              <svg class="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+              <svg
+                class="w-5 h-5 text-blue-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
+                />
               </svg>
             </div>
             <div class="text-xs text-slate-400">Sleep</div>
@@ -1389,8 +1539,18 @@ const fmtTime = formatTime
         <div class="bg-slate-800/50 rounded-xl border border-slate-700/50 p-4 card-hover">
           <div class="flex items-center gap-3 mb-2">
             <div class="w-10 h-10 bg-orange-500/20 rounded-lg flex items-center justify-center">
-              <svg class="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              <svg
+                class="w-5 h-5 text-orange-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M13 10V3L4 14h7v7l9-11h-7z"
+                />
               </svg>
             </div>
             <div class="text-xs text-slate-400">Body Battery</div>
@@ -1477,67 +1637,119 @@ const fmtTime = formatTime
   <!-- Mobile Bottom Nav -->
   <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-slate-800 border-t border-slate-700 z-50">
     <div class="flex justify-around py-2">
-      <button onclick="showTab('dashboard')" class="mobile-nav flex flex-col items-center gap-1 p-2 text-emerald-400" data-tab="dashboard">
-        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+      <button
+        onclick="showTab('dashboard')"
+        class="mobile-nav flex flex-col items-center gap-1 p-2"
+        :class="activeTab() === 'dashboard' ? 'text-emerald-400' : 'text-slate-400'"
+        data-tab="dashboard"
+      >
+        <svg
+          class="w-5 h-5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        ><path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
+        /></svg>
         <span class="text-xs">Home</span>
       </button>
-      <button onclick="showTab('calendar')" class="mobile-nav flex flex-col items-center gap-1 p-2 text-slate-400" data-tab="calendar">
-        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+      <button
+        onclick="showTab('calendar')"
+        class="mobile-nav flex flex-col items-center gap-1 p-2"
+        :class="activeTab() === 'calendar' ? 'text-emerald-400' : 'text-slate-400'"
+        data-tab="calendar"
+      >
+        <svg
+          class="w-5 h-5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        ><path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+        /></svg>
         <span class="text-xs">Calendar</span>
       </button>
-      <button onclick="showTab('workouts')" class="mobile-nav flex flex-col items-center gap-1 p-2 text-slate-400" data-tab="workouts">
-        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+      <button
+        onclick="showTab('workouts')"
+        class="mobile-nav flex flex-col items-center gap-1 p-2"
+        :class="activeTab() === 'workouts' ? 'text-emerald-400' : 'text-slate-400'"
+        data-tab="workouts"
+      >
+        <svg
+          class="w-5 h-5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        ><path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M13 10V3L4 14h7v7l9-11h-7z"
+        /></svg>
         <span class="text-xs">Workouts</span>
       </button>
-      <button onclick="showTab('performance')" class="mobile-nav flex flex-col items-center gap-1 p-2 text-slate-400" data-tab="performance">
-        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+      <button
+        onclick="showTab('performance')"
+        class="mobile-nav flex flex-col items-center gap-1 p-2"
+        :class="activeTab() === 'performance' ? 'text-emerald-400' : 'text-slate-400'"
+        data-tab="performance"
+      >
+        <svg
+          class="w-5 h-5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        ><path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+        /></svg>
         <span class="text-xs">Stats</span>
       </button>
-      <button onclick="showTab('health')" class="mobile-nav flex flex-col items-center gap-1 p-2 text-slate-400" data-tab="health">
-        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
+      <button
+        onclick="showTab('health')"
+        class="mobile-nav flex flex-col items-center gap-1 p-2"
+        :class="activeTab() === 'health' ? 'text-emerald-400' : 'text-slate-400'"
+        data-tab="health"
+      >
+        <svg
+          class="w-5 h-5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        ><path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
+        /></svg>
         <span class="text-xs">Health</span>
       </button>
     </div>
   </nav>
 
-  <script>
+  <script client>
+    const activeTab = state('dashboard');
+    const isLightTheme = state(localStorage.getItem('fitcoach-theme') === 'light');
+
     function showTab(tabName) {
-      document.querySelectorAll('.tab-content').forEach(tab => tab.classList.add('hidden'));
-      const selectedTab = document.getElementById('tab-' + tabName);
-      if (selectedTab) selectedTab.classList.remove('hidden');
-
-      document.querySelectorAll('.nav-tab').forEach(btn => {
-        if (btn.dataset.tab === tabName) {
-          btn.classList.remove('text-slate-400', 'hover:bg-slate-700/50');
-          btn.classList.add('bg-emerald-500/20', 'text-emerald-400');
-        } else {
-          btn.classList.remove('bg-emerald-500/20', 'text-emerald-400');
-          btn.classList.add('text-slate-400', 'hover:bg-slate-700/50');
-        }
-      });
-
-      document.querySelectorAll('.mobile-nav').forEach(btn => {
-        btn.classList.toggle('text-emerald-400', btn.dataset.tab === tabName);
-        btn.classList.toggle('text-slate-400', btn.dataset.tab !== tabName);
-      });
+      activeTab.set(tabName);
     }
 
     function toggleTheme() {
-      const body = document.body;
-      const isLight = body.classList.toggle('light');
-      document.getElementById('theme-icon-sun').classList.toggle('hidden', isLight);
-      document.getElementById('theme-icon-moon').classList.toggle('hidden', !isLight);
-      localStorage.setItem('fitcoach-theme', isLight ? 'light' : 'dark');
+      isLightTheme.update(curr => {
+        const next = !curr;
+        localStorage.setItem('fitcoach-theme', next ? 'light' : 'dark');
+        return next;
+      });
     }
-
-    (function initTheme() {
-      const savedTheme = localStorage.getItem('fitcoach-theme');
-      if (savedTheme === 'light') {
-        document.body.classList.add('light');
-        document.getElementById('theme-icon-sun').classList.add('hidden');
-        document.getElementById('theme-icon-moon').classList.remove('hidden');
-      }
-    })();
   </script>
 </body>
 </html>
