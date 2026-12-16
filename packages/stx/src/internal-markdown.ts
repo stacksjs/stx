@@ -3,18 +3,65 @@
  * Provides frontmatter parsing and markdown to HTML conversion
  */
 
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/
+const NUMERIC_VALUE_RE = /^-?\d+(?:\.\d+)?$/
+const CODE_BLOCK_RE = /```(\w*)\n([\s\S]*?)```/g
+const INLINE_CODE_RE = /`([^`]*)`/g
+const HEADING_RE = /^(#{1,6})\s+(.*)$/gm
+const BOLD_ITALIC_STAR_RE = /\*\*\*(.+?)\*\*\*/g
+const BOLD_ITALIC_UNDER_RE = /___(.+?)___/g
+const BOLD_STAR_RE = /\*\*(.+?)\*\*/g
+const BOLD_UNDER_RE = /__(.+?)__/g
+const ITALIC_STAR_RE = /\*(.+?)\*/g
+const ITALIC_UNDER_RE = /(?<![a-zA-Z0-9])_(.+?)_(?![a-zA-Z0-9])/g
+const STRIKE_RE = /~~(.+?)~~/g
+const IMAGE_RE = /!\[([^\]]*)\]\(([^)]+)\)/g
+const LINK_RE = /\[([^\]]+)\]\(([^)]+)\)/g
+const HR_RE = /^(?:---|\*\*\*|___)\s*$/gm
+const BLOCKQUOTE_RE = /^>\s+(.*)$/gm
+const UL_ITEM_RE = /^[*\-+]\s+(.*)$/gm
+const UL_WRAP_RE = /(<li data-ul>.*<\/li>\n?)+/g
+const OL_ITEM_RE = /^\d+\.\s+(.*)$/gm
+const OL_WRAP_RE = /(<li data-ol>.*<\/li>\n?)+/g
+const GFM_TABLE_RE = /^\|(.+)\|\s*\n\|[-:\s|]+\|\s*\n((?:\|.+\|\s*\n)*)/gm
+const TASK_UNCHECKED_RE = /<li>\s*\[\s*\]\s*/g
+const TASK_CHECKED_RE = /<li>\s*\[x\]\s*/gi
+const BLOCK_ELEM_RE = /^<(?:h[1-6]|ul|ol|li|blockquote|pre|table|thead|tbody|tr|th|td|hr|div|p)/
+const CODEBLOCK_MARKER_LINE_RE = /^\0CODEBLOCK\d+\0$/
+const CODEBLOCK_RESTORE_RE = /\x00CODEBLOCK(\d+)\x00/g
+const EMPTY_PARAGRAPH_RE = /<p>\s*<\/p>/g
+// eslint-disable-next-line no-control-regex
+const CTRL_AND_SPACE_RE = /[\u0000-\u0020]+/g
+
 function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
+  const len = str.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    const code = str.charCodeAt(i)
+    let esc: string | null = null
+    if (code === 38) esc = '&amp;'
+    else if (code === 60) esc = '&lt;'
+    else if (code === 62) esc = '&gt;'
+    else if (code === 34) esc = '&quot;'
+    else if (code === 39) esc = '&#039;'
+    if (esc !== null) {
+      if (last !== i) out += str.slice(last, i)
+      out += esc
+      last = i + 1
+    }
+  }
+  if (last === 0) return str
+  return last < len ? out + str.slice(last) : out
 }
 
 function isSafeUrl(url: string): boolean {
-  const trimmed = url.trim().toLowerCase()
-  return !trimmed.startsWith('javascript:') && !trimmed.startsWith('vbscript:') && !trimmed.startsWith('data:text/html')
+  if (!url.includes(':'))
+    return true
+  const normalized = url.replace(CTRL_AND_SPACE_RE, '').toLowerCase()
+  return !normalized.startsWith('javascript:')
+    && !normalized.startsWith('vbscript:')
+    && !normalized.startsWith('data:text/html')
 }
 
 export interface FrontmatterResult {
@@ -32,8 +79,14 @@ export interface MarkdownOptions {
  * Frontmatter is delimited by --- at the start of the file
  */
 export function parseFrontmatter(content: string): FrontmatterResult {
-  const frontmatterRegex = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/
-  const match = content.match(frontmatterRegex)
+  if (!content.startsWith('---')) {
+    return {
+      data: {},
+      content: content.trim(),
+    }
+  }
+
+  const match = FRONTMATTER_RE.exec(content)
 
   if (!match) {
     return {
@@ -58,6 +111,8 @@ export function parseFrontmatter(content: string): FrontmatterResult {
       continue
 
     const key = trimmedLine.slice(0, colonIndex).trim()
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype')
+      continue
     let value: unknown = trimmedLine.slice(colonIndex + 1).trim()
 
     // Remove quotes if present
@@ -83,7 +138,7 @@ export function parseFrontmatter(content: string): FrontmatterResult {
         value = false
       }
       // Handle numbers
-      else if (/^-?\d+(?:\.\d+)?$/.test(value as string)) {
+      else if (NUMERIC_VALUE_RE.test(value)) {
         value = Number(value)
       }
     }
@@ -109,76 +164,95 @@ export function parseMarkdown(content: string, options: MarkdownOptions = {}): s
   // Process code blocks first (to avoid processing markdown inside them)
   // Use a placeholder that won't be affected by any markdown patterns (no *, _, `, etc.)
   const codeBlocks: string[] = []
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_match, lang, code) => {
-    const index = codeBlocks.length
-    const langAttr = lang ? ` class="language-${escapeHtml(lang)}"` : ''
-    codeBlocks.push(`<pre><code${langAttr}>${escapeHtml(code.trim())}</code></pre>`)
-    return `\x00CODEBLOCK${index}\x00`
-  })
-
-  // Inline code
-  // Handle inline code (including empty code spans like ``)
-  html = html.replace(/`([^`]*)`/g, (_m, code) => `<code>${escapeHtml(code)}</code>`)
-
-  // Headers
-  html = html.replace(/^######\s+(.*)$/gm, '<h6>$1</h6>')
-  html = html.replace(/^#####\s+(.*)$/gm, '<h5>$1</h5>')
-  html = html.replace(/^####\s+(.*)$/gm, '<h4>$1</h4>')
-  html = html.replace(/^###\s+(.*)$/gm, '<h3>$1</h3>')
-  html = html.replace(/^##\s+(.*)$/gm, '<h2>$1</h2>')
-  html = html.replace(/^#\s+(.*)$/gm, '<h1>$1</h1>')
-
-  // Bold and italic
-  html = html.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
-  html = html.replace(/___(.+?)___/g, '<strong><em>$1</em></strong>')
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-  html = html.replace(/__(.+?)__/g, '<strong>$1</strong>')
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>')
-  // Require non-word char or start/end around _ to avoid matching identifiers like my_var_name
-  html = html.replace(/(?<![a-zA-Z0-9])_(.+?)_(?![a-zA-Z0-9])/g, '<em>$1</em>')
-
-  // Strikethrough (GFM)
-  if (gfm) {
-    html = html.replace(/~~(.+?)~~/g, '<del>$1</del>')
+  if (html.includes('```')) {
+    CODE_BLOCK_RE.lastIndex = 0
+    html = html.replace(CODE_BLOCK_RE, (_match, lang, code) => {
+      const index = codeBlocks.length
+      const langAttr = lang ? ` class="language-${escapeHtml(lang)}"` : ''
+      codeBlocks.push(`<pre><code${langAttr}>${escapeHtml(code.trim())}</code></pre>`)
+      return `\x00CODEBLOCK${index}\x00`
+    })
   }
 
-  // Images (must be processed before links since ![alt](url) contains [text](url))
-  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, url) => {
-    const safeUrl = isSafeUrl(url) ? escapeHtml(url) : ''
-    return `<img src="${safeUrl}" alt="${escapeHtml(alt)}" />`
-  })
+  // Inline code (including empty code spans like ``)
+  if (html.includes('`')) {
+    INLINE_CODE_RE.lastIndex = 0
+    html = html.replace(INLINE_CODE_RE, (_m, code) => `<code>${escapeHtml(code)}</code>`)
+  }
 
-  // Links
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text, url) => {
-    const safeUrl = isSafeUrl(url) ? escapeHtml(url) : ''
-    return `<a href="${safeUrl}">${text}</a>`
-  })
+  // Headers
+  if (html.includes('#')) {
+    HEADING_RE.lastIndex = 0
+    html = html.replace(HEADING_RE, (_m, hashes: string, text: string) => {
+      const level = hashes.length
+      return `<h${level}>${text}</h${level}>`
+    })
+  }
+
+  // Bold and italic
+  if (html.includes('*')) {
+    html = html.replace(BOLD_ITALIC_STAR_RE, '<strong><em>$1</em></strong>')
+    html = html.replace(BOLD_STAR_RE, '<strong>$1</strong>')
+    html = html.replace(ITALIC_STAR_RE, '<em>$1</em>')
+  }
+  if (html.includes('_')) {
+    html = html.replace(BOLD_ITALIC_UNDER_RE, '<strong><em>$1</em></strong>')
+    html = html.replace(BOLD_UNDER_RE, '<strong>$1</strong>')
+    // Require non-word char or start/end around _ to avoid matching identifiers like my_var_name
+    html = html.replace(ITALIC_UNDER_RE, '<em>$1</em>')
+  }
+
+  // Strikethrough (GFM)
+  if (gfm && html.includes('~~')) {
+    html = html.replace(STRIKE_RE, '<del>$1</del>')
+  }
+
+  // Images and links (images before links since ![alt](url) contains [text](url))
+  if (html.includes('[')) {
+    if (html.includes('![')) {
+      html = html.replace(IMAGE_RE, (_m, alt, url) => {
+        const safeUrl = isSafeUrl(url) ? escapeHtml(url) : ''
+        return `<img src="${safeUrl}" alt="${escapeHtml(alt)}" />`
+      })
+    }
+    html = html.replace(LINK_RE, (_m, text, url) => {
+      const safeUrl = isSafeUrl(url) ? escapeHtml(url) : ''
+      return `<a href="${safeUrl}">${text}</a>`
+    })
+  }
 
   // Horizontal rules
-  html = html.replace(/^(?:---|\*\*\*|___)\s*$/gm, '<hr />')
+  if (html.includes('---') || html.includes('***') || html.includes('___')) {
+    html = html.replace(HR_RE, '<hr />')
+  }
 
   // Blockquotes
-  html = html.replace(/^>\s+(.*)$/gm, '<blockquote>$1</blockquote>')
-  // Merge adjacent blockquotes
-  html = html.replace(/<\/blockquote>\n<blockquote>/g, '\n')
+  if (html.includes('>')) {
+    html = html.replace(BLOCKQUOTE_RE, '<blockquote>$1</blockquote>')
+    // Merge adjacent blockquotes
+    if (html.includes('</blockquote>\n<blockquote>'))
+      html = html.replaceAll('</blockquote>\n<blockquote>', '\n')
+  }
 
   // Unordered lists — use a unique marker to distinguish from ordered list items
-  html = html.replace(/^[*\-+]\s+(.*)$/gm, '<li data-ul>$1</li>')
-  html = html.replace(/(<li data-ul>.*<\/li>\n?)+/g, '<ul>$&</ul>')
-  html = html.replace(/<\/ul>\n<ul>/g, '')
+  html = html.replace(UL_ITEM_RE, '<li data-ul>$1</li>')
+  if (html.includes('<li data-ul>')) {
+    html = html.replace(UL_WRAP_RE, '<ul>$&</ul>')
+    html = html.replaceAll('</ul>\n<ul>', '')
+    html = html.replaceAll('<li data-ul>', '<li>')
+  }
 
   // Ordered lists — use a different marker
-  html = html.replace(/^\d+\.\s+(.*)$/gm, '<li data-ol>$1</li>')
-  html = html.replace(/(<li data-ol>.*<\/li>\n?)+/g, '<ol>$&</ol>')
-  html = html.replace(/<\/ol>\n<ol>/g, '')
-
-  // Remove the markers now that wrapping is done
-  html = html.replace(/<li data-ul>/g, '<li>')
-  html = html.replace(/<li data-ol>/g, '<li>')
+  html = html.replace(OL_ITEM_RE, '<li data-ol>$1</li>')
+  if (html.includes('<li data-ol>')) {
+    html = html.replace(OL_WRAP_RE, '<ol>$&</ol>')
+    html = html.replaceAll('</ol>\n<ol>', '')
+    html = html.replaceAll('<li data-ol>', '<li>')
+  }
 
   // Tables (GFM)
-  if (gfm) {
-    html = html.replace(/^\|(.+)\|\s*\n\|[-:\s|]+\|\s*\n((?:\|.+\|\s*\n)*)/gm, (_match, header, body) => {
+  if (gfm && html.includes('|')) {
+    html = html.replace(GFM_TABLE_RE, (_match, header, body) => {
       const headers = header.split('|').map((h: string) => h.trim()).filter(Boolean)
       const headerRow = `<tr>${headers.map((h: string) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>`
 
@@ -196,9 +270,9 @@ export function parseMarkdown(content: string, options: MarkdownOptions = {}): s
   }
 
   // Task lists (GFM)
-  if (gfm) {
-    html = html.replace(/<li>\s*\[\s*\]\s*/g, '<li><input type="checkbox" disabled /> ')
-    html = html.replace(/<li>\s*\[x\]\s*/gi, '<li><input type="checkbox" checked disabled /> ')
+  if (gfm && html.includes('<li>')) {
+    html = html.replace(TASK_UNCHECKED_RE, '<li><input type="checkbox" disabled /> ')
+    html = html.replace(TASK_CHECKED_RE, '<li><input type="checkbox" checked disabled /> ')
   }
 
   // Paragraphs - wrap text blocks not already in tags
@@ -207,11 +281,12 @@ export function parseMarkdown(content: string, options: MarkdownOptions = {}): s
   let inParagraph = false
   let paragraphContent: string[] = []
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
     const trimmed = line.trim()
-    const isBlockElement = /^<(?:h[1-6]|ul|ol|li|blockquote|pre|table|thead|tbody|tr|th|td|hr|div|p)/.test(trimmed)
-      || /^\0CODEBLOCK\d+\0$/.test(trimmed)
-      || trimmed === ''
+    const isBlockElement = trimmed === ''
+      || (trimmed.charCodeAt(0) === 60 && BLOCK_ELEM_RE.test(trimmed))
+      || (trimmed.charCodeAt(0) === 0 && CODEBLOCK_MARKER_LINE_RE.test(trimmed))
 
     if (isBlockElement) {
       if (inParagraph && paragraphContent.length > 0) {
@@ -235,17 +310,21 @@ export function parseMarkdown(content: string, options: MarkdownOptions = {}): s
 
   // Line breaks (if breaks option is enabled) — BEFORE restoring code blocks
   // so that newlines inside <pre><code> blocks are not converted to <br>
-  if (breaks) {
-    html = html.replace(/\n/g, '<br />\n')
+  if (breaks && html.includes('\n')) {
+    html = html.replaceAll('\n', '<br />\n')
   }
 
-  // Restore code blocks (after breaks processing to preserve preformatted content)
-  for (let i = 0; i < codeBlocks.length; i++) {
-    html = html.replace(`\x00CODEBLOCK${i}\x00`, codeBlocks[i])
+  // Restore code blocks in a single pass using a callback so `$` sequences
+  // inside code blocks are never interpreted as String.replace patterns.
+  if (codeBlocks.length > 0) {
+    CODEBLOCK_RESTORE_RE.lastIndex = 0
+    html = html.replace(CODEBLOCK_RESTORE_RE, (m, idx) => codeBlocks[Number(idx)] ?? m)
   }
 
   // Clean up empty paragraphs
-  html = html.replace(/<p>\s*<\/p>/g, '')
+  if (html.includes('<p>')) {
+    html = html.replace(EMPTY_PARAGRAPH_RE, '')
+  }
 
   return html.trim()
 }

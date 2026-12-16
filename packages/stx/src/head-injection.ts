@@ -67,9 +67,9 @@ export function resolveHeadInjections(html: string, injections: HeadInjections):
   // Resolved together, because both offsets index into the SAME string. Doing
   // one splice and then looking for the second anchor would search a document
   // whose offsets had already shifted.
-  const headCloseIdx = headCloseIndex(html)
   const openAt = afterOpen ? headInsertionPoint(html) : null
-  const closeAt = beforeClose && headCloseIdx !== -1 ? headCloseIdx : null
+  const headCloseIdx = beforeClose ? headCloseIndex(html) : -1
+  const closeAt = headCloseIdx !== -1 ? headCloseIdx : null
 
   if (openAt === null && closeAt === null)
     return null

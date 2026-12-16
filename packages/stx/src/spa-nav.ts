@@ -51,15 +51,24 @@ export const FRAGMENT_CACHE_CONTROL = 'private, no-store'
  * lot of surface to carry for a tab label. `&amp;` is resolved last so that a
  * literal `&amp;lt;` in a title survives as `&lt;` instead of becoming `<`.
  */
+const DEC_ENTITY_RE = /&#(\d+);/g
+const HEX_ENTITY_RE = /&#x([0-9a-f]+);/gi
+
 export function decodeTitleEntities(title: string): string {
-  return title
-    .replace(/&#(\d+);/g, (match, code) => codePoint(Number(code), match))
-    .replace(/&#x([0-9a-f]+);/gi, (match, code) => codePoint(Number.parseInt(code, 16), match))
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, '\'')
-    .replace(/&amp;/g, '&')
+  if (!title.includes('&'))
+    return title
+  let out = title
+  if (out.includes('&#')) {
+    out = out
+      .replace(DEC_ENTITY_RE, (match, code) => codePoint(Number(code), match))
+      .replace(HEX_ENTITY_RE, (match, code) => codePoint(Number.parseInt(code, 16), match))
+  }
+  return out
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', '\'')
+    .replaceAll('&amp;', '&')
 }
 
 /** One numeric character reference, or the reference itself when it names no character. */
@@ -90,8 +99,13 @@ export function appendVary(vary: string | null | undefined, field: string): stri
   if (!vary)
     return field
 
-  const listed = vary.split(',').some(entry => entry.trim().toLowerCase() === field.toLowerCase())
-  return listed ? vary : `${vary}, ${field}`
+  const target = field.toLowerCase()
+  const entries = vary.split(',')
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i]!.trim().toLowerCase() === target)
+      return vary
+  }
+  return `${vary}, ${field}`
 }
 
 /**
@@ -103,13 +117,15 @@ export function appendVary(vary: string | null | undefined, field: string): stri
  * tree inside the container. `Vary` describes the url, not one answer for it.
  */
 export function spaNavVaryHeaders(existing?: string | null): { Vary: string } {
+  if (!existing)
+    return { Vary: DEFAULT_SPA_VARY }
   // The router also says which layout its page is on, and a request from
   // another layout is answered with the document rather than the fragment,
   // so those headers choose the body too. A browser loading the page sends
   // neither, so its cache key is unchanged.
   let vary = appendVary(existing, SPA_NAV_HEADER)
-  for (const header of SPA_LAYOUT_HEADERS)
-    vary = appendVary(vary, header)
+  for (let i = 0; i < SPA_LAYOUT_HEADERS.length; i++)
+    vary = appendVary(vary, SPA_LAYOUT_HEADERS[i]!)
   return { Vary: vary }
 }
 
@@ -119,3 +135,4 @@ export function spaNavVaryHeaders(existing?: string | null): { Vary: string } {
  * not depend on that package's build.
  */
 export const SPA_LAYOUT_HEADERS = ['X-STX-Have-Layout', 'X-STX-Have-Layout-Group'] as const
+const DEFAULT_SPA_VARY = `${SPA_NAV_HEADER}, ${SPA_LAYOUT_HEADERS[0]}, ${SPA_LAYOUT_HEADERS[1]}`

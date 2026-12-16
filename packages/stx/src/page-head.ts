@@ -3,24 +3,51 @@ import { headCloseIndex, tagAttributes } from './document-tags'
 import { scanAtElementPosition } from './html-masking'
 import { decodeTitleEntities } from './spa-nav'
 
+const HEAD_OPEN_RE = /<head\b[^>]*>/i
+const HEAD_TAG_RE = /<(meta|link)\b(?:[^>"']|"[^"]*"|'[^']*')*>|<title\b[^>]*>[\s\S]*?<\/title\s*>/giy
+const TITLE_TAG_RE = /^<title\b/i
+const TITLE_WRAPPER_RE = /^<title\b[^>]*>|<\/title\s*>$/gi
+const META_TAG_RE = /^<meta\b/i
+const LINK_TAG_RE = /^<link\b/i
+const OG_TWITTER_RE = /^(?:og|twitter):[\w:]+$/
+
 // Preserve authored entities verbatim: the browser, not a partial entity
 // table, decodes them once. Only syntax-significant raw characters change.
 function quoteValue(value: string): string {
-  return value.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const len = value.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    const code = value.charCodeAt(i)
+    let esc: string | null = null
+    if (code === 34) esc = '&quot;'
+    else if (code === 60) esc = '&lt;'
+    else if (code === 62) esc = '&gt;'
+    if (esc !== null) {
+      if (last !== i) out += value.slice(last, i)
+      out += esc
+      last = i + 1
+    }
+  }
+  if (last === 0) return value
+  return last < len ? out + value.slice(last) : out
 }
 
 // Tags where an element can start, so one written inside a script, style or
 // comment is never read as the page's own.
 export function headTags(html: string): string[] {
-  const opening = /<head\b[^>]*>/i.exec(html)
   const end = headCloseIndex(html)
-  const head = opening && end >= opening.index + opening[0].length
-    ? html.slice(opening.index + opening[0].length, end)
-    : ''
-  const tag = /<(meta|link)\b(?:[^>"']|"[^"]*"|'[^']*')*>|<title\b[^>]*>[\s\S]*?<\/title\s*>/giy
+  if (end === -1)
+    return []
+  const opening = HEAD_OPEN_RE.exec(html)
+  if (!opening || end < opening.index + opening[0].length)
+    return []
+  const head = html.slice(opening.index + opening[0].length, end)
+  if (!head)
+    return []
   return scanAtElementPosition(head, (source, index) => {
-    tag.lastIndex = index
-    return tag.exec(source) ? tag.lastIndex : -1
+    HEAD_TAG_RE.lastIndex = index
+    return HEAD_TAG_RE.exec(source) ? HEAD_TAG_RE.lastIndex : -1
   }).map(({ token }) => token)
 }
 
@@ -28,15 +55,15 @@ export function headTags(html: string): string[] {
 export function pageHeadFragment(html: string): string {
   const metadata: string[] = []
   for (const token of headTags(html)) {
-    if (/^<title\b/i.test(token)) {
-      metadata.push(`<title>${quoteValue(token.replace(/^<title\b[^>]*>|<\/title\s*>$/gi, ''))}</title>`)
+    if (TITLE_TAG_RE.test(token)) {
+      metadata.push(`<title>${quoteValue(token.replace(TITLE_WRAPPER_RE, ''))}</title>`)
       continue
     }
     const attrs = tagAttributes(token)
-    if (/^<meta\b/i.test(token)) {
+    if (META_TAG_RE.test(token)) {
       const kind = attrs.property ? 'property' : 'name'
       const name = decodeTitleEntities(attrs[kind] ?? '').toLowerCase()
-      if (name === 'description' || name === 'stx-prefetch-data' || /^(?:og|twitter):[\w:]+$/.test(name))
+      if (name === 'description' || name === 'stx-prefetch-data' || OG_TWITTER_RE.test(name))
         metadata.push(`<meta ${kind}="${escapeAttr(name)}" content="${quoteValue(attrs.content ?? '')}">`)
     }
     else {
@@ -72,11 +99,16 @@ const PAGE_CSS_ATTRIBUTES = ['media', 'crossorigin', 'integrity']
 export function pageCssFragment(html: string): string {
   const links: string[] = []
   for (const token of headTags(html)) {
-    if (!/^<link\b/i.test(token)) continue
+    if (!LINK_TAG_RE.test(token)) continue
     const attrs = tagAttributes(token)
     if (decodeTitleEntities(attrs.rel ?? '').trim().toLowerCase() !== 'stylesheet') continue
     if (!attrs.href || 'data-css' in attrs || 'disabled' in attrs) continue
-    const kept = PAGE_CSS_ATTRIBUTES.filter(name => name in attrs).map(name => ` ${name}="${quoteValue(attrs[name])}"`).join('')
+    let kept = ''
+    for (let i = 0; i < PAGE_CSS_ATTRIBUTES.length; i++) {
+      const name = PAGE_CSS_ATTRIBUTES[i]!
+      if (name in attrs)
+        kept += ` ${name}="${quoteValue(attrs[name]!)}"`
+    }
     links.push(`<link rel="stylesheet" href="${quoteValue(attrs.href)}"${kept}>`)
   }
   return links.length ? `<template data-stx-page-css="1">${links.join('')}</template>\n` : ''

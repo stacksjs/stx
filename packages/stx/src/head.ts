@@ -249,12 +249,29 @@ export function useHead(config: HeadConfig): void {
  */
 /** A page can replace the application identity without retaining its old metadata. */
 function mergeHeadTags<T>(base: T[] | undefined, override: T[] | undefined, identity: (tag: T) => string | undefined): T[] {
-  const merged = [...(base || [])]
-  for (const tag of override || []) {
+  if (!override || override.length === 0)
+    return base ? [...base] : []
+  if (!base || base.length === 0)
+    return [...override]
+
+  const merged = [...base]
+  const indexByKey = new Map<string, number>()
+  for (let i = 0; i < merged.length; i++) {
+    const key = identity(merged[i]!)
+    if (key && !indexByKey.has(key))
+      indexByKey.set(key, i)
+  }
+  for (let i = 0; i < override.length; i++) {
+    const tag = override[i]!
     const key = identity(tag)
-    const index = key ? merged.findIndex(existing => identity(existing) === key) : -1
-    if (index < 0) merged.push(tag)
-    else merged[index] = tag
+    const index = key ? indexByKey.get(key) : undefined
+    if (index === undefined) {
+      if (key) indexByKey.set(key, merged.length)
+      merged.push(tag)
+    }
+    else {
+      merged[index] = tag
+    }
   }
   return merged
 }
@@ -577,12 +594,25 @@ export function renderBodyAttrs(config: HeadConfig = currentHead): string {
  * Escape HTML entities.
  */
 function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
+  const len = str.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    const code = str.charCodeAt(i)
+    let esc: string | null = null
+    if (code === 38) esc = '&amp;'
+    else if (code === 60) esc = '&lt;'
+    else if (code === 62) esc = '&gt;'
+    else if (code === 34) esc = '&quot;'
+    else if (code === 39) esc = '&#039;'
+    if (esc !== null) {
+      if (last !== i) out += str.slice(last, i)
+      out += esc
+      last = i + 1
+    }
+  }
+  if (last === 0) return str
+  return last < len ? out + str.slice(last) : out
 }
 
 // =============================================================================
@@ -682,6 +712,9 @@ export function applyHead(config: HeadConfig = currentHead): void {
  * ```
  */
 export function processHeadDirective(content: string): { content: string; headContent: string } {
+  if (!content.includes('@head'))
+    return { content, headContent: '' }
+
   let headContent = ''
 
   const processed = content.replace(
@@ -708,6 +741,9 @@ export function processTitleDirective(
   content: string,
   context: Record<string, unknown>
 ): string {
+  if (!content.includes('@title'))
+    return content
+
   return content.replace(
     /@title\s*\(\s*(?:(['"`])(.+?)\1|([^)]+))\s*\)/g,
     (_, quote, quotedTitle, unquotedTitle) => {
