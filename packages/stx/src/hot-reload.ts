@@ -57,6 +57,18 @@ interface WebSocketClient {
   readyState: number
 }
 
+const CONSOLE_COLORS: Record<string, string> = {
+  log: '\x1B[36m',
+  warn: '\x1B[33m',
+  error: '\x1B[31m',
+  info: '\x1B[34m',
+}
+
+const HOT_RELOAD_SCRIPT_CACHE = new Map<string, string>()
+const MAX_HOT_RELOAD_SCRIPT_CACHE = 32
+const RELOAD_EXTENSIONS = ['.stx', '.html', '.htm', '.md', '.js', '.ts', '.jsx', '.tsx', '.json'] as const
+const IGNORE_FILE_RE = /^\.|node_modules|\.stx\/(?:output|cache)|~$|\.sw[po]$/
+
 // =============================================================================
 // Hot Reload Server
 // =============================================================================
@@ -129,18 +141,20 @@ export class HotReloadServer {
               // Forward browser console logs to the terminal
               try {
                 const msg = JSON.parse(str)
-                if (msg.type === 'console' && Array.isArray(msg.args)) {
+                if (msg && msg.type === 'console' && Array.isArray(msg.args)) {
                   const args = msg.args.join(' ')
-                  const colors = { log: '\x1B[36m', warn: '\x1B[33m', error: '\x1B[31m', info: '\x1B[34m' } as Record<string, string>
-                  const c = colors[msg.level] ?? '\x1B[36m'
+                  const level = typeof msg.level === 'string' ? msg.level : 'log'
+                  const c = Object.hasOwn(CONSOLE_COLORS, level) ? CONSOLE_COLORS[level] : '\x1B[36m'
                   // eslint-disable-next-line no-console
-                  console.log(`${c}[browser]${msg.level !== 'log' ? ` ${msg.level}` : ''}\x1B[0m ${args}`)
+                  console.log(`${c}[browser]${level !== 'log' ? ` ${level}` : ''}\x1B[0m ${args}`)
                 }
               }
               catch { /* not JSON, ignore */ }
             },
           },
         })
+
+        this.options.wsPort = wsPort
 
         if (this.options.verbose) {
           console.log(`[HMR] WebSocket server started on port ${wsPort}`)
@@ -198,6 +212,10 @@ export class HotReloadServer {
     let sent = 0
 
     for (const client of this.clients) {
+      if (client.readyState > 1) { // CLOSING or CLOSED
+        this.clients.delete(client)
+        continue
+      }
       try {
         if (client.readyState === 1) { // OPEN
           client.send(data)
@@ -281,7 +299,11 @@ export function generateHotReloadScript(wsPort: number, options: HotReloadOption
     maxReconnectAttempts = 10,
   } = options
 
-  return `
+  const cacheKey = `${wsPort}|${showOverlay ? 1 : 0}|${reconnectInterval}|${maxReconnectAttempts}`
+  const cached = HOT_RELOAD_SCRIPT_CACHE.get(cacheKey)
+  if (cached !== undefined) return cached
+
+  const script = `
 <script>
 (function() {
   // stx Hot Reload Client
@@ -431,9 +453,14 @@ else {
       style.setAttribute('data-stx-hmr', path);
       style.textContent = content;
 
-      // Remove old injected style
-      var old = document.querySelector('style[data-stx-hmr="' + path + '"]');
-      if (old) old.remove();
+      // Remove old injected style without CSS selector injection
+      var existing = document.querySelectorAll('style[data-stx-hmr]');
+      for (var j = 0; j < existing.length; j++) {
+        if (existing[j].getAttribute('data-stx-hmr') === path) {
+          existing[j].remove();
+          break;
+        }
+      }
 
       document.head.appendChild(style);
     }
@@ -483,6 +510,11 @@ else {
 })();
 </script>
 `
+  if (HOT_RELOAD_SCRIPT_CACHE.size >= MAX_HOT_RELOAD_SCRIPT_CACHE) {
+    HOT_RELOAD_SCRIPT_CACHE.clear()
+  }
+  HOT_RELOAD_SCRIPT_CACHE.set(cacheKey, script)
+  return script
 }
 
 /**
@@ -497,9 +529,10 @@ export function injectHotReload(html: string, wsPort: number, options: HotReload
     return html.slice(0, bodyIdx) + script + html.slice(bodyIdx)
   }
 
-  // Try to inject before </html>
-  if (html.includes('</html>')) {
-    return html.replace('</html>', `${script}</html>`)
+  // Try to inject before the last </html>
+  const htmlIdx = html.lastIndexOf('</html>')
+  if (htmlIdx !== -1) {
+    return html.slice(0, htmlIdx) + script + html.slice(htmlIdx)
   }
 
   // Append to end if no closing tags found
@@ -523,8 +556,10 @@ export function isCssOnlyChange(filename: string): boolean {
  */
 export function shouldReloadOnChange(filename: string): boolean {
   const ext = filename.toLowerCase()
-  const reloadExtensions = ['.stx', '.html', '.htm', '.md', '.js', '.ts', '.jsx', '.tsx', '.json']
-  return reloadExtensions.some(e => ext.endsWith(e))
+  for (let i = 0; i < RELOAD_EXTENSIONS.length; i++) {
+    if (ext.endsWith(RELOAD_EXTENSIONS[i])) return true
+  }
+  return false
 }
 
 /**
@@ -532,16 +567,7 @@ export function shouldReloadOnChange(filename: string): boolean {
  */
 export function shouldIgnoreFile(filename: string): boolean {
   // Ignore hidden files, node_modules, and temp files
-  const ignorePatterns = [
-    /^\./,
-    /node_modules/,
-    /\.stx\/output/,
-    /\.stx\/cache/,
-    /~$/,
-    /\.swp$/,
-    /\.swo$/,
-  ]
-  return ignorePatterns.some(pattern => pattern.test(filename))
+  return IGNORE_FILE_RE.test(filename)
 }
 
 // =============================================================================
