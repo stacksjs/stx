@@ -4,42 +4,65 @@ import { addNonceToInlineContent, generateCspHeader, generateCspMetaTag } from '
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import type { CspConfig, CspDirectives } from './types'
 
+const STYLE_TAG_FILTER = new Set(['style'])
+const META_TAG_FILTER = new Set(['meta'])
+const SCRIPT_STYLE_TAG_FILTER = new Set(['script', 'style'])
+const EXECUTABLE_SCRIPT_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascript'])
+const ISLAND_SRC_RE = /^\/_stx\/islands\/[a-f0-9]{1,16}\.js$/
+const ISLAND_INTEGRITY_RE = /^sha384-[A-Za-z0-9+/]{64}$/
+const EXTERNALIZED_SRC_RE = /^(?:\/_stx\/(?:runtime(?:-(?:data|overlays))?|router|modules)\.[a-f0-9]{1,16}|\/_stx-fragments\/modules\.[a-f0-9]{16})\.js$/
+const EXTERNALIZED_INTEGRITY_RE = /^sha256-[A-Za-z0-9+/]{43}=$/
+const HEAD_OPEN_RE = /<head\b[^>]*>/i
+const LEADING_CHARSET_RE = /\s*<meta\b[^>]*\bcharset\s*=[^>]*>/iy
+const NONCE_CI_RE = /nonce/i
+const STYLE_OPEN_CI_RE = /<style\b/i
+const SCRIPT_OPEN_CI_RE = /<script\b/i
+
 /** Hash the text the HTML parser sees, including its newline normalization. */
 function hash(text: string): string {
-  return `'sha256-${createHash('sha256').update(text.replace(/\r\n?/g, '\n').replace(/\0/g, '\uFFFD')).digest('base64')}'`
+  const normalized = (text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text)
+  const clean = normalized.includes('\0') ? normalized.replaceAll('\0', '\uFFFD') : normalized
+  return `'sha256-${createHash('sha256').update(clean).digest('base64')}'`
 }
 
 export function collectCspHashes(html: string): { scripts: string[], styles: string[] } {
   const scripts = new Set<string>()
   const styles = new Set<string>()
-  for (const script of scanHtmlScriptElements(html)) {
-    const attrs = Object.fromEntries(parseAttributes(script.attrs).map(attr => [attr.name.toLowerCase(), attr.value]))
-    const type = typeof attrs.type === 'string' ? attrs.type.toLowerCase().trim() : ''
-    // The island descriptor is inert. Its loader copies this integrity value
-    // onto the executable script when the island is first used.
-    if (type === 'stx/island' && attrs['data-stx-island']) {
-      const source = attrs['data-stx-src']
-      const integrity = attrs['data-stx-integrity']
-      if (typeof source === 'string' && /^\/_stx\/islands\/[a-f0-9]{1,16}\.js$/.test(source)
-        && typeof integrity === 'string' && /^sha384-[A-Za-z0-9+/]{64}$/.test(integrity))
-        scripts.add(`'${integrity}'`)
-      continue
+  if (html.includes('<script') || SCRIPT_OPEN_CI_RE.test(html)) {
+    for (const script of scanHtmlScriptElements(html)) {
+      const attrs = Object.fromEntries(parseAttributes(script.attrs).map(attr => [attr.name.toLowerCase(), attr.value]))
+      const type = typeof attrs.type === 'string' ? attrs.type.toLowerCase().trim() : ''
+      // The island descriptor is inert. Its loader copies this integrity value
+      // onto the executable script when the island is first used.
+      if (type === 'stx/island' && attrs['data-stx-island']) {
+        const source = attrs['data-stx-src']
+        const integrity = attrs['data-stx-integrity']
+        if (typeof source === 'string' && ISLAND_SRC_RE.test(source)
+          && typeof integrity === 'string' && ISLAND_INTEGRITY_RE.test(integrity))
+          scripts.add(`'${integrity}'`)
+        continue
+      }
+      if (!EXECUTABLE_SCRIPT_TYPES.has(type)) continue
+      if (!('src' in attrs)) {
+        scripts.add(hash(html.slice(script.bodyStart, script.bodyEnd)))
+        continue
+      }
+      // Both static extraction passes identify their own content-addressed scripts.
+      // External scripts written by the author keep the caller's source policy.
+      if ('data-stx-externalized' in attrs && typeof attrs.src === 'string'
+        && EXTERNALIZED_SRC_RE.test(attrs.src)
+        && typeof attrs.integrity === 'string' && EXTERNALIZED_INTEGRITY_RE.test(attrs.integrity))
+        scripts.add(`'${attrs.integrity}'`)
     }
-    if (!['', 'module', 'text/javascript', 'application/javascript'].includes(type)) continue
-    if (!('src' in attrs)) {
-      scripts.add(hash(html.slice(script.bodyStart, script.bodyEnd)))
-      continue
-    }
-    // Both static extraction passes identify their own content-addressed scripts.
-    // External scripts written by the author keep the caller's source policy.
-    if ('data-stx-externalized' in attrs && typeof attrs.src === 'string'
-      && /^(?:\/_stx\/(?:runtime(?:-(?:data|overlays))?|router|modules)\.[a-f0-9]{1,16}|\/_stx-fragments\/modules\.[a-f0-9]{16})\.js$/.test(attrs.src)
-      && typeof attrs.integrity === 'string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(attrs.integrity))
-      scripts.add(`'${attrs.integrity}'`)
   }
-  const tags = scanHtmlTags(html)
-  for (let i = 0; i < tags.length - 1; i++) {
-    if (tags[i].name.toLowerCase() === 'style' && !tags[i].closing && tags[i + 1].closing) styles.add(hash(html.slice(tags[i].end, tags[i + 1].start)))
+  if (html.includes('<style') || STYLE_OPEN_CI_RE.test(html)) {
+    const tags = scanHtmlTags(html, STYLE_TAG_FILTER, () => false)
+    for (let i = 0; i < tags.length - 1; i++) {
+      if (!tags[i].closing && tags[i + 1].closing) {
+        styles.add(hash(html.slice(tags[i].end, tags[i + 1].start)))
+        i++
+      }
+    }
   }
   return { scripts: [...scripts], styles: [...styles] }
 }
@@ -70,19 +93,26 @@ export function finalizeCspHashes(html: string, config: Partial<CspConfig>, shar
   if (config.useNonce) throw new Error('CSP useHashes and useNonce are mutually exclusive')
   const placeholder = '<!--stx:csp-hashes-->'
   let hasDirective = html.includes(placeholder)
-  for (const tag of scanHtmlTags(html).reverse()) {
-    if (tag.name.toLowerCase() === 'meta' && parseAttributes(tag.attributes).some(attr => attr.name === 'data-stx-csp-policy')) {
-      hasDirective = true
-      html = html.slice(0, tag.start) + html.slice(tag.end)
+  if (html.includes('data-stx-csp-policy')) {
+    const metaTags = scanHtmlTags(html, META_TAG_FILTER, (h, s, e) => h.indexOf('data-stx-csp-policy', s) !== -1 && h.indexOf('data-stx-csp-policy', s) < e)
+    for (let i = metaTags.length - 1; i >= 0; i--) {
+      const tag = metaTags[i]!
+      if (!tag.closing && tag.attributes && parseAttributes(tag.attributes).some(attr => attr.name === 'data-stx-csp-policy')) {
+        hasDirective = true
+        html = html.slice(0, tag.start) + html.slice(tag.end)
+      }
     }
   }
-  html = html.replaceAll(placeholder, '')
+  if (html.includes(placeholder))
+    html = html.replaceAll(placeholder, '')
   if ((!config.addMetaTag && !hasDirective) || config.reportOnly) return html
   const meta = generateCspMetaTag(shared ?? hashedCspDirectives(html, config.directives ?? {})).replace('<meta ', '<meta data-stx-csp-policy ')
-  const head = /<head\b[^>]*>/i.exec(html)
+  const head = HEAD_OPEN_RE.exec(html)
   if (!head) return html
-  const charset = /^\s*<meta\b[^>]*\bcharset\s*=[^>]*>/i.exec(html.slice(head.index + head[0].length))
-  const at = head.index + head[0].length + (charset?.[0].length ?? 0)
+  const afterHead = head.index + head[0].length
+  LEADING_CHARSET_RE.lastIndex = afterHead
+  const charset = LEADING_CHARSET_RE.exec(html)
+  const at = afterHead + (charset?.[0].length ?? 0)
   return html.slice(0, at) + meta + html.slice(at)
 }
 
@@ -96,10 +126,22 @@ export function hashedCspHeader(html: string, config: Partial<CspConfig>): strin
  * page was rendered without a nonce.
  */
 export function documentCspNonce(html: string): string | undefined {
-  const scripts = scanHtmlScriptElements(html).map(script => Object.fromEntries(parseAttributes(script.attrs).map(attr => [attr.name, attr.value])))
-  const owned = scripts.find(attrs => 'data-stx-csp' in attrs && typeof attrs.nonce === 'string' && attrs.nonce)
-    ?? scripts.find(attrs => 'data-stx-runtime' in attrs && typeof attrs.nonce === 'string' && attrs.nonce)
-  return typeof owned?.nonce === 'string' ? owned.nonce : undefined
+  if (!html.includes('nonce') && !NONCE_CI_RE.test(html))
+    return undefined
+  let runtimeNonce: string | undefined
+  for (const script of scanHtmlScriptElements(html)) {
+    const raw = script.attrs
+    if (!raw.includes('data-stx-csp') && !raw.includes('data-stx-runtime'))
+      continue
+    const attrs = Object.fromEntries(parseAttributes(raw).map(attr => [attr.name, attr.value]))
+    if (typeof attrs.nonce !== 'string' || !attrs.nonce)
+      continue
+    if ('data-stx-csp' in attrs)
+      return attrs.nonce
+    if (runtimeNonce === undefined && 'data-stx-runtime' in attrs)
+      runtimeNonce = attrs.nonce
+  }
+  return runtimeNonce
 }
 
 const NONCE_ATTRIBUTE = /(\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/i
@@ -115,11 +157,13 @@ const NONCE_ATTRIBUTE = /(\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/i
  * factory call, for one, and the component stays unhydrated.
  */
 export function unifyDocumentNonces(html: string, nonce: string): string {
+  if (!html.includes('nonce') && !NONCE_CI_RE.test(html))
+    return html
   const parts: string[] = []
   let cursor = 0
-  for (const tag of scanHtmlTags(html)) {
-    const name = tag.name.toLowerCase()
-    if (tag.closing || (name !== 'script' && name !== 'style')) continue
+  for (const tag of scanHtmlTags(html, SCRIPT_STYLE_TAG_FILTER)) {
+    if (tag.closing || !tag.attributes) continue
+    if (!tag.attributes.includes('nonce') && !NONCE_CI_RE.test(tag.attributes)) continue
     const attrs = parseAttributes(tag.attributes)
     const current = attrs.find(attr => attr.name.toLowerCase() === 'nonce')
     if (!current || current.value === nonce) continue

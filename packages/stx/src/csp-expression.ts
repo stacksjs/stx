@@ -1,5 +1,17 @@
 import { parse, type Node } from 'acorn'
 import { analyze } from 'eslint-scope'
+import { LRUCache } from './performance-utils'
+
+interface CachedCspParts {
+  run: string
+  globals: ReadonlyArray<readonly [string, boolean]>
+  bytes: number
+}
+
+const compiledCspExpressions = new LRUCache<string, CachedCspParts>(512, {
+  maxBytes: 1024 * 1024,
+  sizeOf: entry => entry.bytes,
+})
 
 /** Server-only code generation. No expression is evaluated while compiling. */
 export function compileCspExpression(body: string): string {
@@ -8,18 +20,33 @@ export function compileCspExpression(body: string): string {
 }
 
 export function compileCspExpressionParts(body: string): { run: string, globals: Map<string, boolean> } {
+  const cached = compiledCspExpressions.get(body)
+  if (cached !== undefined) {
+    return { run: cached.run, globals: new Map(cached.globals) }
+  }
+
   const prefix = '(function(){\n'
   const source = prefix + body + '\n})'
   const ast = parse(source, { ecmaVersion: 'latest', ranges: true })
   const scopes = analyze(ast as Parameters<typeof analyze>[0], { ecmaVersion: 2024, sourceType: 'script', optimistic: true, ignoreEval: true })
   const parents = new Map<Node, Node>()
   const visit = (node: Node): void => {
-    for (const value of Object.values(node)) {
-      for (const child of Array.isArray(value) ? value : [value]) {
-        if (child && typeof child === 'object' && typeof child.type === 'string') {
-          parents.set(child, node)
-          visit(child)
+    for (const key in node) {
+      const value = (node as unknown as Record<string, unknown>)[key]
+      if (!value || typeof value !== 'object')
+        continue
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          const child = value[i]
+          if (child && typeof child === 'object' && typeof child.type === 'string') {
+            parents.set(child as Node, node)
+            visit(child as Node)
+          }
         }
+      }
+      else if (typeof (value as { type?: unknown }).type === 'string') {
+        parents.set(value as Node, node)
+        visit(value as Node)
       }
     }
   }
@@ -63,11 +90,31 @@ export function compileCspExpressionParts(body: string): { run: string, globals:
     const parent = parents.get(id) as Node & { shorthand?: boolean }
     edits.set(id.range[0], { end: id.range[1], text: parent?.type === 'Property' && parent.shorthand ? 'arguments: ' + args : args })
   }
-  let rewritten = source
-  for (const [start, edit] of [...edits].sort((a, b) => b[0] - a[0])) rewritten = rewritten.slice(0, start) + edit.text + rewritten.slice(edit.end)
-  rewritten = rewritten.slice(prefix.length, -3)
+  let rewritten: string
+  if (edits.size === 0) {
+    rewritten = body
+  }
+  else {
+    const sorted = [...edits].sort((a, b) => a[0] - b[0])
+    const chunks: string[] = []
+    let cursor = prefix.length
+    const bodyEnd = source.length - 3
+    for (let i = 0; i < sorted.length; i++) {
+      const [start, edit] = sorted[i]!
+      chunks.push(source.slice(cursor, start), edit.text)
+      cursor = edit.end
+    }
+    chunks.push(source.slice(cursor, bodyEnd))
+    rewritten = chunks.join('')
+  }
   const run = `function(${frame},${args},${typeOf}){\n${rewritten}\n}`
   parse('(' + run + ')', { ecmaVersion: 'latest' })
+  const globalEntries = [...globals.entries()]
+  compiledCspExpressions.set(body, {
+    run,
+    globals: globalEntries,
+    bytes: (body.length + run.length) * 2 + globalEntries.length * 32,
+  })
   return { run, globals }
 }
 

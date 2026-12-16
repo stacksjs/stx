@@ -40,6 +40,8 @@ export const htmlTags = new Set([
   'desc', 'metadata', 'switch', 'view',
 ])
 
+const htmlTagsLower = new Set<string>(Array.from(htmlTags, tag => tag.toLowerCase()))
+
 /**
  * Whether `tagName` certainly reaches the page as the element it names, by the
  * three passes of `processComponents` below. A component tag is replaced by
@@ -48,11 +50,25 @@ export const htmlTags = new Set([
  * cannot know, so it never counts as certain.
  */
 export function rendersAsElement(tagName: string): boolean {
-  if (tagName.includes('-') || tagName === 'component')
+  if (!tagName || tagName.includes('-') || tagName === 'component')
     return false
-  if (/^[A-Z]/.test(tagName))
-    return !/[a-z]/.test(tagName) && [...htmlTags].some(tag => tag.toLowerCase() === tagName.toLowerCase())
+  const first = tagName.charCodeAt(0)
+  if (first >= 65 && first <= 90) {
+    for (let i = 1; i < tagName.length; i++) {
+      const c = tagName.charCodeAt(i)
+      if (c >= 97 && c <= 122)
+        return false
+    }
+    return htmlTagsLower.has(tagName.toLowerCase())
+  }
   // Lowercase words outside the set are components. A camelCase name such as
   // clipPath matches none of the three patterns, so it stays an element.
-  return htmlTags.has(tagName) || /[A-Z]/.test(tagName)
+  if (htmlTags.has(tagName))
+    return true
+  for (let i = 1; i < tagName.length; i++) {
+    const c = tagName.charCodeAt(i)
+    if (c >= 65 && c <= 90)
+      return true
+  }
+  return false
 }
