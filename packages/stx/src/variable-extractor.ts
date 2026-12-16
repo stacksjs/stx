@@ -117,7 +117,7 @@ import { getPublicEnvDefine } from './public-env'
 import { isUsableParamName, safeEvaluate } from './safe-evaluator'
 import { responseBindings } from './page-response'
 import { contentKey, renderMemo } from './render-memo'
-import { hasCompleteJavaScriptDelimiters } from './strip-literals'
+import { hasCompleteJavaScriptDelimiters, stripCommentsAndLiterals } from './strip-literals'
 
 /**
  * Transpiled server scripts by source and public env. Only the EXECUTION of a
@@ -2415,14 +2415,28 @@ function findFunctionBodyBrace(functionLine: string): number {
   return functionLine.indexOf('{', paramsEnd)
 }
 
-function needsMultilineFunctionReading(functionLine: string): boolean {
-  const bracePos = findFunctionBodyBrace(functionLine)
-  if (bracePos === -1) {
-    return true
-  }
+/**
+ * Whether the text holds a function whose body has closed.
+ *
+ * Comments, strings and regex literals are blanked first. Matching braces on
+ * the raw text reads the quote in a regex such as `/"/g` as the start of a
+ * string, so a body holding one never appeared to close: the reader ran to the
+ * end of the script, took every later statement into the function, and left
+ * their `export` keywords in place. The script then failed to parse and every
+ * variable in it was undefined. Blanking keeps each character's position, so
+ * the brace positions still refer to the source.
+ */
+function hasClosedFunctionBody(functionCode: string): boolean {
+  const code = stripCommentsAndLiterals(functionCode)
+  const bracePos = findFunctionBodyBrace(code)
+  if (bracePos === -1)
+    return false
 
-  const closePos = findMatchingDelimiter(functionLine, '{', '}', bracePos)
-  return closePos === -1
+  return findMatchingDelimiter(code, '{', '}', bracePos) !== -1
+}
+
+function needsMultilineFunctionReading(functionLine: string): boolean {
+  return !hasClosedFunctionBody(functionLine)
 }
 
 /**
@@ -2469,22 +2483,16 @@ function readMultilineFunction(lines: string[], startIndex: number, initialFunct
   let functionCode = initialFunction
   let i = startIndex + 1
 
-  while (i < lines.length) {
-    // Body brace, not the first brace — a destructured parameter's `{ form }`
-    // closes on the signature line, so `indexOf('{')` made this break on the
-    // very first iteration and return the signature with no body at all
-    // (stacksjs/stx#1890).
-    const bracePos = findFunctionBodyBrace(functionCode)
-    if (bracePos !== -1) {
-      const closePos = findMatchingDelimiter(functionCode, '{', '}', bracePos)
-      if (closePos !== -1) {
-        break
-      }
-    }
-
+  // Body brace, not the first brace: a destructured parameter's `{ form }`
+  // closes on the signature line (stacksjs/stx#1890). A body can only close on
+  // a line that holds a `}`, so the lines between are appended unchecked.
+  let closed = hasClosedFunctionBody(functionCode)
+  while (!closed && i < lines.length) {
     const nextLine = lines[i]
     functionCode += `\n${nextLine}`
     i++
+    if (nextLine.includes('}'))
+      closed = hasClosedFunctionBody(functionCode)
   }
 
   return { functionCode, nextIndex: i }
