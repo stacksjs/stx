@@ -95,6 +95,13 @@ describe('rows of a loop over a signal read', () => {
     expect(result.diagnostics[0]!.message).toContain('string')
   })
 
+  it('leaves the rows of a list with no row type unchecked', async () => {
+    const file = join(dir, 'untyped.stx')
+    await Bun.write(file, '<script client>\nconst passkeys = state([])\n</script>\n<ul><li :for="key in passkeys()" :data-id="key.id">{{ key.name }}</li></ul>\n')
+    const result = await typecheckStxFiles([file])
+    expect(result.diagnostics.map(d => d.message)).toEqual([])
+  })
+
   it('narrows by an :if on the element, for its own bindings and its contents', async () => {
     const result = await check('guard.stx', '<ul><li :for="key in keys()"><p :if="key.owner" :title="key.owner.name">{{ key.owner.name }}</p></li></ul>')
     expect(result.diagnostics.map(d => d.message)).toEqual([])

@@ -2483,7 +2483,10 @@ export function buildVirtualTypeScript(
     // error against a typed row. A name a block already declares is skipped:
     // redeclaring it would report a collision against the author's own code.
     const declared = new Set(blocks.flatMap(block => collectBlockDeclarations(block.code)))
-    append(`type ${ELEMENT_HELPER}<T> = T extends readonly (infer E)[] ? E : T extends Iterable<infer E2> ? E2 : any`)
+    // `state([])` is a `never[]` to TypeScript: a list nobody gave a row
+    // type. Its rows stay unchecked, as they were, rather than `never`, on
+    // which every read is an error the author did nothing to earn.
+    append(`type ${ELEMENT_HELPER}<T> = T extends readonly (infer E)[] ? ([E] extends [never] ? any : E) : T extends Iterable<infer E2> ? ([E2] extends [never] ? any : E2) : any`)
     append(`type ${RETURN_HELPER}<T> = T extends (...args: any[]) => infer R ? R : any`)
     for (const binding of component ? [] : collectTemplateBindings(source)) {
       if (declared.has(binding.name))
