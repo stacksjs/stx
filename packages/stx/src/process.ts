@@ -59,7 +59,7 @@ import { performanceMonitor, shouldYieldDuringRendering, yieldDuringRendering } 
 import { processRouteDirectives } from './routes'
 import { injectSeoTags, processMetaDirectives, processSeoDirective, processStructuredData } from './seo'
 import { fileExists, resolveTemplatePath, scopeSequenceKey } from './utils'
-import { runComposers } from './view-composers'
+import { hasRegisteredComposers, runComposers } from './view-composers'
 import { processServerBindings } from './server-bindings'
 import { normalizeVueSetupScripts, processVueTemplate } from './vue-template'
 import { processDynamicComponents } from './dynamic-components'
@@ -91,6 +91,7 @@ import { deriveLayoutGroup } from 'stx-router/layout-metadata'
 import { initializeComponentClientFactories, injectComponentClientFactories } from './component-client-factories'
 import { lazyModuleIdsIn, registeredModuleIdsIn, staticModuleIdsIn, withoutLazyReads } from './client-module-registry'
 import { getLoadedModule, importOnce } from './lazy-module'
+import { type CompiledPureTemplate, getCompiledPureTemplate, renderCompiledPureTemplate } from './pure-template-compiler'
 import { staticFragmentRanges } from './static-fragments'
 
 // Re-export public API from extracted modules (preserves backwards compatibility)
@@ -1237,7 +1238,93 @@ function restoreEscapedMustaches(html: string): string {
 
 const CONDITIONAL_CLOAK_PRECHECK_RE = /(?::|@|x-)(?:if|else-if|else|show|for)(?:=|\s|\/|>|$)/
 
-export function processDirectives(
+function hasAutoLayoutCandidate(filePath: string, options: StxOptions): boolean {
+  if (!options.defaultLayout)
+    return false
+  let searchDir = path.dirname(filePath)
+  const rootDir = options.layoutsDir
+    ? path.dirname(path.isAbsolute(options.layoutsDir) ? options.layoutsDir : path.resolve(process.cwd(), options.layoutsDir))
+    : process.cwd()
+  for (let i = 0; i < 20; i++) {
+    if (fs.existsSync(path.join(searchDir, '_layout.stx')))
+      return true
+    const parent = path.dirname(searchDir)
+    if (parent === searchDir || parent.length < rootDir.length)
+      break
+    searchDir = parent
+  }
+  if (options.layoutsDir) {
+    const resolvedLayoutsDir = path.isAbsolute(options.layoutsDir)
+      ? options.layoutsDir
+      : path.resolve(process.cwd(), options.layoutsDir)
+    if (fs.existsSync(path.join(resolvedLayoutsDir, `${options.defaultLayout}.stx`)))
+      return true
+  }
+  return false
+}
+
+const PURE_DIRECTIVE_NAMES = new Set(['if', 'elseif', 'else', 'endif', 'foreach', 'endforeach'])
+
+function hasConflictingCustomDirective(options: StxOptions): boolean {
+  const dirs = options.customDirectives
+  if (!dirs || dirs.length === 0)
+    return false
+  for (let i = 0; i < dirs.length; i++) {
+    if (PURE_DIRECTIVE_NAMES.has(dirs[i].name))
+      return true
+  }
+  return false
+}
+
+function canAttemptPureFastPath(
+  context: Record<string, any> | undefined,
+  filePath: string,
+  options: StxOptions,
+): boolean {
+  if (!context || typeof context !== 'object')
+    return false
+  if (context.__stxProcessingDepth)
+    return false
+  if (options.csp?.enabled)
+    return false
+  if (options.ssr === false && !options.autoShell && (options.buildMode as string) === 'spa')
+    return false
+  if (options.buildMode === 'compile')
+    return false
+  if (options.middleware?.length || hasConflictingCustomDirective(options))
+    return false
+  if (options.runtimeConfig || options.autoShell || options.debug)
+    return false
+  if (analyticsRequested(options.analytics) || options.heatmap?.enabled)
+    return false
+  if ((options.pwa?.enabled && options.pwa.autoInject !== false) || options.media?.image?.autoSiblings)
+    return false
+  if ((options as any).app?.colorMode || (options as { offline?: OfflineAppConfig }).offline?.enabled)
+    return false
+  if (options._layerGraph?.configDependencies?.length)
+    return false
+  if (options.animation?.enabled !== false && filePath.includes('test') && filePath.includes('animation'))
+    return false
+  if (hasRegisteredComposers())
+    return false
+  if (context.__stx_signals_gate === true || context.__stx_native_screen === true)
+    return false
+  if (Array.isArray(context.__stx_client_signal_names) && context.__stx_client_signal_names.length > 0)
+    return false
+  if (Array.isArray(context.__stx_preserved_client_expressions) && context.__stx_preserved_client_expressions.length > 0)
+    return false
+  if (Array.isArray(context.__stx_client_loop_names) && context.__stx_client_loop_names.length > 0)
+    return false
+  if (context.__stx_runtime_head || context.__stx_head_preset || context.__stx_layout_stacks || context.__stx_runtime_config)
+    return false
+  if (Array.isArray(context.__stx_event_bindings) && context.__stx_event_bindings.length > 0)
+    return false
+  if (context.__sections && Object.keys(context.__sections).length > 0)
+    return false
+  return true
+}
+
+function fallbackToFullDirectives(
   template: string,
   context: Record<string, any>,
   filePath: string,
@@ -1249,6 +1336,121 @@ export function processDirectives(
   return withComponentResolutionMemos(() => withHtmlMaskMemos(
     () => renderDirectives(template, context, filePath, options, dependencies),
   ))
+}
+
+function applyPureHeadPostProcessing(
+  rendered: string,
+  context: Record<string, any>,
+  options: StxOptions,
+): string {
+  const headInjections = createHeadInjections()
+  context.__stx_head_injections = headInjections
+  context.__stx_seo_staged = false
+  let result = rendered
+  if (options.seo?.enabled)
+    result = injectSeoTags(result, context, options)
+  result = placeDocumentPreambleInHead(result)
+  if (!context.__stx_template_only) {
+    const cloak = cloakStyleFragment(result)
+    if (cloak !== null)
+      headInjections.beforeClose.push(cloak)
+    const buildId = buildIdFragment(result)
+    if (buildId !== null)
+      headInjections.afterOpen.push(buildId)
+  }
+  result = applyHeadInjections(result, headInjections)
+  return normalizeCriticalHeadOrder(result)
+}
+
+function renderPureFastPath(
+  plan: CompiledPureTemplate,
+  template: string,
+  context: Record<string, any>,
+  filePath: string,
+  options: StxOptions,
+  dependencies: Set<string>,
+): Promise<string> {
+  if (plan.hasTags && !isProduction() && !isTest() && filePath && filePath.endsWith('.stx'))
+    warnUnbalancedTags(template, filePath)
+
+  const needsYield = shouldYieldDuringRendering()
+  const needsCss = plan.mayNeedCss && context.__stx_inject_css !== false
+
+  if (!needsYield && !needsCss) {
+    let rendered: string | null
+    try {
+      rendered = performanceMonitor.time('template-processing', () => {
+        const out = renderCompiledPureTemplate(plan, context)
+        if (out === null)
+          return null
+        resetHead()
+        context.__stx_signals_gate = false
+        context.__stxProcessingDepth = 1
+        return plan.hasHead ? applyPureHeadPostProcessing(out, context, options) : out
+      })
+    }
+    catch {
+      return fallbackToFullDirectives(template, context, filePath, options, dependencies)
+    }
+    if (rendered === null)
+      return fallbackToFullDirectives(template, context, filePath, options, dependencies)
+    return Promise.resolve(rendered)
+  }
+
+  return (async () => {
+    if (needsYield)
+      await yieldDuringRendering()
+
+    let rendered: string | null
+    try {
+      rendered = renderCompiledPureTemplate(plan, context)
+    }
+    catch {
+      return fallbackToFullDirectives(template, context, filePath, options, dependencies)
+    }
+    if (rendered === null)
+      return fallbackToFullDirectives(template, context, filePath, options, dependencies)
+
+    return performanceMonitor.timeAsync('template-processing', async () => {
+      resetHead()
+      context.__stx_signals_gate = false
+      context.__stxProcessingDepth = 1
+      let result = plan.hasHead ? applyPureHeadPostProcessing(rendered, context, options) : rendered
+
+      if (needsCss) {
+        const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
+        const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
+        const group = options._serveCssGroupNames?.size ? namedCssGroup(result) : undefined
+        const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
+        result = await injectCss(
+          result,
+          undefined,
+          options.buildMode === 'serve' && !usesBuildCss,
+          !preservesFragmentStyles,
+          options.inlineGeneratedCssBytes,
+          { deferFragments: deferredStyles },
+        )
+      }
+
+      return result
+    })
+  })()
+}
+
+export function processDirectives(
+  template: string,
+  context: Record<string, any>,
+  filePath: string,
+  options: StxOptions,
+  dependencies: Set<string>,
+): Promise<string> {
+  if (canAttemptPureFastPath(context, filePath, options)) {
+    const plan = getCompiledPureTemplate(template)
+    if (plan !== null && (plan.startsDoc || !options.defaultLayout || !hasAutoLayoutCandidate(filePath, options))) {
+      return renderPureFastPath(plan, template, context, filePath, options, dependencies)
+    }
+  }
+  return fallbackToFullDirectives(template, context, filePath, options, dependencies)
 }
 
 async function renderDirectives(

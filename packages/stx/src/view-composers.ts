@@ -247,3 +247,8 @@ export function clearComposers(): void {
   composers.patterns = []
   composers.exact.clear()
 }
+
+/** Fast O(1) check so templates with no registered composers skip async lookup. */
+export function hasRegisteredComposers(): boolean {
+  return composers.patterns.length > 0 || composers.exact.size > 0
+}

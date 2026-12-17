@@ -808,7 +808,7 @@ export function escapeInterpolatedHtmlValue(
   }
 }
 
-function escapeWithClassifiedContext(
+export function escapeWithClassifiedContext(
   source: string,
   offset: number,
   raw: string,
@@ -2145,7 +2145,7 @@ export interface CompiledDoubleTemplate {
 
 const compiledDoubleCache = new Map<string, CompiledDoubleTemplate | null>()
 
-function isSafePrimitiveHtmlContext(htmlCtx: HtmlInterpolationContext): boolean {
+export function isSafePrimitiveHtmlContext(htmlCtx: HtmlInterpolationContext): boolean {
   if (!htmlCtx)
     return true
   if (htmlCtx.kind !== 'attribute' || htmlCtx.quote === null)
