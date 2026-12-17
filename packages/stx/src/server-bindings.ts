@@ -281,6 +281,21 @@ function resolveClassBinding(value: unknown): string {
   return value ? String(value) : ''
 }
 
+const SERVER_COLON_CANDIDATE_RE = /\s:([a-zA-Z_][\w-]*)\s*=\s*"/g
+const SERVER_BINDING_ATTR_RE = /\s:([a-zA-Z_][\w-]*)\s*=\s*"([^"]*)"/g
+const ROOT_IDENT_RE = /^([a-zA-Z_$][\w$]*)/
+const DATA_NATIVE_RE = /data-native/i
+
+function hasServerColonBindingCandidate(template: string): boolean {
+  SERVER_COLON_CANDIDATE_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = SERVER_COLON_CANDIDATE_RE.exec(template)) !== null) {
+    if (!isRuntimeOwnedColonAttr(match[1]))
+      return true
+  }
+  return false
+}
+
 /**
  * Process server-side `:attr="expr"` bindings in a template.
  *
@@ -291,8 +306,9 @@ export function processServerBindings(
   template: string,
   context: Record<string, any>,
 ): string {
-  // Quick check — skip if no colon-bindings exist
-  if (!/:[\w-]+=/.test(template)) {
+  // Quick check — skip scanning HTML tags completely when no non-runtime
+  // double-quoted `:attr="..."` binding candidate exists (#1945).
+  if (!template.includes(':') || !hasServerColonBindingCandidate(template)) {
     return template
   }
 
@@ -301,6 +317,7 @@ export function processServerBindings(
   // that actually carry `:` or loop directives) (#1945).
   let output = template
   const hasLoops = LOOP_ASSIGNMENT.test(template)
+  const templateHasNative = DATA_NATIVE_RE.test(template)
   const tags = scanHtmlTags(
     template,
     undefined,
@@ -346,7 +363,7 @@ export function processServerBindings(
     const attrs = rawAttrs
     // Native host props are JSON data, including computed option arrays and
     // geometry objects. DOM attributes retain their ordinary string contract.
-    const nativeHost = /data-native/i.test(attrs) && /(?:^|\s)data-native(?:\s|=|$)/i.test(attrs.replace(/"[^"]*"|'[^']*'/g, ''))
+    const nativeHost = templateHasNative && DATA_NATIVE_RE.test(attrs) && /(?:^|\s)data-native(?:\s|=|$)/i.test(attrs.replace(/"[^"]*"|'[^']*'/g, ''))
 
     // A component's root carries the bindings its caller owns, named in
     // `data-stx-parent-bindings`: the component renderer already decided they
@@ -360,15 +377,13 @@ export function processServerBindings(
       : EMPTY_PARENT_BINDINGS
 
     // Find all :attr="expr" in this tag's attributes
-    const bindingRegex = /\s:([a-zA-Z_][\w-]*)\s*=\s*"([^"]*)"/g
+    SERVER_BINDING_ATTR_RE.lastIndex = 0
     let attrMatch: RegExpExecArray | null
     let newAttrs = attrs
     let hadReplacement = false
 
     // eslint-disable-next-line no-cond-assign
-    while ((attrMatch = bindingRegex.exec(attrs)) !== null) {
-      if (classifyHtmlInterpolation(attrs, attrMatch.index, true)?.kind === 'attribute')
-        continue
+    while ((attrMatch = SERVER_BINDING_ATTR_RE.exec(attrs)) !== null) {
       const attrName = attrMatch[1]
       const expression = attrMatch[2]
 
@@ -392,13 +407,6 @@ export function processServerBindings(
       if (parentOwned.has(attrName) && !nativeHost)
         continue
 
-      // Client declarations and enclosing loop variables belong to the caller,
-      // even when a server/global helper has the same name. Component props
-      // already retain that ownership; this later pass must not resolve them
-      // again and replace a typed value with a DOM attribute string.
-      if (readsAnyName(expression, clientOwnedNames))
-        continue
-
       // Skip bindings that look like they're for client-side (signal calls, $store, etc.)
       if (expression.includes('()') && !expression.includes('.get(')
         || expression.includes('$store')
@@ -406,17 +414,28 @@ export function processServerBindings(
         continue
       }
 
-      try {
-        // Check if the expression references any known context variable before
-        // allocating Object.keys / Object.values for client-only bindings.
-        const identMatch = /^([a-zA-Z_$][\w$]*)/.exec(expression)
-        if (identMatch
-          && !Object.prototype.hasOwnProperty.call(context, identMatch[1])
-          && !SERVER_BINDING_BUILTINS.has(identMatch[1])) {
-          // Root identifier not in context — leave for client-side
-          continue
-        }
+      // Check if the expression references any known context variable before
+      // classifying attribute-quote context or scanning client-owned names (#1945).
+      const identMatch = ROOT_IDENT_RE.exec(expression)
+      if (identMatch
+        && !Object.prototype.hasOwnProperty.call(context, identMatch[1])
+        && !SERVER_BINDING_BUILTINS.has(identMatch[1])) {
+        // Root identifier not in context — leave for client-side
+        continue
+      }
 
+      // Check quote context only for candidates that would actually evaluate server-side.
+      if (classifyHtmlInterpolation(attrs, attrMatch.index, true)?.kind === 'attribute')
+        continue
+
+      // Client declarations and enclosing loop variables belong to the caller,
+      // even when a server/global helper has the same name. Component props
+      // already retain that ownership; this later pass must not resolve them
+      // again and replace a typed value with a DOM attribute string.
+      if (readsAnyName(expression, clientOwnedNames))
+        continue
+
+      try {
         const rawKeys = Object.keys(context)
         const contextKeys: string[] = []
         const contextValues: unknown[] = []

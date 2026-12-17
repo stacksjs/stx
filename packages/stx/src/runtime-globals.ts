@@ -210,14 +210,9 @@ export function usesReactiveRuntime(source: string): boolean {
  *
  * Deliberately excludes a bare `@event=` handler — see `HAS_EVENT_HANDLER`.
  */
+const AT_REACTIVE_COMBINED = /@(?:(?:if|for|show|model|class|style)\s*=|bind:)/
 const AT_REACTIVE_PATTERNS: readonly RegExp[] = [
-  /@if\s*=/, // @if="condition"
-  /@for\s*=/, // @for="item in items"
-  /@show\s*=/, // @show="visible"
-  /@model\s*=/, // @model="value"
-  /@bind:/, // @bind:attr="value"
-  /@class\s*=/, // @class="{ active: isActive }"
-  /@style\s*=/, // @style="{ color: textColor }"
+  AT_REACTIVE_COMBINED,
 ]
 const X_DATA_PATTERN = /\bx-data\s*=/
 const COLON_REACTIVE_PATTERNS: readonly RegExp[] = [
@@ -229,8 +224,9 @@ const COLON_REACTIVE_PATTERNS: readonly RegExp[] = [
   /\s:[a-z][\w-]*\s*=\s*["']/i,
   /\s:(?:if|else-if|else|for|show|text|html|model)\s*=/, // colon-form reactive directives
 ]
+const DATA_STX_AUTO_PATTERN = /data-stx(?:-auto)?(?![-\w])/
 const DATA_STX_PATTERNS: readonly RegExp[] = [
-  /data-stx(?:-auto)?(?![-\w])/, // data-stx or data-stx-auto (not data-stx-ref, data-stx-id, etc.)
+  DATA_STX_AUTO_PATTERN, // data-stx or data-stx-auto (not data-stx-ref, data-stx-id, etc.)
   /data-stx-scoped/, // client scripts need the signals runtime
 ]
 
@@ -273,6 +269,28 @@ const HAS_EVENT_HANDLER = /\s@[a-z][\w.:-]*\s*=/i
  * unreachable.
  */
 const INERT_REGION_SCAN_RE = /<!--[\s\S]*?-->|<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>/gi
+const SCRIPT_OPEN_SCAN_RE = /<script\b/gi
+const PRE_CODE_OPEN_SCAN_RE = /<(?:pre|code)\b/gi
+const SERVER_WORD_RE = /\bserver\b/i
+
+function findOpenTagEnd(html: string, start: number): number {
+  let quote = 0
+  for (let i = start; i < html.length; i++) {
+    const c = html.charCodeAt(i)
+    if (quote !== 0) {
+      if (c === quote)
+        quote = 0
+      continue
+    }
+    if (c === 34 || c === 39) {
+      quote = c
+      continue
+    }
+    if (c === 62)
+      return i
+  }
+  return -1
+}
 
 /**
  * Conservative check: returns `true` only when a pattern match at
@@ -282,15 +300,36 @@ const INERT_REGION_SCAN_RE = /<!--[\s\S]*?-->|<pre\b[^>]*>[\s\S]*?<\/pre>|<code\
  * exact semantics while live reactive pages avoid copying the full HTML (#1945).
  */
 function isOutsideInertRegions(html: string, start: number, end: number): boolean {
-  if (/<script\b/i.test(html) && /\bserver\b/i.test(html)) {
-    for (const script of scanHtmlScriptElements(html)) {
-      if (script.start >= end)
+  SCRIPT_OPEN_SCAN_RE.lastIndex = 0
+  const firstScript = SCRIPT_OPEN_SCAN_RE.exec(html)
+  if (firstScript !== null && firstScript.index < end && SERVER_WORD_RE.test(html)) {
+    let hasServerScriptBeforeEnd = false
+    let m: RegExpExecArray | null = firstScript
+    while (m !== null && m.index < end) {
+      const tagEnd = findOpenTagEnd(html, m.index + 7)
+      if (tagEnd === -1 || SERVER_WORD_RE.test(html.slice(m.index + 7, tagEnd))) {
+        hasServerScriptBeforeEnd = true
         break
-      if (script.end > start && scriptAttributes(script.attrs).has('server'))
-        return false
+      }
+      m = SCRIPT_OPEN_SCAN_RE.exec(html)
+    }
+    if (hasServerScriptBeforeEnd) {
+      for (const script of scanHtmlScriptElements(html)) {
+        if (script.start >= end)
+          break
+        if (script.end > start && scriptAttributes(script.attrs).has('server'))
+          return false
+      }
     }
   }
-  if (html.includes('<!--') || /<(?:pre|code)\b/i.test(html)) {
+  const firstComment = html.indexOf('<!--')
+  let hasInertBeforeEnd = firstComment !== -1 && firstComment < end
+  if (!hasInertBeforeEnd) {
+    PRE_CODE_OPEN_SCAN_RE.lastIndex = 0
+    const firstPreCode = PRE_CODE_OPEN_SCAN_RE.exec(html)
+    hasInertBeforeEnd = firstPreCode !== null && firstPreCode.index < end
+  }
+  if (hasInertBeforeEnd) {
     INERT_REGION_SCAN_RE.lastIndex = 0
     let match = INERT_REGION_SCAN_RE.exec(html)
     while (match !== null) {
@@ -314,7 +353,20 @@ function hasLivePatternInGroup(template: string, patterns: readonly RegExp[]): b
 }
 
 function hasLiveReactivePatternFast(template: string, includeEventHandler: boolean): boolean {
+  // Check `data-stx-scoped` / `data-stx` first: on reactive pages with bundled
+  // client scripts, it usually hits near the start of the document via a single
+  // SIMD `indexOf` instead of scanning the full page for absent `@`/`x-data` directives (#1945).
+  if (template.includes('data-stx')) {
+    const scopedIdx = template.indexOf('data-stx-scoped')
+    if (scopedIdx !== -1 && isOutsideInertRegions(template, scopedIdx, scopedIdx + 15))
+      return true
+    const autoMatch = DATA_STX_AUTO_PATTERN.exec(template)
+    if (autoMatch && isOutsideInertRegions(template, autoMatch.index, autoMatch.index + autoMatch[0].length))
+      return true
+  }
   const hasEq = template.includes('=')
+  if (hasEq && template.includes(':') && hasLivePatternInGroup(template, COLON_REACTIVE_PATTERNS))
+    return true
   if (template.includes('@')) {
     if (hasEq && includeEventHandler) {
       const match = HAS_EVENT_HANDLER.exec(template)
@@ -329,10 +381,6 @@ function hasLiveReactivePatternFast(template: string, includeEventHandler: boole
     if (match && isOutsideInertRegions(template, match.index, match.index + match[0].length))
       return true
   }
-  if (hasEq && template.includes(':') && hasLivePatternInGroup(template, COLON_REACTIVE_PATTERNS))
-    return true
-  if (template.includes('data-stx') && hasLivePatternInGroup(template, DATA_STX_PATTERNS))
-    return true
   return false
 }
 

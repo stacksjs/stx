@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { processAnimationDirectives } from '../../src/animation'
 import { registerServeModuleBundle } from '../../src/caching'
 import { topLevelDeclarationSites, topLevelDeclaredNames, unboundNames } from '../../src/client-parameter-bindings'
 import { findComponentTags } from '../../src/component-processing'
@@ -24,7 +25,7 @@ import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
 import { processServerBindings, reactiveLoopScopes } from '../../src/server-bindings'
-import { convertSignalDirectivesToAttributes, processSignals, scanScriptTags } from '../../src/signal-processing'
+import { convertSignalDirectivesToAttributes, preEvalLiteralReactiveIfs, processSignals, scanScriptTags } from '../../src/signal-processing'
 import { parseSlots } from '../../src/slots'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
@@ -1099,5 +1100,71 @@ export const tone = $props.tone || 'neutral'
     clearRenderMemos()
     expect(topLevelDeclaredNames(script)).toEqual(['Panel', 'alpha', 'count', 'handleClick', 'renamed'])
     expect(clientScriptNames(page2)).toEqual(expectedClientNames)
+  })
+
+  it('fast-paths server-bindings, animation detection, literal reactive ifs, and reactive context checks without losing edge cases', () => {
+    // processServerBindings returns the exact reference when only runtime-owned colon attrs or URLs exist
+    const runtimeOnly = '<div :if="open" :show="vis" :for="x in xs" data-url="https://example.com/?a=1">ok</div>'
+    expect(processServerBindings(runtimeOnly, { open: true, vis: true })).toBe(runtimeOnly)
+    // Preserves quoted attribute safety and resolves genuine server bindings
+    const mixedBindings = `<div title='keep :href="link" literal' :title="label" :disabled="off" :if="open">hi</div>`
+    const bound = processServerBindings(mixedBindings, { link: '/nope', label: 'Ready', off: true, open: false })
+    expect(bound).toContain(`title='keep :href="link" literal'`)
+    expect(bound).toContain('title="Ready"')
+    expect(bound).toContain('disabled')
+    expect(bound).toContain(':if="open"')
+
+    // processAnimationDirectives ignores data-stx-* plumbing, @click/@media, and boundary mismatches
+    const nonAnim = '<html><head></head><body><script data-stx-scoped data-stx-owner="a" data-stx-runtime></script><div class="my_stx-fade stx-from- " @click="run()" @media="x">ok</div></body></html>'
+    expect(processAnimationDirectives(nonAnim, {}, 'page.stx', {} as any)).toBe(nonAnim)
+    for (const trigger of [
+      '@animate(fade)',
+      '@transition(slide)',
+      '@scroll(0.2)',
+      '@scrollAnimate(fade)',
+      '@staggered(100)',
+      '@sequence()',
+      '@motion(true)',
+      '@animationGroup()',
+      '<div class="stx-transition"></div>',
+      '<div class="stx-fade"></div>',
+      '<div class="stx-scale"></div>',
+      '<div class="stx-flip"></div>',
+      '<div class="stx-rotate"></div>',
+      '<div class="stx-slide"></div>',
+      '<div class="stx-from-left"></div>',
+      '<div class="stx-observe"></div>',
+      '<div data-animate="auto"></div>',
+    ]) {
+      const doc = `<html><head></head><body>${trigger}</body></html>`
+      expect(processAnimationDirectives(doc, {}, 'page.stx', {} as any)).toContain('<style id="stx-animation-base">')
+    }
+
+    // preEvalLiteralReactiveIfs returns exact reference for dynamic bindings and evaluates every literal shape
+    const dynamicIfs = '<div :if="open" :show="visible" x-if="ready">body</div>'
+    expect(preEvalLiteralReactiveIfs(dynamicIfs)).toBe(dynamicIfs)
+    const literalIfs = '<div :if="true">keep1</div><div :if="false">drop1</div><span :show="0">drop2</span><em x-if="\'ok\\\'s\'">keep2</em><i :if="\'\'">drop3</i>'
+    const evaluated = preEvalLiteralReactiveIfs(literalIfs)
+    expect(evaluated).toContain('<div>keep1</div>')
+    expect(evaluated).not.toContain('drop1')
+    expect(evaluated).not.toContain('drop2')
+    expect(evaluated).toContain('<em>keep2</em>')
+    expect(evaluated).not.toContain('drop3')
+
+    // convertSignalDirectivesToAttributes fast-paths attribute-form @if= and reassembles multi-block @if(...) linearly
+    const attrIfOnly = '<script client>const open = state(false)</script><div @if="open()">Hi</div>'
+    expect(convertSignalDirectivesToAttributes(attrIfOnly, {})).toBe(attrIfOnly)
+    const multiIf = '<script client>const a = state(true); const b = state(false)</script>@if(a())<p>A</p>@endif@if(srv)<p>S</p>@endif@if(b())<p>B</p>@endif'
+    const converted = convertSignalDirectivesToAttributes(multiIf, { srv: true })
+    expect(converted).toContain('<p @if="a()">A</p>')
+    expect(converted).toContain('@if(srv)<p>S</p>@endif')
+    expect(converted).toContain('<p @if="b()">B</p>')
+
+    // templateHasReactiveContext fast-paths data-stx-scoped while still respecting inert regions and @ directives
+    expect(templateHasReactiveContext('<div>server status</div><script data-stx-scoped>const x = 1</script>')).toBe(true)
+    expect(templateHasReactiveContext('<script server>const a = "data-stx-scoped"</script><div>plain</div>')).toBe(false)
+    expect(templateHasReactiveContext('<!-- data-stx-scoped --><pre><code>data-stx-scoped</code></pre><div>plain</div>')).toBe(false)
+    expect(templateHasReactiveContext('<div @bind:value="x"></div>')).toBe(true)
+    expect(templateHasReactiveContext('<div @style="{ color }"></div>')).toBe(true)
   })
 })

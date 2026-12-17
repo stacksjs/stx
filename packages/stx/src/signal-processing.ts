@@ -610,7 +610,14 @@ function isBalancedForTag(inner: string, tag: string): boolean {
  *
  * Note: Uses <template> wrapper for branches with multiple children or text nodes.
  */
+const IF_DIRECTIVE_START_PRECHECK_RE = /@if\s*\(/
+const CLIENT_LOOP_SCOPE_PRECHECK_RE = /(?::for|x-for|v-for|@for)\s*=/
+const EMPTY_CLIENT_LOOP_VARS = new Set<string>()
+
 export function convertSignalDirectivesToAttributes(template: string, context?: Record<string, any>, componentSignals: readonly string[] = []): string {
+  if (!template.includes('@if') || !IF_DIRECTIVE_START_PRECHECK_RE.test(template))
+    return template
+
   // Names of locally-declared signals — used (together with the server `context`)
   // to tell a client-reactive conditional from a server/loop-data one that must
   // stay textual for processConditionals. Extracted once from the full template
@@ -633,14 +640,16 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
   // but the SPA router's innerHTML swap reproduces it verbatim, nesting a second
   // <main> inside the container and aborting the view transition. See #1784.
   function convert(input: string): string {
-    if (!input.includes('@if')) return input
-    let output = input
+    if (!input.includes('@if') || !IF_DIRECTIVE_START_PRECHECK_RE.test(input)) return input
+    const output = input
     // Only tag start/end offsets are consulted below; skip slicing every tag's
     // attribute substring across the whole document (#1945).
     const tags = scanHtmlTags(input, undefined, () => false)
     let tagIndex = 0
-    const clientLoopScopes = collectClientLoopScopes(input)
+    const clientLoopScopes = CLIENT_LOOP_SCOPE_PRECHECK_RE.test(input) ? collectClientLoopScopes(input) : []
     const loopVarsAt = (position: number): Set<string> => {
+      if (clientLoopScopes.length === 0)
+        return EMPTY_CLIENT_LOOP_VARS
       const vars = new Set<string>()
       for (const scope of clientLoopScopes) {
         if (position > scope.start && position < scope.end) {
@@ -749,13 +758,22 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
       ifDirectiveStart.lastIndex = endIdx
     }
 
-    // Apply replacements from end to start to preserve indices
-    for (let i = replacements.length - 1; i >= 0; i--) {
-      const { start, end, replacement } = replacements[i]
-      output = output.substring(0, start) + replacement + output.substring(end)
-    }
+    if (replacements.length === 0)
+      return output
 
-    return output
+    // Replacements are strictly disjoint and ordered by ascending `start`
+    // because `ifDirectiveStart.lastIndex = endIdx` advances past each match.
+    // Reassemble in a single linear pass instead of copying `output` per edit (#1945).
+    const chunks = new Array<string>(replacements.length * 2 + 1)
+    let cursor = 0
+    for (let i = 0; i < replacements.length; i++) {
+      const { start, end, replacement } = replacements[i]!
+      chunks[i * 2] = output.slice(cursor, start)
+      chunks[i * 2 + 1] = replacement
+      cursor = end
+    }
+    chunks[replacements.length * 2] = output.slice(cursor)
+    return chunks.join('')
   }
 
   return convert(template)
@@ -973,6 +991,11 @@ function nextSiblingHasElse(template: string, fromIndex: number): boolean {
  *     server-side handler (`processConditionals`)
  *   - elements inside `<script>` / `<style>` bodies
  */
+// Sound pre-check matching the exact double-quoted literal subset handled by
+// `evalLiteralCondition`, so templates with only dynamic `:if="expr"`/`:show="expr"`
+// skip full-document tag walking completely (#1945).
+const LITERAL_REACTIVE_IF_PRECHECK_RE = /\s(?::if|:show|x-if|x-show|@if|@show)\s*=\s*"\s*(?:true|false|null|undefined|NaN|-?\d+(?:\.\d+)?|'(?:\\.|[^'\\])*')\s*"/
+
 export function preEvalLiteralReactiveIfs(template: string): string {
   if (!template.includes(':if')
     && !template.includes(':show')
@@ -982,6 +1005,8 @@ export function preEvalLiteralReactiveIfs(template: string): string {
     && !template.includes('@show=')) {
     return template
   }
+  if (!LITERAL_REACTIVE_IF_PRECHECK_RE.test(template))
+    return template
 
   // Reuse the element-position walker so quoted attribute contents and raw
   // script/style bodies never become candidate opening tags. A repeated,

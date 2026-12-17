@@ -185,23 +185,84 @@ else {
 /**
  * Checks if the template contains any animation directives
  */
-const ANIMATION_DIRECTIVE_PATTERNS: readonly RegExp[] = [
-  /@animate\b/, // @animate directive
-  /@transition\b/, // @transition directive
-  /@scroll(?:Animate)?\s*\(/, // A scroll animation takes arguments. An event binding uses "=".
-  /@staggered\b/, // @staggered directive
-  /@sequence\b/, // @sequence directive
-  /@motion\b/, // @motion directive
-  /@animationGroup\b/, // @animationGroup directive
-  /\bstx-transition\b/, // stx transition class
-  /\bstx-(?:fade|scale|flip|rotate|slide|from-|observe)\b/, // stx animation classes
-  /data-animate=['"](?:auto|true|false)['"]/, // Animation data attribute
-]
+const AT_ANIMATION_DIRECTIVE_RE = /@(?:(?:animate|transition|staggered|sequence|motion|animationGroup)\b|scroll(?:Animate)?\s*\()/y
+const DATA_ANIMATE_RE = /data-animate=['"](?:auto|true|false)['"]/
+
+function isAnimWordChar(code: number): boolean {
+  return (code >= 65 && code <= 90)
+    || (code >= 97 && code <= 122)
+    || (code >= 48 && code <= 57)
+    || code === 95
+}
+
+function hasAtAnimationDirective(template: string): boolean {
+  let idx = template.indexOf('@')
+  while (idx !== -1) {
+    const next = template.charCodeAt(idx + 1)
+    // Only @animate, @animationGroup, @transition, @scroll*, @staggered, @sequence, @motion
+    if (next === 97 || next === 116 || next === 115 || next === 109) {
+      AT_ANIMATION_DIRECTIVE_RE.lastIndex = idx
+      if (AT_ANIMATION_DIRECTIVE_RE.test(template))
+        return true
+    }
+    idx = template.indexOf('@', idx + 1)
+  }
+  return false
+}
+
+function hasStxAnimationClass(template: string): boolean {
+  const len = template.length
+  let idx = template.indexOf('stx-')
+  while (idx !== -1) {
+    // Reject `data-stx-scoped`, `data-stx-owner`, `data-stx-runtime`, etc. in
+    // 2 charCode checks instead of invoking a regex alternation on every data-stx-* (#1945).
+    if (idx === 0 || !isAnimWordChar(template.charCodeAt(idx - 1))) {
+      const p = idx + 4
+      const c0 = template.charCodeAt(p)
+      if (c0 === 116) { // 't': transition
+        const end = p + 10
+        if (template.startsWith('transition', p) && (end >= len || !isAnimWordChar(template.charCodeAt(end))))
+          return true
+      }
+      else if (c0 === 102) { // 'f': fade | flip | from-
+        const c1 = template.charCodeAt(p + 1)
+        if (c1 === 97 && template.startsWith('fade', p) && (p + 4 >= len || !isAnimWordChar(template.charCodeAt(p + 4))))
+          return true
+        if (c1 === 108 && template.startsWith('flip', p) && (p + 4 >= len || !isAnimWordChar(template.charCodeAt(p + 4))))
+          return true
+        // `/\bstx-from-\b/`: '-' is non-word, so the trailing `\b` matches iff followed by a word char.
+        if (c1 === 114 && template.startsWith('from-', p) && p + 5 < len && isAnimWordChar(template.charCodeAt(p + 5)))
+          return true
+      }
+      else if (c0 === 115) { // 's': scale | slide
+        const c1 = template.charCodeAt(p + 1)
+        if (c1 === 99 && template.startsWith('scale', p) && (p + 5 >= len || !isAnimWordChar(template.charCodeAt(p + 5))))
+          return true
+        if (c1 === 108 && template.startsWith('slide', p) && (p + 5 >= len || !isAnimWordChar(template.charCodeAt(p + 5))))
+          return true
+      }
+      else if (c0 === 114) { // 'r': rotate
+        const end = p + 6
+        if (template.startsWith('rotate', p) && (end >= len || !isAnimWordChar(template.charCodeAt(end))))
+          return true
+      }
+      else if (c0 === 111) { // 'o': observe
+        const end = p + 7
+        if (template.startsWith('observe', p) && (end >= len || !isAnimWordChar(template.charCodeAt(end))))
+          return true
+      }
+    }
+    idx = template.indexOf('stx-', idx + 4)
+  }
+  return false
+}
 
 function hasAnimationDirectives(template: string): boolean {
-  if (!template.includes('@') && !template.includes('stx-') && !template.includes('data-animate'))
-    return false
-  return ANIMATION_DIRECTIVE_PATTERNS.some(pattern => pattern.test(template))
+  if (hasAtAnimationDirective(template))
+    return true
+  if (hasStxAnimationClass(template))
+    return true
+  return template.includes('data-animate') && DATA_ANIMATE_RE.test(template)
 }
 
 /**
