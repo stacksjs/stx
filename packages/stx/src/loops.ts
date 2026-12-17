@@ -45,6 +45,7 @@
 
 import { yieldDuringRendering } from './performance-utils'
 import { loopBoundNames, parseLoopBinding, readsAnyName } from './loop-binding'
+import { bindLoopValuesForClient } from './loop-client-values'
 import { extractClientSignalNames } from './signal-processing'
 import type { StxOptions } from './types'
 import { processConditionals } from './conditionals'
@@ -757,6 +758,16 @@ export { parseLoopBinding } from './loop-binding'
  * conditionals and strips the markers. The text is carried in the marker
  * itself, so there is no registry to leak when a branch discards one.
  */
+/** The values this iteration binds, by name, for the expressions the browser evaluates. */
+function loopValuesOf(itemContext: Record<string, any>, boundNames: ReadonlySet<string>): Record<string, unknown> {
+  const values: Record<string, unknown> = {}
+  for (const name of boundNames) {
+    if (Object.prototype.hasOwnProperty.call(itemContext, name))
+      values[name] = itemContext[name]
+  }
+  return values
+}
+
 const NOT_ITERABLE_PREFIX = '<!--stx:foreach-not-iterable:'
 const NOT_ITERABLE_MARK = /<!--stx:foreach-not-iterable:([^|>]*)\|([^>]*?)-->/g
 
@@ -1158,7 +1169,7 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
                   processedContent = preEvaluateIncludeData(processedContent, itemContext)
               }
             }
-            fastChunks[index] = processedContent
+            fastChunks[index] = bindLoopValuesForClient(processedContent, loopValuesOf(itemContext, boundNames), filePath)
           }
 
           result = result.substring(0, start) + fastChunks.join('') + result.substring(end)
@@ -1268,6 +1279,10 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
           // Step 8: Pre-evaluate @include data maps with the loop context
           if (contentHasInclude || (processedContent !== content && (processedContent.includes('@include') || processedContent.includes('@partial'))))
             processedContent = preEvaluateIncludeData(processedContent, itemContext)
+
+          // Step 9: what the server left for the browser still names this
+          // loop's variables, which the browser never has. Hand it the values.
+          processedContent = bindLoopValuesForClient(processedContent, loopValuesOf(itemContext, boundNames), filePath)
 
           loopChunks.push(processedContent)
           if (stopAt >= 0 && stopAt === breakAt) break
