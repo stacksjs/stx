@@ -979,8 +979,18 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     const style = applyNativeLayoutDefaults({ ...record.layoutDefaults, ...classStyle, ...record.dividerStyle, ...resolved.styles[0], ...record.baseStyle, ...resolved.styles[1], ...resolved.styles[2] } as STXStyle) as Record<string, unknown>
     const hover = classes.pointer?.hover
     const active = classes.pointer?.active
-    if (hover) style.hoverStyle = { ...hover.style, ...(colorScheme === 'dark' ? hover.dark : {}) }
-    if (active) style.pressStyle = { ...active.style, ...(colorScheme === 'dark' ? active.dark : {}) }
+    if (hover) {
+      const classHover = { ...hover.style, ...(colorScheme === 'dark' ? hover.dark : {}) }
+      style.hoverStyle = style.hoverStyle && typeof style.hoverStyle === 'object'
+        ? { ...classHover, ...(style.hoverStyle as Record<string, unknown>) }
+        : classHover
+    }
+    if (active) {
+      const classActive = { ...active.style, ...(colorScheme === 'dark' ? active.dark : {}) }
+      style.pressStyle = style.pressStyle && typeof style.pressStyle === 'object'
+        ? { ...classActive, ...(style.pressStyle as Record<string, unknown>) }
+        : classActive
+    }
     if (!record.visible || isHiddenInput(record)) style.display = 'none'
     if (kept) kept.set(keptAs, { ...style })
     return style

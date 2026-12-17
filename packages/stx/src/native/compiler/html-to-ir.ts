@@ -435,10 +435,10 @@ function readAttributes(
       continue
     }
 
-    // A client binding, kept verbatim. `:text` and `x-text` are the same
-    // binding in two spellings, so both normalise to `text`.
+    // A client binding, kept verbatim (with TS postfix `!` stripped for JSC).
+    // `:text` and `x-text` are the same binding in two spellings, so both normalise to `text`.
     if (name.startsWith(':') || (name.startsWith('x-') && name !== 'x-cloak')) {
-      bindings[name.startsWith(':') ? name.slice(1) : name.slice(2)] = decodeEntities(value)
+      bindings[name.startsWith(':') ? name.slice(1) : name.slice(2)] = stripNativeTsNonNull(decodeEntities(value))
       continue
     }
     if (name === 'x-cloak')
@@ -460,7 +460,7 @@ function readAttributes(
         if (BROWSER_ONLY_EVENTS.test(base) || dotIdx !== -1) diagnostics.push({ kind: 'unread-event', tag, name: rawName })
         continue
       }
-      events[native] = decodeEntities(value)
+      events[native] = stripNativeTsNonNull(decodeEntities(value))
       continue
     }
 
@@ -501,6 +501,48 @@ function readAttributes(
   }
   const style = applyNativeLayoutDefaults({ ...compiledClasses?.style, ...inline })
   return { props, style, events, bindings, classes, inline, styleSource, templated: fromMustaches }
+}
+
+/**
+ * Strips TypeScript postfix non-null assertions (`foo!.bar`, `fn()!`, `arr[0]!`)
+ * from native template binding and event expressions while preserving unary `!`,
+ * `!=`/`!==` comparisons, and string literals. JavaScriptCore evaluates these
+ * expressions as plain JS, so unstripped `!` throws a silent SyntaxError.
+ */
+export function stripNativeTsNonNull(expr: string): string {
+  if (!expr.includes('!'))
+    return expr
+  let out = ''
+  let quote = ''
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i]!
+    if (quote) {
+      out += ch
+      if (ch === '\\' && i + 1 < expr.length) {
+        out += expr[++i]!
+      }
+      else if (ch === quote) {
+        quote = ''
+      }
+      continue
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch
+      out += ch
+      continue
+    }
+    if (ch === '!') {
+      const prev = i > 0 ? expr[i - 1]! : ''
+      const next = i + 1 < expr.length ? expr[i + 1]! : ''
+      const afterValue = /[A-Za-z0-9_$)\]]/.test(prev)
+      const isInequality = next === '='
+      const isPostfixBoundary = next === '' || /[.[\](),;:?\s&|+\-/*%]/.test(next)
+      if (afterValue && !isInequality && isPostfixBoundary)
+        continue
+    }
+    out += ch
+  }
+  return out
 }
 
 function inlineStyle(tag: string, css: string, diagnostics: TranslationDiagnostic[], context: NativeStyleContext): STXStyle {

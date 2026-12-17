@@ -1,0 +1,82 @@
+<script client>
+/**
+ * BugHQ-inspired glassmorphic Overview KPI card with gradient circular icon
+ * badge, native hover & spring press transitions, and optional action pill.
+ */
+const emit = defineEmits(['press', 'click'])
+
+const label = useReactiveProp('label', '')
+const value = useReactiveProp('value', '0')
+const subtitle = useReactiveProp('subtitle', '')
+const accent = useReactiveProp('accent', '#818cf8')
+const iconFrom = useReactiveProp('iconFrom', '')
+const iconTo = useReactiveProp('iconTo', '')
+const actionLabel = useReactiveProp('actionLabel', '')
+const symbol = useReactiveProp('symbol', '')
+const testId = useReactiveProp('testId', '')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+
+const cardStyle = derived(() => ({
+  backgroundColor: '#ffffff14',
+  borderColor: '#ffffff24',
+  borderWidth: 1,
+  borderRadius: 18,
+  padding: 18,
+  transitionDuration: 150,
+  hoverStyle: { backgroundColor: '#ffffff1e', borderColor: '#ffffff3d' },
+  pressStyle: { backgroundColor: '#ffffff28', borderColor: '#ffffff52', transform: [{ scale: 0.985 }] },
+}))
+
+const hasOrb = derived(() => Boolean(String(iconFrom() || '')) && Boolean(String(symbol() || '')))
+
+const orbStyle = derived(() => ({
+  gradientDirection: 'to-br',
+  gradientFrom: String(iconFrom() || accent() || '#6366f1'),
+  gradientTo: String(iconTo() || iconFrom() || accent() || '#4f46e5'),
+}))
+</script>
+
+<Pressable
+  :testID="testId() || undefined"
+  accessibilityRole="button"
+  :accessibilityLabel="String(accessibilityLabel() || (label() + ': ' + value() + (subtitle() ? ', ' + subtitle() : '')))"
+  class="flex-1 flex-col justify-between gap-[12px]"
+  :style="cardStyle()"
+  @click="emit('press', $event); emit('click', $event)"
+>
+  <View class="flex-row gap-[8px] items-center justify-between">
+    <View class="flex-row gap-[7px] items-center">
+      <View aria-hidden="true" class="h-[7px] w-[7px] rounded-full" :style="{ backgroundColor: String(accent() || '#818cf8') }" />
+      <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="String(label() || '')" />
+    </View>
+    <View
+      :if="hasOrb()"
+      aria-hidden="true"
+      class="items-center justify-center shrink-0 h-[38px] w-[38px] rounded-full shadow-md"
+      :style="orbStyle()"
+    >
+      <Icon :symbol="String(symbol())" aria-hidden="true" class="h-[17px] w-[17px]" style="color: #ffffff" />
+    </View>
+    <Icon
+      :if="!hasOrb() && Boolean(symbol())"
+      :symbol="String(symbol())"
+      aria-hidden="true"
+      class="h-[14px] w-[14px]"
+      :style="{ color: String(accent() || '#818cf8') }"
+    />
+  </View>
+  <View class="flex-row gap-[8px] items-end justify-between">
+    <View class="flex-1 flex-col gap-[2px] min-w-0">
+      <Text class="font-bold text-[28px]" style="color: #ffffff" :text="String(value() ?? '0')" />
+      <Text :if="Boolean(subtitle())" class="text-[11px]" style="color: #ffffffb8" :numberOfLines="1" :text="String(subtitle())" />
+    </View>
+    <View
+      :if="Boolean(String(actionLabel() || ''))"
+      aria-hidden="true"
+      class="items-center justify-center shrink-0 px-[11px] h-[24px] rounded-full"
+      style="background-color: #ffffff22"
+    >
+      <Text class="pt-[1px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="String(actionLabel())" />
+    </View>
+  </View>
+</Pressable>

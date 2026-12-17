@@ -1,0 +1,185 @@
+<script client>
+/**
+ * Unified HQ desktop application shell modeled after BugHQ's native macOS
+ * two-mode layout:
+ *
+ * - Seamless full-bleed colored gradient canvas with a transparent 220pt
+ *   sidebar floating directly over the gradient (no boxy sidebar divider).
+ * - `layoutMode="canvas"` (Mode A, e.g. Overview Hub): borderless transparent
+ *   top toolbar + full-bleed scroll canvas.
+ * - `layoutMode="sheet"` (Mode B, tool pages): floating inset rounded sheet
+ *   (`m-[8px] ml-0 rounded-[14px] shadow-lg`) with breadcrumb top bar
+ *   (`AppName › Section`), subtle status, and right-aligned actions.
+ */
+const emit = defineEmits(['escape', 'breadcrumbParent'])
+
+const appName = useReactiveProp('appName', '')
+const parentBreadcrumb = useReactiveProp('parentBreadcrumb', '')
+const layoutMode = useReactiveProp('layoutMode', 'canvas')
+const sheetTone = useReactiveProp('sheetTone', 'dark')
+const canvasFrom = useReactiveProp('canvasFrom', '#0b0e1d')
+const canvasVia = useReactiveProp('canvasVia', '#182047')
+const canvasTo = useReactiveProp('canvasTo', '#2d3778')
+const sidebarWidth = useReactiveProp('sidebarWidth', 220)
+const toolbarTitle = useReactiveProp('toolbarTitle', '')
+const toolbarStatus = useReactiveProp('toolbarStatus', '')
+const notice = useReactiveProp('notice', '')
+const scrollResetKey = useReactiveProp('scrollResetKey', 0)
+const contentClass = useReactiveProp('contentClass', 'flex-col gap-[16px] pb-[32px] pt-[10px] px-[24px]')
+const testId = useReactiveProp('testId', 'app-shell')
+
+const isSheet = derived(() => String(layoutMode() || 'canvas') === 'sheet')
+const isSystemSheet = derived(() => isSheet() && String(sheetTone() || 'dark') === 'system')
+
+const rootStyle = derived(() => ({
+  gradientDirection: 'to-br',
+  gradientFrom: String(canvasFrom() || '#0b0e1d'),
+  gradientVia: String(canvasVia() || '#182047'),
+  gradientTo: String(canvasTo() || '#2d3778'),
+}))
+
+const sidebarStyle = derived(() => ({
+  width: Number(sidebarWidth()) || 220,
+}))
+
+const stageStyle = derived(() => {
+  if (!isSheet())
+    return {}
+  if (isSystemSheet()) {
+    return {
+      backgroundColor: 'windowBackground',
+      borderRadius: 14,
+      marginTop: 8,
+      marginRight: 8,
+      marginBottom: 8,
+      marginLeft: 0,
+      shadowColor: '#000000',
+      shadowOpacity: 0.28,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 6 },
+    }
+  }
+  return {
+    backgroundColor: '#0b0f1ff0',
+    borderColor: '#ffffff1e',
+    borderWidth: 1,
+    borderRadius: 14,
+    marginTop: 8,
+    marginRight: 8,
+    marginBottom: 8,
+    marginLeft: 0,
+    shadowColor: '#000000',
+    shadowOpacity: 0.34,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+  }
+})
+
+const topbarStyle = derived(() => {
+  if (!isSheet())
+    return { paddingLeft: 24, paddingRight: 24 }
+  return {
+    paddingLeft: 18,
+    paddingRight: 18,
+    borderBottomWidth: 1,
+    borderColor: isSystemSheet() ? 'separator' : '#ffffff14',
+  }
+})
+
+const breadcrumbMutedColor = derived(() => isSystemSheet() ? 'secondaryLabel' : '#94a3b8')
+const titleColor = derived(() => isSystemSheet() ? 'label' : '#f8fafc')
+const statusColor = derived(() => isSystemSheet() ? 'secondaryLabel' : '#ffffffb8')
+</script>
+
+<View
+  class="flex-1 flex-row"
+  :style="rootStyle()"
+  :testID="String(testId() || 'app-shell')"
+  @escape="emit('escape')"
+>
+  <!-- Seamless Full-Bleed Transparent Sidebar Rail (matches BugHQ 220pt chrome) -->
+  <View
+    class="flex-col justify-between shrink-0 pb-[14px] pt-[46px] px-[12px]"
+    :style="sidebarStyle()"
+    accessibilityLabel="Sidebar Navigation"
+  >
+    <View class="flex-col">
+      <slot name="sidebar" />
+    </View>
+    <View class="flex-col gap-[8px]">
+      <slot name="sidebar-footer" />
+    </View>
+  </View>
+
+  <!-- Main Stage: Full-Bleed Canvas (Mode A) or Floating Inset Rounded Sheet (Mode B) -->
+  <View
+    :class="isSheet() ? 'overflow-hidden flex-1 flex-col min-h-0 min-w-0' : 'flex-1 flex-col min-h-0 min-w-0'"
+    :style="stageStyle()"
+  >
+    <!-- Mode A: Transparent Centered Toolbar -->
+    <View
+      :if="!isSheet()"
+      class="flex-row gap-[12px] items-center justify-between shrink-0 h-[48px]"
+      :style="topbarStyle()"
+      accessibilityRole="toolbar"
+      accessibilityLabel="Workspace Toolbar"
+    >
+      <View class="flex-1 flex-row gap-[8px] items-center justify-start min-w-0">
+        <Text class="font-medium text-[12px]" :style="{ color: statusColor() }" :numberOfLines="1" :text="String(toolbarStatus() || '')" />
+        <AppBadge :if="Boolean(String(notice() || ''))" :label="String(notice())" tone="accent" size="xs" />
+      </View>
+      <Text accessibilityRole="header" class="shrink-0 font-semibold text-[13px] text-center" :style="{ color: titleColor() }" :numberOfLines="1" :text="String(toolbarTitle() || '')" />
+      <View class="flex-1 flex-row gap-[8px] items-center justify-end min-w-0">
+        <slot name="toolbar-actions" />
+      </View>
+    </View>
+
+    <!-- Mode B: Floating Sheet Breadcrumb Top Bar (BugHQ Style) -->
+    <View
+      :if="isSheet()"
+      class="flex-row gap-[12px] items-center justify-between shrink-0 h-[48px]"
+      :style="topbarStyle()"
+      accessibilityRole="toolbar"
+      accessibilityLabel="Sheet Toolbar"
+    >
+      <View class="flex-1 flex-row gap-[8px] items-center justify-start min-w-0">
+        <Text :if="Boolean(String(appName() || ''))" class="shrink-0 text-[13px]" :style="{ color: breadcrumbMutedColor() }" :text="String(appName())" />
+        <Text :if="Boolean(String(appName() || ''))" aria-hidden="true" class="shrink-0 text-[12px]" :style="{ color: breadcrumbMutedColor() }" :text="'›'" />
+        <Pressable
+          :if="Boolean(String(parentBreadcrumb() || ''))"
+          accessibilityRole="button"
+          :accessibilityLabel="'Back to ' + String(parentBreadcrumb())"
+          class="items-center justify-center px-[5px] h-[22px] rounded-[6px]"
+          :style="{ backgroundColor: '#00000000', transitionDuration: 110, hoverStyle: { backgroundColor: '#ffffff14' }, pressStyle: { backgroundColor: '#ffffff24' } }"
+          @click="emit('breadcrumbParent')"
+        >
+          <Text class="text-[13px]" :style="{ color: breadcrumbMutedColor() }" :text="String(parentBreadcrumb())" />
+        </Pressable>
+        <Text :if="Boolean(String(parentBreadcrumb() || ''))" aria-hidden="true" class="shrink-0 text-[12px]" :style="{ color: breadcrumbMutedColor() }" :text="'›'" />
+        <Text accessibilityRole="header" class="font-semibold text-[13px]" :style="{ color: titleColor() }" :numberOfLines="1" :text="String(toolbarTitle() || '')" />
+        <AppBadge :if="Boolean(String(notice() || ''))" :label="String(notice())" tone="accent" size="xs" />
+      </View>
+      <View class="flex-row gap-[8px] items-center justify-end shrink-0">
+        <Text :if="Boolean(String(toolbarStatus() || ''))" class="text-[11px]" :style="{ color: breadcrumbMutedColor() }" :numberOfLines="1" :text="String(toolbarStatus())" />
+        <slot name="toolbar-actions" />
+      </View>
+    </View>
+
+    <!-- Optional Error / Status Banner & Pinned Filter Bar -->
+    <slot name="banner" />
+    <slot name="subbar" />
+
+    <!-- Split Main Scroll Stage + Optional Inspector Drawer -->
+    <View class="flex-1 flex-row min-h-0">
+      <AppScrollArea
+        testId="main-scroll"
+        :resetKey="Number(scrollResetKey()) || 0"
+        :contentClass="String(contentClass() || 'flex-col gap-[16px] pb-[32px] pt-[10px] px-[24px]')"
+      >
+        <slot />
+      </AppScrollArea>
+
+      <slot name="inspector" />
+    </View>
+  </View>
+</View>

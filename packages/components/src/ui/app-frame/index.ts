@@ -1,4 +1,16 @@
 export { default as AddressField } from './AddressField.stx'
+export { default as AppAvatar } from './AppAvatar.stx'
+export { default as AppBadge } from './AppBadge.stx'
+export { default as AppInput } from './AppInput.stx'
+export { default as AppInspector } from './AppInspector.stx'
+export { default as AppKpiCard } from './AppKpiCard.stx'
+export { default as AppNavItem } from './AppNavItem.stx'
+export { default as AppNavSubItem } from './AppNavSubItem.stx'
+export { default as AppPillButton } from './AppPillButton.stx'
+export { default as AppScrollArea } from './AppScrollArea.stx'
+export { default as AppShell } from './AppShell.stx'
+export { default as AppSidebarFooterCard } from './AppSidebarFooterCard.stx'
+export { default as AppSidebarSwitcher } from './AppSidebarSwitcher.stx'
 export { default as CommandBar } from './CommandBar.stx'
 export { default as ContentCard } from './ContentCard.stx'
 export { default as FloatingPanel } from './FloatingPanel.stx'
@@ -137,4 +149,62 @@ export interface FloatingPanelPlace {
   right?: number
   top?: number
   bottom?: number
+}
+
+/** Curated dark-glass section canvas palette for native HQ desktop shells. */
+export interface HqCanvasTheme {
+  canvasFrom: string
+  canvasVia: string
+  canvasTo: string
+  accent: string
+  badgeText: string
+}
+
+/**
+ * Refined midnight obsidian + jewel-toned palettes shared across HQ desktop
+ * apps (`<AppShell>` + `<AppNavItem>` + `<AppInput>`).
+ */
+export const hqPalettes: Record<string, HqCanvasTheme> = {
+  obsidianIndigo: {
+    canvasFrom: '#0b0f1f',
+    canvasVia: '#121833',
+    canvasTo: '#1c2247',
+    accent: '#818cf8',
+    badgeText: '#0f172a',
+  },
+  deepSapphire: {
+    canvasFrom: '#0a1124',
+    canvasVia: '#101d3b',
+    canvasTo: '#182b52',
+    accent: '#38bdf8',
+    badgeText: '#0f172a',
+  },
+  midnightViolet: {
+    canvasFrom: '#0e0c21',
+    canvasVia: '#181438',
+    canvasTo: '#251e52',
+    accent: '#a78bfa',
+    badgeText: '#0f172a',
+  },
+  emeraldNight: {
+    canvasFrom: '#071717',
+    canvasVia: '#0b2424',
+    canvasTo: '#123635',
+    accent: '#34d399',
+    badgeText: '#042f2e',
+  },
+  roseObsidian: {
+    canvasFrom: '#160b18',
+    canvasVia: '#231126',
+    canvasTo: '#331838',
+    accent: '#fb7185',
+    badgeText: '#1f0a1d',
+  },
+  slateCarbon: {
+    canvasFrom: '#0b0e17',
+    canvasVia: '#121726',
+    canvasTo: '#1b2236',
+    accent: '#60a5fa',
+    badgeText: '#0f172a',
+  },
 }

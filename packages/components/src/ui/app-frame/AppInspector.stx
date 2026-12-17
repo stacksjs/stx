@@ -1,0 +1,53 @@
+<script client>
+/**
+ * Right-side obsidian-glass inspector drawer with a crisp header, optional
+ * status badge, perfectly centered circular close button, and independent
+ * native scroll stage.
+ */
+const emit = defineEmits(['close'])
+
+const title = useReactiveProp('title', '')
+const badgeLabel = useReactiveProp('badgeLabel', '')
+const badgeTone = useReactiveProp('badgeTone', 'success')
+const width = useReactiveProp('width', 376)
+const resetKey = useReactiveProp('resetKey', 0)
+const testId = useReactiveProp('testId', 'app-inspector')
+const closeLabel = useReactiveProp('closeLabel', 'Close inspector')
+</script>
+
+<View
+  :testID="String(testId() || 'app-inspector')"
+  animationType="slide-right"
+  class="flex-col shrink-0 mb-[16px] mr-[20px] p-[16px] border rounded-[16px] shadow-xl"
+  :style="{ width: Number(width()) || 376, backgroundColor: '#0c1024eb', borderColor: '#ffffff26' }"
+>
+  <View class="flex-row gap-[8px] items-center justify-between shrink-0 pb-[12px] border-b" style="border-color: #ffffff1f">
+    <View class="flex-1 flex-row gap-[8px] items-center min-w-0">
+      <Text accessibilityRole="header" class="font-bold font-mono text-[13px]" style="color: #f8fafc" :numberOfLines="1" :text="String(title() || 'Details')" />
+      <AppBadge
+        :if="Boolean(String(badgeLabel() || ''))"
+        :label="String(badgeLabel())"
+        :tone="String(badgeTone() || 'success')"
+        size="xs"
+      />
+    </View>
+    <AppPillButton
+      testId="inspector-close-btn"
+      variant="icon"
+      size="xs"
+      symbol="xmark"
+      :accessibilityLabel="String(closeLabel() || 'Close inspector')"
+      tooltip="Close (Escape)"
+      @press="emit('close')"
+    />
+  </View>
+
+  <AppScrollArea
+    testId="inspector-scroll"
+    :resetKey="Number(resetKey()) || 0"
+    className="mt-[12px]"
+    contentClass="flex-col gap-[14px] pb-[14px]"
+  >
+    <slot />
+  </AppScrollArea>
+</View>

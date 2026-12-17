@@ -1,0 +1,163 @@
+<script client>
+/**
+ * Indented sidebar sub-page row for HQ desktop apps (e.g. team member boards
+ * nested under Team, projects under Overview, or services under Logs).
+ *
+ * Supports a circular user avatar image (`avatar`) with instant gradient initials
+ * fallback (`initials` + `avatarFrom`/`avatarTo`), or an SF Symbol (`symbol`),
+ * smooth GPU hover/press transitions, and zero layout shift.
+ */
+const emit = defineEmits(['press', 'select'])
+
+const label = useReactiveProp('label', '')
+const avatar = useReactiveProp('avatar', '')
+const initials = useReactiveProp('initials', '')
+const symbol = useReactiveProp('symbol', '')
+const avatarFrom = useReactiveProp('avatarFrom', '#4f46e5')
+const avatarTo = useReactiveProp('avatarTo', '#7c3aed')
+const active = useReactiveProp('active', false)
+const badge = useReactiveProp('badge', '')
+const testId = useReactiveProp('testId', '')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+const tooltip = useReactiveProp('tooltip', '')
+
+const avatarFailed = state(false)
+
+effect(() => {
+  void avatar()
+  avatarFailed.set(false)
+})
+
+const resolvedAvatar = derived(() => {
+  if (avatarFailed())
+    return ''
+  return String(avatar() || '').trim()
+})
+
+const showAvatarSlot = derived(() => Boolean(resolvedAvatar() || String(initials() || '')))
+
+const rowStyle = derived(() => {
+  const isAct = Boolean(active())
+  return {
+    height: 30,
+    backgroundColor: isAct ? '#ffffff29' : '#00000000',
+    borderWidth: 1,
+    borderColor: isAct ? '#ffffff2e' : '#00000000',
+    borderRadius: 8,
+    paddingLeft: 8,
+    paddingRight: 8,
+    transitionDuration: 130,
+    hoverStyle: isAct
+      ? { backgroundColor: '#ffffff33', borderColor: '#ffffff3d' }
+      : { backgroundColor: '#ffffff16', borderColor: '#ffffff14' },
+    pressStyle: isAct
+      ? { backgroundColor: '#ffffff3d', borderColor: '#ffffff4a', transform: [{ scale: 0.985 }] }
+      : { backgroundColor: '#ffffff24', borderColor: '#ffffff24', transform: [{ scale: 0.985 }] },
+  }
+})
+
+const avatarStyle = derived(() => ({
+  width: 22,
+  height: 22,
+  borderRadius: 11,
+  gradientDirection: 'to-br',
+  gradientFrom: String(avatarFrom() || '#4f46e5'),
+  gradientTo: String(avatarTo() || '#7c3aed'),
+  borderColor: Boolean(active()) ? '#ffffff66' : '#ffffff33',
+  borderWidth: 1,
+  overflow: 'hidden',
+}))
+
+const avatarImageStyle = {
+  position: 'absolute',
+  top: 0,
+  left: 0,
+  width: 22,
+  height: 22,
+  borderRadius: 11,
+}
+
+const labelStyle = derived(() => ({
+  color: Boolean(active()) ? '#ffffff' : '#ffffffd6',
+  fontSize: 12,
+  fontWeight: '600',
+}))
+
+const badgeStyle = derived(() => ({
+  backgroundColor: Boolean(active()) ? '#ffffff' : '#ffffff1c',
+  borderRadius: 9999,
+  paddingLeft: 6,
+  paddingRight: 6,
+  height: 17,
+  minWidth: 18,
+}))
+
+const badgeTextStyle = derived(() => ({
+  color: Boolean(active()) ? '#0f172a' : '#ffffffcc',
+  fontSize: 10,
+  fontWeight: '700',
+  paddingTop: 1,
+  textAlign: 'center',
+}))
+
+const resolvedA11yLabel = derived(() => {
+  const custom = String(accessibilityLabel() || '')
+  if (custom) return custom
+  const b = String(badge() || '')
+  return b ? `${label()}, ${b}` : String(label() || '')
+})
+
+function handlePress(event: unknown): void {
+  emit('press', event)
+  emit('select', event)
+}
+</script>
+
+<Pressable
+  :testID="testId() || undefined"
+  accessibilityRole="button"
+  :accessibilityLabel="resolvedA11yLabel()"
+  :accessibilityState="{ selected: Boolean(active()) }"
+  :tooltip="String(tooltip() || label())"
+  class="flex-row gap-[8px] items-center"
+  :style="rowStyle()"
+  @click="handlePress($event)"
+>
+  <View
+    :if="showAvatarSlot()"
+    aria-hidden="true"
+    class="items-center justify-center shrink-0"
+    :style="avatarStyle()"
+  >
+    <Text
+      :if="Boolean(String(initials() || ''))"
+      class="pt-[1px] font-bold text-[9px] text-center"
+      style="color: #ffffff"
+      :numberOfLines="1"
+      :text="String(initials())"
+    />
+    <Image
+      :if="Boolean(resolvedAvatar())"
+      :src="resolvedAvatar()"
+      objectFit="cover"
+      :style="avatarImageStyle"
+      @error="avatarFailed.set(true)"
+    />
+  </View>
+  <Icon
+    :if="!showAvatarSlot() && Boolean(String(symbol() || ''))"
+    :symbol="String(symbol())"
+    aria-hidden="true"
+    class="shrink-0 h-[12px] w-[12px]"
+    style="color: #ffffffcc"
+  />
+  <Text class="flex-1" :style="labelStyle()" :numberOfLines="1" :text="String(label() || '')" />
+  <View
+    :if="Boolean(String(badge() || ''))"
+    aria-hidden="true"
+    class="items-center justify-center shrink-0"
+    :style="badgeStyle()"
+  >
+    <Text :style="badgeTextStyle()" :text="String(badge())" />
+  </View>
+</Pressable>

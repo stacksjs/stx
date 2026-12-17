@@ -44,6 +44,7 @@ const STYLE_KEYS = new Set([
   'textTransform', 'resizeMode', 'objectFit', 'objectPosition', 'tintColor', 'transform', 'overflow', 'pointerEvents',
   'fill', 'stroke', 'strokeWidth',
   'gradientDirection', 'gradientFrom', 'gradientVia', 'gradientTo',
+  'transitionDuration', 'hoverStyle', 'pressStyle',
 ])
 
 /**
@@ -64,7 +65,7 @@ const NUMERIC_STYLE_KEYS = new Set([
   'borderWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
   'borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius',
   'borderBottomRightRadius', 'opacity', 'shadowOpacity', 'shadowRadius', 'elevation',
-  'fontSize', 'lineHeight', 'letterSpacing', 'strokeWidth',
+  'fontSize', 'lineHeight', 'letterSpacing', 'strokeWidth', 'transitionDuration',
 ])
 
 /**
@@ -129,6 +130,15 @@ function structuredStyle(property: string, value: unknown): unknown {
       else return undefined
     }
     return steps
+  }
+  if ((property === 'hoverStyle' || property === 'pressStyle') && value && typeof value === 'object' && !Array.isArray(value)) {
+    const nested: Record<string, unknown> = {}
+    for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'hoverStyle' || key === 'pressStyle' || raw == null || raw === '') continue
+      const parsed = parseNativeStyle({ [key]: raw })
+      Object.assign(nested, parsed)
+    }
+    return Object.keys(nested).length ? nested : undefined
   }
   return undefined
 }
@@ -343,7 +353,7 @@ function snapshotStructuredEntries(entries: Array<[string, unknown]>): Array<[st
     const [name, raw] = entries[i]
     if (!raw || typeof raw !== 'object') continue
     const property = normalizedProperty(name)
-    if (property !== 'shadowOffset' && property !== 'transform') continue
+    if (property !== 'shadowOffset' && property !== 'transform' && property !== 'hoverStyle' && property !== 'pressStyle') continue
     snapshots ??= entries.slice()
     snapshots[i] = [name, structuredStyle(property, raw) ?? INVALID_STRUCTURED_STYLE]
   }
@@ -360,6 +370,8 @@ function cacheableValue(name: string, value: unknown): boolean {
     return Object.values(value).every(part => finite(part) && !Object.is(part, -0))
   if (property === 'transform' && Array.isArray(value))
     return value.every(step => Object.values(step).every(part => typeof part === 'string' || (finite(part) && !Object.is(part, -0))))
+  if ((property === 'hoverStyle' || property === 'pressStyle') && value && typeof value === 'object' && !Array.isArray(value))
+    return Object.values(value).every(part => part == null || typeof part === 'string' || typeof part === 'boolean' || (typeof part === 'number' && finite(part) && !Object.is(part, -0)))
   return false
 }
 
@@ -417,7 +429,7 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
         translated = undefined
     }
     else if (property === 'display' && value === 'inline-flex') translated = 'flex'
-    else if (property === 'shadowOffset' || property === 'transform') translated = structuredStyle(property, value)
+    else if (property === 'shadowOffset' || property === 'transform' || property === 'hoverStyle' || property === 'pressStyle') translated = structuredStyle(property, value)
     else if (property === 'gridColumn' || property === 'gridRow') {
       const axis = property === 'gridColumn' ? 'Column' : 'Row'
       const text = typeof value === 'string' ? value.trim() : String(value)

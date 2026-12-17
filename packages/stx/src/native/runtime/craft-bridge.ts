@@ -540,6 +540,16 @@ export function installCraftBridge(
       onCommand: (callback: (id: string) => void) => protocol.on<AnyRecord>('CRAFT_EVENT', ({ payload }) => {
         if (payload?.event === 'craftDesktopCommand' && typeof payload.detail?.id === 'string') callback(payload.detail.id)
       }),
+      onModifiers: (callback: (modifiers: { command: boolean, shift: boolean, option: boolean, control: boolean }) => void) => protocol.on<AnyRecord>('CRAFT_EVENT', ({ payload }) => {
+        if (payload?.event === 'craftModifierKeys' && payload.detail && typeof payload.detail === 'object') {
+          callback({
+            command: Boolean(payload.detail.command),
+            shift: Boolean(payload.detail.shift),
+            option: Boolean(payload.detail.option),
+            control: Boolean(payload.detail.control),
+          })
+        }
+      }),
       onQuit,
       onOpenURL: (callback: (urls: string[]) => void) => protocol.on<AnyRecord>('CRAFT_EVENT', ({ payload }) => {
         if (payload?.event === 'craftDesktopOpenURL' && Array.isArray(payload.detail?.urls)) callback(payload.detail.urls.filter((url: unknown) => typeof url === 'string'))

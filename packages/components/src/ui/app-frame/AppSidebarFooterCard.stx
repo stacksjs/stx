@@ -1,0 +1,59 @@
+<script client>
+/**
+ * Unified BugHQ-style sidebar footer progress/quota card + host lock caption.
+ */
+const emit = defineEmits(['press', 'click'])
+
+const title = useReactiveProp('title', '')
+const value = useReactiveProp('value', '')
+const percent = useReactiveProp('percent', 0)
+const barColor = useReactiveProp('barColor', '#ffffff')
+const host = useReactiveProp('host', '')
+const tooltip = useReactiveProp('tooltip', '')
+const testId = useReactiveProp('testId', 'sidebar-footer-card')
+
+const clampedPct = derived(() => {
+  const n = Number(percent()) || 0
+  return Math.max(0, Math.min(100, Math.round(n)))
+})
+
+const cardStyle = {
+  backgroundColor: '#ffffff18',
+  borderColor: '#ffffff24',
+  borderWidth: 1,
+  borderRadius: 12,
+  padding: 10,
+  transitionDuration: 140,
+  hoverStyle: { backgroundColor: '#ffffff24', borderColor: '#ffffff38' },
+  pressStyle: { backgroundColor: '#ffffff30', borderColor: '#ffffff4d', transform: [{ scale: 0.985 }] },
+}
+</script>
+
+<View class="flex-col gap-[8px]">
+  <Pressable
+    :testID="String(testId() || 'sidebar-footer-card')"
+    accessibilityRole="progressbar"
+    :accessibilityLabel="String(title() || 'Progress')"
+    :accessibilityValue="String(value() || (clampedPct() + '%'))"
+    :tooltip="String(tooltip() || title())"
+    class="flex-col gap-[6px]"
+    :style="cardStyle"
+    @click="emit('press', $event); emit('click', $event)"
+  >
+    <View class="flex-row gap-[6px] items-center justify-between">
+      <Text class="flex-1 font-semibold text-[11px]" style="color: #ffffff" :numberOfLines="1" :text="String(title() || 'Workspace')" />
+      <Text class="font-medium text-[10px]" style="color: #ffffffbf" :text="String(value() || '')" />
+    </View>
+    <View class="overflow-hidden h-[4px] rounded-full" style="background-color: #ffffff26">
+      <View
+        class="h-[4px] rounded-full"
+        :style="{ backgroundColor: String(barColor() || '#ffffff'), width: (clampedPct() > 0 ? Math.max(6, clampedPct()) : 0) + '%' }"
+      />
+    </View>
+  </Pressable>
+
+  <View :if="Boolean(String(host() || ''))" class="flex-row gap-[6px] items-center pt-[2px] px-[8px]">
+    <Icon symbol="lock.fill" aria-hidden="true" class="shrink-0 h-[10px] w-[10px]" style="color: #ffffff99" />
+    <Text class="flex-1 text-[11px]" style="color: #ffffff99" :numberOfLines="1" :text="String(host())" />
+  </View>
+</View>

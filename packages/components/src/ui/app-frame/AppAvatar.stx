@@ -1,0 +1,104 @@
+<script client>
+/**
+ * Circular or rounded-square user avatar for HQ desktop apps.
+ *
+ * Shows a crisp image with `objectFit="cover"` when `src` loads, keeping the
+ * gradient initials badge underneath as an instant zero-flash placeholder and
+ * graceful offline/error fallback.
+ */
+const src = useReactiveProp('src', '')
+const initials = useReactiveProp('initials', '')
+const from = useReactiveProp('from', '#4f46e5')
+const to = useReactiveProp('to', '#7c3aed')
+const size = useReactiveProp('size', 24)
+const radius = useReactiveProp('radius', 0)
+const borderColor = useReactiveProp('borderColor', '#ffffff38')
+const borderWidth = useReactiveProp('borderWidth', 1)
+
+const failed = state(false)
+
+effect(() => {
+  void src()
+  failed.set(false)
+})
+
+const px = derived(() => {
+  const n = Number(size())
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 24
+})
+
+const cornerRadius = derived(() => {
+  const custom = Number(radius())
+  if (Number.isFinite(custom) && custom > 0)
+    return custom
+  return Math.round(px() / 2)
+})
+
+const validSrc = derived(() => {
+  if (failed())
+    return ''
+  const raw = String(src() || '').trim()
+  return raw
+})
+
+const containerStyle = derived(() => {
+  const s = px()
+  const r = cornerRadius()
+  return {
+    width: s,
+    height: s,
+    borderRadius: r,
+    borderWidth: Number(borderWidth() ?? 1),
+    borderColor: String(borderColor() || '#ffffff38'),
+    gradientDirection: 'to-br',
+    gradientFrom: String(from() || '#4f46e5'),
+    gradientTo: String(to() || '#7c3aed'),
+    overflow: 'hidden',
+  }
+})
+
+const initialsStyle = derived(() => {
+  const s = px()
+  const fs = s >= 44 ? 16 : s >= 32 ? 12 : s >= 24 ? 10 : 9
+  return {
+    color: '#ffffff',
+    fontSize: fs,
+    fontWeight: '700',
+    textAlign: 'center',
+    paddingTop: 1,
+  }
+})
+
+const imageStyle = derived(() => {
+  const s = px()
+  const r = cornerRadius()
+  return {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: s,
+    height: s,
+    borderRadius: r,
+  }
+})
+</script>
+
+<View
+  aria-hidden="true"
+  class="items-center justify-center shrink-0"
+  :style="containerStyle()"
+>
+  <Text
+    :if="Boolean(String(initials() || ''))"
+    :style="initialsStyle()"
+    :numberOfLines="1"
+    :text="String(initials())"
+  />
+  <Image
+    :if="Boolean(validSrc())"
+    :src="validSrc()"
+    objectFit="cover"
+    :style="imageStyle()"
+    @error="failed.set(true)"
+  />
+</View>

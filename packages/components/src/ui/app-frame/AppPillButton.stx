@@ -1,0 +1,241 @@
+<script client>
+/**
+ * Universal native pill, chip, and icon button for HQ desktop apps.
+ *
+ * Pure `<script client>` (`useReactiveProp`) so dynamic bindings always work
+ * inside `:for` loops and `:if` branches. Implements smooth native macOS
+ * `@hover-change` hover brightness, `@press-in`/`@press-out` tactile press
+ * feedback, crisp active/selected elevation, disabled state, and centered
+ * SF Symbol icons (including compact circular `variant="icon"` buttons).
+ */
+const emit = defineEmits(['press', 'click'])
+
+const label = useReactiveProp('label', '')
+const symbol = useReactiveProp('symbol', '')
+const variant = useReactiveProp('variant', 'glass')
+const active = useReactiveProp('active', false)
+const disabled = useReactiveProp('disabled', false)
+const size = useReactiveProp('size', 'sm')
+const bg = useReactiveProp('bg', '')
+const color = useReactiveProp('color', '')
+const iconColor = useReactiveProp('iconColor', '')
+const borderColor = useReactiveProp('borderColor', '')
+const height = useReactiveProp('height', '')
+const rounded = useReactiveProp('rounded', '')
+const fullWidth = useReactiveProp('fullWidth', false)
+const flex = useReactiveProp('flex', false)
+const testId = useReactiveProp('testId', '')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+const accessibilityRole = useReactiveProp('accessibilityRole', 'button')
+const tooltip = useReactiveProp('tooltip', '')
+
+const isIconOnly = derived(() => String(variant()) === 'icon')
+
+const resolvedBg = derived(() => {
+  const custom = String(bg() || '')
+  const v = String(variant() || 'glass')
+  const isAct = Boolean(active())
+
+  if (custom)
+    return custom
+  if (v === 'primary' || (isAct && v !== 'success' && v !== 'danger' && v !== 'accent'))
+    return '#f8fafc'
+  if (v === 'accent')
+    return '#6366f1'
+  if (v === 'success')
+    return '#059669'
+  if (v === 'danger')
+    return '#dc2626'
+  if (v === 'warning')
+    return '#ea580c'
+  if (v === 'subtle')
+    return '#ffffff0d'
+  if (v === 'icon')
+    return isAct ? '#f8fafc' : '#ffffff14'
+  return '#ffffff16'
+})
+
+const resolvedHoverStyle = derived(() => {
+  if (disabled())
+    return undefined
+  if (String(bg() || ''))
+    return { opacity: 0.9 }
+  const v = String(variant() || 'glass')
+  const isAct = Boolean(active())
+  if (v === 'primary' || (isAct && v !== 'success' && v !== 'danger' && v !== 'accent' && v !== 'warning'))
+    return { backgroundColor: '#ffffff', borderColor: '#c7d2fe' }
+  if (v === 'accent')
+    return { backgroundColor: '#7579f7', borderColor: '#c7d2fe80' }
+  if (v === 'success')
+    return { backgroundColor: '#10b981', borderColor: '#6ee7b780' }
+  if (v === 'danger')
+    return { backgroundColor: '#ef4444', borderColor: '#fca5a580' }
+  if (v === 'warning')
+    return { backgroundColor: '#f97316', borderColor: '#fdba7480' }
+  if (v === 'subtle')
+    return { backgroundColor: '#ffffff1c', borderColor: '#ffffff2e' }
+  if (v === 'icon')
+    return isAct ? { backgroundColor: '#ffffff', borderColor: '#c7d2fe' } : { backgroundColor: '#ffffff24', borderColor: '#ffffff36' }
+  return { backgroundColor: '#ffffff24', borderColor: '#ffffff3d' }
+})
+
+const resolvedPressStyle = derived(() => {
+  if (disabled())
+    return undefined
+  const scale = [{ scale: 0.97 }]
+  if (String(bg() || ''))
+    return { opacity: 0.84, transform: scale }
+  const v = String(variant() || 'glass')
+  const isAct = Boolean(active())
+  if (v === 'primary' || (isAct && v !== 'success' && v !== 'danger' && v !== 'accent' && v !== 'warning'))
+    return { backgroundColor: '#e0e7ff', borderColor: '#a5b4fc', transform: scale }
+  if (v === 'accent')
+    return { backgroundColor: '#4f46e5', borderColor: '#818cf8', transform: scale }
+  if (v === 'success')
+    return { backgroundColor: '#047857', borderColor: '#34d399', transform: scale }
+  if (v === 'danger')
+    return { backgroundColor: '#b91c1c', borderColor: '#f87171', transform: scale }
+  if (v === 'warning')
+    return { backgroundColor: '#c2410c', borderColor: '#fb923c', transform: scale }
+  if (v === 'subtle')
+    return { backgroundColor: '#ffffff28', borderColor: '#ffffff3d', transform: scale }
+  if (v === 'icon')
+    return isAct ? { backgroundColor: '#e0e7ff', borderColor: '#a5b4fc', transform: scale } : { backgroundColor: '#ffffff30', borderColor: '#ffffff4a', transform: scale }
+  return { backgroundColor: '#ffffff30', borderColor: '#ffffff4d', transform: scale }
+})
+
+const resolvedColor = derived(() => {
+  const custom = String(color() || '')
+  if (custom)
+    return custom
+  const v = String(variant() || 'glass')
+  const isAct = Boolean(active())
+  if (v === 'primary' || (isAct && v !== 'success' && v !== 'danger' && v !== 'accent' && v !== 'warning'))
+    return '#0f172a'
+  return '#f8fafc'
+})
+
+const resolvedBorder = derived(() => {
+  const custom = String(borderColor() || '')
+  if (custom)
+    return custom
+  const v = String(variant() || 'glass')
+  const isAct = Boolean(active())
+  if (v === 'primary' || isAct)
+    return '#ffffff'
+  if (v === 'accent')
+    return '#a5b4fc55'
+  if (v === 'success')
+    return '#34d39955'
+  if (v === 'danger')
+    return '#f8717155'
+  if (v === 'warning')
+    return '#fb923c55'
+  if (v === 'subtle')
+    return '#ffffff16'
+  return '#ffffff24'
+})
+
+const resolvedHeight = derived(() => {
+  const h = String(height() || '')
+  if (h)
+    return Number.parseFloat(h) || 28
+  const s = String(size() || 'sm')
+  if (s === 'xs') return 24
+  if (s === 'md') return 34
+  return 28
+})
+
+const resolvedRadius = derived(() => {
+  const r = String(rounded() || '')
+  if (r)
+    return Number.parseFloat(r) || 8
+  const v = String(variant() || 'glass')
+  if (v === 'pill' || v === 'icon')
+    return 9999
+  return 8
+})
+
+const containerStyle = derived(() => {
+  const h = resolvedHeight()
+  const iconOnly = isIconOnly()
+  const s = String(size() || 'sm')
+  const px = s === 'xs' ? 8 : s === 'md' ? 13 : 10
+  const hover = resolvedHoverStyle()
+  const press = resolvedPressStyle()
+  return {
+    backgroundColor: resolvedBg(),
+    borderColor: resolvedBorder(),
+    borderWidth: 1,
+    height: h,
+    ...(iconOnly ? { width: h, paddingLeft: 0, paddingRight: 0 } : { paddingLeft: px, paddingRight: px }),
+    borderRadius: resolvedRadius(),
+    opacity: disabled() ? 0.45 : 1,
+    ...(fullWidth() ? { width: '100%' } : {}),
+    ...(flex() ? { flex: 1 } : {}),
+    transitionDuration: 150,
+    ...(hover ? { hoverStyle: hover } : {}),
+    ...(press ? { pressStyle: press } : {}),
+  }
+})
+
+const iconSize = derived(() => {
+  const s = String(size() || 'sm')
+  if (s === 'xs') return 11
+  if (s === 'md') return 13
+  return 12
+})
+
+const labelTextStyle = derived(() => {
+  const v = String(variant() || 'glass')
+  const s = String(size() || 'sm')
+  const fs = s === 'xs' ? 11 : s === 'md' ? 12 : (v === 'pill' ? 12 : 11)
+  return {
+    color: resolvedColor(),
+    fontSize: fs,
+    fontWeight: '600',
+    paddingTop: s === 'xs' ? 1 : 2,
+    textAlign: 'center',
+  }
+})
+
+const resolvedA11yLabel = derived(() => String(accessibilityLabel() || label() || 'Button'))
+const resolvedA11yState = derived(() => ({
+  selected: Boolean(active()),
+  disabled: Boolean(disabled()),
+}))
+
+function handlePress(event: unknown): void {
+  if (disabled())
+    return
+  emit('press', event)
+  emit('click', event)
+}
+</script>
+
+<Pressable
+  :testID="testId() || undefined"
+  :class="flex() ? 'flex-1 flex-row gap-[6px] items-center justify-center' : 'shrink-0 flex-row gap-[6px] items-center justify-center'"
+  :style="containerStyle()"
+  :disabled="Boolean(disabled())"
+  :accessibilityLabel="resolvedA11yLabel()"
+  :accessibilityRole="String(accessibilityRole() || 'button')"
+  :accessibilityState="resolvedA11yState()"
+  :tooltip="String(tooltip() || resolvedA11yLabel())"
+  @click="handlePress($event)"
+>
+  <Icon
+    :if="Boolean(symbol())"
+    :symbol="String(symbol())"
+    aria-hidden="true"
+    class="shrink-0"
+    :style="{ width: iconSize(), height: iconSize(), fontWeight: '600', marginTop: isIconOnly() ? 0 : -2.5, marginBottom: isIconOnly() ? 0 : 2.5, color: String(iconColor() || '') || resolvedColor() }"
+  />
+  <Text
+    :if="!isIconOnly()"
+    class="font-semibold text-center"
+    :style="labelTextStyle()"
+    :numberOfLines="1"
+    :text="String(label() || '')"
+  />
+</Pressable>

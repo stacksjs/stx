@@ -1,0 +1,104 @@
+<script client>
+/**
+ * Unified BugHQ-style top-left workspace/board/project switcher button + animated
+ * frosted popover container for HQ desktop apps.
+ *
+ * Shows a crisp macOS keycap (`⌘K`) ONLY while the Command key is held (via
+ * `craft.desktop.onModifiers`) with zero layout shift.
+ */
+const emit = defineEmits(['toggle'])
+
+const label = useReactiveProp('label', 'Workspace')
+const symbol = useReactiveProp('symbol', 'folder.fill')
+const open = useReactiveProp('open', false)
+const shortcut = useReactiveProp('shortcut', '⌘K')
+const testId = useReactiveProp('testId', 'app-switcher')
+const popoverTestId = useReactiveProp('popoverTestId', 'app-switcher-popover')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+const tooltip = useReactiveProp('tooltip', '')
+
+const cmdHeld = state(false)
+
+onMount(() => {
+  const g = globalThis as Record<string, any>
+  const onMod = g.craft?.desktop?.onModifiers
+  let stop: (() => void) | null = null
+  if (typeof onMod === 'function') {
+    stop = onMod((mods: { command?: boolean }) => {
+      cmdHeld.set(Boolean(mods?.command))
+    })
+  }
+  return () => {
+    if (typeof stop === 'function')
+      stop()
+  }
+})
+
+const buttonStyle = derived(() => {
+  const isOpen = Boolean(open())
+  return {
+    backgroundColor: isOpen ? '#ffffff2c' : '#ffffff1c',
+    borderColor: isOpen ? '#ffffff47' : '#ffffff2e',
+    borderWidth: 1,
+    borderRadius: 10,
+    height: 36,
+    paddingLeft: 10,
+    paddingRight: 10,
+    transitionDuration: 140,
+    hoverStyle: isOpen
+      ? { backgroundColor: '#ffffff33', borderColor: '#ffffff52' }
+      : { backgroundColor: '#ffffff29', borderColor: '#ffffff40' },
+    pressStyle: {
+      backgroundColor: '#ffffff38',
+      borderColor: '#ffffff5c',
+      transform: [{ scale: 0.985 }],
+    },
+  }
+})
+
+const keycapStyle = derived(() => ({
+  backgroundColor: '#ffffff24',
+  borderColor: '#ffffff3d',
+  borderWidth: 1,
+  opacity: cmdHeld() ? 1 : 0,
+  transitionDuration: 140,
+}))
+</script>
+
+<View class="flex-col mb-[10px]">
+  <Pressable
+    :testID="String(testId() || 'app-switcher')"
+    accessibilityRole="combobox"
+    :accessibilityLabel="String(accessibilityLabel() || ('Switch ' + label()))"
+    :accessibilityState="{ expanded: Boolean(open()) }"
+    :tooltip="String(tooltip() || (label() + (shortcut() ? (' (' + shortcut() + ')') : '')))"
+    class="flex-row gap-[8px] items-center"
+    :style="buttonStyle()"
+    @click="emit('toggle')"
+  >
+    <View class="items-center justify-center shrink-0 h-[20px] w-[20px] rounded-[6px]" style="background-color: #ffffff26" aria-hidden="true">
+      <Icon :symbol="String(symbol() || 'folder.fill')" aria-hidden="true" class="h-[11px] w-[11px]" style="color: #ffffff" />
+    </View>
+    <Text class="flex-1 font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="String(label() || 'Workspace')" />
+    <View
+      :if="Boolean(String(shortcut() || ''))"
+      aria-hidden="true"
+      class="items-center justify-center shrink-0 px-[5px] h-[18px] rounded-[5px]"
+      :style="keycapStyle()"
+    >
+      <Text class="pt-[1px] font-mono font-semibold text-[10px] text-center" style="color: #ffffff" :text="String(shortcut())" />
+    </View>
+    <Icon :if="Boolean(open())" symbol="chevron.up" aria-hidden="true" class="shrink-0 h-[10px] w-[10px]" style="color: #ffffffbf" />
+    <Icon :if="!Boolean(open())" symbol="chevron.up.chevron.down" aria-hidden="true" class="shrink-0 h-[10px] w-[10px]" style="color: #ffffffbf" />
+  </Pressable>
+
+  <View
+    :if="Boolean(open())"
+    :testID="String(popoverTestId() || 'app-switcher-popover')"
+    animationType="fade-scale"
+    class="flex-col gap-[6px] mt-[6px] p-[8px] border rounded-[12px] shadow-lg"
+    style="background-color: #0b0e1cf2; border-color: #ffffff30"
+  >
+    <slot />
+  </View>
+</View>

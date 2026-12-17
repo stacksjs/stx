@@ -1,0 +1,79 @@
+<script client>
+/**
+ * Crisp semantic pill badge for native dark-glass & light desktop apps.
+ * Pure client reactive props so it works reliably inside `:for` and `:if`.
+ */
+const TONES: Record<string, { bg: string, color: string, border: string }> = {
+  glass: { bg: '#ffffff1c', color: '#f1f5f9', border: '#ffffff28' },
+  light: { bg: '#ffffff', color: '#0f172a', border: '#ffffff' },
+  accent: { bg: '#6366f138', color: '#c7d2fe', border: '#818cf855' },
+  medium: { bg: '#6366f138', color: '#c7d2fe', border: '#818cf855' },
+  success: { bg: '#10b98130', color: '#a7f3d0', border: '#34d39955' },
+  info: { bg: '#38bdf82e', color: '#bae6fd', border: '#38bdf855' },
+  warning: { bg: '#f59e0b30', color: '#fde68a', border: '#fbbf2455' },
+  high: { bg: '#f9731632', color: '#fed7aa', border: '#fb923c55' },
+  danger: { bg: '#ef444432', color: '#fecaca', border: '#f8717155' },
+  urgent: { bg: '#ef444438', color: '#fee2e2', border: '#f8717166' },
+  low: { bg: '#94a3b826', color: '#cbd5e1', border: '#94a3b840' },
+  muted: { bg: '#94a3b824', color: '#cbd5e1', border: '#94a3b838' },
+}
+
+const label = useReactiveProp('label', '')
+const tone = useReactiveProp('tone', 'glass')
+const bg = useReactiveProp('bg', '')
+const color = useReactiveProp('color', '')
+const border = useReactiveProp('border', '')
+const size = useReactiveProp('size', 'sm')
+const mono = useReactiveProp('mono', false)
+const minWidth = useReactiveProp('minWidth', '')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+const ariaHidden = useReactiveProp('ariaHidden', false)
+
+const resolvedPalette = derived(() => TONES[String(tone() || 'glass')] ?? TONES.glass)
+
+const boxStyle = derived(() => {
+  const s = String(size() || 'sm')
+  const h = s === 'xs' ? 19 : 22
+  const px = s === 'xs' ? 6 : 8
+  const pal = resolvedPalette()
+  const resolvedBg = String(bg() || '') || pal.bg
+  const resolvedBorder = String(border() || '') || (bg() ? 'transparent' : pal.border)
+  const mw = String(minWidth() || '') || `${h}px`
+  return {
+    backgroundColor: resolvedBg,
+    borderColor: resolvedBorder,
+    borderWidth: resolvedBorder === 'transparent' ? 0 : 1,
+    height: h,
+    minWidth: mw,
+    paddingLeft: px,
+    paddingRight: px,
+    borderRadius: 9999,
+  }
+})
+
+const textStyle = derived(() => {
+  const s = String(size() || 'sm')
+  const pal = resolvedPalette()
+  return {
+    color: String(color() || '') || pal.color,
+    fontSize: s === 'xs' ? 10 : 11,
+    fontWeight: '700',
+    paddingTop: 2,
+    textAlign: 'center',
+  }
+})
+</script>
+
+<View
+  class="shrink-0 flex-row items-center justify-center rounded-full"
+  :style="boxStyle()"
+  :accessibilityLabel="accessibilityLabel() || undefined"
+  :aria-hidden="ariaHidden() ? 'true' : undefined"
+>
+  <Text
+    :class="mono() ? 'font-bold font-mono text-center' : 'font-bold text-center'"
+    :style="textStyle()"
+    :numberOfLines="1"
+    :text="String(label() ?? '')"
+  />
+</View>

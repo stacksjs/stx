@@ -1,0 +1,25 @@
+<script client>
+/**
+ * Full-height native ScrollView with deterministic scroll-to-top reset support
+ * via `resetKey`. Shared across all HQ desktop & mobile screens.
+ */
+const resetKey = useReactiveProp('resetKey', 0)
+const contentClass = useReactiveProp('contentClass', 'flex-col gap-[16px] pb-[32px] pt-[8px] px-[24px]')
+const className = useReactiveProp('className', '')
+const horizontal = useReactiveProp('horizontal', false)
+const testId = useReactiveProp('testId', '')
+
+const scrollPositionValue = derived(() => ({ key: Number(resetKey()) || 0, y: 0 }))
+</script>
+
+<ScrollView
+  :testID="testId() || undefined"
+  :horizontal="Boolean(horizontal())"
+  class="flex-1 min-h-0"
+  :class="className()"
+  :scrollPosition="scrollPositionValue()"
+>
+  <View :class="contentClass()">
+    <slot />
+  </View>
+</ScrollView>

@@ -1,0 +1,161 @@
+<script client>
+/**
+ * Unified BugHQ-style sidebar navigation item with gradient icon tile, clean
+ * frosted glass active pill (no protruding side bar), smooth native hover &
+ * tactile spring press feedback, count badge, and Cmd-hold shortcut keycap
+ * reveal (hidden at rest, fades in cleanly with zero layout shift when holding ⌘).
+ */
+const emit = defineEmits(['press', 'select'])
+
+const label = useReactiveProp('label', '')
+const symbol = useReactiveProp('symbol', 'circle.fill')
+const iconColor = useReactiveProp('iconColor', '#ffffff')
+const iconFrom = useReactiveProp('iconFrom', '#4f46e5')
+const iconTo = useReactiveProp('iconTo', '#7c3aed')
+const active = useReactiveProp('active', false)
+const badge = useReactiveProp('badge', '')
+const badgeBg = useReactiveProp('badgeBg', '#ffffff')
+const badgeColor = useReactiveProp('badgeColor', '#0f172a')
+const dotColor = useReactiveProp('dotColor', '')
+const shortcut = useReactiveProp('shortcut', '')
+const showShortcut = useReactiveProp('showShortcut', 'auto')
+const compact = useReactiveProp('compact', false)
+const testId = useReactiveProp('testId', '')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+const tooltip = useReactiveProp('tooltip', '')
+
+const cmdHeld = state(false)
+
+onMount(() => {
+  const g = globalThis as Record<string, any>
+  const onMod = g.craft?.desktop?.onModifiers
+  let stopCraft: (() => void) | null = null
+  if (typeof onMod === 'function') {
+    stopCraft = onMod((mods: { command?: boolean }) => {
+      cmdHeld.set(Boolean(mods?.command))
+    })
+  }
+  return () => {
+    if (typeof stopCraft === 'function')
+      stopCraft()
+  }
+})
+
+const shortcutVisible = derived(() => {
+  if (!String(shortcut() || ''))
+    return false
+  const mode = showShortcut()
+  if (mode === true || mode === 'always')
+    return true
+  if (mode === false || mode === 'never')
+    return false
+  return cmdHeld()
+})
+
+const hasBadge = derived(() => Boolean(String(badge() || '')))
+
+const rowStyle = derived(() => {
+  const isAct = Boolean(active())
+  const isComp = Boolean(compact())
+  return {
+    height: isComp ? 34 : 40,
+    backgroundColor: isAct ? '#ffffff2c' : '#00000000',
+    borderWidth: 1,
+    borderColor: isAct ? '#ffffff28' : '#00000000',
+    borderRadius: isComp ? 9 : 10,
+    paddingLeft: 10,
+    paddingRight: 10,
+    transitionDuration: 140,
+    hoverStyle: isAct
+      ? { backgroundColor: '#ffffff34', borderColor: '#ffffff36' }
+      : { backgroundColor: '#ffffff1a', borderColor: '#ffffff14' },
+    pressStyle: isAct
+      ? { backgroundColor: '#ffffff3e', borderColor: '#ffffff44', transform: [{ scale: 0.985 }] }
+      : { backgroundColor: '#ffffff26', borderColor: '#ffffff24', transform: [{ scale: 0.985 }] },
+  }
+})
+
+const tileStyle = derived(() => ({
+  gradientDirection: 'to-br',
+  gradientFrom: String(iconFrom() || '#4f46e5'),
+  gradientTo: String(iconTo() || '#7c3aed'),
+  borderColor: Boolean(active()) ? '#ffffff44' : '#ffffff22',
+  borderWidth: 1,
+}))
+
+const labelStyle = derived(() => ({
+  color: Boolean(active()) ? '#ffffff' : '#ffffffeb',
+  fontSize: 13,
+  fontWeight: '600',
+}))
+
+const shortcutChipStyle = derived(() => ({
+  backgroundColor: Boolean(active()) ? '#ffffff2e' : '#ffffff1c',
+  borderColor: Boolean(active()) ? '#ffffff4d' : '#ffffff33',
+  borderWidth: 1,
+  opacity: shortcutVisible() ? 1 : 0,
+  transitionDuration: 140,
+}))
+
+const resolvedA11yLabel = derived(() => {
+  const custom = String(accessibilityLabel() || '')
+  if (custom) return custom
+  const b = String(badge() || '')
+  return b ? `${label()}, ${b}` : String(label() || '')
+})
+
+function handlePress(event: unknown): void {
+  emit('press', event)
+  emit('select', event)
+}
+</script>
+
+<Pressable
+  :testID="testId() || undefined"
+  accessibilityRole="button"
+  :accessibilityLabel="resolvedA11yLabel()"
+  :accessibilityState="{ selected: Boolean(active()) }"
+  :tooltip="String(tooltip() || (shortcut() ? (label() + ' (' + shortcut() + ')') : label()))"
+  class="flex-row gap-[10px] items-center"
+  :style="rowStyle()"
+  @click="handlePress($event)"
+>
+  <View
+    :if="!compact()"
+    aria-hidden="true"
+    class="shrink-0 items-center justify-center h-[28px] w-[28px] rounded-[8px] shadow-sm"
+    :style="tileStyle()"
+  >
+    <Icon :symbol="String(symbol())" aria-hidden="true" class="h-[14px] w-[14px]" :style="{ color: String(iconColor() || '#ffffff') }" />
+  </View>
+  <View :if="Boolean(compact())" aria-hidden="true" class="shrink-0 items-center justify-center w-[28px]">
+    <Icon :symbol="String(symbol())" aria-hidden="true" class="h-[14px] w-[14px]" style="color: #ffffffd6" />
+  </View>
+  <Text class="flex-1" :style="labelStyle()" :numberOfLines="1" :text="String(label() || '')" />
+  <View
+    :if="Boolean(String(dotColor() || '')) && !shortcutVisible()"
+    aria-hidden="true"
+    class="shrink-0 h-[7px] w-[7px] rounded-full"
+    :style="{ backgroundColor: String(dotColor()) }"
+  />
+  <AppBadge
+    :if="hasBadge() && !shortcutVisible()"
+    :label="String(badge())"
+    :bg="String(badgeBg() || '#ffffff')"
+    :color="String(badgeColor() || '#0f172a')"
+    size="xs"
+    :ariaHidden="true"
+  />
+  <View
+    :if="Boolean(String(shortcut() || '')) && (!hasBadge() || shortcutVisible())"
+    aria-hidden="true"
+    class="shrink-0 items-center justify-center px-[5px] h-[18px] rounded-[5px]"
+    :style="shortcutChipStyle()"
+  >
+    <Text
+      class="pt-[1px] font-mono font-semibold text-[10px] text-center"
+      style="color: #ffffff"
+      :text="String(shortcut())"
+    />
+  </View>
+</Pressable>

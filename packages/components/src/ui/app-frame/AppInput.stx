@@ -1,0 +1,175 @@
+<script client>
+/**
+ * Unified dark-glass & light native text input for HQ desktop apps.
+ *
+ * Wraps a borderless native `TextInput` inside a flex-row container so:
+ *  - Dark glass surfaces stay dark (never blinding white `windowBackground`),
+ *  - Single-line text is vertically centered cleanly inside the pill/box,
+ *  - Focus renders a luminous accent border instead of a harsh system square,
+ *  - Leading SF Symbols never clash with `NSSearchField`'s built-in icon.
+ */
+const emit = defineEmits(['input', 'submit', 'focus', 'blur', 'clear'])
+
+const value = useReactiveProp('value', '')
+const placeholder = useReactiveProp('placeholder', '')
+const symbol = useReactiveProp('symbol', '')
+const secure = useReactiveProp('secure', false)
+const multiline = useReactiveProp('multiline', false)
+const clearable = useReactiveProp('clearable', false)
+const autoFocus = useReactiveProp('autoFocus', false)
+const disabled = useReactiveProp('disabled', false)
+const returnKeyType = useReactiveProp('returnKeyType', 'done')
+const inputMode = useReactiveProp('inputMode', '')
+const tone = useReactiveProp('tone', 'dark')
+const accent = useReactiveProp('accent', '#818cf8')
+const height = useReactiveProp('height', '')
+const width = useReactiveProp('width', '')
+const flex = useReactiveProp('flex', false)
+const testId = useReactiveProp('testId', '')
+const accessibilityLabel = useReactiveProp('accessibilityLabel', '')
+
+const focused = state(false)
+
+function extractText(event: unknown): string {
+  if (typeof event === 'string') return event
+  if (!event || typeof event !== 'object') return ''
+  const e = event as Record<string, any>
+  if (typeof e.value === 'string') return e.value
+  if (typeof e.text === 'string') return e.text
+  if (typeof e.detail?.value === 'string') return e.detail.value
+  if (typeof e.target?.value === 'string') return e.target.value
+  if (typeof e.nativeEvent?.text === 'string') return e.nativeEvent.text
+  return ''
+}
+
+const hasValue = derived(() => Boolean(String(value() || '')))
+
+const containerStyle = derived(() => {
+  const isDark = String(tone() || 'dark') !== 'light'
+  const isMulti = Boolean(multiline())
+  const isFoc = focused()
+  const h = String(height() || '')
+  const w = String(width() || '')
+  const resolvedH = h ? (Number.parseFloat(h) || 34) : (isMulti ? 84 : 34)
+
+  const bg = isDark
+    ? (isFoc ? '#0d132cf2' : '#0a0f22c2')
+    : (isFoc ? '#ffffff' : '#f8fafc')
+
+  const border = isFoc
+    ? String(accent() || '#818cf8')
+    : isDark
+      ? '#ffffff24'
+      : '#e2e8f0'
+
+  const hover = isFoc
+    ? undefined
+    : isDark
+      ? { backgroundColor: '#0e142ed9', borderColor: '#ffffff3d' }
+      : { backgroundColor: '#ffffff', borderColor: '#cbd5e1' }
+
+  return {
+    backgroundColor: bg,
+    borderColor: border,
+    borderWidth: 1,
+    borderRadius: isMulti ? 10 : 9,
+    height: resolvedH,
+    ...(w ? { width: Number.parseFloat(w) || w } : {}),
+    ...(flex() ? { flex: 1 } : {}),
+    paddingLeft: 10,
+    paddingRight: clearable() ? 6 : 10,
+    ...(isMulti ? { paddingTop: 6, paddingBottom: 6 } : {}),
+    opacity: disabled() ? 0.5 : 1,
+    transitionDuration: 120,
+    ...(hover ? { hoverStyle: hover } : {}),
+  }
+})
+
+const inputStyle = derived(() => {
+  const isDark = String(tone() || 'dark') !== 'light'
+  const isMulti = Boolean(multiline())
+  return {
+    color: isDark ? '#f8fafc' : '#0f172a',
+    fontSize: 13,
+    ...(isMulti ? { height: '100%' } : { height: 20, paddingTop: 1 }),
+  }
+})
+
+const iconColor = derived(() => {
+  const isDark = String(tone() || 'dark') !== 'light'
+  if (focused()) return String(accent() || '#818cf8')
+  return isDark ? '#94a3b8' : '#64748b'
+})
+
+const clearBtnStyle = derived(() => {
+  const isDark = String(tone() || 'dark') !== 'light'
+  const visible = hasValue()
+  return {
+    backgroundColor: isDark ? '#ffffff22' : '#00000012',
+    opacity: visible ? 1 : 0,
+    pointerEvents: visible ? 'auto' : 'none',
+    transitionDuration: 100,
+    hoverStyle: visible ? { backgroundColor: isDark ? '#ffffff36' : '#00000022' } : undefined,
+    pressStyle: visible ? { backgroundColor: isDark ? '#ffffff47' : '#00000030' } : undefined,
+  }
+})
+
+function handleInput(event: unknown): void {
+  const text = extractText(event)
+  emit('input', text)
+}
+
+function handleClear(): void {
+  if (!hasValue()) return
+  emit('input', '')
+  emit('clear')
+}
+</script>
+
+<View
+  :class="(flex() ? 'flex-1 ' : '') + (multiline() ? 'flex-row gap-[8px] items-start' : 'flex-row gap-[8px] items-center')"
+  :style="containerStyle()"
+>
+  <Icon
+    :if="Boolean(symbol())"
+    :symbol="String(symbol())"
+    aria-hidden="true"
+    class="shrink-0 h-[13px] w-[13px]"
+    :style="{ color: iconColor(), marginTop: multiline() ? 3 : 0 }"
+  />
+  <TextInput
+    :testID="testId() || undefined"
+    :accessibilityLabel="String(accessibilityLabel() || placeholder() || 'Text input')"
+    class="flex-1 min-w-0 text-[#f8fafc] text-[13px]"
+    style="color: #f8fafc"
+    :style="inputStyle()"
+    :bordered="false"
+    :secure="Boolean(secure())"
+    :multiline="Boolean(multiline())"
+    :autoFocus="Boolean(autoFocus())"
+    :editable="!Boolean(disabled())"
+    :returnKeyType="String(returnKeyType() || 'done')"
+    :inputMode="String(inputMode() || '') || undefined"
+    :placeholder="String(placeholder() || '')"
+    placeholderTextColor="#94a3b8"
+    :placeholderTextColor="String(tone() || 'dark') !== 'light' ? '#94a3b8' : '#64748b'"
+    :value="String(value() ?? '')"
+    @input="handleInput($event)"
+    @submit="emit('submit', $event)"
+    @focus="focused.set(true); emit('focus', $event)"
+    @blur="focused.set(false); emit('blur', $event)"
+  />
+  <Pressable
+    :if="Boolean(clearable())"
+    :disabled="!hasValue()"
+    :accessibilityHidden="!hasValue()"
+    accessibilityRole="button"
+    accessibilityLabel="Clear text"
+    tooltip="Clear"
+    class="shrink-0 items-center justify-center h-[18px] w-[18px] rounded-full"
+    :style="clearBtnStyle()"
+    @click="handleClear()"
+  >
+    <Icon symbol="xmark" aria-hidden="true" class="h-[8px] w-[8px]" :style="{ color: String(tone() || 'dark') !== 'light' ? '#e2e8f0' : '#475569' }" />
+  </Pressable>
+</View>
