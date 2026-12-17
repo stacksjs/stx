@@ -225,7 +225,7 @@ const HAS_CONDITIONAL_DIRECTIVE = /@(?:if|unless|switch|isset|empty|env|producti
 type IfBlocks = ReturnType<typeof findIfBlocks>
 
 const IF_BLOCKS_CACHE_LIMIT = 256
-const IF_BLOCKS_MAX_LENGTH = 16384
+const IF_BLOCKS_MAX_LENGTH = 65536
 const ifBlocksCache = new Map<string, IfBlocks>()
 
 function getCachedIfBlocks(template: string): IfBlocks {
@@ -235,8 +235,11 @@ function getCachedIfBlocks(template: string): IfBlocks {
   if (cached !== undefined)
     return cached
   const blocks = findIfBlocks(template)
-  if (ifBlocksCache.size >= IF_BLOCKS_CACHE_LIMIT)
-    ifBlocksCache.clear()
+  if (ifBlocksCache.size >= IF_BLOCKS_CACHE_LIMIT) {
+    const oldest = ifBlocksCache.keys().next().value
+    if (oldest !== undefined)
+      ifBlocksCache.delete(oldest)
+  }
   ifBlocksCache.set(template, blocks)
   return blocks
 }

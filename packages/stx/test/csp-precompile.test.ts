@@ -91,3 +91,10 @@ it('registers only callable setup factories and addresses them without repeating
     expect(fakeWindow.__STX_CSP__.run('return ({ open: true })', {}, [], null)).toEqual({ open: true })
     expect(calls).toEqual(['return ({ open: true })'])
   })
+
+  it('does not stamp data-stx-csp-script onto non-executable JSON data scripts', () => {
+    const html = precompileCspBindings('<script type="application/json">{"frames":[1,2]}</script><script type="application/ld+json">{"@type":"Thing"}</script><script>window.boot()</script>', false, false, false, false)
+    expect(html).toContain('<script type="application/json">{"frames":[1,2]}</script>')
+    expect(html).toContain('<script type="application/ld+json">{"@type":"Thing"}</script>')
+    expect(html).toContain('<script data-stx-csp-script>window.boot()</script>')
+  })

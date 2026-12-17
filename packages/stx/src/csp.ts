@@ -426,8 +426,15 @@ export function injectCspMetaTag(
   return html.replace(/<head([^>]*)>/, `<head$1>\n${metaTag}`)
 }
 
+const CSP_INLINE_TAG_FILTER = new Set(['script', 'style'])
+const CSP_EXECUTABLE_SCRIPT_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascript', 'text/ecmascript', 'application/ecmascript', 'importmap', 'speculationrules'])
+
 /**
- * Add nonce attribute to all inline script and style tags
+ * Add nonce attribute to all inline executable script and style tags.
+ *
+ * Non-executable data blocks (such as `type="application/json"` or
+ * `type="application/ld+json"`) are skipped because browsers do not execute them
+ * or evaluate script-src nonces against them.
  *
  * @param html - HTML content
  * @param nonce - Nonce value to add
@@ -436,11 +443,16 @@ export function injectCspMetaTag(
 export function addNonceToInlineContent(html: string, nonce: string): string {
   const parts: string[] = []
   let cursor = 0
-  for (const tag of scanHtmlTags(html)) {
+  for (const tag of scanHtmlTags(html, CSP_INLINE_TAG_FILTER)) {
     const name = tag.name.toLowerCase()
     if (tag.closing || (name !== 'script' && name !== 'style')) continue
     const attrs = parseAttributes(tag.attributes)
     if (attrs.some(attr => attr.name.toLowerCase() === 'nonce' || (name === 'script' && attr.name.toLowerCase() === 'src'))) continue
+    if (name === 'script') {
+      const typeAttr = attrs.find(attr => attr.name.toLowerCase() === 'type')
+      const rawType = typeof typeAttr?.value === 'string' ? typeAttr.value.split(';', 1)[0]!.trim().toLowerCase() : ''
+      if (rawType && !CSP_EXECUTABLE_SCRIPT_TYPES.has(rawType)) continue
+    }
     const at = tag.start + tag.name.length + 1
     parts.push(html.slice(cursor, at), ` nonce="${nonce}"`)
     cursor = at

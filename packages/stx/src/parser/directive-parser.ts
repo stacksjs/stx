@@ -88,24 +88,82 @@ export function extractParenthesizedExpressionDetailed(source: string, startPos:
 // =============================================================================
 
 /**
- * Whether `pos` in `source` falls INSIDE an HTML tag (`<...>`) — i.e. the nearest
- * angle bracket looking backwards is an unclosed `<`.
+ * Whether `pos` in `source` falls directly inside an open HTML tag's attribute
+ * list (e.g. `<template @else>` or `<template @else-if="cond">`) rather than in
+ * text content, a quoted attribute value, or after a comparison `<` / `<=`.
  *
- * Directive tokens (`@if`/`@elseif`/`@else`/`@endif`) only ever occur in text
- * content, never inside a tag. The reactive-signal pass, however, rewrites a
- * NESTED reactive conditional into HTML-attribute markers BEFORE this server pass
- * runs — e.g. `@if (isPro())A@else B@endif` becomes
- * `<template @if="isPro()">A</template><template @else>B</template>`. Without this
- * guard the branch scanner matches that `@else` ATTRIBUTE as the enclosing server
- * `@if`'s top-level `@else`, mismatching branch/`@endif` boundaries and corrupting
- * the rest of the template. Skipping tag-interior tokens keeps the two passes from
- * disagreeing on what is a directive.
+ * The reactive-signal pass rewrites a nested reactive conditional into HTML
+ * attribute markers before the server conditional pass runs (e.g.
+ * `<template @if="isPro()">A</template><template @else>B</template>`). Without
+ * this guard the branch scanner matches that `@else` attribute as the enclosing
+ * server `@if`'s top-level `@else`, corrupting branch boundaries.
+ *
+ * Checking only `lastIndexOf('<') > lastIndexOf('>')` misclassifies comparison
+ * operators in nested conditions (`@if (a <= b) text @else other @endif`) and
+ * inline tag conditionals (`<option @if (a > b) selected @endif>`), so we verify
+ * that the nearest `<` actually opens a real HTML tag (`<[A-Za-z]`) separated by
+ * whitespace from `pos`, has not closed before `pos`, and that `pos` is not
+ * inside a quoted attribute value.
  */
 export function isInsideTag(source: string, pos: number): boolean {
-  const lastOpen = source.lastIndexOf('<', pos)
-  if (lastOpen === -1)
-    return false
-  return lastOpen > source.lastIndexOf('>', pos)
+  let searchFrom = pos - 1
+  while (searchFrom >= 0) {
+    const open = source.lastIndexOf('<', searchFrom)
+    if (open === -1)
+      return false
+
+    const next = open + 1 < source.length ? source.charCodeAt(open + 1) : 0
+    const isTagLetter = (next >= 65 && next <= 90) || (next >= 97 && next <= 122)
+    if (!isTagLetter) {
+      searchFrom = open - 1
+      continue
+    }
+
+    // Walk forward from `<tagName` to `pos`, respecting quoted attribute values.
+    let i = open + 2
+    while (i < pos) {
+      const ch = source.charCodeAt(i)
+      const isNameChar = (ch >= 65 && ch <= 90)
+        || (ch >= 97 && ch <= 122)
+        || (ch >= 48 && ch <= 57)
+        || ch === 45 // -
+        || ch === 58 // :
+        || ch === 95 // _
+      if (!isNameChar)
+        break
+      i++
+    }
+
+    // An attribute inside an opening tag must be separated from the tag name by whitespace.
+    if (i >= pos)
+      return false
+    const sep = source.charCodeAt(i)
+    if (sep !== 32 && sep !== 9 && sep !== 10 && sep !== 13) {
+      searchFrom = open - 1
+      continue
+    }
+
+    let quote = 0
+    while (i < pos) {
+      const ch = source.charCodeAt(i)
+      if (quote !== 0) {
+        if (ch === quote)
+          quote = 0
+      }
+      else if (ch === 34 || ch === 39) {
+        quote = ch
+      }
+      else if (ch === 62) { // '>'
+        return false
+      }
+      i++
+    }
+
+    // Inside a quoted attribute value (e.g. `class="@if (a) x @else y @endif"`)
+    // is template content, not a bare reactive HTML attribute.
+    return quote === 0
+  }
+  return false
 }
 
 /**
@@ -119,10 +177,10 @@ export function isInsideTag(source: string, pos: number): boolean {
  */
 const endTagPatternCache = new Map<string, { open: RegExp, close: RegExp }>()
 const directiveOpenPatternCache = new Map<string, RegExp>()
-const CONDITIONAL_BRANCH_RE = /@(?:if(?=\s*\()|endif(?![a-z])|elseif|else(?![a-z]))/y
+const CONDITIONAL_BRANCH_RE = /@(?:if(?=\s*\()|endif(?![a-z])|elseif(?=\s*\()|else(?![a-z-]))/y
 const IF_OPEN_RE = /@if\s*\(/g
 const IF_BLOCKS_CACHE_MAX = 64
-const IF_BLOCKS_CACHE_MAX_LEN = 16 * 1024
+const IF_BLOCKS_CACHE_MAX_LEN = 64 * 1024
 const findIfBlocksCache = new Map<string, ParsedConditional[]>()
 
 export function findMatchingEndTag(
@@ -220,19 +278,20 @@ export function parseConditionalBlock(source: string, startPos: number): ParsedC
     CONDITIONAL_BRANCH_RE.lastIndex = atIdx
     const directive = CONDITIONAL_BRANCH_RE.exec(fullContent)?.[0]
 
-    // Ignore directive-looking tokens that are actually HTML attributes (inside a
-    // `<...>` tag), e.g. the `<template @else>` markers the reactive-signal pass
-    // emits for a nested reactive conditional. Matching them here would mismatch
-    // this block's branch/@endif boundaries. See isInsideTag().
-    if (!directive || isInsideTag(fullContent, atIdx)) {
+    if (!directive) {
       currentPos++
       continue
     }
 
-    // Track nested @if depth
+    // Track nested @if / @endif depth symmetrically with findMatchingEndTag().
+    // `@if` already requires `(?=\s*\()`, so it cannot match reactive HTML
+    // attributes like `<template @if="...">`, and `@endif` is never an HTML
+    // attribute. Advancing past the parenthesized condition keeps any `<`, `>`,
+    // or `@` inside the condition expression from confusing later scans.
     if (directive === '@if') {
       nestedDepth++
-      currentPos++
+      const nestedExpr = extractParenthesizedExpression(fullContent, atIdx + '@if'.length)
+      currentPos = nestedExpr ? nestedExpr.endPos : atIdx + '@if'.length
       continue
     }
     if (directive === '@endif') {
@@ -241,8 +300,13 @@ export function parseConditionalBlock(source: string, startPos: number): ParsedC
       continue
     }
 
-    // Only match @elseif/@else at top level (depth 0)
+    // Only match @elseif/@else at top level (depth 0), ignoring bare reactive
+    // HTML attributes such as `<template @else>` emitted by the signal pass.
     if (nestedDepth === 0) {
+      if (isInsideTag(fullContent, atIdx)) {
+        currentPos += directive.length
+        continue
+      }
       if (directive === '@elseif') {
         // Save current branch
         branches.push({

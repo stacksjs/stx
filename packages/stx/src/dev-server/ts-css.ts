@@ -845,40 +845,58 @@ export function withLinkedModuleBundles(htmlContent: string): string {
   return [htmlContent, ...Array.from(linkedCssBundles(htmlContent), bundle => bundle.code)].join('\n')
 }
 
-const INERT_FRAMEWORK_SCRIPT_ATTR = /\bdata-stx-(?:runtime|router|framework-composables)\b/i
+const INERT_FRAMEWORK_SCRIPT_ATTR = /\bdata-stx-(?:runtime|router|framework-composables|route-params)\b/i
+const SCRIPT_TYPE_ATTR_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+const EXECUTABLE_JS_SCRIPT_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'module', 'text/ecmascript', 'application/ecmascript'])
 const CSS_EXTRACT_SKIP_TAGS = new Set(['script', 'style'])
+
+function isInertScriptForCssExtraction(attrs: string): boolean {
+  if (INERT_FRAMEWORK_SCRIPT_ATTR.test(attrs))
+    return true
+  const typeMatch = SCRIPT_TYPE_ATTR_RE.exec(attrs)
+  if (!typeMatch)
+    return false
+  const rawType = (typeMatch[1] ?? typeMatch[2] ?? typeMatch[3] ?? '').split(';', 1)[0]!.trim().toLowerCase()
+  return !EXECUTABLE_JS_SCRIPT_TYPES.has(rawType)
+}
 
 /**
  * Extract utility classes from rendered HTML while skipping STX's own inert
- * runtime/router/framework scripts and all `<style>` blocks (#1945).
+ * runtime/router/framework/route-params scripts, non-executable data scripts
+ * (`application/json`, `application/ld+json`, `importmap`, etc.), and all
+ * `<style>` blocks (#1945).
  *
- * The signals runtime (~197 KB), router (~84 KB), and component `<style>`
- * blocks (~250 KB on component-dense pages) carry no Tailwind utility classes,
- * yet scanning them on every dynamic render burned class extraction time,
- * sliced hundreds of kilobytes of CSS, and produced bogus arbitrary-property
- * rules from log prefixes such as `[stx:csp]`. User `<script>` blocks, stores,
- * composables, and module registries stay in the scan so runtime-computed
- * classes keep their CSS.
+ * The signals runtime (~197 KB), router (~84 KB), JSON data islands, and
+ * component `<style>` blocks (~250 KB on component-dense pages) carry no
+ * Tailwind utility classes, yet scanning them on every dynamic render burned
+ * class extraction time, sliced hundreds of kilobytes of CSS/JSON, and could
+ * pollute the class-set cache key with arbitrary tokens from JSON payloads.
+ * User executable `<script>` blocks, stores, composables, and module registries
+ * stay in the scan so runtime-computed classes keep their CSS.
  */
 function extractHtmlUtilityClasses(
   htmlContent: string,
   extract: (source: string) => Set<string>,
 ): Set<string> {
   const skipRanges: Array<{ start: number, end: number }> = []
-  if (htmlContent.includes('data-stx-') || /<style\b/i.test(htmlContent)) {
+  if (htmlContent.includes('data-stx-') || htmlContent.includes('type=') || /<style\b/i.test(htmlContent)) {
     const tags = scanHtmlTags(htmlContent, CSS_EXTRACT_SKIP_TAGS, (h, s, e, name) => {
       if (name !== 'script')
         return false
-      // Only slice attributes on inert framework scripts (`data-stx-runtime`,
-      // `data-stx-router`, `data-stx-framework-composables`), skipping dozens
-      // of component `<script data-stx-scoped>` tags (#1945).
+      // Slice attributes only on potentially inert scripts (`data-stx-runtime`,
+      // `data-stx-router`, `data-stx-framework-composables`, `data-stx-route-params`,
+      // or explicit `type=` data scripts like `application/json`), skipping
+      // ordinary component `<script data-stx-scoped>` tags (#1945).
       let idx = h.indexOf('data-stx-', s)
       while (idx !== -1 && idx < e) {
         const next = idx + 9 < e ? (h.charCodeAt(idx + 9) | 32) : 0
-        if (next === 114 || next === 102) // 'r' (runtime|router) | 'f' (framework-composables)
+        if (next === 114 || next === 102) // 'r' (runtime|router|route-params) | 'f' (framework-composables)
           return true
         idx = h.indexOf('data-stx-', idx + 9)
       }
+      const typeIdx = h.indexOf('type', s)
+      if (typeIdx !== -1 && typeIdx < e)
+        return true
       return false
     })
     for (let i = 0; i < tags.length; i++) {
@@ -889,7 +907,7 @@ function extractHtmlUtilityClasses(
       const name = tag.name.toLowerCase()
       if (name !== close.name.toLowerCase())
         continue
-      if (name === 'style' || (name === 'script' && INERT_FRAMEWORK_SCRIPT_ATTR.test(tag.attributes)))
+      if (name === 'style' || (name === 'script' && isInertScriptForCssExtraction(tag.attributes)))
         skipRanges.push({ start: tag.start, end: close.end })
       i++
     }

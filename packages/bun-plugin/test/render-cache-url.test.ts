@@ -43,9 +43,13 @@ const outcome = typeof query !== 'undefined' && query && query.outcome ? String(
 `)
   await Bun.write(path.join(fixtureDir, 'views', 'post', '[slug].stx'), `<script server>
 const marker = crypto.randomUUID()
-const titles = { first: 'The first post', second: 'The second post' }
+const titles = { first: 'The first post', second: 'The second post', cached: 'Cached with headers' }
 const title = titles[params.slug]
 if (!title) notFound()
+if (params.slug === 'cached') {
+  setResponseHeader('Cache-Control', 'public, max-age=300')
+  setResponseHeader('X-Cache-Mode', 'deterministic')
+}
 </script>
 <main>marker:{{ marker }} title:{{ title }}</main>
 `)
@@ -162,5 +166,22 @@ describe('render cache keyed by address', () => {
 
   test('a page that opts out renders for each request', async () => {
     expect(marker(await get('/account'))).not.toBe(marker(await get('/account')))
+  })
+
+  test('a dynamic route with cacheable response headers is cached and replays its headers', async () => {
+    const first = await fetch(`${BASE}/post/cached`)
+    const firstHtml = await first.text()
+    expect(first.status).toBe(200)
+    expect(first.headers.get('cache-control')).toBe('public, max-age=300')
+    expect(first.headers.get('x-cache-mode')).toBe('deterministic')
+    expect(first.headers.get('server-timing')).toContain('desc="miss"')
+
+    const second = await fetch(`${BASE}/post/cached`)
+    const secondHtml = await second.text()
+    expect(second.status).toBe(200)
+    expect(second.headers.get('cache-control')).toBe('public, max-age=300')
+    expect(second.headers.get('x-cache-mode')).toBe('deterministic')
+    expect(second.headers.get('server-timing')).toContain('desc="hit"')
+    expect(marker(secondHtml)).toBe(marker(firstHtml))
   })
 })

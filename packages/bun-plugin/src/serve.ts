@@ -3663,18 +3663,20 @@ function __stxOverlay(errs){
     // STX uses <template> in source but output should be renderable HTML
     // PRESERVE <template> tags with reactive directives — those are client-side
     // templates processed by the signals runtime (x-for, x-if, @for, @if, :for, :if)
-    const directiveTemplateRe = REACTIVE_TEMPLATE_DIRECTIVE_RE
-    const hasDirectiveTemplates = new RegExp(`<template\\s[^>]*(?:${REACTIVE_TEMPLATE_DIRECTIVE_RE.source})`).test(output)
-    if (hasDirectiveTemplates) {
-      // Only strip <template> tags that don't have directive attributes
-      output = output.replace(/<template(?:\s[^>]*)?>|<\/template>/gi, (match) => {
-        if (directiveTemplateRe.test(match)) return match
-        if (match === '</template>') return match
-        return ''
-      })
-    }
-    else {
-      output = output.replace(/<template[^>]*>/gi, '').replace(/<\/template>/gi, '')
+    if (output.includes('<template') || output.includes('<TEMPLATE') || output.includes('</template') || output.includes('</TEMPLATE')) {
+      const directiveTemplateRe = REACTIVE_TEMPLATE_DIRECTIVE_RE
+      const hasDirectiveTemplates = new RegExp(`<template\\s[^>]*(?:${REACTIVE_TEMPLATE_DIRECTIVE_RE.source})`).test(output)
+      if (hasDirectiveTemplates) {
+        // Only strip <template> tags that don't have directive attributes
+        output = output.replace(/<template(?:\s[^>]*)?>|<\/template>/gi, (match) => {
+          if (directiveTemplateRe.test(match)) return match
+          if (match === '</template>') return match
+          return ''
+        })
+      }
+      else {
+        output = output.replace(/<template[^>]*>/gi, '').replace(/<\/template>/gi, '')
+      }
     }
 
     // Client scripts remain in the template (not stripped) so processDirectives()
@@ -4144,26 +4146,39 @@ function __stxOverlay(errs){
       output = await injectRouter(output, getRouterInjectOptions())
 
       // Strip SFC <template> wrappers but preserve client-side directive templates
-      const directiveTemplateRe2 = REACTIVE_TEMPLATE_DIRECTIVE_RE
-      output = output.replace(/<template(?:\s[^>]*)?>|<\/template>/gi, (match) => {
-        if (directiveTemplateRe2.test(match)) return match
-        if (match === '</template>') return match
-        return ''
-      })
+      if (output.includes('<template') || output.includes('<TEMPLATE') || output.includes('</template') || output.includes('</TEMPLATE')) {
+        const directiveTemplateRe2 = REACTIVE_TEMPLATE_DIRECTIVE_RE
+        output = output.replace(/<template(?:\s[^>]*)?>|<\/template>/gi, (match) => {
+          if (directiveTemplateRe2.test(match)) return match
+          if (match === '</template>') return match
+          return ''
+        })
+      }
 
       // Client scripts are already handled by processDirectives (transformed into data-stx-scoped)
       // Css CSS is already injected by processDirectives() — no duplicate injection needed.
 
       if (!cacheShell) {
         // Kept under the address's own key, on the conditions the static path
-        // stores under. A render that recorded a response (a redirect, a
-        // notFound()) is served and not kept, so an address that does not
-        // exist never takes a place in the cache.
+        // stores under. A render that recorded a non-200 status (a redirect, a
+        // notFound()) or private/cookie/redirect headers is served and not kept,
+        // while safe public headers (e.g. Cache-Control: public, max-age=...)
+        // are stored alongside the HTML.
+        const recordedStatus = readResponseStatus(context)
+        const recordedHeaders = readResponseHeaders(context)
+        const headersCacheable = !recordedHeaders || !Object.entries(recordedHeaders).some(([name, value]) => {
+          const lower = name.toLowerCase()
+          if (lower === 'set-cookie' || lower === 'location')
+            return true
+          if (lower === 'cache-control' && /(?:^|,)\s*(?:no-store|private)(?:\s*(?:=|,|$))/i.test(value))
+            return true
+          return false
+        })
         if (
           urlKey !== undefined
             && !context.__stx_skip_cache
-            && readResponseStatus(context) === undefined
-            && !readResponseHeaders(context)
+            && (recordedStatus === undefined || recordedStatus === 200)
+            && headersCacheable
             && allowsRenderCache(reqCtx)
             && isRenderableCacheCandidate(output)
             && placeholdersAreReady
@@ -5605,14 +5620,16 @@ function __stxOverlay(errs){
                 // Match the IIFE by its unique start: (function(){'use strict';var cloakStyle
                 // The code uses </scr'+'ipt> internally, so the first literal </script> is the real end.
                 let cleaned = content
-                let runtimeCount = 0
-                cleaned = content.replace(
-                  /<script data-stx-scoped>\(function\(\)\{'use strict';var cloakStyle[\s\S]*?<\/script>/g,
-                  (match) => {
-                    runtimeCount++
-                    return runtimeCount === 1 ? match : '' // keep first, drop duplicates
-                  },
-                )
+                if (content.includes('var cloakStyle')) {
+                  let runtimeCount = 0
+                  cleaned = content.replace(
+                    /<script data-stx-scoped>\(function\(\)\{'use strict';var cloakStyle[\s\S]*?<\/script>/g,
+                    (match) => {
+                      runtimeCount++
+                      return runtimeCount === 1 ? match : '' // keep first, drop duplicates
+                    },
+                  )
+                }
                 // A render failure is a 500, whatever status the page asked
                 // for. Serving it as 200 is what made this invisible: the
                 // response looked healthy to uptime checks and caches while

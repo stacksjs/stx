@@ -40,4 +40,20 @@ describe('css for a class set', () => {
     expect(one).toContain('.hover\\:text-fg:hover')
     expect(other).toBe(one)
   })
+
+  it('ignores non-executable JSON data scripts and route-params scripts during class extraction', async () => {
+    const root = app('unused-json')
+    const base = await generateCss('<div class="mt-4 flex"></div>', root)
+    const withData = await generateCss(
+      '<div class="mt-4 flex"></div>'
+      + '<script type="application/json">{"note":"bg-red-500 p-12 text-[42px]"}</script>'
+      + '<script type="application/ld+json">{"description":"border-4 rounded-3xl"}</script>'
+      + '<script data-stx-route-params>(function(){var p={"slug":"shadow-2xl"};window.__stx_rp=p})()</script>',
+      root,
+    )
+
+    expect(withData).toBe(base)
+    expect(withData).not.toContain('bg-red-500')
+    expect(withData).not.toContain('shadow-2xl')
+  })
 })

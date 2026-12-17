@@ -190,6 +190,11 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
   for (const entry of scanHtmlScriptElements(html).reverse()) {
     const open = output.slice(entry.start, entry.bodyStart)
     if (/\bsrc\s*=/i.test(open)) continue
+    const openAttrs = parseAttributes(entry.attrs, { html: true })
+    const rawType = openAttrs.find(attr => attr.name.toLowerCase() === 'type')?.value
+    const scriptType = typeof rawType === 'string' ? rawType.split(';', 1)[0]!.trim().toLowerCase() : ''
+    if (scriptType && !['module', 'text/javascript', 'application/javascript', 'text/ecmascript', 'application/ecmascript', 'importmap', 'speculationrules', 'stx/island'].includes(scriptType))
+      continue
     const key = setupKeys.get(entry.start)
     let attributes = ''
     if (!/\bdata-stx-csp-script\b/.test(open)) attributes += ' data-stx-csp-script'

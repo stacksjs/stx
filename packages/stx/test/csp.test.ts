@@ -323,6 +323,15 @@ describe('CSP Module', () => {
       expect(result).toContain('type="module"')
       expect(result).toContain('nonce="test-nonce"')
     })
+
+    it('skips non-executable data script blocks like application/json and ld+json', () => {
+      const html = '<script type="application/json">{"ok":true}</script><script type="application/ld+json">{"@type":"WebPage"}</script><script type="importmap">{"imports":{}}</script><script>run()</script>'
+      const result = addNonceToInlineContent(html, 'test-nonce')
+      expect(result).toContain('<script type="application/json">{"ok":true}</script>')
+      expect(result).toContain('<script type="application/ld+json">{"@type":"WebPage"}</script>')
+      expect(result).toContain('<script nonce="test-nonce" type="importmap">')
+      expect(result).toContain('<script nonce="test-nonce">run()</script>')
+    })
   })
 
   describe('processCspDirectives', () => {

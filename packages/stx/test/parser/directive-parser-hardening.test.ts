@@ -9,6 +9,8 @@ import { describe, expect, it } from 'bun:test'
 import {
   extractParenthesizedExpression,
   extractParenthesizedExpressionDetailed,
+  findIfBlocks,
+  isInsideTag,
 } from '../../src/parser/directive-parser'
 
 describe('extractParenthesizedExpressionDetailed', () => {
@@ -47,5 +49,64 @@ describe('extractParenthesizedExpressionDetailed', () => {
     expect(extractParenthesizedExpression('@if x', 3)).toBeNull()
     expect(extractParenthesizedExpression('@if(x', 3)).toBeNull()
     expect(extractParenthesizedExpression('@if(x)', 3)).toEqual({ expression: 'x', endPos: 6 })
+  })
+})
+
+describe('nested @if/@else branch parsing with comparison operators and tag conditionals', () => {
+  it('does not leak outer @else when an inner @if condition uses < or <= before plain text', () => {
+    const src = `@if (run)
+  <p>
+    @if (count <= limit)
+      Within limit
+    @else
+      Over limit
+    @endif
+  </p>
+@else
+  Missing run
+@endif`
+    const blocks = findIfBlocks(src)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]!.branches.map(b => b.type)).toEqual(['if', 'else'])
+    expect(blocks[0]!.branches[0]!.content).not.toContain('Missing run')
+    expect(blocks[0]!.branches[1]!.content.trim()).toBe('Missing run')
+  })
+
+  it('does not corrupt nesting depth when an inline tag @if condition contains >', () => {
+    const src = `@if (run)
+  <option value="1" @if (score > 90) selected @endif>Top</option>
+  <div class="badge @if (ok) active @else idle @endif">Status</div>
+@else
+  Fallback
+@endif`
+    const blocks = findIfBlocks(src)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]!.branches.map(b => b.type)).toEqual(['if', 'else'])
+    expect(blocks[0]!.branches[0]!.content).not.toContain('Fallback')
+    expect(blocks[0]!.branches[1]!.content.trim()).toBe('Fallback')
+  })
+
+  it('still ignores bare reactive HTML attributes like <template @else> and <template @else-if>', () => {
+    const src = `@if (serverFlag)
+  <template @if="isPro()">Pro</template><template @else-if="isTrial()">Trial</template><template @else>Free</template>
+@else
+  Hidden
+@endif`
+    const blocks = findIfBlocks(src)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]!.branches.map(b => b.type)).toEqual(['if', 'else'])
+    expect(blocks[0]!.branches[0]!.content).toContain('<template @else>Free</template>')
+    expect(blocks[0]!.branches[1]!.content.trim()).toBe('Hidden')
+  })
+
+  it('isInsideTag distinguishes bare HTML tag attributes from quoted attribute values and comparison operators', () => {
+    const reactiveTag = '<template @else>B</template>'
+    expect(isInsideTag(reactiveTag, reactiveTag.indexOf('@else'))).toBe(true)
+
+    const quotedAttr = '<div class="@if (a) x @else y @endif">hi</div>'
+    expect(isInsideTag(quotedAttr, quotedAttr.indexOf('@else'))).toBe(false)
+
+    const comparison = '@if (a <= b) text @else other @endif'
+    expect(isInsideTag(comparison, comparison.indexOf('@else'))).toBe(false)
   })
 })
