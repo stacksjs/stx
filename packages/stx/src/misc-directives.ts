@@ -215,14 +215,22 @@ export function processMemoDirective(template: string): string {
  *
  * The client-side runtime will automatically bind these to ref objects.
  */
+const AT_REF_ATTR_RE = /@ref="([^"]+)"/g
+const SPACE_REF_PRECHECK_RE = /\sref="/
+const TAG_REF_ATTR_RE = /(<[a-zA-Z][a-zA-Z0-9-]*\b[^>]*?)\sref="([^"]+)"/g
+
 export function processRefAttributes(template: string): string {
   // Match ref="name" (Vue-style) and @ref="name" attributes
   // Use data-stx-ref to avoid conflicts with native ref attribute
-  // Only match inside HTML opening tags (preceded by < tagname ... )
-  let result = template.replace(/@ref="([^"]+)"/g, 'data-stx-ref="$1"')
+  // Guard each replace separately so `href="..."` or `data-stx-ref="..."` never
+  // triggers full-document tag backtracking when no `ref="` exists (#1945).
+  let result = template.includes('@ref="')
+    ? template.replace(AT_REF_ATTR_RE, 'data-stx-ref="$1"')
+    : template
   // Match ref="name" only when inside an HTML tag context (preceded by whitespace after other attrs)
   // Avoid matching ref= in text content by ensuring it follows a tag attr pattern
-  result = result.replace(/(<[a-zA-Z][a-zA-Z0-9-]*\b[^>]*?)\sref="([^"]+)"/g, '$1 data-stx-ref="$2"')
+  if (SPACE_REF_PRECHECK_RE.test(result))
+    result = result.replace(TAG_REF_ATTR_RE, '$1 data-stx-ref="$2"')
   return result
 }
 

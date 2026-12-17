@@ -69,25 +69,57 @@ export function skipLeadingHtmlTrivia(html: string): number {
   return cursor
 }
 
-const HTML_TAG_NAME = /<\/?[a-zA-Z][a-zA-Z0-9-]*\b/y
 // RCDATA and legacy raw-text bodies can contain tag-looking text. Treat them
 // as opaque just like scripts/styles when callers scan actual DOM elements.
 const RAW_TEXT_CLOSE = new Map(['textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'].map(name => [name, new RegExp(`</${name}\\s*>`, 'ig')]))
 
-
 /** Find an opening or closing tag's delimiter, skipping each quoted value. */
 function htmlTagEnd(html: string, start: number): number {
-  for (let i = start; i < html.length; i++) {
+  const len = html.length
+  for (let i = start; i < len; i++) {
     const code = html.charCodeAt(i)
     if (code === 0x3e) return i // >
     if (code === 0x22 || code === 0x27) {
       // HTML attribute quotes have no backslash escape.
-      const close = html.indexOf(html[i], i + 1)
+      const close = html.indexOf(code === 0x22 ? '"' : '\'', i + 1)
       if (close === -1) return -1
       i = close
     }
   }
   return -1
+}
+
+/**
+ * Match `/<\/?[a-zA-Z][a-zA-Z0-9-]*\b/y` at `start` (where `html[start] === '<'`)
+ * without invoking the regex engine on every `<` in multi-hundred-KB documents (#1945).
+ * Returns the index immediately after the tag name, or -1 if it does not match.
+ */
+function matchHtmlTagNameEnd(html: string, start: number, closing: boolean): number {
+  const len = html.length
+  const nameStart = start + (closing ? 2 : 1)
+  if (nameStart >= len)
+    return -1
+  const first = html.charCodeAt(nameStart)
+  if (!((first >= 65 && first <= 90) || (first >= 97 && first <= 122)))
+    return -1
+  let end = nameStart + 1
+  while (end < len) {
+    const c = html.charCodeAt(end)
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45)
+      end++
+    else
+      break
+  }
+  const nextIsUnderscore = end < len && html.charCodeAt(end) === 95
+  if (html.charCodeAt(end - 1) === 45) {
+    // Trailing `-` is non-word, so `\b` matches there iff followed by a word char (`_`).
+    if (!nextIsUnderscore) {
+      while (end > nameStart && html.charCodeAt(end - 1) === 45)
+        end--
+    }
+    return end
+  }
+  return nextIsUnderscore ? -1 : end
 }
 
 const RAW_TEXT_FIRST_LETTER_MASK = (1 << ('p'.charCodeAt(0) - 97))
@@ -160,26 +192,29 @@ export function scanHtmlTags(
   const tags: HtmlTagToken[] = []
   const filter = names ? tagFilterFor(names) : null
   let cursor = startOffset
-  while (cursor < html.length) {
+  const len = html.length
+  while (cursor < len) {
     const start = html.indexOf('<', cursor)
     if (start === -1) break
-    if (html.startsWith('<!--', start)) {
+    const afterLt = html.charCodeAt(start + 1)
+    if (afterLt === 33 && html.charCodeAt(start + 2) === 45 && html.charCodeAt(start + 3) === 45) {
       const end = html.indexOf('-->', start + 4)
       if (end === -1) break
       cursor = end + 3
       continue
     }
-    HTML_TAG_NAME.lastIndex = start
-    if (!HTML_TAG_NAME.test(html)) {
+    const closing = afterLt === 47
+    const attributeStart = matchHtmlTagNameEnd(html, start, closing)
+    if (attributeStart === -1) {
       cursor = start + 1
       continue
     }
-    const attributeStart = HTML_TAG_NAME.lastIndex
-    const end = htmlTagEnd(html, attributeStart)
+    const end = html.charCodeAt(attributeStart) === 0x3e
+      ? attributeStart
+      : htmlTagEnd(html, attributeStart)
     // An unfinished tag consumes the suffix. Retrying its inner '<' would
     // read quoted content as markup and can rescan the suffix repeatedly.
     if (end === -1) break
-    const closing = html.charCodeAt(start + 1) === 47
     const nameStart = start + (closing ? 2 : 1)
     let lower: string
     if (filter !== null) {

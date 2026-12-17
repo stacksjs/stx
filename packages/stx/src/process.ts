@@ -2972,6 +2972,163 @@ async function interpolateClientScriptExpressions(output: string, context: Recor
 }
 
 // Helper function to process all non-layout directives
+// Single-pass 31-bit mask of `@` directive families present in `output` so
+// `processOtherDirectives` avoids ~45 redundant full-document `includes('@...')`
+// scans per component and page render (#1945).
+const AT_ANY = 1 << 0
+const AT_JS_TS = 1 << 1
+const AT_STREAM = 1 << 2
+const AT_LOOP = 1 << 3
+const AT_COMP_IMPORT = 1 << 4
+const AT_DEFER = 1 << 5
+const AT_TELEPORT = 1 << 6
+const AT_TRANSITION = 1 << 7
+const AT_ERROR_BOUNDARY = 1 << 8
+const AT_SUSPENSE = 1 << 9
+const AT_ASYNC = 1 << 10
+const AT_KEEP_ALIVE = 1 << 11
+const AT_VIRTUAL = 1 << 12
+const AT_PARTIAL_HYDRATION = 1 << 13
+const AT_COMPUTED_WATCH = 1 << 14
+const AT_ERROR_VAL = 1 << 15
+const AT_HEAD_TITLE_META = 1 << 16
+const AT_ROUTE_AUTH_CSRF_METHOD = 1 << 17
+const AT_INCLUDES = 1 << 18
+const AT_PUSH = 1 << 19
+const AT_CONDITIONALS = 1 << 20
+const AT_STATUS = 1 << 21
+const AT_ISSET_EMPTY = 1 << 22
+const AT_ENV = 1 << 23
+const AT_FORMS = 1 << 24
+const AT_MARKDOWN = 1 << 25
+const AT_TRANSLATE = 1 << 26
+const AT_A11Y = 1 << 27
+const AT_SEO_STRUCTURED = 1 << 28
+const AT_JSON_ONCE_MEMO = 1 << 29
+const AT_CSP = 1 << 30
+
+function scanAtDirectiveMask(html: string): number {
+  let idx = html.indexOf('@')
+  if (idx === -1)
+    return 0
+  let mask = AT_ANY
+  while (idx !== -1) {
+    const p = idx + 1
+    const c1 = html.charCodeAt(p)
+    switch (c1) {
+      case 97: // a
+        if (html.startsWith('async', p)) mask |= AT_ASYNC
+        else if (html.startsWith('auth', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
+        else if (html.startsWith('a11y', p) || html.startsWith('ariaDescribe', p)) mask |= AT_A11Y
+        break
+      case 99: // c
+        if (html.startsWith('component', p)) mask |= AT_COMP_IMPORT
+        else if (html.startsWith('client:', p)) mask |= AT_PARTIAL_HYDRATION
+        else if (html.startsWith('computed', p)) mask |= AT_COMPUTED_WATCH
+        else if (html.startsWith('can', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
+        else if (html.startsWith('csrf', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD | AT_FORMS
+        else if (html.startsWith('checkbox', p)) mask |= AT_FORMS
+        else if (html.startsWith('csp', p)) mask |= AT_CSP
+        break
+      case 100: // d
+        if (html.startsWith('defer', p)) mask |= AT_DEFER
+        else if (html.startsWith('development', p)) mask |= AT_ENV
+        break
+      case 101: // e
+        if (html.startsWith('error', p)) {
+          mask |= AT_ERROR_VAL
+          if (html.startsWith('errorBoundary', p))
+            mask |= AT_ERROR_BOUNDARY
+        }
+        else if (html.startsWith('each', p)) mask |= AT_INCLUDES
+        else if (html.startsWith('empty', p)) mask |= AT_ISSET_EMPTY
+        else if (html.startsWith('env', p)) mask |= AT_ENV
+        else if (html.startsWith('endform', p)) mask |= AT_FORMS
+        break
+      case 102: // f
+        if (html.startsWith('form', p)) mask |= AT_FORMS
+        else if (html.startsWith('for', p)) mask |= AT_LOOP
+        else if (html.startsWith('file', p)) mask |= AT_FORMS
+        break
+      case 103: // g
+        if (html.startsWith('guest', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
+        break
+      case 104: // h
+        if (html.startsWith('hasErrors', p)) mask |= AT_ERROR_VAL
+        else if (html.startsWith('head', p)) mask |= AT_HEAD_TITLE_META
+        break
+      case 105: // i
+        if (html.startsWith('import', p)) mask |= AT_COMP_IMPORT
+        else if (html.startsWith('infiniteList', p)) mask |= AT_VIRTUAL
+        else if (html.startsWith('include', p)) mask |= AT_INCLUDES
+        else if (html.startsWith('if', p)) mask |= AT_CONDITIONALS
+        else if (html.startsWith('isset', p)) mask |= AT_ISSET_EMPTY
+        else if (html.startsWith('input', p)) mask |= AT_FORMS
+        break
+      case 106: // j
+        if (html.startsWith('json', p)) mask |= AT_JSON_ONCE_MEMO
+        else if (html.startsWith('js', p)) mask |= AT_JS_TS
+        break
+      case 107: // k
+        if (html.startsWith('keepAlive', p)) mask |= AT_KEEP_ALIVE
+        break
+      case 108: // l
+        if (html.startsWith('label', p)) mask |= AT_FORMS
+        break
+      case 109: // m
+        if (html.startsWith('meta', p)) mask |= AT_HEAD_TITLE_META
+        else if (html.startsWith('method', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD | AT_FORMS
+        else if (html.startsWith('markdown', p)) mask |= AT_MARKDOWN
+        else if (html.startsWith('memo', p)) mask |= AT_JSON_ONCE_MEMO
+        break
+      case 111: // o
+        if (html.startsWith('once', p)) mask |= AT_INCLUDES | AT_JSON_ONCE_MEMO
+        break
+      case 112: // p
+        if (html.startsWith('partial', p)) mask |= AT_INCLUDES
+        else if (html.startsWith('push', p)) mask |= AT_PUSH
+        else if (html.startsWith('production', p)) mask |= AT_ENV
+        break
+      case 114: // r
+        if (html.startsWith('route', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
+        else if (html.startsWith('radio', p)) mask |= AT_FORMS
+        break
+      case 115: // s
+        if (html.startsWith('stream', p)) mask |= AT_STREAM
+        else if (html.startsWith('suspense', p)) mask |= AT_SUSPENSE
+        else if (html.startsWith('static', p)) mask |= AT_PARTIAL_HYDRATION
+        else if (html.startsWith('switch', p)) mask |= AT_CONDITIONALS
+        else if (html.startsWith('status', p)) mask |= AT_STATUS
+        else if (html.startsWith('staging', p)) mask |= AT_ENV
+        else if (html.startsWith('select', p)) mask |= AT_FORMS
+        else if (html.startsWith('screenReader', p)) mask |= AT_A11Y
+        else if (html.startsWith('structuredData', p) || html.startsWith('seo', p)) mask |= AT_SEO_STRUCTURED
+        break
+      case 116: // t
+        if (html.startsWith('ts', p)) mask |= AT_JS_TS
+        else if (html.startsWith('teleport', p)) mask |= AT_TELEPORT
+        else if (html.startsWith('transition', p)) mask |= AT_TRANSITION
+        else if (html.startsWith('title', p)) mask |= AT_HEAD_TITLE_META
+        else if (html.startsWith('testing', p)) mask |= AT_ENV
+        else if (html.startsWith('textarea', p)) mask |= AT_FORMS
+        else if (html.startsWith('translate', p) || html.startsWith('t(', p) || html.startsWith('t (', p)) mask |= AT_TRANSLATE
+        break
+      case 117: // u
+        if (html.startsWith('unless', p)) mask |= AT_CONDITIONALS
+        break
+      case 118: // v
+        if (html.startsWith('virtual', p)) mask |= AT_VIRTUAL
+        break
+      case 119: // w
+        if (html.startsWith('while', p)) mask |= AT_LOOP
+        else if (html.startsWith('watch', p)) mask |= AT_COMPUTED_WATCH
+        break
+    }
+    idx = html.indexOf('@', p)
+  }
+  return mask
+}
+
 async function processOtherDirectives(
   template: string,
   context: Record<string, any>,
@@ -2991,23 +3148,39 @@ async function processOtherDirectives(
   if (output.includes('<') && /<script\b/i.test(output))
     output = await extractServerScriptVariables(output, context, filePath, options)
 
+  let atMask = scanAtDirectiveMask(output)
+  const refreshAtMask = (prev: string): void => {
+    if (output !== prev)
+      atMask = scanAtDirectiveMask(output)
+  }
+
   // Process JS/TS directives FIRST - these define variables needed by other directives
   // These execute server-side code and populate the context with variables
-  if (output.includes('@js'))
-    output = await processJsDirectives(output, context, filePath)
-  if (output.includes('@ts'))
-    output = await processTsDirectives(output, context, filePath)
+  if ((atMask & AT_JS_TS) !== 0) {
+    const prev = output
+    if (output.includes('@js'))
+      output = await processJsDirectives(output, context, filePath)
+    if (output.includes('@ts'))
+      output = await processTsDirectives(output, context, filePath)
+    refreshAtMask(prev)
+  }
 
   // Interpolate server-side {{ expr }} / {!! expr !!} inside every non-server
   // <script> body (client / signals / bare) so pages can splice server data
   // into client code: `const PRICE = {{ car.price }}` → `const PRICE = 89`.
-  if (output.includes('<') && /<script\b/i.test(output))
+  if (output.includes('<') && /<script\b/i.test(output)) {
+    const prev = output
     output = await interpolateClientScriptExpressions(output, context, filePath)
+    refreshAtMask(prev)
+  }
   if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
   // Process custom directives
-  if (opts.customDirectives?.length)
+  if (opts.customDirectives?.length) {
+    const prev = output
     output = await processCustomDirectives(output, context, filePath, opts)
+    refreshAtMask(prev)
+  }
 
   // For templates that use signals, convert @if/@for directive blocks to attribute-style
   // MUST run BEFORE processLoops/processConditionals so signal loops aren't evaluated server-side
@@ -3017,188 +3190,247 @@ async function processOtherDirectives(
   const componentSignals = !opts._nativeHostAttrs && Array.isArray(context.__stx_client_signal_names)
     ? context.__stx_client_signal_names as string[]
     : []
-  if (hasSignalScript || componentSignals.length > 0)
-    output = convertSignalDirectivesToAttributes(output, context, componentSignals)
-  if (hasSignalScript) {
-    output = convertSignalLoopsToAttributes(output, context)
-    // And the reverse: a `:for` written directly over `<script server>` data
-    // becomes a server loop, instead of reaching the client and rendering zero
-    // rows against a scope that never held the name (#2051).
-    output = convertServerLoopAttributesToDirectives(output, context)
+  if (hasSignalScript || componentSignals.length > 0) {
+    const prev = output
+    if ((atMask & AT_CONDITIONALS) !== 0)
+      output = convertSignalDirectivesToAttributes(output, context, componentSignals)
+    if (hasSignalScript) {
+      if ((atMask & AT_LOOP) !== 0)
+        output = convertSignalLoopsToAttributes(output, context)
+      // And the reverse: a `:for` written directly over `<script server>` data
+      // becomes a server loop, instead of reaching the client and rendering zero
+      // rows against a scope that never held the name (#2051).
+      output = convertServerLoopAttributesToDirectives(output, context)
+    }
+    refreshAtMask(prev)
   }
 
   // Pre-eval literal `:if` / `:show` (stacksjs/stx#1739 Phase A) — dead
   // branches like `:if="false"` (feature flags, debug-only blocks) no
   // longer ship to the client.
-  if (output.includes('<') && (output.includes(':if') || output.includes(':show') || output.includes('x-if') || output.includes('x-show')))
+  if (output.includes('<') && (output.includes(':if') || output.includes(':show') || output.includes('x-if') || output.includes('x-show'))) {
+    const prev = output
     output = preEvalLiteralReactiveIfs(output)
+    refreshAtMask(prev)
+  }
   if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
   // Streaming SSR (#1746 Phase 3): extract @stream(...) boundaries BEFORE loops/
   // expressions so each boundary's inner template is captured raw.
-  if (output.includes('@stream')) {
+  if ((atMask & AT_STREAM) !== 0) {
+    const prev = output
     const { processStreamDirectives } = getLoadedModule<typeof import('./streaming')>('stx/streaming')
       ?? await importOnce('stx/streaming', () => import('./streaming'))
     output = processStreamDirectives(output, context)
+    refreshAtMask(prev)
   }
 
   // Process loops FIRST - BEFORE components so that loop variables are evaluated
   // when components are processed, not after components have already been expanded.
-  if (output.includes('@for') || output.includes('@while')) {
+  if ((atMask & AT_LOOP) !== 0) {
+    const prev = output
     output = await processLoopsAsync(output, context, filePath, opts, true)
+    refreshAtMask(prev)
     if (shouldYieldDuringRendering()) await yieldDuringRendering()
   }
 
   // Dynamic components FIRST (#1817).
-  if (output.includes('<') && /<component\s/i.test(output))
+  if (output.includes('<') && /<component\s/i.test(output)) {
+    const prev = output
     output = await processDynamicComponents(output, context, filePath, opts, dependencies)
+    refreshAtMask(prev)
+  }
 
   // Process all components: @import, @component, custom elements, builtins
-  if (output.includes('<') || output.includes('@component') || output.includes('@import')) {
+  if (output.includes('<') || (atMask & AT_COMP_IMPORT) !== 0) {
+    const prev = output
     output = await processComponents(output, context, filePath, opts, dependencies)
+    refreshAtMask(prev)
     if (shouldYieldDuringRendering()) await yieldDuringRendering()
   }
 
   // Process animations and transitions
   if (opts.animation?.enabled !== false
-    && (output.includes('@') || output.includes('stx-') || output.includes('data-animate') || (filePath.includes('test') && filePath.includes('animation')))) {
+    && ((atMask & AT_ANY) !== 0 || output.includes('stx-') || output.includes('data-animate') || (filePath.includes('test') && filePath.includes('animation')))) {
+    const prev = output
     output = processAnimationDirectives(output, context, filePath, opts)
+    refreshAtMask(prev)
   }
 
   // Process defer directives (@defer for lazy loading)
-  if (output.includes('@defer')) {
+  if ((atMask & AT_DEFER) !== 0) {
+    const prev = output
     const { processDeferDirectives } = getLoadedModule<typeof import('./defer')>('stx/defer')
       ?? await importOnce('stx/defer', () => import('./defer'))
     output = processDeferDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process teleport directives (@teleport for DOM portals)
-  if (output.includes('@teleport')) {
+  if ((atMask & AT_TELEPORT) !== 0) {
+    const prev = output
     const { processTeleportDirectives } = getLoadedModule<typeof import('./teleport')>('stx/teleport')
       ?? await importOnce('stx/teleport', () => import('./teleport'))
     output = processTeleportDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process transition directives (@transition for animations)
-  if (output.includes('@transition') || (output.includes('<') && output.includes('transition'))) {
+  if ((atMask & AT_TRANSITION) !== 0 || (output.includes('<') && output.includes('transition'))) {
+    const prev = output
     const { processTransitionDirectives, processTransitionAttributes } = getLoadedModule<typeof import('./transitions')>('stx/transitions')
       ?? await importOnce('stx/transitions', () => import('./transitions'))
-    if (output.includes('@transition'))
+    if ((atMask & AT_TRANSITION) !== 0)
       output = processTransitionDirectives(output, context, filePath)
     if (output.includes('<') && output.includes('transition'))
       output = processTransitionAttributes(output)
+    refreshAtMask(prev)
   }
 
   // Process error boundary directives (@errorBoundary for graceful error handling)
-  if (output.includes('@errorBoundary') || output.includes('stx-render-failed')) {
+  if ((atMask & AT_ERROR_BOUNDARY) !== 0 || output.includes('stx-render-failed')) {
+    const prev = output
     const { processErrorBoundaryDirectives, stripRenderFailedMarkers } = getLoadedModule<typeof import('./error-boundaries')>('stx/error-boundaries')
       ?? await importOnce('stx/error-boundaries', () => import('./error-boundaries'))
-    if (output.includes('@errorBoundary'))
+    if ((atMask & AT_ERROR_BOUNDARY) !== 0)
       output = processErrorBoundaryDirectives(output, context, filePath)
     output = stripRenderFailedMarkers(output)
+    refreshAtMask(prev)
   }
 
   // Process suspense directives (@suspense for coordinating async loading)
-  if (output.includes('@suspense')) {
+  if ((atMask & AT_SUSPENSE) !== 0) {
+    const prev = output
     const { processSuspenseDirectives } = getLoadedModule<typeof import('./suspense')>('stx/suspense')
       ?? await importOnce('stx/suspense', () => import('./suspense'))
     output = processSuspenseDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process async component directives (@async for lazy loading)
-  if (output.includes('@async')) {
+  if ((atMask & AT_ASYNC) !== 0) {
+    const prev = output
     const { processAsyncDirectives } = getLoadedModule<typeof import('./async-components')>('stx/async-components')
       ?? await importOnce('stx/async-components', () => import('./async-components'))
     output = processAsyncDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process keep-alive directives (@keepAlive for caching component state)
-  if (output.includes('@keepAlive')) {
+  if ((atMask & AT_KEEP_ALIVE) !== 0) {
+    const prev = output
     const { processKeepAliveDirectives } = getLoadedModule<typeof import('./keep-alive')>('stx/keep-alive')
       ?? await importOnce('stx/keep-alive', () => import('./keep-alive'))
     output = processKeepAliveDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process virtual scrolling directives (@virtualList, @virtualGrid, @infiniteList)
-  if (output.includes('@virtual') || output.includes('@infiniteList')) {
+  if ((atMask & AT_VIRTUAL) !== 0) {
+    const prev = output
     const { processVirtualListDirectives, processVirtualGridDirectives, processInfiniteListDirectives } = getLoadedModule<typeof import('./virtual-scrolling')>('stx/virtual-scrolling')
       ?? await importOnce('stx/virtual-scrolling', () => import('./virtual-scrolling'))
     output = processVirtualListDirectives(output, context, filePath)
     output = processVirtualGridDirectives(output, context, filePath)
     output = processInfiniteListDirectives(output, context, filePath)
+    refreshAtMask(prev)
     if (shouldYieldDuringRendering()) await yieldDuringRendering()
   }
 
   // Process partial hydration directives (@client:load, @client:idle, @client:visible, etc.)
-  if (output.includes('@client:') || output.includes('@static')) {
+  if ((atMask & AT_PARTIAL_HYDRATION) !== 0) {
+    const prev = output
     const { processPartialHydrationDirectives, processStaticDirectives } = getLoadedModule<typeof import('./partial-hydration')>('stx/partial-hydration')
       ?? await importOnce('stx/partial-hydration', () => import('./partial-hydration'))
     output = processPartialHydrationDirectives(output, context, filePath)
     output = processStaticDirectives(output)
+    refreshAtMask(prev)
   }
 
   // Process computed directives (@computed, @watch)
-  if (output.includes('@computed') || output.includes('@watch')) {
+  if ((atMask & AT_COMPUTED_WATCH) !== 0) {
+    const prev = output
     const { processComputedDirectives, processWatchDirectives } = getLoadedModule<typeof import('./computed')>('stx/computed')
       ?? await importOnce('stx/computed', () => import('./computed'))
     output = processComputedDirectives(output, context, filePath)
     output = processWatchDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process form validation directives (@error, @errors, @hasErrors)
-  if (output.includes('@error') || output.includes('@hasErrors')) {
+  if ((atMask & AT_ERROR_VAL) !== 0) {
+    const prev = output
     const { processFormValidationDirectives } = getLoadedModule<typeof import('./forms-validation')>('stx/forms-validation')
       ?? await importOnce('stx/forms-validation', () => import('./forms-validation'))
     output = processFormValidationDirectives(output, context, filePath)
+    refreshAtMask(prev)
   }
 
   // Process head directives (@head, @title, @meta)
   if (!context.__stx_head_preset && !context.__stx_runtime_head) {
     resetHead()
   }
-  const headResult = output.includes('@head')
-    ? processHeadDirective(output)
-    : { content: output, headContent: '' }
-  output = headResult.content
-  if (headResult.headContent) {
-    context.__stx_head_raw = `${(context.__stx_head_raw as string) || ''}${headResult.headContent}\n`
+  let headResult = { content: output, headContent: '' }
+  if ((atMask & AT_HEAD_TITLE_META) !== 0) {
+    const prev = output
+    if (output.includes('@head')) {
+      headResult = processHeadDirective(output)
+      output = headResult.content
+      if (headResult.headContent) {
+        context.__stx_head_raw = `${(context.__stx_head_raw as string) || ''}${headResult.headContent}\n`
+      }
+    }
+    if (output.includes('@title'))
+      output = processTitleDirective(output, context)
+    if (output.includes('@meta'))
+      output = processMetaDirective(output, context, filePath)
+    refreshAtMask(prev)
   }
-  if (output.includes('@title'))
-    output = processTitleDirective(output, context)
-  if (output.includes('@meta'))
-    output = processMetaDirective(output, context, filePath)
 
   // Process route / auth / csrf / method directives
-  if (output.includes('@')) {
+  if ((atMask & AT_ROUTE_AUTH_CSRF_METHOD) !== 0) {
+    const prev = output
     output = processRouteDirectives(output)
     output = processAuthDirectives(output, context)
     output = processCsrfDirectives(output)
     output = processMethodDirectives(output)
+    refreshAtMask(prev)
   }
 
   // Process includes (@include, @partial, @once, @each, etc.)
-  if (output.includes('@')) {
+  if ((atMask & AT_INCLUDES) !== 0) {
     const beforeIncludes = output
     output = await processIncludes(output, context, filePath, opts, dependencies)
-    if (output !== beforeIncludes && (output.includes('<') || output.includes('@component') || output.includes('@import'))) {
-      // Second component pass — catch components introduced by @include (e.g. StxLink in sidebar partials)
-      output = await processComponents(output, context, filePath, opts, dependencies)
-      if (shouldYieldDuringRendering()) await yieldDuringRendering()
+    if (output !== beforeIncludes) {
+      atMask = scanAtDirectiveMask(output)
+      if (output.includes('<') || (atMask & AT_COMP_IMPORT) !== 0) {
+        // Second component pass — catch components introduced by @include (e.g. StxLink in sidebar partials)
+        const prev = output
+        output = await processComponents(output, context, filePath, opts, dependencies)
+        refreshAtMask(prev)
+        if (shouldYieldDuringRendering()) await yieldDuringRendering()
+      }
     }
   }
 
   // Strip any `@push(...) ... @endpush` markers that survived past include resolution.
-  if (output.includes('@push'))
+  if ((atMask & AT_PUSH) !== 0) {
+    const prev = output
     output = output.replace(/@push\s*\(\s*['"][^'"]+['"]\s*\)[\s\S]*?@endpush/g, '')
+    refreshAtMask(prev)
+  }
 
   // Process @ref attributes for DOM references
   // Must run AFTER processIncludes so ref= attributes in partials/components are transformed
-  if (output.includes('ref='))
+  if (output.includes('ref="'))
     output = processRefAttributes(output)
 
   // Process conditionals (@if, @unless, etc.) - AFTER loops to allow loop variables in scope
-  if (output.includes('@'))
+  if ((atMask & (AT_CONDITIONALS | AT_ISSET_EMPTY | AT_ENV | AT_ROUTE_AUTH_CSRF_METHOD)) !== 0) {
+    const prev = output
     output = processConditionals(output, context, filePath)
+    refreshAtMask(prev)
+  }
   if (context.__stxProcessingDepth === 1)
     output = reportDeferredLoopWarnings(output)
   if (shouldYieldDuringRendering()) await yieldDuringRendering()
@@ -3206,6 +3438,7 @@ async function processOtherDirectives(
   // A server branch can remove the first component instance. Hoist shared
   // definitions only after those branches are resolved.
   if (context.__stxProcessingDepth === 1) {
+    const prev = output
     const earlyDeferredStyles = opts.emitStaticFragments ? true : opts.serveDeferredFragments ? 'named' : false
     const duplicateStyleEdits = !opts.middleware?.length && output.includes('<style')
       ? findDuplicateBodyStyleRanges(output, earlyDeferredStyles).map(range => ({
@@ -3221,36 +3454,79 @@ async function processOtherDirectives(
       opts.emitStaticFragments || opts.serveDeferredFragments,
       duplicateStyleEdits,
     )
+    refreshAtMask(prev)
   }
 
-  if (output.includes('@')) {
-    output = processStatusDirective(output, context, { filePath, buildMode: opts.buildMode })
-    output = processIssetEmptyDirectives(output, context)
-    output = processEnvDirective(output, context)
-    output = processBasicFormDirectives(output, context)
-    output = processFormInputDirectives(output, context)
-    output = processErrorDirective(output, context)
-    if (output.includes('@markdown')) {
+  if ((atMask & AT_ANY) !== 0) {
+    if ((atMask & AT_STATUS) !== 0) {
+      const prev = output
+      output = processStatusDirective(output, context, { filePath, buildMode: opts.buildMode })
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_ISSET_EMPTY) !== 0) {
+      const prev = output
+      output = processIssetEmptyDirectives(output, context)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_ENV) !== 0) {
+      const prev = output
+      output = processEnvDirective(output, context)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_FORMS) !== 0) {
+      const prev = output
+      output = processBasicFormDirectives(output, context)
+      output = processFormInputDirectives(output, context)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_ERROR_VAL) !== 0) {
+      const prev = output
+      output = processErrorDirective(output, context)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_MARKDOWN) !== 0) {
+      const prev = output
       output = await processMarkdownFileDirectives(output, context, filePath, opts)
       output = await processMarkdownDirectives(output, context, filePath)
+      refreshAtMask(prev)
     }
-    if (output.includes('@translate') || output.includes('@t(') || output.includes('@t ('))
+    if ((atMask & AT_TRANSLATE) !== 0) {
+      const prev = output
       output = await processTranslateDirective(output, context, filePath, opts)
+      refreshAtMask(prev)
+    }
     if (shouldYieldDuringRendering()) await yieldDuringRendering()
-    output = processA11yDirectives(output, context, filePath, opts)
-    output = processMetaDirectives(output, context, filePath, opts)
-    output = processStructuredData(output, context, filePath)
-    output = processSeoDirective(output, context, filePath, opts)
-    output = processJsonDirective(output, context)
-    output = processOnceDirective(output)
-    output = processMemoDirective(output)
-    if (!opts.skipEventDirectives && output.includes('<'))
+    if ((atMask & AT_A11Y) !== 0) {
+      const prev = output
+      output = processA11yDirectives(output, context, filePath, opts)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_HEAD_TITLE_META) !== 0) {
+      const prev = output
+      output = processMetaDirectives(output, context, filePath, opts)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_SEO_STRUCTURED) !== 0) {
+      const prev = output
+      output = processStructuredData(output, context, filePath)
+      output = processSeoDirective(output, context, filePath, opts)
+      refreshAtMask(prev)
+    }
+    if ((atMask & AT_JSON_ONCE_MEMO) !== 0) {
+      const prev = output
+      output = processJsonDirective(output, context)
+      output = processOnceDirective(output)
+      output = processMemoDirective(output)
+      refreshAtMask(prev)
+    }
+    if (!opts.skipEventDirectives && (atMask & AT_ANY) !== 0 && output.includes('<')) {
       output = processEventDirectives(output, context, filePath)
+    }
   }
 
   // CSP directives also mint `context.cspNonce` when nonce-based CSP is
   // enabled, even for templates without `@` directives.
-  if (output.includes('@csp') || (opts.csp?.enabled && opts.csp.useNonce))
+  if ((atMask & AT_CSP) !== 0 || (opts.csp?.enabled && opts.csp.useNonce))
     output = processCspDirectives(output, context, filePath, opts)
 
   // Process reactive directives (x-data, x-model, x-show, etc.) - Alpine-style reactivity
@@ -3299,7 +3575,9 @@ async function processOtherDirectives(
   }
 
   // Process x-element directives (x-data, x-model, x-text, etc.)
-  if (output.includes('x-')) {
+  // Guard on `x-data` / existing x-element runtime instead of `x-`, which matched
+  // `x-cloak` and utility classes like `px-4`/`mx-auto` on every page (#1945).
+  if (output.includes('x-data') || output.includes('data-stx-x-element-runtime')) {
     const { processXElementDirectives } = getLoadedModule<typeof import('./x-element')>('stx/x-element')
       ?? await importOnce('stx/x-element', () => import('./x-element'))
     output = processXElementDirectives(output)
@@ -3325,7 +3603,7 @@ async function processOtherDirectives(
   }
 
   // Apply persisted appearance after signal analysis
-  if (output.includes('@'))
+  if (output.includes('@appearanceBootstrap'))
     output = processAppearanceBootstrapDirective(output, context)
 
   // Run post-processing middleware

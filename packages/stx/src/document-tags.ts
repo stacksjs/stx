@@ -17,9 +17,30 @@ import { scanHtmlTags } from './html-masking'
  * appear inside a script in valid HTML, which is what makes the skip exact.
  */
 
-const RAW_TEXT_OR_TAG = /<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>|<\/(head|body)\s*>/gi
 const TAG_WRAPPER_RE = /^<\w+\b|>$/g
 const TAG_ATTR_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+const CLOSE_SCRIPT_RE = /<\/script\s*>/gi
+const CLOSE_STYLE_RE = /<\/style\s*>/gi
+const CLOSE_TEXTAREA_RE = /<\/textarea\s*>/gi
+const CLOSE_TITLE_RE = /<\/title\s*>/gi
+const CLOSE_HEAD_TAG_RE = /<\/head\s*>/iy
+const CLOSE_BODY_TAG_RE = /<\/body\s*>/iy
+
+function isDocWordChar(code: number): boolean {
+  return (code >= 65 && code <= 90)
+    || (code >= 97 && code <= 122)
+    || (code >= 48 && code <= 57)
+    || code === 95
+}
+
+function eqLowerAt(html: string, offset: number, lower: string): boolean {
+  for (let i = 0; i < lower.length; i++) {
+    const c = html.charCodeAt(offset + i)
+    if ((c >= 65 && c <= 90 ? c + 32 : c) !== lower.charCodeAt(i))
+      return false
+  }
+  return true
+}
 
 /** Read an opening tag's attributes with lowercased names and first duplicate wins. */
 export function tagAttributes(token: string): Record<string, string> {
@@ -64,16 +85,77 @@ function closeTagIndex(html: string, tag: 'head' | 'body', which: 'first' | 'las
   // Cheap way out for the common case of a fragment.
   if (!html.includes(`</${tag}`) && !html.includes(`</${tag.toUpperCase()}`))
     return -1
+  const closeTargetRe = tag === 'head' ? CLOSE_HEAD_TAG_RE : CLOSE_BODY_TAG_RE
+  const targetFirst = tag === 'head' ? 104 : 98 // 'h' or 'b'
+  const len = html.length
   let found = -1
-  RAW_TEXT_OR_TAG.lastIndex = 0
-  for (let match = RAW_TEXT_OR_TAG.exec(html); match; match = RAW_TEXT_OR_TAG.exec(html)) {
-    if (match[2]?.toLowerCase() !== tag)
-      continue
-    found = match.index
-    if (which === 'first')
+  let cursor = 0
+  while (cursor < len) {
+    const start = html.indexOf('<', cursor)
+    if (start === -1)
       break
+    const c1 = html.charCodeAt(start + 1)
+    if (c1 === 33 && html.charCodeAt(start + 2) === 45 && html.charCodeAt(start + 3) === 45) {
+      const commentEnd = html.indexOf('-->', start + 4)
+      if (commentEnd !== -1) {
+        cursor = commentEnd + 3
+        continue
+      }
+      cursor = start + 1
+      continue
+    }
+    if (c1 === 47) { // '</'
+      const c2 = html.charCodeAt(start + 2)
+      const lowerC2 = c2 >= 65 && c2 <= 90 ? c2 + 32 : c2
+      if (lowerC2 === targetFirst) {
+        closeTargetRe.lastIndex = start
+        if (closeTargetRe.test(html)) {
+          found = start
+          if (which === 'first')
+            break
+          cursor = closeTargetRe.lastIndex
+          continue
+        }
+      }
+      cursor = start + 2
+      continue
+    }
+    const lowerC1 = c1 >= 65 && c1 <= 90 ? c1 + 32 : c1
+    if (lowerC1 === 115 || lowerC1 === 116) { // 's' (script/style) or 't' (textarea/title)
+      let closeRe: RegExp | null = null
+      let nameEnd = -1
+      if (lowerC1 === 115) {
+        if (start + 7 <= len && eqLowerAt(html, start + 1, 'script') && (start + 7 === len || !isDocWordChar(html.charCodeAt(start + 7)))) {
+          closeRe = CLOSE_SCRIPT_RE
+          nameEnd = start + 7
+        }
+        else if (start + 6 <= len && eqLowerAt(html, start + 1, 'style') && (start + 6 === len || !isDocWordChar(html.charCodeAt(start + 6)))) {
+          closeRe = CLOSE_STYLE_RE
+          nameEnd = start + 6
+        }
+      }
+      else if (start + 9 <= len && eqLowerAt(html, start + 1, 'textarea') && (start + 9 === len || !isDocWordChar(html.charCodeAt(start + 9)))) {
+        closeRe = CLOSE_TEXTAREA_RE
+        nameEnd = start + 9
+      }
+      else if (start + 6 <= len && eqLowerAt(html, start + 1, 'title') && (start + 6 === len || !isDocWordChar(html.charCodeAt(start + 6)))) {
+        closeRe = CLOSE_TITLE_RE
+        nameEnd = start + 6
+      }
+      if (closeRe !== null) {
+        const openEnd = html.indexOf('>', nameEnd)
+        if (openEnd !== -1) {
+          closeRe.lastIndex = openEnd + 1
+          const closeMatch = closeRe.exec(html)
+          if (closeMatch !== null) {
+            cursor = closeMatch.index + closeMatch[0].length
+            continue
+          }
+        }
+      }
+    }
+    cursor = start + 1
   }
-  RAW_TEXT_OR_TAG.lastIndex = 0
   return found
 }
 

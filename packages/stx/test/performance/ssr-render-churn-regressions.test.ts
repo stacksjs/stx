@@ -10,6 +10,7 @@ import { processComponents } from '../../src/component-renderer'
 import { compressResponse } from '../../src/compression'
 import { processConditionals, processIssetEmptyDirectives } from '../../src/conditionals'
 import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
+import { bodyCloseIndex, headCloseIndex } from '../../src/document-tags'
 import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
 import { initializeComponentClientFactories, injectComponentClientFactories, registerComponentClientFactory } from '../../src/component-client-factories'
 import { processExpressions, replaceInterpolations } from '../../src/expressions'
@@ -17,7 +18,7 @@ import { clearFrameworkComposableCache, referencedFrameworkComposables } from '.
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { getRenderBlankCache, getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
-import { addCloakToConditionalDirectives } from '../../src/misc-directives'
+import { addCloakToConditionalDirectives, processRefAttributes } from '../../src/misc-directives'
 import { requiresAsyncBody } from '../../src/module-syntax'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
@@ -1166,5 +1167,49 @@ export const tone = $props.tone || 'neutral'
     expect(templateHasReactiveContext('<!-- data-stx-scoped --><pre><code>data-stx-scoped</code></pre><div>plain</div>')).toBe(false)
     expect(templateHasReactiveContext('<div @bind:value="x"></div>')).toBe(true)
     expect(templateHasReactiveContext('<div @style="{ color }"></div>')).toBe(true)
+  })
+
+  it('fast-paths processRefAttributes, inline HTML tag scanning, closeTagIndex, and single-pass directive masking', async () => {
+    // processRefAttributes returns exact reference when only href= / data-stx-ref= exist
+    const hrefOnly = '<a href="/docs" data-stx-ref="already">Docs</a><a href="/about">About</a>'
+    expect(processRefAttributes(hrefOnly)).toBe(hrefOnly)
+    expect(processRefAttributes('<input @ref="a" /><div class="x" ref="b">ok</div>')).toBe('<input data-stx-ref="a" /><div class="x" data-stx-ref="b">ok</div>')
+
+    // scanHtmlTags inline ASCII name matching preserves word boundaries, dashes, quotes, and comments
+    const tagSample = '<!-- <ignored> --><div data-x="a>b" data-y=\'c>d\'></div><my-card /><foo_bar><foo-><foo-_bar>'
+    const scanned = scanHtmlTags(tagSample)
+    expect(scanned.map(t => `${t.closing ? '/' : ''}${t.name}`)).toEqual(['div', '/div', 'my-card', 'foo', 'foo-'])
+    expect(scanned[0]!.attributes).toContain('data-x="a>b"')
+
+    // headCloseIndex / bodyCloseIndex skip comments, script, style, textarea, title without backreferencing regex
+    const doc = [
+      '<html><head>',
+      '<!-- </head> -->',
+      '<title>A </head> title</title>',
+      '<style>/* </head> */</style>',
+      '</head><body>',
+      '<script>const s = "</body>";</script>',
+      '<textarea></body></textarea>',
+      '<!-- </body> -->',
+      '<main>Hello</main>',
+      '</body></html>',
+    ].join('\n')
+    expect(headCloseIndex(doc)).toBe(doc.indexOf('</head><body>'))
+    expect(bodyCloseIndex(doc)).toBe(doc.lastIndexOf('</body>'))
+    expect(headCloseIndex('<div>fragment</div>')).toBe(-1)
+    expect(bodyCloseIndex('<div>fragment</div>')).toBe(-1)
+
+    // Single-pass @-directive mask still runs every directive family while x-cloak does not trigger x-element
+    const rendered = await processDirectives(
+      '<div class="px-4" x-cloak>@isset(user)<span>@json(user)</span>@endisset @csrf @once<em>once</em>@endonce</div>',
+      { user: { id: 1 }, csrf: { token: 'tok' } },
+      'mask-test.stx',
+      {} as any,
+      new Set(),
+    )
+    expect(rendered).toContain('{"id":1}')
+    expect(rendered).toContain('name="_token"')
+    expect(rendered).toContain('<em>once</em>')
+    expect(rendered).not.toContain('data-stx-x-element-runtime')
   })
 })
