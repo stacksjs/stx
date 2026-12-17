@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1042...v0.2.1043)
+
+## 🐛 Bug Fixes
+
+- **typecheck**: leave the rows of a list with no row type unchecked ([8161f31](https://github.com/stacksjs/stx/commit/8161f31)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1043 ([6e770d1](https://github.com/stacksjs/stx/commit/6e770d1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1041...v0.2.1042)
 
 ## 🐛 Bug Fixes
