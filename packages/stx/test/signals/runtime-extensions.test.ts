@@ -1,4 +1,14 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'bun:test'
+import { getServeModuleBundle, registerServeClientAsset, servedClientAssetContent } from '../../src/caching'
+import { finalizeCspDocument } from '../../src/csp-hashes'
+import { deferredDocumentHeader, deferredFragmentHeader } from '../../src/fragment-protocol'
+import { createRequestFragmentStore } from '../../src/request-fragment-store'
+import {
+  authorizeServeScripts,
+  getServeLeanRuntimeAsset,
+  splitServeRuntimeExtensions,
+} from '../../src/serve-page-assets'
 import {
   generateSignalsRuntime,
   generateSignalsRuntimeExtension,
@@ -6,6 +16,7 @@ import {
   withoutOptionalRuntimeExtensions,
   type SignalsRuntimeFeatures,
 } from '../../src/signals'
+import { prepareRequestFragments } from '../../src/static-fragments'
 
 function runScript(code: string): void {
   // eslint-disable-next-line no-new-func
@@ -146,5 +157,172 @@ describe('optional data and overlay runtime extensions (#2316)', () => {
     const bare = withoutOptionalRuntimeExtensions({}, ['data', 'overlays'])
     expect(generateSignalsRuntimeExtension('data', { features: bare })).toBe('')
     expect(generateSignalsRuntimeExtension('overlays', { features: bare })).toBe('')
+  })
+
+  it('registers the lean serve runtime at /_stx/runtime.<hash>.js and preserves defer and nonce attributes', () => {
+    const custom = registerServeClientAsset('runtime', 'test-variant', 'window.__testVariant = 1;')
+    expect(custom.url).toMatch(/^\/_stx\/runtime\.[0-9a-f]{16}\.js$/)
+    expect(servedClientAssetContent('runtime', custom.hash)).toBe('window.__testVariant = 1;')
+
+    const lean = getServeLeanRuntimeAsset()
+    expect(lean.url).toMatch(/^\/_stx\/runtime\.[0-9a-f]{16}\.js$/)
+    expect(servedClientAssetContent('runtime', lean.hash)).toBe(lean.content)
+    expect(Bun.gzipSync(Buffer.from(lean.content)).length).toBeLessThan(50_000)
+
+    const syncNoncePage = [
+      '<!doctype html><html><head>',
+      '<script data-stx-runtime nonce="NONCE-SYNC" src="/_stx/runtime.0123456789abcdef.js"></script>',
+      '</head><body><div data-stx-drawer="nav"></div></body></html>',
+    ].join('\n')
+    const syncSplit = splitServeRuntimeExtensions(syncNoncePage)
+    expect(syncSplit.runtimeUrl).toBe(lean.url)
+    expect(syncSplit.html).toContain(`<script data-stx-runtime src="${lean.url}" nonce="NONCE-SYNC"></script>`)
+    // Synchronous runtime keeps synchronous page extension tags (no defer) and preserves nonce.
+    expect(syncSplit.html).toContain(`<script data-stx-runtime-ext="overlays" src="${syncSplit.extensionUrls.overlays}" nonce="NONCE-SYNC"></script>`)
+    expect(syncSplit.html).not.toContain('data-stx-runtime-ext="data"')
+
+    const deferNoncePage = [
+      '<!doctype html><html><head>',
+      '<script defer data-stx-runtime nonce="NONCE-DEFER" src="/_stx/runtime.0123456789abcdef.js"></script>',
+      '</head><body><button @click="count.set(1)">Hi</button></body></html>',
+    ].join('\n')
+    const deferSplit = splitServeRuntimeExtensions(deferNoncePage, {
+      fragments: [{ key: 'data-tab', html: '<script>useQuery("/api/items")</script>' }],
+    })
+    expect(deferSplit.html).toContain(`<script defer data-stx-runtime src="${lean.url}" nonce="NONCE-DEFER"></script>`)
+    expect(deferSplit.html).not.toContain('data-stx-runtime-ext=')
+    expect(deferSplit.fragments[0]!.html).toContain(
+      `<script defer data-stx-runtime-ext="data" src="${deferSplit.extensionUrls.data}" nonce="NONCE-DEFER"></script>`,
+    )
+  })
+
+  it('prepends required extension tags onto routed SPA fragments without data-stx-runtime', () => {
+    const plainFragment = '<main><button @click="count.set(1)">Plain</button></main>'
+    const plainRes = splitServeRuntimeExtensions(plainFragment, { isFragment: true })
+    expect(plainRes.html).toBe(plainFragment)
+    expect(plainRes.extensionUrls).toEqual({})
+
+    const dataFragment = '<main><script>const q = useQuery("/api/list")</script></main>'
+    const dataRes = splitServeRuntimeExtensions(dataFragment, { isFragment: true, nonce: 'SPA-N' })
+    expect(dataRes.extensionUrls.data).toMatch(/^\/_stx\/modules\.[0-9a-f]{16}\.js$/)
+    expect(dataRes.html).toStartWith(`<script defer data-stx-runtime-ext="data" src="${dataRes.extensionUrls.data}" nonce="SPA-N"></script>\n`)
+    expect(dataRes.html).not.toContain('data-stx-runtime-ext="overlays"')
+  })
+
+  it('authorizes split runtime extensions across shell and deferred request fragments under hash-only and nonce CSP', async () => {
+    const store = createRequestFragmentStore('X-CSRF-Token')
+    try {
+      const csp = {
+        enabled: true,
+        precompile: true,
+        useHashes: true,
+        addMetaTag: true,
+        directives: {
+          'default-src': ["'self'"],
+          'script-src': ["'none'"],
+          'style-src': ["'self'", "'unsafe-inline'"],
+        },
+      }
+      const rawHtml = [
+        '<!doctype html><html><head><title>Split</title>',
+        '<script defer data-stx-runtime src="/_stx/runtime.0123456789abcdef.js"></script>',
+        '</head><body><main>',
+        '<button id="counter" @click="count.update(n => n + 1)">0</button>',
+        '<section id="drawer-host" data-stx-defer-fragment="drawer-panel">',
+        '<div data-stx-drawer="settings-drawer"><button @click="stx.drawer.open(\'settings-drawer\')">Open</button></div>',
+        '</section>',
+        '</main></body></html>',
+      ].join('\n')
+
+      const req = new Request('http://localhost/workspace')
+      const url = new URL(req.url)
+      const shellRes = await prepareRequestFragments(
+        req,
+        url,
+        new Response(rawHtml, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+        store,
+        { splitRuntimeExtensions: true, csp },
+      )
+      const shellHtml = await shellRes.text()
+      const lean = getServeLeanRuntimeAsset()
+      const leanIntegrity = `sha256-${createHash('sha256').update(lean.content).digest('base64')}`
+
+      // Shell links the lean runtime with valid SRI and omits overlays/data extensions.
+      expect(shellHtml).toContain(`src="${lean.url}"`)
+      expect(shellHtml).toContain(`integrity="${leanIntegrity}"`)
+      expect(shellHtml).not.toContain('data-stx-runtime-ext=')
+
+      // Stored deferred fragment carries the overlays extension with valid SRI.
+      const docId = shellHtml.match(/data-stx-fragment-document="([^"]+)"/)?.[1]
+      expect(docId).toBeTruthy()
+      const fragReq = new Request('http://localhost/workspace', {
+        headers: {
+          [deferredFragmentHeader]: 'drawer-panel',
+          [deferredDocumentHeader]: docId!,
+        },
+      })
+      const storedFragRes = store.respond(fragReq, url)
+      expect(storedFragRes).toBeDefined()
+      const storedFragHtml = ((await storedFragRes!.json()) as { html: string }).html
+      const extMatch = storedFragHtml.match(/<script\b[^>]*data-stx-runtime-ext="overlays"[^>]*src="(\/_stx\/modules\.([0-9a-f]{16})\.js)"[^>]*integrity="(sha256-[^"]+)"[^>]*>/)
+      expect(extMatch).not.toBeNull()
+      const extBytes = getServeModuleBundle(extMatch![2]!)
+      expect(extBytes).toBeDefined()
+      const expectedExtIntegrity = `sha256-${createHash('sha256').update(extBytes!).digest('base64')}`
+      expect(extMatch![3]).toBe(expectedExtIntegrity)
+
+      // The shell's CSP meta policy authorizes both the lean runtime and the fragment's overlays extension.
+      const policy = shellHtml.match(/<meta data-stx-csp-policy[^>]*content="([^"]+)"/)?.[1] ?? ''
+      expect(policy).toContain(`'${leanIntegrity}'`)
+      expect(policy).toContain(`'${expectedExtIntegrity}'`)
+
+      // Direct store-miss fragment request also attaches and authorizes the overlays extension.
+      const missReq = new Request('http://localhost/workspace', {
+        headers: { [deferredFragmentHeader]: 'drawer-panel' },
+      })
+      const missRes = await prepareRequestFragments(
+        missReq,
+        url,
+        new Response(rawHtml, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+        undefined,
+        { splitRuntimeExtensions: true, csp },
+      )
+      const missHtml = ((await missRes.json()) as { html: string }).html
+      expect(missHtml).toContain(`data-stx-runtime-ext="overlays"`)
+      expect(missHtml).toContain(`integrity="${expectedExtIntegrity}"`)
+
+      // Nonce CSP propagates the document's nonce onto both shell runtime and deferred fragment extension.
+      const nonceHtml = rawHtml.replace('data-stx-runtime', 'data-stx-runtime nonce="DOC-NONCE-1"')
+      const nonceRes = await prepareRequestFragments(
+        req,
+        url,
+        new Response(nonceHtml, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+        store,
+        { splitRuntimeExtensions: true, csp: { enabled: true, useNonce: true } },
+      )
+      const nonceShell = await nonceRes.text()
+      expect(nonceShell).toContain(`src="${lean.url}" nonce="DOC-NONCE-1"`)
+      const nonceDocId = nonceShell.match(/data-stx-fragment-document="([^"]+)"/)?.[1]
+      const nonceFrag = await store.respond(
+        new Request('http://localhost/workspace', {
+          headers: { [deferredFragmentHeader]: 'drawer-panel', [deferredDocumentHeader]: nonceDocId! },
+        }),
+        url,
+      )!.json() as { html: string }
+      expect(nonceFrag.html).toContain('data-stx-runtime-ext="overlays"')
+      expect(nonceFrag.html).toContain('nonce="DOC-NONCE-1"')
+
+      // Direct finalizeCspDocument with extraHashSources includes externalized hashes from fragments.
+      const extraScript = authorizeServeScripts(`<script defer data-stx-runtime-ext="overlays" src="${extMatch![1]}"></script>`)
+      const manualDoc = finalizeCspDocument(
+        '<!doctype html><html><head></head><body></body></html>',
+        csp,
+        [extraScript],
+      )
+      expect(manualDoc).toContain(`'${expectedExtIntegrity}'`)
+    }
+    finally {
+      store.clear()
+    }
   })
 })

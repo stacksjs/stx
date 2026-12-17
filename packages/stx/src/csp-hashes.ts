@@ -88,7 +88,7 @@ export function hashedCspDirectives(html: string, directives: CspDirectives): Cs
   return result
 }
 
-export function finalizeCspHashes(html: string, config: Partial<CspConfig>, shared?: CspDirectives): string {
+export function finalizeCspHashes(html: string, config: Partial<CspConfig>, shared?: CspDirectives, extraHashSources?: readonly string[]): string {
   if (!config.enabled || !config.useHashes) return html
   if (config.useNonce) throw new Error('CSP useHashes and useNonce are mutually exclusive')
   const placeholder = '<!--stx:csp-hashes-->'
@@ -106,7 +106,8 @@ export function finalizeCspHashes(html: string, config: Partial<CspConfig>, shar
   if (html.includes(placeholder))
     html = html.replaceAll(placeholder, '')
   if ((!config.addMetaTag && !hasDirective) || config.reportOnly) return html
-  const meta = generateCspMetaTag(shared ?? hashedCspDirectives(html, config.directives ?? {})).replace('<meta ', '<meta data-stx-csp-policy ')
+  const hashSource = extraHashSources?.length ? [html, ...extraHashSources].join('\n') : html
+  const meta = generateCspMetaTag(shared ?? hashedCspDirectives(hashSource, config.directives ?? {})).replace('<meta ', '<meta data-stx-csp-policy ')
   const head = HEAD_OPEN_RE.exec(html)
   if (!head) return html
   const afterHead = head.index + head[0].length
@@ -179,11 +180,11 @@ export function unifyDocumentNonces(html: string, nonce: string): string {
 }
 
 /** Reconcile compiler authorization after a server adds router/asset scripts. */
-export function finalizeCspDocument(html: string, config?: Partial<CspConfig>): string {
+export function finalizeCspDocument(html: string, config?: Partial<CspConfig>, extraHashSources?: readonly string[]): string {
   if (!config?.enabled) return html
   if (config.useNonce) {
     const nonce = documentCspNonce(html)
     if (nonce) html = addNonceToInlineContent(unifyDocumentNonces(html, nonce), nonce)
   }
-  return finalizeCspHashes(html, config)
+  return finalizeCspHashes(html, config, undefined, extraHashSources)
 }

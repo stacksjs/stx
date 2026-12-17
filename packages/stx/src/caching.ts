@@ -221,6 +221,22 @@ export async function getServeClientAsset(kind: ServeClientAssetKind, debug = fa
 }
 
 /**
+ * Register a generated runtime or router variant (for example the lean base
+ * signals runtime without optional data/overlay extensions) under
+ * `/_stx/<kind>.<hash>.js` so `servedClientAssetContent()` and
+ * `authorizeServeScripts()` resolve it consistently.
+ */
+export function registerServeClientAsset(kind: ServeClientAssetKind, memoKey: string, content: string): ServeClientAsset {
+  const key = `${kind}:${memoKey}`
+  let memo = _clientAssetHashes[key]
+  if (!memo || memo.content !== content) {
+    memo = { content, hash: Bun.hash(content).toString(16).padStart(16, '0').slice(0, 16) }
+    _clientAssetHashes[key] = memo
+  }
+  return { content: memo.content, hash: memo.hash, url: `/_stx/${kind}.${memo.hash}.js` }
+}
+
+/**
  * The runtime or router this process links under `hash`, as the endpoint
  * answers it, or undefined when that is not the one it links now.
  */

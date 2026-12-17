@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { analyzeBuiltSiteFeatures } from './build-features'
-import { getServeModuleBundle, registerServeModuleBundle, servedClientAssetContent } from './caching'
+import { getServeModuleBundle, registerServeClientAsset, registerServeModuleBundle, servedClientAssetContent, type ServeClientAsset } from './caching'
 import { deferScripts } from './build-defer-scripts'
 import { registerCssServeAsset } from './dev-server/serve-css-assets'
 import { tagAttributes } from './document-tags'
@@ -135,6 +135,17 @@ export interface SplitServeRuntimeOptions {
   features?: SignalsRuntimeFeatures
   /** Deferred request-fragment bodies extracted from this page that may require split extensions. */
   fragments?: ReadonlyArray<{ key: string, html: string }>
+  /** Project root used to resolve local script refs during feature analysis. */
+  projectRoot?: string
+  /** Configured public asset directory used to resolve local script refs. */
+  publicDir?: string
+  /** Explicit CSP nonce to attach to rewritten runtime and extension script tags. */
+  nonce?: string
+  /**
+   * True when analyzing a routed SPA fragment (`X-STX-Fragment: true`) that
+   * omits `<script data-stx-runtime>` and needs required extensions prepended.
+   */
+  isFragment?: boolean
 }
 
 export interface SplitServeRuntimeResult {
@@ -144,7 +155,15 @@ export interface SplitServeRuntimeResult {
   extensionUrls: Partial<Record<SignalsRuntimeExtensionKind, string>>
 }
 
+const DEFAULT_SPLIT_KINDS: readonly SignalsRuntimeExtensionKind[] = ['data', 'overlays']
+const DEFAULT_SERVE_RUNTIME_FEATURES: SignalsRuntimeFeatures = {
+  devtools: false,
+  hydrationAudit: false,
+  hmr: false,
+}
+
 const serveRuntimeUrlMemo = new Map<string, string>()
+const serveLeanRuntimeMemo = new Map<string, ServeClientAsset>()
 
 function registerServeRuntimeBlob(key: string, build: () => string): string {
   const existing = serveRuntimeUrlMemo.get(key)
@@ -155,36 +174,64 @@ function registerServeRuntimeBlob(key: string, build: () => string): string {
 }
 
 /**
+ * Return (and register under `/_stx/runtime.<hash>.js`) the lean base signals
+ * runtime with optional extension groups split out (#2316).
+ */
+export function getServeLeanRuntimeAsset(
+  features: SignalsRuntimeFeatures = DEFAULT_SERVE_RUNTIME_FEATURES,
+  splitKinds: readonly SignalsRuntimeExtensionKind[] = DEFAULT_SPLIT_KINDS,
+): ServeClientAsset {
+  const activeKinds = splitKinds.filter(kind => hasRuntimeExtensionFeatures(features, kind))
+  const baseKey = `base:${activeKinds.join(',')}:${JSON.stringify(features)}`
+  const existing = serveLeanRuntimeMemo.get(baseKey)
+  if (existing) return existing
+  const baseFeatures = withoutOptionalRuntimeExtensions(features, activeKinds)
+  const asset = registerServeClientAsset('runtime', baseKey, generateSignalsRuntime({ features: baseFeatures }))
+  serveLeanRuntimeMemo.set(baseKey, asset)
+  return asset
+}
+
+/**
  * Replace a served page's full signals runtime reference with a lean base
- * runtime and register content-addressed extension scripts for optional `data`
- * and `overlays` APIs (#2316).
+ * runtime at `/_stx/runtime.<hash>.js` and register content-addressed
+ * extension scripts for optional `data` and `overlays` APIs (#2316).
  *
- * Extensions are attached only to the document or deferred request fragments
- * whose markup/scripts actually reference them, and use the immutable
- * `/_stx/modules.<hash>.js` registry so `authorizeServeScripts()` adds SRI
- * hashes for hash-only CSP automatically.
+ * Extensions are attached only to the document, routed SPA fragment, or
+ * deferred request fragments whose markup/scripts actually reference them,
+ * using the immutable `/_stx/modules.<hash>.js` registry so
+ * `authorizeServeScripts()` adds SRI hashes for hash-only CSP automatically.
  */
 export function splitServeRuntimeExtensions(
   html: string,
   options: SplitServeRuntimeOptions = {},
 ): SplitServeRuntimeResult {
-  const splitKinds = options.splitKinds ?? (['data', 'overlays'] as const)
+  const splitKinds = options.splitKinds ?? DEFAULT_SPLIT_KINDS
   const inputFragments = (options.fragments ?? []).map(f => ({ ...f }))
-  if (!splitKinds.length || !html.includes('data-stx-runtime'))
+  const isFragment = options.isFragment === true
+  if (!splitKinds.length || (!isFragment && !html.includes('data-stx-runtime')))
     return { html, fragments: inputFragments, extensionUrls: {} }
 
-  const siteFeatures: SignalsRuntimeFeatures = options.features ?? {
-    devtools: false,
-    hydrationAudit: false,
-    hmr: false,
-  }
+  const siteFeatures: SignalsRuntimeFeatures = options.features ?? DEFAULT_SERVE_RUNTIME_FEATURES
   const activeKinds = splitKinds.filter(kind => hasRuntimeExtensionFeatures(siteFeatures, kind))
   if (!activeKinds.length)
     return { html, fragments: inputFragments, extensionUrls: {} }
 
+  let runtimeScript: { start: number, end: number, attrs: Record<string, string | true> } | undefined
+  if (!isFragment) {
+    for (const script of scanHtmlScriptElements(html)) {
+      if (!/\bdata-stx-runtime\b/i.test(script.attrs)) continue
+      runtimeScript = { start: script.start, end: script.end, attrs: tagAttributes(script.attrs) }
+      break
+    }
+    if (!runtimeScript)
+      return { html, fragments: inputFragments, extensionUrls: {} }
+  }
+
   const pageAnalysis = analyzeBuiltSiteFeatures({
     htmlContents: [html],
     scanOutDir: false,
+    projectRoot: options.projectRoot,
+    publicDir: options.publicDir,
   })
   const pageNeeds = new Set<SignalsRuntimeExtensionKind>()
   for (const kind of activeKinds) {
@@ -192,43 +239,56 @@ export function splitServeRuntimeExtensions(
       pageNeeds.add(kind)
   }
 
-  const baseFeatures = withoutOptionalRuntimeExtensions(siteFeatures, activeKinds)
   const featureSig = JSON.stringify(siteFeatures)
-  const baseKey = `base:${activeKinds.join(',')}:${featureSig}`
-  const runtimeUrl = registerServeRuntimeBlob(baseKey, () => generateSignalsRuntime({ features: baseFeatures }))
+  const runtimeUrl = runtimeScript ? getServeLeanRuntimeAsset(siteFeatures, activeKinds).url : undefined
+  const runtimeNonce = options.nonce
+    ?? (runtimeScript && typeof runtimeScript.attrs.nonce === 'string' && runtimeScript.attrs.nonce
+      ? runtimeScript.attrs.nonce
+      : undefined)
+  const nonceAttr = runtimeNonce ? ` nonce="${runtimeNonce}"` : ''
 
   const extensionUrls: Partial<Record<SignalsRuntimeExtensionKind, string>> = {}
-  const extTagFor = (kind: SignalsRuntimeExtensionKind): string => {
+  const extTagFor = (kind: SignalsRuntimeExtensionKind, defer: boolean): string => {
     let url = extensionUrls[kind]
     if (!url) {
       url = registerServeRuntimeBlob(`ext:${kind}:${featureSig}`, () => generateSignalsRuntimeExtension(kind, { features: siteFeatures }))
       extensionUrls[kind] = url
     }
-    return `<script defer data-stx-runtime-ext="${kind}" src="${url}"></script>`
+    const deferPart = defer ? ' defer' : ''
+    return `<script${deferPart} data-stx-runtime-ext="${kind}" src="${url}"${nonceAttr}></script>`
   }
 
-  const pageExtTags = activeKinds.filter(kind => pageNeeds.has(kind)).map(extTagFor)
   let nextHtml = html
-  for (const script of scanHtmlScriptElements(html)) {
-    if (!/\bdata-stx-runtime\b/i.test(script.attrs)) continue
-    const attrs = tagAttributes(script.attrs)
-    const deferAttr = 'defer' in attrs ? ' defer' : ''
-    const replacement = `<script${deferAttr} data-stx-runtime src="${runtimeUrl}"></script>`
+  if (runtimeScript && runtimeUrl) {
+    const hasDefer = 'defer' in runtimeScript.attrs
+    const deferAttr = hasDefer ? ' defer' : ''
+    const pageExtTags = activeKinds
+      .filter(kind => pageNeeds.has(kind) && !html.includes(`data-stx-runtime-ext="${kind}"`))
+      .map(kind => extTagFor(kind, hasDefer))
+    const replacement = `<script${deferAttr} data-stx-runtime src="${runtimeUrl}"${nonceAttr}></script>`
       + (pageExtTags.length ? `\n${pageExtTags.join('\n')}` : '')
-    nextHtml = html.slice(0, script.start) + replacement + html.slice(script.end)
-    break
+    nextHtml = html.slice(0, runtimeScript.start) + replacement + html.slice(runtimeScript.end)
+  }
+  else if (isFragment) {
+    const pageExtTags = activeKinds
+      .filter(kind => pageNeeds.has(kind) && !html.includes(`data-stx-runtime-ext="${kind}"`))
+      .map(kind => extTagFor(kind, true))
+    if (pageExtTags.length)
+      nextHtml = `${pageExtTags.join('\n')}\n${html}`
   }
 
   const nextFragments = inputFragments.map((frag) => {
     const fragAnalysis = analyzeBuiltSiteFeatures({
       htmlContents: [frag.html],
       scanOutDir: false,
+      projectRoot: options.projectRoot,
+      publicDir: options.publicDir,
     })
     const tags: string[] = []
     for (const kind of activeKinds) {
       if (frag.html.includes(`data-stx-runtime-ext="${kind}"`)) continue
       if (!fragAnalysis.confident || hasRuntimeExtensionFeatures(fragAnalysis.signals, kind))
-        tags.push(extTagFor(kind))
+        tags.push(extTagFor(kind, true))
     }
     return tags.length > 0
       ? { ...frag, html: `${tags.join('\n')}\n${frag.html}` }

@@ -3,9 +3,13 @@ import { join } from 'node:path'
 import type { RequestFragmentStore } from './request-fragment-store'
 import { decodeHTMLAttribute, escapeAttribute } from 'entities'
 import { parseAttributes } from './component-processing'
+import { addNonceToInlineContent } from './csp'
+import { documentCspNonce, finalizeCspDocument, unifyDocumentNonces } from './csp-hashes'
 import { deferredFragmentHeader, deferredFragmentKey } from './fragment-protocol'
 import { scanHtmlTags } from './html-masking'
+import type { SplitServeRuntimeOptions } from './serve-page-assets'
 import { dedupeScopedStyles } from './style-scoping'
+import type { CspConfig } from './types'
 
 const marker = 'data-stx-defer-fragment'
 /**
@@ -185,8 +189,23 @@ export async function emitStaticFragments(html: string, outputDir: string): Prom
   return extracted.html
 }
 
+export interface PrepareRequestFragmentsOptions {
+  /** Split optional `data`/`overlays` runtime extensions across the shell and deferred fragments (#2316). */
+  splitRuntimeExtensions?: boolean
+  /** Extra options forwarded to `splitServeRuntimeExtensions()`. */
+  splitOptions?: Omit<SplitServeRuntimeOptions, 'fragments'>
+  /** When enabled, authorize serve scripts and finalize CSP hashes/nonces across shell and fragments. */
+  csp?: Partial<CspConfig>
+}
+
 /** Called after the owning route has rendered under its normal request policy. */
-export async function prepareRequestFragments(request: Request, url: URL, response: Response, store?: RequestFragmentStore): Promise<Response> {
+export async function prepareRequestFragments(
+  request: Request,
+  url: URL,
+  response: Response,
+  store?: RequestFragmentStore,
+  options?: PrepareRequestFragmentsOptions,
+): Promise<Response> {
   const requested = request.headers.get(deferredFragmentHeader)
   if (request.method !== 'GET' || response.status !== 200 || !response.body || response.bodyUsed
     || !response.headers.get('content-type')?.startsWith('text/html') || response.headers.has('content-encoding'))
@@ -211,6 +230,12 @@ export async function prepareRequestFragments(request: Request, url: URL, respon
   const body = (range: FragmentRange, document: string | undefined): string =>
     dedupeScopedStyles(withDeferred(html, range.openEnd, range.closeStart, deferredLevel(range.children, defers), host(document)))
 
+  const shouldSplit = options?.splitRuntimeExtensions === true
+  const csp = options?.csp?.enabled ? options.csp : undefined
+  const serveAssets = shouldSplit || (csp?.useHashes === true)
+    ? await import('./serve-page-assets')
+    : undefined
+
   if (requested !== null) {
     headers.set('cache-control', 'private, no-store')
     headers.delete('content-length')
@@ -218,23 +243,78 @@ export async function prepareRequestFragments(request: Request, url: URL, respon
     const match = everyRange(ranges).find(range => range.key === requested && defers(range))
     if (!match)
       return Response.json({ error: 'Deferred fragment not found' }, { headers, status: 404 })
-    return Response.json({ html: body(match, undefined) }, { headers })
+    let fragHtml = body(match, undefined)
+    const docNonce = options?.splitOptions?.nonce ?? (csp?.useNonce ? documentCspNonce(html) : undefined)
+    if (shouldSplit && serveAssets) {
+      const split = serveAssets.splitServeRuntimeExtensions(html, {
+        ...options?.splitOptions,
+        isFragment: options?.splitOptions?.isFragment ?? !html.includes('data-stx-runtime'),
+        nonce: docNonce,
+        fragments: [{ key: requested, html: fragHtml }],
+      })
+      fragHtml = split.fragments[0]?.html ?? fragHtml
+    }
+    if (csp) {
+      if (csp.useHashes && serveAssets)
+        fragHtml = serveAssets.authorizeServeScripts(fragHtml)
+      if (csp.useNonce && docNonce)
+        fragHtml = addNonceToInlineContent(unifyDocumentNonces(fragHtml, docNonce), docNonce)
+    }
+    return Response.json({ html: fragHtml }, { headers })
   }
 
   const top = deferredLevel(ranges, defers)
-  if (!top.length)
-    return new Response(html, { headers, statusText: response.statusText })
+  if (!top.length) {
+    let out = html
+    if (shouldSplit && serveAssets)
+      out = serveAssets.splitServeRuntimeExtensions(out, options?.splitOptions).html
+    if (csp) {
+      if (csp.useHashes && serveAssets)
+        out = serveAssets.authorizeServeScripts(out)
+      out = finalizeCspDocument(out, csp)
+    }
+    if (out !== html) headers.delete('content-length')
+    return new Response(out, { headers, statusText: response.statusText })
+  }
 
   // Every region is kept, a nested one too, so each can be answered from the
   // document that rendered it; the nested hosts in them name that document.
   const id = store ? randomUUID() : undefined
-  const fragments = new Map<string, string>()
+  let fragmentList: Array<{ key: string, html: string }> = []
   for (const range of everyRange(ranges)) {
-    if (defers(range)) fragments.set(range.key!, body(range, id))
+    if (defers(range)) fragmentList.push({ key: range.key!, html: body(range, id) })
   }
+  let shellHtml = withDeferred(html, 0, html.length, top, host(id))
+  if (shouldSplit && serveAssets) {
+    const split = serveAssets.splitServeRuntimeExtensions(shellHtml, {
+      ...options?.splitOptions,
+      fragments: fragmentList,
+    })
+    shellHtml = split.html
+    fragmentList = split.fragments
+  }
+  if (csp) {
+    if (csp.useHashes && serveAssets) {
+      shellHtml = serveAssets.authorizeServeScripts(shellHtml)
+      fragmentList = fragmentList.map(entry => ({ ...entry, html: serveAssets.authorizeServeScripts(entry.html) }))
+    }
+    if (csp.useNonce) {
+      const nonce = options?.splitOptions?.nonce ?? documentCspNonce(shellHtml)
+      if (nonce) {
+        fragmentList = fragmentList.map(entry => ({
+          ...entry,
+          html: addNonceToInlineContent(unifyDocumentNonces(entry.html, nonce), nonce),
+        }))
+      }
+    }
+    shellHtml = finalizeCspDocument(shellHtml, csp, fragmentList.map(entry => entry.html))
+  }
+  const fragments = new Map(fragmentList.map(entry => [entry.key, entry.html]))
   const document = id ? store!.remember(request, url, fragments, id) : undefined
+  if (id && !document)
+    shellHtml = shellHtml.replaceAll(` data-stx-fragment-document="${id}"`, '')
   headers.delete('content-length')
   headers.append('vary', deferredFragmentHeader)
   if (document) headers.set('cache-control', 'private, no-store')
-  return new Response(withDeferred(html, 0, html.length, top, host(document)), { headers, statusText: response.statusText })
+  return new Response(shellHtml, { headers, statusText: response.statusText })
 }
