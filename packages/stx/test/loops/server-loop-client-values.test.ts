@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { renderTemplate } from '../../src/index'
-import { bindLoopValuesForClient, clientLiteral, inlineLoopValues, resetLoopClientValueWarnings } from '../../src/loop-client-values'
+import { bindLoopValuesForClient, clientLiteral, inlineLoopValues, resetLoopClientValueWarnings, settleElementAttributes } from '../../src/loop-client-values'
 
 const bound = (values: Record<string, unknown>): Map<string, unknown> => new Map(Object.entries(values))
 
@@ -191,11 +191,41 @@ function open(id: number) { picked.set(String(id)) }
     expect(html).toContain(':class="{ on: picked() === \'admin\' + \'Bo\' }"')
   })
 
+  it('gives a plain element the attribute its binding evaluated to', async () => {
+    const html = await render(`${scripts}<select><option :for="role in roles" :value="role" :selected="picked() === role">{{ label(role) }}</option></select><ul><li :for="row in rows" :data-id="row.id" :hidden="row.id === 2" :aria-current="row.id === 1">{{ row.name }}</li></ul>`)
+    expect(html).toContain('<option value="owner" :selected="picked() === \'owner\'">')
+    expect(html).toContain('<option value="admin" :selected="picked() === \'admin\'">')
+    expect(html).toContain('<li data-id="1" aria-current="true">Ann</li>')
+    expect(html).toContain('<li data-id="2" hidden aria-current="false">Bo</li>')
+    expect(html.slice(html.indexOf('<select'), html.indexOf('</ul>'))).not.toMatch(/__stx_[\w-]+="[A-Za-z0-9+/=]*"/)
+  })
+
   it('still resolves on the server what the server can', async () => {
     const html = await render(`${scripts}<ul><li :for="row in rows" :data-id="row.id">{{ row.name }}</li></ul>`)
     expect(html).not.toContain(':data-id=')
     expect(html).not.toContain('row.id')
     expect(html).toContain('>Ann</li>')
     expect(html.slice(html.indexOf('<ul'), html.indexOf('</ul>'))).not.toContain('JSON.parse')
+  })
+})
+
+describe('settleElementAttributes', () => {
+  const encode = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+
+  it('writes text and numbers as values, escaped, and booleans as presence', () => {
+    expect(settleElementAttributes(`<input __stx_value="${encode('a "b" <c> & d')}" __stx_max="${encode(3)}" __stx_disabled="${encode(true)}" __stx_required="${encode(false)}" __stx_title="${encode(null)}">`))
+      .toBe('<input value="a &quot;b&quot; &lt;c&gt; &amp; d" max="3" disabled>')
+  })
+
+  it('leaves a component its props, and an element a value with no attribute form', () => {
+    const card = `<Card __stx_title="${encode('Hi')}" />`
+    const custom = `<user-card __stx_user="${encode({ id: 1 })}"></user-card>`
+    const list = `<div __stx_items="${encode([1, 2])}"></div>`
+    expect(settleElementAttributes(card + custom + list)).toBe(card + custom + list)
+  })
+
+  it('reads past a quoted > and leaves script text alone', () => {
+    const script = `<script>const s = '<p __stx_id="${encode(1)}">'</script>`
+    expect(settleElementAttributes(`<p @click="a > b" __stx_id="${encode(7)}">x</p>${script}`)).toBe(`<p @click="a > b" id="7">x</p>${script}`)
   })
 })

@@ -22,6 +22,7 @@
  * that rebinds the name itself.
  */
 
+import { rendersAsElement } from './component-tags'
 import { loopBoundNames, parseLoopBinding } from './loop-binding'
 
 const IDENT_START = /[A-Za-z_$]/
@@ -375,4 +376,54 @@ export function bindLoopValuesForClient(html: string, values: Record<string, unk
     cursor = block.index! + block[0].length
   }
   return out + rewriteMarkup(html.slice(cursor))
+}
+
+const OPEN_TAG = /<([A-Z][\w:-]*)((?:\s+[^\s"'<>=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))?)*)\s*\/?>/gi
+const ENCODED_PROP = /\s__stx_([\w:-]+)="([A-Z0-9+/=]*)"/gi
+
+/**
+ * Give a row's plain elements the attributes their bindings evaluated to.
+ *
+ * A binding the server can evaluate inside a loop (`:value="role"`) is written
+ * as `__stx_value="<base64 JSON>"`, the form a component reads its props from.
+ * Only components read it. On an element that reaches the page as itself the
+ * marker was the end of the road: `<option __stx_value="...">` has no value,
+ * so a select over a server list submitted its options' labels. Here such an
+ * element gets the attribute itself. A text, number or bigint is its value;
+ * `true` is the bare attribute and `false`, `null` nothing, except on `aria-*`
+ * and `data-*`, whose "true" and "false" are values. Anything else (a list,
+ * an object) has no attribute form and is left for whatever reads the marker.
+ */
+export function settleElementAttributes(html: string): string {
+  if (!html.includes('__stx_'))
+    return html
+  const settle = (markup: string): string => markup.replace(OPEN_TAG, (tag, name: string, attributes: string) => {
+    if (!attributes.includes('__stx_') || !rendersAsElement(name))
+      return tag
+    const settled = attributes.replace(ENCODED_PROP, (whole, attribute: string, encoded: string) => {
+      let value: unknown
+      try {
+        value = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'))
+      }
+      catch {
+        return whole
+      }
+      const literal = /^(?:aria-|data-)/i.test(attribute)
+      if (typeof value === 'boolean' && !literal)
+        return value ? ` ${attribute}` : ''
+      if (value === null)
+        return ''
+      if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')
+        return whole
+      return ` ${attribute}="${String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`
+    })
+    return settled === attributes ? tag : tag.replace(attributes, () => settled)
+  })
+  let out = ''
+  let cursor = 0
+  for (const block of html.matchAll(RAW_BLOCK)) {
+    out += settle(html.slice(cursor, block.index)) + block[0]
+    cursor = block.index! + block[0].length
+  }
+  return out + settle(html.slice(cursor))
 }

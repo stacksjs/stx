@@ -45,7 +45,7 @@
 
 import { yieldDuringRendering } from './performance-utils'
 import { loopBoundNames, parseLoopBinding, readsAnyName } from './loop-binding'
-import { bindLoopValuesForClient } from './loop-client-values'
+import { bindLoopValuesForClient, settleElementAttributes } from './loop-client-values'
 import { extractClientSignalNames } from './signal-processing'
 import type { StxOptions } from './types'
 import { processConditionals } from './conditionals'
@@ -1169,7 +1169,7 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
                   processedContent = preEvaluateIncludeData(processedContent, itemContext)
               }
             }
-            fastChunks[index] = bindLoopValuesForClient(processedContent, loopValuesOf(itemContext, boundNames), filePath)
+            fastChunks[index] = settleElementAttributes(bindLoopValuesForClient(processedContent, loopValuesOf(itemContext, boundNames), filePath))
           }
 
           result = result.substring(0, start) + fastChunks.join('') + result.substring(end)
@@ -1282,7 +1282,7 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
 
           // Step 9: what the server left for the browser still names this
           // loop's variables, which the browser never has. Hand it the values.
-          processedContent = bindLoopValuesForClient(processedContent, loopValuesOf(itemContext, boundNames), filePath)
+          processedContent = settleElementAttributes(bindLoopValuesForClient(processedContent, loopValuesOf(itemContext, boundNames), filePath))
 
           loopChunks.push(processedContent)
           if (stopAt >= 0 && stopAt === breakAt) break
