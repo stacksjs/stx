@@ -90,4 +90,51 @@ describe('processDirectives outer pipeline fast paths', () => {
     )
     expect(animOut).toContain('stx-animation-base')
   })
+
+  it('preserves client-declared names for reactive bindings on standard-HTML pages without custom components', async () => {
+    const opts = { ...defaultConfig, defaultLayout: undefined, seo: { enabled: false }, skipSignalsRuntime: true }
+    const template = `
+      <script client>
+        var selected = undefined;
+        var mode = undefined;
+        var __bundle = (function () {
+          var selected = state(-1);
+          var mode = state(null);
+          return { selected, mode };
+        })();
+        selected = __bundle.selected;
+        mode = __bundle.mode;
+      </script>
+      <main>
+        @foreach(durations as minutes)
+          <button :class="{ selected: selected === {{ minutes }} }" :data-mode="mode ?? 'waiting'">{{ minutes }}</button>
+        @endforeach
+      </main>
+    `
+    const ctx: Record<string, any> = {
+      durations: [5, -1],
+      selected: 'stale server value',
+      mode: 'stale server value',
+    }
+    const html = await processDirectives(template, ctx, 'panel.stx', opts as any, new Set())
+
+    expect(ctx.__stx_client_declared_names).toContain('selected')
+    expect(ctx.__stx_client_declared_names).toContain('mode')
+    expect(html).toContain(':class="{ selected: selected === 5 }"')
+    expect(html).toContain(':class="{ selected: selected === -1 }"')
+    expect(html).toContain(':data-mode="mode ?? \'waiting\'"')
+    expect(html).not.toContain('stale server value')
+
+    // Commented-out `<script client>` must not register client-declared names
+    const commentedCtx: Record<string, any> = { mode: 'server-mode' }
+    const commentedHtml = await processDirectives(
+      '<!-- <script client>var mode = state(null)</script> --><div :data-mode="mode">ok</div>',
+      commentedCtx,
+      'commented.stx',
+      opts as any,
+      new Set(),
+    )
+    expect(commentedCtx.__stx_client_declared_names).toBeUndefined()
+    expect(commentedHtml).toContain('data-mode="server-mode"')
+  })
 })

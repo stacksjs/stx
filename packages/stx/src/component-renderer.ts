@@ -1134,6 +1134,28 @@ export function hasPotentialComponentTag(html: string): boolean {
   return false
 }
 
+function recordClientDeclaredNames(
+  html: string,
+  context: Record<string, any>,
+  alreadyCommentMasked = false,
+): void {
+  if (!(html.includes('<s') || html.includes('<S')) || !/<script\b/i.test(html))
+    return
+  const source = !alreadyCommentMasked && html.includes('<!--')
+    ? maskAtElementPosition(
+        html,
+        matchHtmlComment,
+        (_token, index) => `\x00STX_CLIENT_COMMENT_${index}\x00`,
+        'STX_CLIENT_COMMENT:0',
+      ).output
+    : html
+  const declaredOnClient = clientScriptNames(source)
+  if (declaredOnClient.size > 0) {
+    const inherited = Array.isArray(context.__stx_client_declared_names) ? context.__stx_client_declared_names as string[] : []
+    context.__stx_client_declared_names = [...new Set([...inherited, ...declaredOnClient])]
+  }
+}
+
 async function processCustomElementTags(
   template: string,
   context: Record<string, any>,
@@ -1164,13 +1186,7 @@ async function processCustomElementTags(
   // component-processing.ts for defense.
   // What the page's own client script declares or imports, for the props of
   // the components below it (and, through the context, in their slots).
-  const declaredOnClient = (output.includes('<s') || output.includes('<S')) && /<script\b/i.test(output)
-    ? clientScriptNames(output)
-    : null
-  if (declaredOnClient && declaredOnClient.size > 0) {
-    const inherited = Array.isArray(context.__stx_client_declared_names) ? context.__stx_client_declared_names as string[] : []
-    context.__stx_client_declared_names = [...new Set([...inherited, ...declaredOnClient])]
-  }
+  recordClientDeclaredNames(output, context, true)
   // Skip `<script>` ranges directly inside `findComponentTags` rather than
   // rebuilding the whole document to stash/restore scripts on every pass (#1945).
   // Only fall back to stashing when a matched component tag actually encloses a
@@ -1953,8 +1969,13 @@ export async function processComponents(
   const nestedComments: string[] = []
   if (output.includes('<')) {
     for (let pass = 0; pass < 3; pass++) {
-      if (!hasPotentialComponentTag(output))
+      if (!hasPotentialComponentTag(output)) {
+        // Still record `<script client>` declarations so downstream server-binding
+        // resolution knows which names belong to the client even on pages with only
+        // standard HTML elements.
+        recordClientDeclaredNames(output, context)
         break
+      }
       // The key names everything the placeholder depends on: the prefix, which is
       // fixed here, and the offset it counts from. Two masks sharing it produce
       // the same placeholders for the same input, which is what makes the result

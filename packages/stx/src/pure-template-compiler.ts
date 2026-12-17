@@ -1,12 +1,12 @@
 /**
  * Pure Structural Template Compiler
  *
- * Compiles templates composed solely of static standard HTML, `{{ simplePath }}`
- * expressions, `@if`/`@elseif`/`@else`/`@endif`, and `@foreach`/`@endforeach`
- * into a cached single-pass AST. Executed by `processDirectives` when no
- * layouts, components, scripts, styles, reactive directives, or middleware
- * apply, producing byte-identical output with full HTML-context escaping and
- * template-syntax neutralization.
+ * Compiles templates composed solely of static standard HTML, safe `{{ expr }}`
+ * expressions (both simple paths and general JS expressions), `@if`/`@elseif`/
+ * `@else`/`@endif`, and `@foreach`/`@endforeach` into a cached single-pass AST.
+ * Executed by `processDirectives` when no layouts, components, scripts, styles,
+ * reactive directives, or middleware apply, producing byte-identical output
+ * with full HTML-context escaping and template-syntax neutralization.
  *
  * @module pure-template-compiler
  */
@@ -17,7 +17,15 @@ import { escapeHtmlValue, escapeWithClassifiedContext, findMustacheEnd, isSafePr
 import { classifyHtmlInterpolation, type HtmlInterpolationContext, UnsafeInterpolationContextError } from './interpolation-context'
 import { parseLoopBinding } from './loop-binding'
 import { extractParenthesizedExpression } from './parser'
-import { evaluateParsedSimplePath, parseSafeSimplePath, safeEvaluateCondition, SANITIZE_CACHE, SIMPLE_PATH_MISS } from './safe-evaluator'
+import {
+  evaluateCompiledExpression,
+  evaluateParsedSimplePath,
+  getExpressionSafetyRule,
+  parseSafeSimplePath,
+  safeEvaluateCondition,
+  SANITIZE_CACHE,
+  SIMPLE_PATH_MISS,
+} from './safe-evaluator'
 
 const PURE_TEMPLATE_CACHE_LIMIT = 256
 const PURE_TEMPLATE_MAX_LENGTH = 16384
@@ -32,6 +40,8 @@ const REF_ATTR_RE = /\sref\s*=/
 const X_ATTR_RE = /\bx-/
 const SLOT_MUSTACHE_RE = /\{\{\s*slot\s*\}\}/
 const PROP_BINDING_TRIGGER_RE = /:[a-zA-Z_]/
+const PLACEHOLDER_EXPR_RE = /^__[A-Z_]+__$/
+const SINGLE_PIPE_RE = /(?<!\|)\|(?!\|)/
 
 const JS_BUILTIN_ROOTS = new Set([
   'Math', 'JSON', 'Date', 'String', 'Number', 'Boolean', 'Array', 'Object',
@@ -49,7 +59,8 @@ interface ExprNode {
   type: 'expr'
   offset: number
   matchLen: number
-  simplePath: readonly string[]
+  rawExpr: string
+  simplePath: readonly string[] | null
   htmlCtx: HtmlInterpolationContext
   safePrimitiveFastPath: boolean
 }
@@ -191,12 +202,19 @@ function parsePureTemplate(template: string): CompiledPureTemplate | null {
         }
         const rawExpr = template.slice(nextPos + 2, close)
         const trimmedExpr = rawExpr.trim()
-        if (trimmedExpr.includes('|')) {
+        if (
+          !trimmedExpr
+          || trimmedExpr.includes('$env')
+          || PLACEHOLDER_EXPR_RE.test(trimmedExpr)
+          || (trimmedExpr.includes('|') && SINGLE_PIPE_RE.test(trimmedExpr))
+        ) {
           aborted = true
           return { nodes, stoppedBy: null }
         }
-        const simplePath = parseSafeSimplePath(trimmedExpr)
-        if (simplePath === null || JS_BUILTIN_ROOTS.has(simplePath[0])) {
+        let simplePath = parseSafeSimplePath(trimmedExpr)
+        if (simplePath !== null && JS_BUILTIN_ROOTS.has(simplePath[0]))
+          simplePath = null
+        if (simplePath === null && getExpressionSafetyRule(trimmedExpr) !== null) {
           aborted = true
           return { nodes, stoppedBy: null }
         }
@@ -206,6 +224,7 @@ function parsePureTemplate(template: string): CompiledPureTemplate | null {
           type: 'expr',
           offset: nextPos,
           matchLen: (close + 2) - nextPos,
+          rawExpr: trimmedExpr,
           simplePath,
           htmlCtx,
           safePrimitiveFastPath: isSafePrimitiveHtmlContext(htmlCtx),
@@ -406,9 +425,22 @@ function renderPureNodes(
         break
 
       case 'expr': {
-        const value = evaluateParsedSimplePath(node.simplePath, ctx)
-        if (value === SIMPLE_PATH_MISS || value === undefined || value === null)
-          break
+        let value: unknown
+        if (node.simplePath !== null) {
+          value = evaluateParsedSimplePath(node.simplePath, ctx)
+          if (value === SIMPLE_PATH_MISS || value === undefined || value === null)
+            break
+        }
+        else {
+          try {
+            value = evaluateCompiledExpression(node.rawExpr, ctx)
+          }
+          catch {
+            throw PURE_BAILOUT
+          }
+          if (value === undefined || value === null)
+            break
+        }
 
         if (node.safePrimitiveFastPath && (typeof value === 'number' || typeof value === 'boolean')) {
           out += String(value)

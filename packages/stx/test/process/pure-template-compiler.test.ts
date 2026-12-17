@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
 import { getCompiledPureTemplate, renderCompiledPureTemplate } from '../../src/pure-template-compiler'
+import { configureSafeEvaluator, createSafeFunction, resetSafeEvaluatorConfig, safeEvaluate, safeEvaluateCondition } from '../../src/safe-evaluator'
 import { clearComposers, composer } from '../../src/view-composers'
 
 const BENCH_FIXTURES = join(import.meta.dir, '../../../benchmarks/fixtures')
@@ -159,5 +160,109 @@ describe('pure structural template compiler fast path', () => {
     finally {
       clearComposers()
     }
+  })
+
+  it('compiles and matches the full pipeline on safe general expressions (ternaries, arithmetic, logical OR, builtins)', async () => {
+    const gridTpl = `
+      <section>
+        @foreach(products as product)
+          <article class="{{ product.featured ? 'featured' : 'standard' }}">
+            <h2>{{ product.name.toUpperCase() }}</h2>
+            <p>{{ Math.round(product.price * qty + tax) }}</p>
+            <span>{{ product.badge || 'regular' }}</span>
+          </article>
+        @endforeach
+        <footer>{{ missingName ? missingName : fallbackLabel }}</footer>
+      </section>
+    `
+    expect(getCompiledPureTemplate(gridTpl)).not.toBeNull()
+
+    const data = {
+      products: [
+        { name: 'Widget', price: 19.4, featured: true, badge: 'hot' },
+        { name: 'Gadget', price: 29.8, featured: false, badge: '' },
+      ],
+      qty: 2,
+      tax: 3.1,
+      fallbackLabel: 'Catalog',
+    }
+
+    const fast = await processDirectives(gridTpl, { ...data }, 'grid.stx', defaultConfig, new Set())
+    const full = await renderViaFullPipeline(gridTpl, data, 'grid.stx', defaultConfig)
+    expect(fast).toBe(full)
+    expect(fast).toContain('<article class="featured">')
+    expect(fast).toContain('<article class="standard">')
+    expect(fast).toContain('<h2>WIDGET</h2>')
+    expect(fast).toContain('<p>42</p>')
+    expect(fast).toContain('<span>regular</span>')
+    expect(fast).toContain('<footer>Catalog</footer>')
+  })
+
+  it('preserves security escaping and config invalidation for general expressions in pure templates', async () => {
+    // XSS & URL safety through ternary outputs
+    const xssTpl = `<a href="{{ unsafe ? badUrl : '/safe' }}">{{ unsafe ? badHtml : 'ok' }}</a>`
+    expect(getCompiledPureTemplate(xssTpl)).not.toBeNull()
+    const xssData = { unsafe: true, badUrl: 'javascript:alert(1)', badHtml: '<script>x</script> {{ unsafe }}' }
+    const fast = await processDirectives(xssTpl, { ...xssData }, 'xss.stx', defaultConfig, new Set())
+    const full = await renderViaFullPipeline(xssTpl, xssData, 'xss.stx', defaultConfig)
+    expect(fast).toBe(full)
+    expect(fast).toContain('unsafe:javascript:alert(1)')
+    expect(fast).not.toContain('<script>')
+
+    // Unsafe general expressions stay disqualified at compile time
+    expect(getCompiledPureTemplate('{{ eval("1+1") }}')).toBeNull()
+    expect(getCompiledPureTemplate('{{ process.env.SECRET }}')).toBeNull()
+    expect(getCompiledPureTemplate('{{ obj.__proto__ }}')).toBeNull()
+    expect(getCompiledPureTemplate('{{ __BUILD_PLACEHOLDER__ }}')).toBeNull()
+
+    // Tightening safe-evaluator config after compile still enforces rejection
+    try {
+      configureSafeEvaluator({ allowBracketNotation: true })
+      const bracketTpl = '<p>{{ item["label"] }}</p>'
+      expect(getCompiledPureTemplate(bracketTpl)).not.toBeNull()
+      expect(await processDirectives(bracketTpl, { item: { label: 'visible' } }, 'bracket.stx', defaultConfig, new Set())).toBe('<p>visible</p>')
+
+      resetSafeEvaluatorConfig()
+      expect(await processDirectives(bracketTpl, { item: { label: 'blocked' } }, 'bracket.stx', defaultConfig, new Set())).toBe('<p></p>')
+    }
+    finally {
+      resetSafeEvaluatorConfig()
+    }
+  })
+
+  it('preserves safeEvaluate and safeEvaluateCondition semantics across shapes, globals, and filtered keys', () => {
+    // Repeated same-shape & changing-shape calls
+    expect(safeEvaluate<number>('price * qty + tax', { price: 28, qty: 3, tax: 4 })).toBe(88)
+    expect(safeEvaluate<number>('price * qty + tax', { price: 10, qty: 2, tax: 5 })).toBe(25)
+    expect(safeEvaluate<number>('price * qty + tax', { tax: 1, qty: 4, price: 5 })).toBe(21)
+    expect(safeEvaluate<number>('price * qty + tax', { 'data-id': 9, 'price': 3, 'class': 'x', 'qty': 4, 'tax': 2 })).toBe(14)
+
+    // Wide context (> 4 keys)
+    expect(safeEvaluate<number>('a + b + c + d + e + f', { f: 6, e: 5, d: 4, c: 3, b: 2, a: 1 })).toBe(21)
+    expect(safeEvaluate<number>('a + b + c + d + e + f', { f: 1, e: 1, d: 1, c: 1, b: 1, a: 1 })).toBe(6)
+
+    // Number.isNaN / Number.isFinite semantics vs JS globals & context overrides
+    expect(safeEvaluate<boolean>('isNaN("abc")', {})).toBe(false)
+    expect(safeEvaluate<boolean>('isNaN(0 / 0)', {})).toBe(true)
+    expect(safeEvaluate<boolean>('isFinite("42")', {})).toBe(false)
+    expect(safeEvaluate<boolean>('isFinite(42)', {})).toBe(true)
+    expect(safeEvaluate<boolean>('isNaN("abc")', { isNaN: () => true })).toBe(true)
+    expect(safeEvaluate<number>('Math.max(a, b)', { a: 3, b: 9 })).toBe(9)
+    expect(safeEvaluate<number>('Math.max(a, b)', { a: 3, b: 9, Math: { max: () => 99 } })).toBe(99)
+
+    // Object stays SAFE_OBJECT even when context passes Object
+    expect(safeEvaluate<number>('Object.keys(x).length', { x: { a: 1, b: 2 }, Object: { keys: () => ['hacked'] } })).toBe(2)
+
+    // Conditions remain fail-closed on missing identifiers across repeated hits
+    for (let i = 0; i < 3; i++) {
+      expect(safeEvaluateCondition('!ghost && ok', { ok: true })).toBe(false)
+      expect(safeEvaluateCondition('!ghost && ok', { ok: true, ghost: false })).toBe(true)
+      expect(safeEvaluateCondition('!isNaN("abc") && ok', { ok: true })).toBe(true)
+    }
+
+    // Stateless defaultEvaluator from createSafeFunction isolates missing-identifier retries
+    const fn = createSafeFunction('missing ? missing : x + 1', ['x'])
+    expect(fn(4)).toBe(5)
+    expect(fn(9)).toBe(10)
   })
 })

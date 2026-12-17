@@ -54,6 +54,8 @@ let currentConfig: SafeEvaluatorConfig = { ...defaultConfig }
 export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): void {
   currentConfig = { ...currentConfig, ...config }
   expressionPlans.clear()
+  safeEvalPlanCache.clear()
+  rawEvalPlanCache.clear()
   preparedExpressions.clear()
   safeContextPathCache.clear()
 }
@@ -64,6 +66,8 @@ export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): vo
 export function resetSafeEvaluatorConfig(): void {
   currentConfig = { ...defaultConfig }
   expressionPlans.clear()
+  safeEvalPlanCache.clear()
+  rawEvalPlanCache.clear()
   preparedExpressions.clear()
   safeContextPathCache.clear()
 }
@@ -665,52 +669,35 @@ function isDangerousContextKey(key: string): boolean {
   return verdict
 }
 
-const BASE_SAFE_GLOBAL_KEYS: readonly string[] = [
-  'Math',
-  'JSON',
-  'Date',
-  'String',
-  'Number',
-  'Boolean',
-  'Array',
-  'Object',
-  'parseInt',
-  'parseFloat',
-  'isNaN',
-  'isFinite',
-  'encodeURIComponent',
-  'decodeURIComponent',
-]
-
-const BASE_SAFE_GLOBAL_VALUES: readonly unknown[] = [
-  Math,
-  JSON,
-  Date,
-  String,
-  Number,
-  Boolean,
-  Array,
-  SAFE_OBJECT,
-  Number.parseInt,
-  Number.parseFloat,
-  Number.isNaN,
-  Number.isFinite,
-  encodeURIComponent,
-  decodeURIComponent,
-]
-
-const BASE_SAFE_GLOBAL_KEY_SET = new Set(BASE_SAFE_GLOBAL_KEYS)
-
-function buildSafeContextArgs(context: Record<string, unknown>): { keys: string[], values: unknown[] } {
+/**
+ * Build sanitized positional argument arrays for `safeEvaluate` /
+ * `safeEvaluateCondition`. Standard allowed globals (`Math`, `JSON`, `Date`,
+ * `String`, `Number`, `Boolean`, `Array`, `parseInt`, `parseFloat`,
+ * `encodeURIComponent`, `decodeURIComponent`) resolve natively inside the
+ * strict function body, and `Object` is always bound to `SAFE_OBJECT` by
+ * `prepareFunctionPlan`. Only `isNaN`/`isFinite` differ from the JS global
+ * bindings (`Number.isNaN`/`Number.isFinite`), so they are appended only when
+ * the expression mentions them and `context` does not override them.
+ */
+function buildSafeContextArgs(context: Record<string, unknown>, expression?: string): { keys: string[], values: unknown[] } {
   const cache = (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
-  const keys = BASE_SAFE_GLOBAL_KEYS.slice()
-  const values = BASE_SAFE_GLOBAL_VALUES.slice()
+  const keys: string[] = []
+  const values: unknown[] = []
+  const needIsNaN = expression !== undefined && expression.includes('isNaN')
+  const needIsFinite = expression !== undefined && expression.includes('isFinite')
+  let hasOwnIsNaN = false
+  let hasOwnIsFinite = false
 
   for (const key in context) {
     if (!Object.prototype.hasOwnProperty.call(context, key))
       continue
     if (key.startsWith('__') || isDangerousContextKey(key))
       continue
+
+    if (needIsNaN && key === 'isNaN')
+      hasOwnIsNaN = true
+    if (needIsFinite && key === 'isFinite')
+      hasOwnIsFinite = true
 
     const value = context[key]
     let safeValue: unknown
@@ -726,14 +713,17 @@ function buildSafeContextArgs(context: Record<string, unknown>): { keys: string[
       safeValue = value
     }
 
-    if (BASE_SAFE_GLOBAL_KEY_SET.has(key)) {
-      const idx = BASE_SAFE_GLOBAL_KEYS.indexOf(key)
-      values[idx] = safeValue
-    }
-    else {
-      keys.push(key)
-      values.push(safeValue)
-    }
+    keys.push(key)
+    values.push(safeValue)
+  }
+
+  if (needIsNaN && !hasOwnIsNaN) {
+    keys.push('isNaN')
+    values.push(Number.isNaN)
+  }
+  if (needIsFinite && !hasOwnIsFinite) {
+    keys.push('isFinite')
+    values.push(Number.isFinite)
   }
 
   return { keys, values }
@@ -852,6 +842,15 @@ function sanitizeObject(obj: unknown, depth = 0): unknown {
  */
 export function safeEvaluate<T = unknown>(expression: string, context: Record<string, unknown>): T | undefined {
   try {
+    if (safeEvalPlanCache.size > 0) {
+      const cachedPlan = safeEvalPlanCache.get(expression)
+      if (cachedPlan !== undefined) {
+        const direct = tryEvalObjectWithPlan(cachedPlan, context, true)
+        if (direct !== PLAN_SHAPE_MISS)
+          return direct as T
+      }
+    }
+
     const trimmed = expression.trim()
     const fast = trySafeContextPath(trimmed, context)
     if (fast === SIMPLE_PATH_THROW)
@@ -869,10 +868,15 @@ export function safeEvaluate<T = unknown>(expression: string, context: Record<st
       return fast as T
     }
 
-    const { keys, values } = buildSafeContextArgs(context)
-    const func = createSafeFunction(expression, keys)
+    const { keys, values } = buildSafeContextArgs(context, expression)
+    const plan = getOrCreatePlan(expression, keys)
+    if (!expression.includes('isNaN') && !expression.includes('isFinite')) {
+      if (safeEvalPlanCache.size >= DIRECT_PLAN_CACHE_LIMIT)
+        safeEvalPlanCache.clear()
+      safeEvalPlanCache.set(expression, plan)
+    }
 
-    return func(...values) as T
+    return callPlanWithArray(plan, values) as T
   }
   catch {
     // Return undefined for evaluation errors instead of throwing
@@ -963,13 +967,29 @@ export function safeEvaluateCondition(expression: string, context: Record<string
         return negated ? !fast : Boolean(fast)
     }
 
-    const { keys, values } = buildSafeContextArgs(context)
     let readMissingIdentifier = false
-    const func = createSafeFunction(expression, keys, (name) => {
+    const onMissing = (name: string): void => {
       readMissingIdentifier = true
       reportWithheldConditionName(expression, name, context)
-    })
-    const result = func(...values)
+    }
+
+    if (safeEvalPlanCache.size > 0) {
+      const cachedPlan = safeEvalPlanCache.get(expression)
+      if (cachedPlan !== undefined) {
+        const direct = tryEvalObjectWithPlan(cachedPlan, context, true, onMissing)
+        if (direct !== PLAN_SHAPE_MISS)
+          return !readMissingIdentifier && Boolean(direct)
+      }
+    }
+
+    const { keys, values } = buildSafeContextArgs(context, expression)
+    const plan = getOrCreatePlan(expression, keys)
+    if (!expression.includes('isNaN') && !expression.includes('isFinite')) {
+      if (safeEvalPlanCache.size >= DIRECT_PLAN_CACHE_LIMIT)
+        safeEvalPlanCache.clear()
+      safeEvalPlanCache.set(expression, plan)
+    }
+    const result = callPlanWithArray(plan, values, onMissing)
 
     // A missing positive guard already evaluates false, but a negated one used
     // to retry with the name bound to undefined and turn `!missing` into true.
@@ -1554,9 +1574,14 @@ interface ExpressionPlan {
   contextKeys: string[]
   filteredKeys: string[]
   validIndices: number[]
+  slotOfContextKey: Int32Array
   alreadyCanonical: boolean
   dynamicKeyIndices: number[]
+  usesSafeConstructors: boolean
+  compiledBase: (...args: unknown[]) => unknown
+  runBaseArray: (values: unknown[]) => unknown
   buildFunc: (extraParams: string[]) => (...args: unknown[]) => unknown
+  defaultEvaluator: (...args: unknown[]) => unknown
 }
 
 // Cache immutable preparation, never a context's values or retry/callback state.
@@ -1567,6 +1592,11 @@ const expressionPlans = new LRUCache<string, ExpressionPlan>(2000, {
   maxBytes: 2 * 1024 * 1024,
   sizeOf: plan => plan.sourceBytes,
 })
+
+const PLAN_SHAPE_MISS = Symbol('stx.plan-shape-miss')
+const DIRECT_PLAN_CACHE_LIMIT = 512
+const safeEvalPlanCache = new Map<string, ExpressionPlan>()
+const rawEvalPlanCache = new Map<string, ExpressionPlan>()
 
 function planCacheKey(expression: string, contextKeys: readonly string[]): string {
   if (expression.includes('\u0000') || expression.includes('\u0001'))
@@ -1584,11 +1614,7 @@ function planCacheKey(expression: string, contextKeys: readonly string[]): strin
   return key
 }
 
-export function createSafeFunction(
-  expression: string,
-  contextKeys: string[],
-  onMissingIdentifier?: (name: string) => void,
-): (...args: unknown[]) => unknown {
+function getOrCreatePlan(expression: string, contextKeys: string[]): ExpressionPlan {
   const key = planCacheKey(expression, contextKeys)
   let plan = expressionPlans.get(key)
   if (!plan) {
@@ -1596,12 +1622,275 @@ export function createSafeFunction(
     plan.sourceBytes += key.length * 2
     expressionPlans.set(key, plan)
   }
+  return plan
+}
+
+function callPlanWithArray(
+  plan: ExpressionPlan,
+  values: unknown[],
+  onMissingIdentifier?: (name: string) => void,
+): unknown {
+  const dynamicKeyIndices = plan.dynamicKeyIndices
+  for (let i = 0; i < dynamicKeyIndices.length; i++) {
+    const key = values[dynamicKeyIndices[i]]
+    if (typeof key === 'string' && DANGEROUS_BRACKET_KEYS.has(key))
+      return undefined
+  }
+  try {
+    return plan.runBaseArray(values)
+  }
+  catch (e) {
+    return retryMissingIdentifiersStateless(
+      e,
+      values,
+      plan.alreadyCanonical,
+      plan.filteredKeys,
+      plan.validIndices,
+      plan.buildFunc,
+      onMissingIdentifier,
+    )
+  }
+}
+
+function tryEvalObjectWithPlan(
+  plan: ExpressionPlan,
+  context: Record<string, unknown>,
+  sanitize: boolean,
+  onMissingIdentifier?: (name: string) => void,
+): unknown {
+  if (plan.usesSafeConstructors || plan.dynamicKeyIndices.length > 0)
+    return PLAN_SHAPE_MISS
+
+  const expectedKeys = plan.contextKeys
+  const expectedLen = expectedKeys.length
+  const filteredLen = plan.filteredKeys.length
+  const slots = plan.slotOfContextKey
+  const cache = sanitize
+    ? (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
+    : undefined
+
+  if (filteredLen <= 4) {
+    let a0: unknown
+    let a1: unknown
+    let a2: unknown
+    let a3: unknown
+    let idx = 0
+    for (const key in context) {
+      if (!Object.prototype.hasOwnProperty.call(context, key))
+        continue
+      if (sanitize && (key.startsWith('__') || isDangerousContextKey(key)))
+        continue
+      if (idx >= expectedLen || expectedKeys[idx] !== key)
+        return PLAN_SHAPE_MISS
+      const slot = slots[idx]
+      idx++
+      if (slot === -1)
+        continue
+      let val = context[key]
+      if (sanitize && val && typeof val === 'object' && !Array.isArray(val)) {
+        let sanitized = cache?.get(val)
+        if (sanitized === undefined) {
+          sanitized = sanitizeObject(val)
+          cache?.set(val, sanitized)
+        }
+        val = sanitized
+      }
+      if (slot === 0)
+        a0 = val
+      else if (slot === 1)
+        a1 = val
+      else if (slot === 2)
+        a2 = val
+      else
+        a3 = val
+    }
+    if (idx !== expectedLen)
+      return PLAN_SHAPE_MISS
+    try {
+      if (filteredLen === 0)
+        return plan.compiledBase(SAFE_OBJECT)
+      if (filteredLen === 1)
+        return plan.compiledBase(SAFE_OBJECT, a0)
+      if (filteredLen === 2)
+        return plan.compiledBase(SAFE_OBJECT, a0, a1)
+      if (filteredLen === 3)
+        return plan.compiledBase(SAFE_OBJECT, a0, a1, a2)
+      return plan.compiledBase(SAFE_OBJECT, a0, a1, a2, a3)
+    }
+    catch (e) {
+      const args = filteredLen === 0
+        ? []
+        : filteredLen === 1
+          ? [a0]
+          : filteredLen === 2
+            ? [a0, a1]
+            : filteredLen === 3
+              ? [a0, a1, a2]
+              : [a0, a1, a2, a3]
+      return retryMissingIdentifiersStateless(e, args, true, plan.filteredKeys, plan.validIndices, plan.buildFunc, onMissingIdentifier)
+    }
+  }
+
+  const canonicalValues = new Array<unknown>(filteredLen)
+  let idx = 0
+  for (const key in context) {
+    if (!Object.prototype.hasOwnProperty.call(context, key))
+      continue
+    if (sanitize && (key.startsWith('__') || isDangerousContextKey(key)))
+      continue
+    if (idx >= expectedLen || expectedKeys[idx] !== key)
+      return PLAN_SHAPE_MISS
+    const slot = slots[idx]
+    idx++
+    if (slot === -1)
+      continue
+    let val = context[key]
+    if (sanitize && val && typeof val === 'object' && !Array.isArray(val)) {
+      let sanitized = cache?.get(val)
+      if (sanitized === undefined) {
+        sanitized = sanitizeObject(val)
+        cache?.set(val, sanitized)
+      }
+      val = sanitized
+    }
+    canonicalValues[slot] = val
+  }
+  if (idx !== expectedLen)
+    return PLAN_SHAPE_MISS
+  try {
+    return plan.compiledBase(SAFE_OBJECT, ...canonicalValues)
+  }
+  catch (e) {
+    return retryMissingIdentifiersStateless(e, canonicalValues, true, plan.filteredKeys, plan.validIndices, plan.buildFunc, onMissingIdentifier)
+  }
+}
+
+/**
+ * Evaluate an already safety-validated expression against a raw template
+ * context (matching `evaluateExpression`'s own-key `createSafeFunction` path)
+ * while reusing compiled plans without per-call key concatenation or closure
+ * allocation when the context key shape matches.
+ */
+export function evaluateCompiledExpression(
+  trimmedExpr: string,
+  context: Record<string, unknown>,
+): unknown {
+  if (rawEvalPlanCache.size > 0) {
+    const cachedPlan = rawEvalPlanCache.get(trimmedExpr)
+    if (cachedPlan !== undefined) {
+      const direct = tryEvalObjectWithPlan(cachedPlan, context, false)
+      if (direct !== PLAN_SHAPE_MISS)
+        return direct
+    }
+  }
+
+  const keys = Object.keys(context)
+  const plan = getOrCreatePlan(trimmedExpr, keys)
+  if (rawEvalPlanCache.size >= DIRECT_PLAN_CACHE_LIMIT)
+    rawEvalPlanCache.clear()
+  rawEvalPlanCache.set(trimmedExpr, plan)
+
+  const values = new Array<unknown>(keys.length)
+  for (let i = 0; i < keys.length; i++)
+    values[i] = context[keys[i]]
+  return callPlanWithArray(plan, values)
+}
+
+export function createSafeFunction(
+  expression: string,
+  contextKeys: string[],
+  onMissingIdentifier?: (name: string) => void,
+): (...args: unknown[]) => unknown {
+  const plan = getOrCreatePlan(expression, contextKeys)
+  if (onMissingIdentifier === undefined)
+    return plan.defaultEvaluator
+
   // Missing-name retries and their notification belong to this evaluator,
   // even when it shares the same compiled body with another request (#2158).
   return guardDynamicKeysByIndex(
     bindProjection(plan.buildFunc, plan.filteredKeys, plan.alreadyCanonical, plan.validIndices, onMissingIdentifier),
     plan.dynamicKeyIndices,
   )
+}
+
+function makeBaseArrayRunner(
+  compiledBase: (...args: unknown[]) => unknown,
+  usesSafeConstructors: boolean,
+  alreadyCanonical: boolean,
+  validIndices: number[],
+): (values: unknown[]) => unknown {
+  const n = validIndices.length
+  if (!usesSafeConstructors) {
+    if (alreadyCanonical) {
+      switch (n) {
+        case 0: return () => compiledBase(SAFE_OBJECT)
+        case 1: return v => compiledBase(SAFE_OBJECT, v[0])
+        case 2: return v => compiledBase(SAFE_OBJECT, v[0], v[1])
+        case 3: return v => compiledBase(SAFE_OBJECT, v[0], v[1], v[2])
+        case 4: return v => compiledBase(SAFE_OBJECT, v[0], v[1], v[2], v[3])
+        case 5: return v => compiledBase(SAFE_OBJECT, v[0], v[1], v[2], v[3], v[4])
+        case 6: return v => compiledBase(SAFE_OBJECT, v[0], v[1], v[2], v[3], v[4], v[5])
+        default: return v => compiledBase(SAFE_OBJECT, ...v)
+      }
+    }
+    switch (n) {
+      case 0: return () => compiledBase(SAFE_OBJECT)
+      case 1: {
+        const i0 = validIndices[0]
+        return v => compiledBase(SAFE_OBJECT, v[i0])
+      }
+      case 2: {
+        const i0 = validIndices[0]
+        const i1 = validIndices[1]
+        return v => compiledBase(SAFE_OBJECT, v[i0], v[i1])
+      }
+      case 3: {
+        const i0 = validIndices[0]
+        const i1 = validIndices[1]
+        const i2 = validIndices[2]
+        return v => compiledBase(SAFE_OBJECT, v[i0], v[i1], v[i2])
+      }
+      case 4: {
+        const i0 = validIndices[0]
+        const i1 = validIndices[1]
+        const i2 = validIndices[2]
+        const i3 = validIndices[3]
+        return v => compiledBase(SAFE_OBJECT, v[i0], v[i1], v[i2], v[i3])
+      }
+      case 5: {
+        const i0 = validIndices[0]
+        const i1 = validIndices[1]
+        const i2 = validIndices[2]
+        const i3 = validIndices[3]
+        const i4 = validIndices[4]
+        return v => compiledBase(SAFE_OBJECT, v[i0], v[i1], v[i2], v[i3], v[i4])
+      }
+      case 6: {
+        const i0 = validIndices[0]
+        const i1 = validIndices[1]
+        const i2 = validIndices[2]
+        const i3 = validIndices[3]
+        const i4 = validIndices[4]
+        const i5 = validIndices[5]
+        return v => compiledBase(SAFE_OBJECT, v[i0], v[i1], v[i2], v[i3], v[i4], v[i5])
+      }
+      default:
+        return (v) => {
+          const projected = new Array(n)
+          for (let i = 0; i < n; i++) projected[i] = v[validIndices[i]]
+          return compiledBase(SAFE_OBJECT, ...projected)
+        }
+    }
+  }
+
+  if (alreadyCanonical)
+    return v => compiledBase(SAFE_CONSTRUCTORS, SAFE_OBJECT, ...v)
+
+  return (v) => {
+    const projected = new Array(n)
+    for (let i = 0; i < n; i++) projected[i] = v[validIndices[i]]
+    return compiledBase(SAFE_CONSTRUCTORS, SAFE_OBJECT, ...projected)
+  }
 }
 
 function prepareFunctionPlan(expression: string, contextKeys: string[]): ExpressionPlan {
@@ -1646,6 +1935,11 @@ function prepareFunctionPlan(expression: string, contextKeys: string[]): Express
   validEntries.sort((a, b) => (a.key < b.key ? -1 : 1))
   const filteredKeys = validEntries.map(entry => entry.key)
   const validIndices = validEntries.map(entry => entry.index)
+  const slotOfContextKey = new Int32Array(contextKeys.length)
+  slotOfContextKey.fill(-1)
+  for (let i = 0; i < validIndices.length; i++)
+    slotOfContextKey[validIndices[i]] = i
+
   let alreadyCanonical = filteredKeys.length === contextKeys.length
   if (alreadyCanonical) {
     for (let i = 0; i < validIndices.length; i++) {
@@ -1673,29 +1967,48 @@ catch (e) {
     }
   `
 
+  const compiledBase = usesSafeConstructors
+    ? compileFunctionBody([SAFE_CTOR_PARAM, 'Object', ...filteredKeys], body)
+    : compileFunctionBody(['Object', ...filteredKeys], body)
+
   // An allowlisted `new` reads its constructor from one extra parameter,
   // placed first so the missing-identifier retry can keep appending after the
   // context columns. The caller never supplies it; it is bound here.
   const buildFunc = usesSafeConstructors
     ? (extraParams: string[]): (...args: unknown[]) => unknown => {
-        const compiled = compileFunctionBody([SAFE_CTOR_PARAM, 'Object', ...filteredKeys, ...extraParams], body)
+        const compiled = extraParams.length === 0
+          ? compiledBase
+          : compileFunctionBody([SAFE_CTOR_PARAM, 'Object', ...filteredKeys, ...extraParams], body)
         return (...args: unknown[]) => compiled(SAFE_CONSTRUCTORS, SAFE_OBJECT, ...args)
       }
     : (extraParams: string[]): (...args: unknown[]) => unknown => {
-        const compiled = compileFunctionBody(['Object', ...filteredKeys, ...extraParams], body)
+        const compiled = extraParams.length === 0
+          ? compiledBase
+          : compileFunctionBody(['Object', ...filteredKeys, ...extraParams], body)
         return (...args: unknown[]) => compiled(SAFE_OBJECT, ...args)
       }
 
   const initialFunc = buildFunc([])
-  return {
+  const cachedBuildFunc = (extraParams: string[]): (...args: unknown[]) => unknown =>
+    extraParams.length === 0 ? initialFunc : buildFunc(extraParams)
+  const runBaseArray = makeBaseArrayRunner(compiledBase, usesSafeConstructors, alreadyCanonical, validIndices)
+
+  const plan: ExpressionPlan = {
     sourceBytes: expression.length * 2 + contextKeys.reduce((bytes, key) => bytes + key.length * 2, 0),
     contextKeys,
     filteredKeys,
     validIndices,
+    slotOfContextKey,
     alreadyCanonical,
     dynamicKeyIndices,
-    buildFunc: extraParams => extraParams.length === 0 ? initialFunc : buildFunc(extraParams),
+    usesSafeConstructors,
+    compiledBase,
+    runBaseArray,
+    buildFunc: cachedBuildFunc,
+    defaultEvaluator: () => undefined,
   }
+  plan.defaultEvaluator = (...args: unknown[]): unknown => callPlanWithArray(plan, args)
+  return plan
 }
 
 function guardDynamicKeysByIndex(
@@ -1789,6 +2102,58 @@ function bindProjection(
  * forever; any given expression realistically has very few distinct
  * genuinely-missing top-level names.
  */
+function retryMissingIdentifiersStateless(
+  firstError: unknown,
+  args: unknown[],
+  isAlreadyCanonical: boolean,
+  filteredKeys: string[],
+  validIndices: number[],
+  buildFunc: (extraParams: string[]) => (...args: unknown[]) => unknown,
+  onMissingIdentifier?: (name: string) => void,
+): unknown {
+  const MAX_RETRIES = 8
+  let currentError: unknown = firstError
+  let knownNames: Set<string> | undefined
+  let extraParams: string[] | undefined
+  let projectedArgs: unknown[] | undefined
+
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    const message = currentError instanceof Error ? currentError.message : ''
+    const match = MISSING_IDENTIFIER_RE.exec(message)
+    if (!(currentError instanceof ReferenceError) || !match)
+      return undefined
+
+    const missingName = match[1]
+    knownNames ??= new Set(filteredKeys)
+    if (knownNames.has(missingName) || RESERVED_PARAM_NAMES.has(missingName) || DANGEROUS_IDENTIFIERS.has(missingName))
+      return undefined
+
+    onMissingIdentifier?.(missingName)
+    knownNames.add(missingName)
+    extraParams ??= []
+    extraParams.push(missingName)
+
+    const retryFunc = buildFunc(extraParams)
+    if (!projectedArgs) {
+      if (isAlreadyCanonical) {
+        projectedArgs = args
+      }
+      else {
+        projectedArgs = new Array(validIndices.length)
+        for (let i = 0; i < validIndices.length; i++)
+          projectedArgs[i] = args[validIndices[i]]
+      }
+    }
+    try {
+      return retryFunc(...projectedArgs)
+    }
+    catch (e) {
+      currentError = e
+    }
+  }
+  return undefined
+}
+
 function wrapWithMissingIdentifierRetry(
   initialFunc: (...args: unknown[]) => unknown,
   filteredKeys: string[],
