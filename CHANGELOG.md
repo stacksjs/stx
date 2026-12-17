@@ -1,5 +1,45 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1044...v0.2.1045)
+
+## ✨ Features
+
+- **serve**: wire live runtime-extension splitting across served pages, deferred fragments, and SPA navigation (#2316) ([67db3ac](https://github.com/stacksjs/stx/commit/67db3ac)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2316](https://github.com/stacksjs/stx/issues/2316))
+- **stx**: support lean serve runtime registration, SPA fragment splitting, and CSP authorization across deferred fragments (#2316) ([fe912c6](https://github.com/stacksjs/stx/commit/fe912c6)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2316](https://github.com/stacksjs/stx/issues/2316))
+
+## 🐛 Bug Fixes
+
+- **parser,csp,css,serve**: fix nested @if/@else with comparison operators, skip inert JSON scripts in CSP/ts-css, raise conditional cache limit, and cache public dynamic route headers ([bd232f6](https://github.com/stacksjs/stx/commit/bd232f6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router,serve**: propagate live document nonces and preserve CSP/x-data script order across SPA fragments (#2237) ([483d0d6](https://github.com/stacksjs/stx/commit/483d0d6)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2237](https://github.com/stacksjs/stx/issues/2237))
+- **csp**: complete non-strict fallback, late CSP runner binding, and island nonce propagation (#2237) ([01ea22b](https://github.com/stacksjs/stx/commit/01ea22b)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2237](https://github.com/stacksjs/stx/issues/2237))
+- **css**: emit page and rule-order conflict diagnostics when named CSS groups fall back (#2314) ([455eb79](https://github.com/stacksjs/stx/commit/455eb79)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2314](https://github.com/stacksjs/stx/issues/2314))
+- **dev-server**: leave the theme alone on a page with no theme selector ([7344feb](https://github.com/stacksjs/stx/commit/7344feb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: single-pass directive mask, inline HTML tag scanner, ref fast-path, and non-backreferencing closeTagIndex (#1945) ([71cccee](https://github.com/stacksjs/stx/commit/71cccee)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fast-path server-bindings, animation detection, literal reactive ifs, and reactive context scans (#1945) ([8eb748d](https://github.com/stacksjs/stx/commit/8eb748d)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: eliminate slot lowercasing copies, O(N*M) module scans, and repeated script declaration analysis (#1945) ([5728320](https://github.com/stacksjs/stx/commit/5728320)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: bind only candidate identifiers in safe-evaluator, cache balanced templates, and SIMD-escape SEO ([473801e](https://github.com/stacksjs/stx/commit/473801e)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#39](https://github.com/stacksjs/stx/issues/39))
+- **stx**: accelerate escapeHtml via SIMD, pre-parse pure @if/loop metadata, and fast-path head/CSS injection ([076b782](https://github.com/stacksjs/stx/commit/076b782)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#39](https://github.com/stacksjs/stx/issues/39))
+- **stx**: compile general pure-template expressions, optimize safeEvaluate plans, and fix client name recording ([4ba462d](https://github.com/stacksjs/stx/commit/4ba462d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: fast-path body-style hoisting, SEO tags, and sync CSS cache injection ([66f829c](https://github.com/stacksjs/stx/commit/66f829c)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: add compiled pure-template AST fast path in processDirectives ([2777da8](https://github.com/stacksjs/stx/commit/2777da8)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **stx**: fast-path component scan, runtime detection, loop yielding, and pipeline guards ([d55b819](https://github.com/stacksjs/stx/commit/d55b819)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 📝 Documentation
+
+- **benchmarks**: refresh benchmark results and raise regression thresholds ([11aba0b](https://github.com/stacksjs/stx/commit/11aba0b)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1045 ([5db10a8](https://github.com/stacksjs/stx/commit/5db10a8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1043...v0.2.1044)
 
 ## 🐛 Bug Fixes
