@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1041...v0.2.1042)
+
+## 🐛 Bug Fixes
+
+- **typecheck**: type a :for row over a function's result, and narrow by :if ([bf7e3f7](https://github.com/stacksjs/stx/commit/bf7e3f7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: let a server-unrolled loop's bindings read browser state ([561e0ef](https://github.com/stacksjs/stx/commit/561e0ef)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1042 ([55e7e9c](https://github.com/stacksjs/stx/commit/55e7e9c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1040...v0.2.1041)
 
 ## 🐛 Bug Fixes
