@@ -60,11 +60,11 @@ See [RESULTS.md](./RESULTS.md) for the complete breakdown.
 
 | Benchmark | Avg Time | Throughput | Threshold |
 |-----------|----------|------------|-----------|
-| `stx-expression-only` | `0.027 ms` | 36,374 ops/sec | ≥ 30,000 ops/sec |
-| `stx-conditional-rendering` | `0.041 ms` | 24,163 ops/sec | ≥ 10,000 ops/sec |
-| `stx-simple-template` | `0.054 ms` | 18,552 ops/sec | ≥ 5,000 ops/sec |
-| `stx-complex-template` | `0.275 ms` | 3,632 ops/sec | ≥ 1,000 ops/sec |
-| `stx-loop-rendering` (100 items) | `0.323 ms` | 3,098 ops/sec | ≥ 1,000 ops/sec |
+| `stx-conditional-rendering` | `0.005 ms` | 221,436 ops/sec | ≥ 25,000 ops/sec |
+| `stx-simple-template` | `0.006 ms` | 177,612 ops/sec | ≥ 15,000 ops/sec |
+| `stx-expression-only` | `0.009 ms` | 114,126 ops/sec | ≥ 50,000 ops/sec |
+| `stx-loop-rendering` (100 items) | `0.031 ms` | 32,497 ops/sec | ≥ 8,000 ops/sec |
+| `stx-complex-template` | `0.042 ms` | 23,841 ops/sec | ≥ 5,000 ops/sec |
 
 ### HTML Sanitization (`bun run bench:sanitizer`)
 

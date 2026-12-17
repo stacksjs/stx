@@ -17,15 +17,16 @@ Performance comparison of STX framework components (`@stacksjs/stx`, `@stacksjs/
 - **26.6x–34.6x faster** than `DOMPurify`
 
 ### STX Regression Suite (`@stacksjs/stx`)
-- **5/5 benchmarks passing** above all throughput thresholds
-- Expression interpolation: **36,374 ops/sec** (`0.027ms` avg)
-- Conditional rendering: **24,163 ops/sec** (`0.041ms` avg)
-- Simple template: **18,552 ops/sec** (`0.054ms` avg)
-- Complex template: **3,632 ops/sec** (`0.275ms` avg)
-- 100-item `@foreach` loop: **3,098 ops/sec** (`0.323ms` avg)
+- **5/5 benchmarks passing** well above all throughput thresholds
+- Conditional rendering: **221,436 ops/sec** (`0.005ms` avg — up from 24,163 ops/sec)
+- Simple template: **177,612 ops/sec** (`0.006ms` avg — up from 18,552 ops/sec)
+- Expression interpolation: **114,126–245,463 ops/sec** (`0.004–0.009ms` avg — up from 36,374 ops/sec)
+- 100-item `@foreach` loop: **32,497–49,628 ops/sec** (`0.020–0.031ms` avg — up from 3,098 ops/sec)
+- Complex template: **23,841–56,179 ops/sec** (`0.018–0.042ms` avg — up from 3,632 ops/sec)
 
 ### Template Engine Comparison
-- Pre-compiled string engines (**Pug**, **Handlebars**, **Nunjucks**, **EJS**) run minimal string-interpolation loops, whereas **`@stacksjs/stx`** runs a full SFC/directive/security/reactivity pipeline (`processDirectives`) per render.
+- With cached pure-template AST compilation, compiled expression slots, and sync CSS/SEO fast paths, **`@stacksjs/stx`** renders simple templates at **`5.28 µs` avg (`2.96 µs` p75)** — **1.48x faster than Liquid** (`7.84 µs` avg, `6.54 µs` p75) — while still executing full context-aware HTML escaping, SSTI neutralization, SEO head injection, and generated CSS caching.
+- Complex template rendering improved **19.4x** (`407.25 µs` → **`21.04 µs` avg**, `14.79 µs` p75) including full SEO meta generation and Tailwind CSS injection.
 
 ### JS Framework Benchmark
 - **STX**: `0.57ms` geometric mean (`44.1%` faster than VanillaJS, faster in 8 of 9 operations; see `js-framework-benchmark/OPTIMIZATION_HISTORY.md`).
@@ -40,11 +41,11 @@ Performance comparison of STX framework components (`@stacksjs/stx`, `@stacksjs/
 
 | Benchmark | Avg Time | Throughput | Threshold | Status |
 |-----------|----------|------------|-----------|--------|
-| `stx-expression-only` | `0.027 ms` | **36,374 ops/sec** | ≥ 30,000 ops/sec | Pass |
-| `stx-conditional-rendering` | `0.041 ms` | **24,163 ops/sec** | ≥ 10,000 ops/sec | Pass |
-| `stx-simple-template` | `0.054 ms` | **18,552 ops/sec** | ≥ 5,000 ops/sec | Pass |
-| `stx-complex-template` | `0.275 ms` | **3,632 ops/sec** | ≥ 1,000 ops/sec | Pass |
-| `stx-loop-rendering` (100 items) | `0.323 ms` | **3,098 ops/sec** | ≥ 1,000 ops/sec | Pass |
+| `stx-conditional-rendering` | `0.005 ms` | **221,436 ops/sec** | ≥ 25,000 ops/sec | Pass |
+| `stx-simple-template` | `0.006 ms` | **177,612 ops/sec** | ≥ 15,000 ops/sec | Pass |
+| `stx-expression-only` | `0.009 ms` | **114,126 ops/sec** | ≥ 50,000 ops/sec | Pass |
+| `stx-loop-rendering` (100 items) | `0.031 ms` | **32,497 ops/sec** | ≥ 8,000 ops/sec | Pass |
+| `stx-complex-template` | `0.042 ms` | **23,841 ops/sec** | ≥ 5,000 ops/sec | Pass |
 
 ---
 
@@ -56,20 +57,20 @@ Performance comparison of STX framework components (`@stacksjs/stx`, `@stacksjs/
 
 | Engine | Avg Time/Iteration | p75 | Notes |
 |--------|--------------------|-----|-------|
-| **Pug** | `106.00 ns` | `99.77 ns` | Pre-compiled function |
-| Nunjucks | `354.03 ns` | `333.00 ns` | Pre-compiled template |
-| Handlebars | `550.29 ns` | `541.00 ns` | Pre-compiled function |
-| EJS | `1.30 µs` | `1.21 µs` | Pre-compiled function |
-| Liquid | `6.30 µs` | `6.13 µs` | Parsed AST |
-| **@stacksjs/stx** | `58.09 µs` | `53.29 µs` | Full directive & security pipeline |
+| **Pug** | `118.26 ns` | `110.10 ns` | Pre-compiled function |
+| Nunjucks | `947.97 ns` | `417.00 ns` | Pre-compiled template |
+| Handlebars | `1.36 µs` | `791.00 ns` | Pre-compiled function |
+| EJS | `1.44 µs` | `1.17 µs` | Pre-compiled function |
+| **@stacksjs/stx** | **`5.28 µs`** | **`2.96 µs`** | Full directive, security & SEO pipeline |
+| Liquid | `7.84 µs` | `6.54 µs` | Parsed AST |
 
 #### Complex Template Rendering (loops, conditionals, nested data)
 
 | Engine | Avg Time/Iteration | p75 | Notes |
 |--------|--------------------|-----|-------|
-| **Handlebars** | `3.99 µs` | `3.50 µs` | Pre-compiled function |
-| EJS | `8.48 µs` | `8.56 µs` | Pre-compiled function |
-| **@stacksjs/stx** | `407.25 µs` | `388.42 µs` | Full directive & security pipeline |
+| **Handlebars** | `11.65 µs` | `5.25 µs` | Pre-compiled function |
+| EJS | `11.98 µs` | `8.71 µs` | Pre-compiled function |
+| **@stacksjs/stx** | **`21.04 µs`** | **`14.79 µs`** | Full directive, security, SEO & CSS pipeline |
 
 **Notes:**
 - Laravel Blade benchmarks are skipped automatically when PHP CLI is unavailable.

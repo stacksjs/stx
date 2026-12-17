@@ -140,28 +140,28 @@ export interface BenchmarkDefinition {
 export const DEFAULT_THRESHOLDS: Record<string, PerformanceThreshold> = {
   // Template rendering
   'stx-simple-template': {
-    maxMs: 10,
-    minOpsPerSec: 5000,
+    maxMs: 5,
+    minOpsPerSec: 15000,
     allowedRegressionPercent: 15,
   },
   'stx-complex-template': {
-    maxMs: 50,
-    minOpsPerSec: 1000,
+    maxMs: 20,
+    minOpsPerSec: 5000,
     allowedRegressionPercent: 20,
   },
   'stx-expression-only': {
-    maxMs: 2,
-    minOpsPerSec: 30000,  // Adjusted based on benchmarks
+    maxMs: 1,
+    minOpsPerSec: 50000,
     allowedRegressionPercent: 15,
   },
   'stx-loop-rendering': {
-    maxMs: 50,  // Loops with 100 items take longer
-    minOpsPerSec: 1000,  // Adjusted based on benchmarks
+    maxMs: 20,
+    minOpsPerSec: 8000,
     allowedRegressionPercent: 20,
   },
   'stx-conditional-rendering': {
-    maxMs: 5,
-    minOpsPerSec: 10000,
+    maxMs: 2,
+    minOpsPerSec: 25000,
     allowedRegressionPercent: 10,
   },
   // Component operations
