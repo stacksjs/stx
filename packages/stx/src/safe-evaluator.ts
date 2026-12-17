@@ -54,8 +54,7 @@ let currentConfig: SafeEvaluatorConfig = { ...defaultConfig }
 export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): void {
   currentConfig = { ...currentConfig, ...config }
   expressionPlans.clear()
-  safeEvalPlanCache.clear()
-  rawEvalPlanCache.clear()
+  candidateSpecs.clear()
   preparedExpressions.clear()
   safeContextPathCache.clear()
 }
@@ -66,8 +65,7 @@ export function configureSafeEvaluator(config: Partial<SafeEvaluatorConfig>): vo
 export function resetSafeEvaluatorConfig(): void {
   currentConfig = { ...defaultConfig }
   expressionPlans.clear()
-  safeEvalPlanCache.clear()
-  rawEvalPlanCache.clear()
+  candidateSpecs.clear()
   preparedExpressions.clear()
   safeContextPathCache.clear()
 }
@@ -669,66 +667,6 @@ function isDangerousContextKey(key: string): boolean {
   return verdict
 }
 
-/**
- * Build sanitized positional argument arrays for `safeEvaluate` /
- * `safeEvaluateCondition`. Standard allowed globals (`Math`, `JSON`, `Date`,
- * `String`, `Number`, `Boolean`, `Array`, `parseInt`, `parseFloat`,
- * `encodeURIComponent`, `decodeURIComponent`) resolve natively inside the
- * strict function body, and `Object` is always bound to `SAFE_OBJECT` by
- * `prepareFunctionPlan`. Only `isNaN`/`isFinite` differ from the JS global
- * bindings (`Number.isNaN`/`Number.isFinite`), so they are appended only when
- * the expression mentions them and `context` does not override them.
- */
-function buildSafeContextArgs(context: Record<string, unknown>, expression?: string): { keys: string[], values: unknown[] } {
-  const cache = (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
-  const keys: string[] = []
-  const values: unknown[] = []
-  const needIsNaN = expression !== undefined && expression.includes('isNaN')
-  const needIsFinite = expression !== undefined && expression.includes('isFinite')
-  let hasOwnIsNaN = false
-  let hasOwnIsFinite = false
-
-  for (const key in context) {
-    if (!Object.prototype.hasOwnProperty.call(context, key))
-      continue
-    if (key.startsWith('__') || isDangerousContextKey(key))
-      continue
-
-    if (needIsNaN && key === 'isNaN')
-      hasOwnIsNaN = true
-    if (needIsFinite && key === 'isFinite')
-      hasOwnIsFinite = true
-
-    const value = context[key]
-    let safeValue: unknown
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      let sanitized = cache?.get(value)
-      if (sanitized === undefined) {
-        sanitized = sanitizeObject(value)
-        cache?.set(value, sanitized)
-      }
-      safeValue = sanitized
-    }
-    else {
-      safeValue = value
-    }
-
-    keys.push(key)
-    values.push(safeValue)
-  }
-
-  if (needIsNaN && !hasOwnIsNaN) {
-    keys.push('isNaN')
-    values.push(Number.isNaN)
-  }
-  if (needIsFinite && !hasOwnIsFinite) {
-    keys.push('isFinite')
-    values.push(Number.isFinite)
-  }
-
-  return { keys, values }
-}
-
 export function createSafeContext(context: Record<string, unknown>): Record<string, unknown> {
   const safeContext: Record<string, unknown> = {
     Math,
@@ -842,13 +780,10 @@ function sanitizeObject(obj: unknown, depth = 0): unknown {
  */
 export function safeEvaluate<T = unknown>(expression: string, context: Record<string, unknown>): T | undefined {
   try {
-    if (safeEvalPlanCache.size > 0) {
-      const cachedPlan = safeEvalPlanCache.get(expression)
-      if (cachedPlan !== undefined) {
-        const direct = tryEvalObjectWithPlan(cachedPlan, context, true)
-        if (direct !== PLAN_SHAPE_MISS)
-          return direct as T
-      }
+    if (candidateSpecs.size > 0) {
+      const existingSpec = candidateSpecs.get(expression)
+      if (existingSpec !== undefined && existingSpec.lastPlan !== null)
+        return evalWithCandidateSpec(expression, existingSpec, context, true) as T
     }
 
     const trimmed = expression.trim()
@@ -868,15 +803,7 @@ export function safeEvaluate<T = unknown>(expression: string, context: Record<st
       return fast as T
     }
 
-    const { keys, values } = buildSafeContextArgs(context, expression)
-    const plan = getOrCreatePlan(expression, keys)
-    if (!expression.includes('isNaN') && !expression.includes('isFinite')) {
-      if (safeEvalPlanCache.size >= DIRECT_PLAN_CACHE_LIMIT)
-        safeEvalPlanCache.clear()
-      safeEvalPlanCache.set(expression, plan)
-    }
-
-    return callPlanWithArray(plan, values) as T
+    return evalWithCandidateSpec(expression, getCandidateSpec(expression), context, true) as T
   }
   catch {
     // Return undefined for evaluation errors instead of throwing
@@ -973,23 +900,7 @@ export function safeEvaluateCondition(expression: string, context: Record<string
       reportWithheldConditionName(expression, name, context)
     }
 
-    if (safeEvalPlanCache.size > 0) {
-      const cachedPlan = safeEvalPlanCache.get(expression)
-      if (cachedPlan !== undefined) {
-        const direct = tryEvalObjectWithPlan(cachedPlan, context, true, onMissing)
-        if (direct !== PLAN_SHAPE_MISS)
-          return !readMissingIdentifier && Boolean(direct)
-      }
-    }
-
-    const { keys, values } = buildSafeContextArgs(context, expression)
-    const plan = getOrCreatePlan(expression, keys)
-    if (!expression.includes('isNaN') && !expression.includes('isFinite')) {
-      if (safeEvalPlanCache.size >= DIRECT_PLAN_CACHE_LIMIT)
-        safeEvalPlanCache.clear()
-      safeEvalPlanCache.set(expression, plan)
-    }
-    const result = callPlanWithArray(plan, values, onMissing)
+    const result = evalWithCandidateSpec(expression, getCandidateSpec(expression), context, true, onMissing)
 
     // A missing positive guard already evaluates false, but a negated one used
     // to retry with the name bound to undefined and turn `!missing` into true.
@@ -1574,7 +1485,6 @@ interface ExpressionPlan {
   contextKeys: string[]
   filteredKeys: string[]
   validIndices: number[]
-  slotOfContextKey: Int32Array
   alreadyCanonical: boolean
   dynamicKeyIndices: number[]
   usesSafeConstructors: boolean
@@ -1593,10 +1503,83 @@ const expressionPlans = new LRUCache<string, ExpressionPlan>(2000, {
   sizeOf: plan => plan.sourceBytes,
 })
 
-const PLAN_SHAPE_MISS = Symbol('stx.plan-shape-miss')
-const DIRECT_PLAN_CACHE_LIMIT = 512
-const safeEvalPlanCache = new Map<string, ExpressionPlan>()
-const rawEvalPlanCache = new Map<string, ExpressionPlan>()
+/**
+ * Over-approximate candidate parameter specification for an expression.
+ *
+ * In strict mode with `eval`, `with`, and `\u` identifier escapes banned by
+ * `prepareExpression`, every context binding an expression can read MUST
+ * appear verbatim as an ASCII identifier token `[A-Za-z_$][\w$]*` in the
+ * source. Binding only the subset of `candidates` present as own enumerable
+ * keys on `context` makes evaluation O(identifiers in expression) instead of
+ * O(all context keys), skips sanitizing unrelated objects, and shares one
+ * compiled plan across contexts that differ only in unreferenced variables.
+ */
+interface CandidateSpec {
+  candidates: readonly string[]
+  safeAllowed: Uint8Array
+  isNaNIndex: number
+  isFiniteIndex: number
+  lastMask: number
+  lastPlan: ExpressionPlan | null
+}
+
+const CANDIDATE_SPEC_LIMIT = 1024
+const CANDIDATE_IDENT_RE = /[A-Za-z_$][\w$]*/g
+const candidateSpecs = new Map<string, CandidateSpec>()
+
+function buildCandidateSpec(expression: string): CandidateSpec {
+  const seen = new Set<string>()
+  const list: string[] = []
+  CANDIDATE_IDENT_RE.lastIndex = 0
+  let match = CANDIDATE_IDENT_RE.exec(expression)
+  while (match !== null) {
+    const tok = match[0]
+    if (
+      !seen.has(tok)
+      && isUsableParamName(tok)
+      && tok !== 'Object'
+      && tok !== SAFE_CTOR_PARAM
+      && !DANGEROUS_IDENTIFIERS.has(tok)
+    ) {
+      seen.add(tok)
+      list.push(tok)
+    }
+    match = CANDIDATE_IDENT_RE.exec(expression)
+  }
+  list.sort((a, b) => (a < b ? -1 : 1))
+
+  const safeAllowed = new Uint8Array(list.length)
+  let isNaNIndex = -1
+  let isFiniteIndex = -1
+  for (let i = 0; i < list.length; i++) {
+    const name = list[i]
+    safeAllowed[i] = (!name.startsWith('__') && !isDangerousContextKey(name)) ? 1 : 0
+    if (name === 'isNaN')
+      isNaNIndex = i
+    else if (name === 'isFinite')
+      isFiniteIndex = i
+  }
+
+  return {
+    candidates: list,
+    safeAllowed,
+    isNaNIndex,
+    isFiniteIndex,
+    lastMask: -1,
+    lastPlan: null,
+  }
+}
+
+function getCandidateSpec(expression: string): CandidateSpec {
+  let spec = candidateSpecs.get(expression)
+  if (spec !== undefined)
+    return spec
+  spec = buildCandidateSpec(expression)
+  if (candidateSpecs.size >= CANDIDATE_SPEC_LIMIT)
+    candidateSpecs.clear()
+  candidateSpecs.set(expression, spec)
+  return spec
+}
 
 function planCacheKey(expression: string, contextKeys: readonly string[]): string {
   if (expression.includes('\u0000') || expression.includes('\u0001'))
@@ -1652,40 +1635,137 @@ function callPlanWithArray(
   }
 }
 
-function tryEvalObjectWithPlan(
-  plan: ExpressionPlan,
+function evalWithCandidateSpec(
+  expression: string,
+  spec: CandidateSpec,
   context: Record<string, unknown>,
   sanitize: boolean,
   onMissingIdentifier?: (name: string) => void,
 ): unknown {
-  if (plan.usesSafeConstructors || plan.dynamicKeyIndices.length > 0)
-    return PLAN_SHAPE_MISS
-
-  const expectedKeys = plan.contextKeys
-  const expectedLen = expectedKeys.length
-  const filteredLen = plan.filteredKeys.length
-  const slots = plan.slotOfContextKey
+  const candidates = spec.candidates
+  const candLen = candidates.length
+  const safeAllowed = spec.safeAllowed
   const cache = sanitize
     ? (context as Record<symbol, unknown>)[SANITIZE_CACHE] as WeakMap<object, unknown> | undefined
     : undefined
 
-  if (filteredLen <= 4) {
+  if (candLen <= 30) {
+    let mask = 0
+    let boundCount = 0
     let a0: unknown
     let a1: unknown
     let a2: unknown
     let a3: unknown
-    let idx = 0
-    for (const key in context) {
-      if (!Object.prototype.hasOwnProperty.call(context, key))
+    let overflowValues: unknown[] | null = null
+
+    for (let i = 0; i < candLen; i++) {
+      if (sanitize && safeAllowed[i] === 0)
         continue
-      if (sanitize && (key.startsWith('__') || isDangerousContextKey(key)))
+      const key = candidates[i]
+      let val: unknown
+      if (Object.hasOwn(context, key) && Object.prototype.propertyIsEnumerable.call(context, key)) {
+        val = context[key]
+        if (sanitize && val && typeof val === 'object' && !Array.isArray(val)) {
+          let sanitized = cache?.get(val)
+          if (sanitized === undefined) {
+            sanitized = sanitizeObject(val)
+            cache?.set(val, sanitized)
+          }
+          val = sanitized
+        }
+      }
+      else if (sanitize && i === spec.isNaNIndex) {
+        val = Number.isNaN
+      }
+      else if (sanitize && i === spec.isFiniteIndex) {
+        val = Number.isFinite
+      }
+      else {
         continue
-      if (idx >= expectedLen || expectedKeys[idx] !== key)
-        return PLAN_SHAPE_MISS
-      const slot = slots[idx]
-      idx++
-      if (slot === -1)
-        continue
+      }
+
+      mask |= (1 << i)
+      if (overflowValues !== null) {
+        overflowValues.push(val)
+      }
+      else if (boundCount === 0) {
+        a0 = val
+      }
+      else if (boundCount === 1) {
+        a1 = val
+      }
+      else if (boundCount === 2) {
+        a2 = val
+      }
+      else if (boundCount === 3) {
+        a3 = val
+      }
+      else {
+        overflowValues = [a0, a1, a2, a3, val]
+      }
+      boundCount++
+    }
+
+    let plan = spec.lastMask === mask ? spec.lastPlan : null
+    if (plan === null) {
+      const keys = new Array<string>(boundCount)
+      let k = 0
+      for (let i = 0; i < candLen; i++) {
+        if (mask & (1 << i))
+          keys[k++] = candidates[i]
+      }
+      plan = getOrCreatePlan(expression, keys)
+      spec.lastMask = mask
+      spec.lastPlan = plan
+    }
+
+    if (overflowValues === null && !plan.usesSafeConstructors && plan.dynamicKeyIndices.length === 0) {
+      try {
+        if (boundCount === 0)
+          return plan.compiledBase(SAFE_OBJECT)
+        if (boundCount === 1)
+          return plan.compiledBase(SAFE_OBJECT, a0)
+        if (boundCount === 2)
+          return plan.compiledBase(SAFE_OBJECT, a0, a1)
+        if (boundCount === 3)
+          return plan.compiledBase(SAFE_OBJECT, a0, a1, a2)
+        return plan.compiledBase(SAFE_OBJECT, a0, a1, a2, a3)
+      }
+      catch (e) {
+        const args = boundCount === 0
+          ? []
+          : boundCount === 1
+            ? [a0]
+            : boundCount === 2
+              ? [a0, a1]
+              : boundCount === 3
+                ? [a0, a1, a2]
+                : [a0, a1, a2, a3]
+        return retryMissingIdentifiersStateless(e, args, true, plan.filteredKeys, plan.validIndices, plan.buildFunc, onMissingIdentifier)
+      }
+    }
+
+    const values = overflowValues ?? (
+      boundCount === 0
+        ? []
+        : boundCount === 1
+          ? [a0]
+          : boundCount === 2
+            ? [a0, a1]
+            : boundCount === 3
+              ? [a0, a1, a2]
+              : [a0, a1, a2, a3]
+    )
+    return callPlanWithArray(plan, values, onMissingIdentifier)
+  }
+
+  const keys: string[] = []
+  const values: unknown[] = []
+  for (let i = 0; i < candLen; i++) {
+    if (sanitize && safeAllowed[i] === 0)
+      continue
+    const key = candidates[i]
+    if (Object.hasOwn(context, key) && Object.prototype.propertyIsEnumerable.call(context, key)) {
       let val = context[key]
       if (sanitize && val && typeof val === 'object' && !Array.isArray(val)) {
         let sanitized = cache?.get(val)
@@ -1695,105 +1775,32 @@ function tryEvalObjectWithPlan(
         }
         val = sanitized
       }
-      if (slot === 0)
-        a0 = val
-      else if (slot === 1)
-        a1 = val
-      else if (slot === 2)
-        a2 = val
-      else
-        a3 = val
+      keys.push(key)
+      values.push(val)
     }
-    if (idx !== expectedLen)
-      return PLAN_SHAPE_MISS
-    try {
-      if (filteredLen === 0)
-        return plan.compiledBase(SAFE_OBJECT)
-      if (filteredLen === 1)
-        return plan.compiledBase(SAFE_OBJECT, a0)
-      if (filteredLen === 2)
-        return plan.compiledBase(SAFE_OBJECT, a0, a1)
-      if (filteredLen === 3)
-        return plan.compiledBase(SAFE_OBJECT, a0, a1, a2)
-      return plan.compiledBase(SAFE_OBJECT, a0, a1, a2, a3)
+    else if (sanitize && i === spec.isNaNIndex) {
+      keys.push(key)
+      values.push(Number.isNaN)
     }
-    catch (e) {
-      const args = filteredLen === 0
-        ? []
-        : filteredLen === 1
-          ? [a0]
-          : filteredLen === 2
-            ? [a0, a1]
-            : filteredLen === 3
-              ? [a0, a1, a2]
-              : [a0, a1, a2, a3]
-      return retryMissingIdentifiersStateless(e, args, true, plan.filteredKeys, plan.validIndices, plan.buildFunc, onMissingIdentifier)
+    else if (sanitize && i === spec.isFiniteIndex) {
+      keys.push(key)
+      values.push(Number.isFinite)
     }
   }
-
-  const canonicalValues = new Array<unknown>(filteredLen)
-  let idx = 0
-  for (const key in context) {
-    if (!Object.prototype.hasOwnProperty.call(context, key))
-      continue
-    if (sanitize && (key.startsWith('__') || isDangerousContextKey(key)))
-      continue
-    if (idx >= expectedLen || expectedKeys[idx] !== key)
-      return PLAN_SHAPE_MISS
-    const slot = slots[idx]
-    idx++
-    if (slot === -1)
-      continue
-    let val = context[key]
-    if (sanitize && val && typeof val === 'object' && !Array.isArray(val)) {
-      let sanitized = cache?.get(val)
-      if (sanitized === undefined) {
-        sanitized = sanitizeObject(val)
-        cache?.set(val, sanitized)
-      }
-      val = sanitized
-    }
-    canonicalValues[slot] = val
-  }
-  if (idx !== expectedLen)
-    return PLAN_SHAPE_MISS
-  try {
-    return plan.compiledBase(SAFE_OBJECT, ...canonicalValues)
-  }
-  catch (e) {
-    return retryMissingIdentifiersStateless(e, canonicalValues, true, plan.filteredKeys, plan.validIndices, plan.buildFunc, onMissingIdentifier)
-  }
+  const plan = getOrCreatePlan(expression, keys)
+  return callPlanWithArray(plan, values, onMissingIdentifier)
 }
 
 /**
  * Evaluate an already safety-validated expression against a raw template
  * context (matching `evaluateExpression`'s own-key `createSafeFunction` path)
- * while reusing compiled plans without per-call key concatenation or closure
- * allocation when the context key shape matches.
+ * in O(identifiers in expression) time without enumerating unrelated context keys.
  */
 export function evaluateCompiledExpression(
   trimmedExpr: string,
   context: Record<string, unknown>,
 ): unknown {
-  if (rawEvalPlanCache.size > 0) {
-    const cachedPlan = rawEvalPlanCache.get(trimmedExpr)
-    if (cachedPlan !== undefined) {
-      const direct = tryEvalObjectWithPlan(cachedPlan, context, false)
-      if (direct !== PLAN_SHAPE_MISS)
-        return direct
-    }
-  }
-
-  const keys = Object.keys(context)
-  const plan = getOrCreatePlan(trimmedExpr, keys)
-  if (rawEvalPlanCache.size >= DIRECT_PLAN_CACHE_LIMIT)
-    rawEvalPlanCache.clear()
-  rawEvalPlanCache.set(trimmedExpr, plan)
-
-  const values = new Array<unknown>(keys.length)
-  for (let i = 0; i < keys.length; i++)
-    values[i] = context[keys[i]]
-  return callPlanWithArray(plan, values)
+  return evalWithCandidateSpec(trimmedExpr, getCandidateSpec(trimmedExpr), context, false)
 }
 
 export function createSafeFunction(
@@ -1935,10 +1942,6 @@ function prepareFunctionPlan(expression: string, contextKeys: string[]): Express
   validEntries.sort((a, b) => (a.key < b.key ? -1 : 1))
   const filteredKeys = validEntries.map(entry => entry.key)
   const validIndices = validEntries.map(entry => entry.index)
-  const slotOfContextKey = new Int32Array(contextKeys.length)
-  slotOfContextKey.fill(-1)
-  for (let i = 0; i < validIndices.length; i++)
-    slotOfContextKey[validIndices[i]] = i
 
   let alreadyCanonical = filteredKeys.length === contextKeys.length
   if (alreadyCanonical) {
@@ -1998,7 +2001,6 @@ catch (e) {
     contextKeys,
     filteredKeys,
     validIndices,
-    slotOfContextKey,
     alreadyCanonical,
     dynamicKeyIndices,
     usesSafeConstructors,

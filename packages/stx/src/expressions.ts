@@ -37,7 +37,7 @@ export { findMustacheEnd } from './mustache-span'
 import fs from 'node:fs'
 import { isDevelopment } from './env'
 import { stripCommentsAndLiterals } from './strip-literals'
-import { createSafeFunction, evaluateParsedSimplePath, getExpressionSafetyRule, parseSafeSimplePath, safeEvaluate, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
+import { evaluateCompiledExpression, evaluateParsedSimplePath, getExpressionSafetyRule, parseSafeSimplePath, safeEvaluate, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 import { componentClientSignalNames, createDetailedErrorMessage, SIGNAL_COMPOSABLE_CALL } from './utils'
 import { createPlaceholder } from './placeholder'
 import { neutralizeTemplateSyntax } from './template-syntax-escape'
@@ -2825,15 +2825,10 @@ export function evaluateExpression(
       return undefined
     }
 
-    // For safe expressions, evaluate using createSafeFunction for consistent safety
+    // For safe expressions, evaluate using cached candidate-identifier plans
+    // for O(identifiers in expression) lookup without enumerating unrelated keys
     try {
-      const keys = Object.keys(context)
-      const values = new Array<unknown>(keys.length)
-      for (let i = 0; i < keys.length; i++)
-        values[i] = context[keys[i]]
-
-      const exprFn = createSafeFunction(trimmedExpr, keys)
-      return exprFn(...values)
+      return evaluateCompiledExpression(trimmedExpr, context)
     }
     catch {
       // If evaluation fails, fall back to safe evaluator

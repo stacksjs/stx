@@ -717,6 +717,9 @@ function readDescriptionFromTags(tags: readonly string[]): string {
   return ''
 }
 
+const bunEscapeHtml: ((str: string) => string) | null
+  = typeof Bun !== 'undefined' && typeof Bun.escapeHTML === 'function' ? Bun.escapeHTML : null
+
 /**
  * Escape HTML entities in a value.
  * Local copy to avoid circular dependencies with expressions module.
@@ -727,6 +730,11 @@ function readDescriptionFromTags(tags: readonly string[]): string {
  */
 function escapeHtml(value: unknown): string {
   const str = String(value)
+  if (bunEscapeHtml !== null) {
+    const escaped = bunEscapeHtml(str)
+    if (escaped === str || !str.includes('\''))
+      return escaped
+  }
   const len = str.length
   let out = ''
   let last = 0

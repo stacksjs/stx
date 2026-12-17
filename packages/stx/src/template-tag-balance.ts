@@ -129,12 +129,17 @@ export function findUnbalancedTags(template: string): TagBalanceIssue[] {
 // length re-arms the warning. Dev-only + bounded to actually-broken files.
 const warnedKeys = new Set<string>()
 const tagBalanceCache = renderMemo<TagBalanceIssue[]>(96)
+const CLEAN_TEMPLATE_CACHE_LIMIT = 256
+const CLEAN_TEMPLATE_MAX_LENGTH = 16384
+const cleanTemplates = new Set<string>()
 
 /**
  * Dev-mode warning: log any tag-balance issues for a template. Best-effort — a
  * diagnostic must never throw and break the build.
  */
 export function warnUnbalancedTags(template: string, filePath: string): void {
+  if (cleanTemplates.has(template))
+    return
   let issues: TagBalanceIssue[]
   try {
     // Scripts and styles may dwarf the markup. Skip masking and rescanning
@@ -147,8 +152,14 @@ export function warnUnbalancedTags(template: string, filePath: string): void {
   catch {
     return
   }
-  if (issues.length === 0)
+  if (issues.length === 0) {
+    if (template.length <= CLEAN_TEMPLATE_MAX_LENGTH) {
+      if (cleanTemplates.size >= CLEAN_TEMPLATE_CACHE_LIMIT)
+        cleanTemplates.clear()
+      cleanTemplates.add(template)
+    }
     return
+  }
 
   const dedupeKey = `${filePath}:${template.length}`
   if (warnedKeys.has(dedupeKey))
