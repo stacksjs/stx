@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1045...v0.2.1046)
+
+## 🐛 Bug Fixes
+
+- **css**: sort listHtmlFiles output in shareGeneratedCss for deterministic cross-platform ordering ([beb154d](https://github.com/stacksjs/stx/commit/beb154d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1046 ([ac6b3d0](https://github.com/stacksjs/stx/commit/ac6b3d0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1044...v0.2.1045)
 
 ## ✨ Features
