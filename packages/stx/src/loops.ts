@@ -43,7 +43,7 @@
  * ```
  */
 
-import { yieldDuringRendering } from './performance-utils'
+import { shouldYieldDuringRendering, yieldDuringRendering } from './performance-utils'
 import { loopBoundNames, parseLoopBinding, readsAnyName } from './loop-binding'
 import { bindLoopValuesForClient, settleElementAttributes } from './loop-client-values'
 import { extractClientSignalNames } from './signal-processing'
@@ -828,7 +828,8 @@ export async function processLoopsAsync(template: string, context: Record<string
   const steps = processLoopSteps(template, context, filePath, options, deferWarnings)
   let next = steps.next()
   while (!next.done) {
-    await yieldDuringRendering()
+    if (shouldYieldDuringRendering())
+      await yieldDuringRendering()
     next = steps.next()
   }
   return next.value
@@ -1137,7 +1138,7 @@ function* processLoopSteps(template: string, context: Record<string, any>, fileP
             itemContext.__stx_client_signal_names = filteredClientSignals
 
           for (let index = 0; index < count; index++) {
-            if (index % 16 === 0) yield
+            if (index > 0 && (index & 63) === 0) yield
             const item = items[index]
             loopContext.index = index
             loopContext.iteration = index + 1

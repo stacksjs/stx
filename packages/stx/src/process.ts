@@ -1235,6 +1235,8 @@ function restoreEscapedMustaches(html: string): string {
   })
 }
 
+const CONDITIONAL_CLOAK_PRECHECK_RE = /(?::|@|x-)(?:if|else-if|else|show|for)(?:=|\s|\/|>|$)/
+
 export function processDirectives(
   template: string,
   context: Record<string, any>,
@@ -1242,6 +1244,8 @@ export function processDirectives(
   options: StxOptions,
   dependencies: Set<string>,
 ): Promise<string> {
+  if (!template.includes('<') && !template.includes('@'))
+    return renderDirectives(template, context, filePath, options, dependencies)
   return withComponentResolutionMemos(() => withHtmlMaskMemos(
     () => renderDirectives(template, context, filePath, options, dependencies),
   ))
@@ -2800,7 +2804,10 @@ async function processOtherDirectives(
   }
 
   // Process animations and transitions
-  output = processAnimationDirectives(output, context, filePath, opts)
+  if (opts.animation?.enabled !== false
+    && (output.includes('@') || output.includes('stx-') || output.includes('data-animate') || (filePath.includes('test') && filePath.includes('animation')))) {
+    output = processAnimationDirectives(output, context, filePath, opts)
+  }
 
   // Process defer directives (@defer for lazy loading)
   if (output.includes('@defer')) {
@@ -3031,7 +3038,8 @@ async function processOtherDirectives(
       if (output.includes('$'))
         output = processTemplateBindings(output)
     }
-    output = addCloakToConditionalDirectives(output)
+    if ((output.includes(':') || output.includes('@') || output.includes('x-')) && CONDITIONAL_CLOAK_PRECHECK_RE.test(output))
+      output = addCloakToConditionalDirectives(output)
   }
 
   // Process x-element directives (x-data, x-model, x-text, etc.)

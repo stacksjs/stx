@@ -210,7 +210,7 @@ export function usesReactiveRuntime(source: string): boolean {
  *
  * Deliberately excludes a bare `@event=` handler — see `HAS_EVENT_HANDLER`.
  */
-const TEMPLATE_REACTIVE_PATTERNS: readonly RegExp[] = [
+const AT_REACTIVE_PATTERNS: readonly RegExp[] = [
   /@if\s*=/, // @if="condition"
   /@for\s*=/, // @for="item in items"
   /@show\s*=/, // @show="visible"
@@ -218,7 +218,9 @@ const TEMPLATE_REACTIVE_PATTERNS: readonly RegExp[] = [
   /@bind:/, // @bind:attr="value"
   /@class\s*=/, // @class="{ active: isActive }"
   /@style\s*=/, // @style="{ color: textColor }"
-  /\bx-data\s*=/, // x-data="{ ... }" Alpine-style (reactive bridge needs signals runtime)
+]
+const X_DATA_PATTERN = /\bx-data\s*=/
+const COLON_REACTIVE_PATTERNS: readonly RegExp[] = [
   // ANY colon-bound attribute, not a fixed list of seven. Arbitrary attribute
   // binding (:value, :disabled, :href, :data-x) is the common case and none
   // of it used to count. The `.` exclusion keeps this off Vue-style
@@ -226,8 +228,17 @@ const TEMPLATE_REACTIVE_PATTERNS: readonly RegExp[] = [
   // off bare `:` in text.
   /\s:[a-z][\w-]*\s*=\s*["']/i,
   /\s:(?:if|else-if|else|for|show|text|html|model)\s*=/, // colon-form reactive directives
+]
+const DATA_STX_PATTERNS: readonly RegExp[] = [
   /data-stx(?:-auto)?(?![-\w])/, // data-stx or data-stx-auto (not data-stx-ref, data-stx-id, etc.)
   /data-stx-scoped/, // client scripts need the signals runtime
+]
+
+const TEMPLATE_REACTIVE_PATTERNS: readonly RegExp[] = [
+  ...AT_REACTIVE_PATTERNS,
+  X_DATA_PATTERN,
+  ...COLON_REACTIVE_PATTERNS,
+  ...DATA_STX_PATTERNS,
 ]
 
 /**
@@ -293,7 +304,7 @@ function isOutsideInertRegions(html: string, start: number, end: number): boolea
   return true
 }
 
-function hasLivePatternFast(template: string, patterns: readonly RegExp[]): boolean {
+function hasLivePatternInGroup(template: string, patterns: readonly RegExp[]): boolean {
   for (let i = 0; i < patterns.length; i++) {
     const match = patterns[i]!.exec(template)
     if (match && isOutsideInertRegions(template, match.index, match.index + match[0].length))
@@ -302,29 +313,66 @@ function hasLivePatternFast(template: string, patterns: readonly RegExp[]): bool
   return false
 }
 
-const RUNTIME_NEEDED_PATTERNS: readonly RegExp[] = [HAS_EVENT_HANDLER, ...TEMPLATE_REACTIVE_PATTERNS]
+function hasLiveReactivePatternFast(template: string, includeEventHandler: boolean): boolean {
+  const hasEq = template.includes('=')
+  if (template.includes('@')) {
+    if (hasEq && includeEventHandler) {
+      const match = HAS_EVENT_HANDLER.exec(template)
+      if (match && isOutsideInertRegions(template, match.index, match.index + match[0].length))
+        return true
+    }
+    if ((hasEq || template.includes('@bind:')) && hasLivePatternInGroup(template, AT_REACTIVE_PATTERNS))
+      return true
+  }
+  if (hasEq && template.includes('x-data')) {
+    const match = X_DATA_PATTERN.exec(template)
+    if (match && isOutsideInertRegions(template, match.index, match.index + match[0].length))
+      return true
+  }
+  if (hasEq && template.includes(':') && hasLivePatternInGroup(template, COLON_REACTIVE_PATTERNS))
+    return true
+  if (template.includes('data-stx') && hasLivePatternInGroup(template, DATA_STX_PATTERNS))
+    return true
+  return false
+}
 
 function hasReactivePatternTrigger(html: string): boolean {
-  return html.includes('@') || html.includes(':') || html.includes('x-data') || html.includes('data-stx')
+  if (html.includes('data-stx'))
+    return true
+  if (html.includes('='))
+    return html.includes('@') || html.includes(':') || html.includes('x-data')
+  return html.includes('@bind:')
+}
+
+function hasScriptTagFast(html: string): boolean {
+  return (html.includes('<s') || html.includes('<S')) && /<script\b/i.test(html)
 }
 
 function hasAnyRuntimeTrigger(html: string): boolean {
   return hasReactivePatternTrigger(html)
     || html.includes('{{')
     || html.includes('{!!')
-    || /<script\b/i.test(html)
+    || hasScriptTagFast(html)
     || (html.includes('=') && /\son[a-z][a-z0-9]*\s*=/i.test(html))
+}
+
+function hasInertRegionCandidate(html: string): boolean {
+  if (html.includes('<!--'))
+    return true
+  if (!html.includes('<'))
+    return false
+  return hasScriptTagFast(html) || /<(?:pre|code)\b/i.test(html)
 }
 
 export function templateHasReactiveContext(template: string, filePath?: string): boolean {
   if (!template || !hasAnyRuntimeTrigger(template))
     return false
-  if (hasReactivePatternTrigger(template) && hasLivePatternFast(template, TEMPLATE_REACTIVE_PATTERNS))
+  if (hasLiveReactivePatternFast(template, false))
     return true
   // Quoted syntax is not syntax: a docs page showing `:if="open"` inside a code
   // sample is text, and counting it shipped the runtime to pages that never
   // use it (#1835).
-  const hasInertCandidate = template.includes('<!--') || /<(?:pre|code|script)\b/i.test(template)
+  const hasInertCandidate = hasInertRegionCandidate(template)
   const live = hasInertCandidate ? blankInertHtmlRegions(template) : template
   return liveTemplateHasReactiveContext(live, filePath, !hasInertCandidate)
 }
@@ -335,7 +383,7 @@ function liveTemplateHasReactiveContext(live: string, filePath?: string, pattern
     return true
   // API names in visible text do not make a template reactive. Scan only
   // script bodies, inline handlers and interpolation expressions for calls.
-  if (/<script\b/i.test(live)) {
+  if (hasScriptTagFast(live)) {
     for (const script of scanHtmlScriptElements(live)) {
       const attrs = scriptAttributes(script.attrs)
       if (attrs.has('src') || !scriptContainsCode(attrs)) continue
@@ -379,14 +427,14 @@ function liveTemplateHasReactiveContext(live: string, filePath?: string, pattern
 export function templateNeedsRuntime(template: string, filePath?: string): boolean {
   if (!template || !hasAnyRuntimeTrigger(template))
     return false
-  if (hasReactivePatternTrigger(template) && hasLivePatternFast(template, RUNTIME_NEEDED_PATTERNS))
+  if (hasLiveReactivePatternFast(template, true))
     return true
   // Blanked for the same reason as above: `@click="go()"` inside a code sample
   // is documentation, not a handler (#1835). Share this copy with the reactive
   // context test instead of rebuilding the complete page a second time (#1945).
-  const hasInertCandidate = template.includes('<!--') || /<(?:pre|code|script)\b/i.test(template)
+  const hasInertCandidate = hasInertRegionCandidate(template)
   const live = hasInertCandidate ? blankInertHtmlRegions(template) : template
-  if (hasInertCandidate && live.includes('@') && HAS_EVENT_HANDLER.test(live))
+  if (hasInertCandidate && live.includes('@') && live.includes('=') && HAS_EVENT_HANDLER.test(live))
     return true
   return liveTemplateHasReactiveContext(live, filePath, !hasInertCandidate)
 }

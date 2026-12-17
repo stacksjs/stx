@@ -1074,6 +1074,66 @@ async function processComponentDirectives(
  *
  * Tags are processed in reverse document order to preserve source indices.
  */
+const KEBAB_TAG_PATTERN = /[a-z][a-z0-9]*-[a-z0-9-]*/
+const PASCAL_TAG_PATTERN = /[A-Z][a-zA-Z0-9]*/
+const LOWERCASE_TAG_PATTERN = /[a-z][a-z0-9]*/
+const UPPERCASE_HTML_SKIP = uppercaseHtmlTagSkip(htmlTags)
+
+/**
+ * Fast linear pre-scan proving an HTML string contains no custom component
+ * tags (PascalCase, kebab-case, or unknown lowercase tags). Returns `false`
+ * only when every opening `<tag` token is a standard lowercase or all-caps
+ * HTML tag in `htmlTags`.
+ */
+export function hasPotentialComponentTag(html: string): boolean {
+  const len = html.length
+  let pos = html.indexOf('<')
+  while (pos !== -1) {
+    const start = pos + 1
+    if (start >= len)
+      return false
+    const first = html.charCodeAt(start)
+    const isLowerStart = first >= 97 && first <= 122
+    const isUpperStart = first >= 65 && first <= 90
+    if (isLowerStart || isUpperStart) {
+      let end = start + 1
+      let hasUpper = isUpperStart
+      let hasLower = isLowerStart
+      let hasHyphen = false
+      while (end < len) {
+        const c = html.charCodeAt(end)
+        if (c >= 97 && c <= 122) {
+          hasLower = true
+          end++
+        }
+        else if (c >= 65 && c <= 90) {
+          hasUpper = true
+          end++
+        }
+        else if (c >= 48 && c <= 57) {
+          end++
+        }
+        else if (c === 45) {
+          hasHyphen = true
+          end++
+        }
+        else {
+          break
+        }
+      }
+      if (hasHyphen || (hasUpper && hasLower))
+        return true
+      const name = html.slice(start, end)
+      if (isUpperStart ? !htmlTags.has(name.toLowerCase()) : !htmlTags.has(name))
+        return true
+      pos = html.indexOf('<', end)
+      continue
+    }
+    pos = html.indexOf('<', start)
+  }
+  return false
+}
+
 async function processCustomElementTags(
   template: string,
   context: Record<string, any>,
@@ -1104,7 +1164,9 @@ async function processCustomElementTags(
   // component-processing.ts for defense.
   // What the page's own client script declares or imports, for the props of
   // the components below it (and, through the context, in their slots).
-  const declaredOnClient = /<script\b/i.test(output) ? clientScriptNames(output) : null
+  const declaredOnClient = (output.includes('<s') || output.includes('<S')) && /<script\b/i.test(output)
+    ? clientScriptNames(output)
+    : null
   if (declaredOnClient && declaredOnClient.size > 0) {
     const inherited = Array.isArray(context.__stx_client_declared_names) ? context.__stx_client_declared_names as string[] : []
     context.__stx_client_declared_names = [...new Set([...inherited, ...declaredOnClient])]
@@ -1123,18 +1185,15 @@ async function processCustomElementTags(
 
   // Process kebab-case components (e.g., <my-component />)
   if (output.includes('-')) {
-    const kebabPattern = /[a-z][a-z0-9]*-[a-z0-9-]*/
-    output = await processTagsWithParser(output, kebabPattern, false)
+    output = await processTagsWithParser(output, KEBAB_TAG_PATTERN, false)
   }
 
   // Process PascalCase components (e.g., <MyComponent />) - skip HTML tags
   // SHOUTED in caps (<STYLE>, <DIV>), which are elements, not components.
-  const pascalPattern = /[A-Z][a-zA-Z0-9]*/
-  output = await processTagsWithParser(output, pascalPattern, true, uppercaseHtmlTagSkip(htmlTags))
+  output = await processTagsWithParser(output, PASCAL_TAG_PATTERN, true, UPPERCASE_HTML_SKIP)
 
   // Process single-word lowercase components (e.g., <card />) - skip HTML tags
-  const lowercasePattern = /[a-z][a-z0-9]*/
-  output = await processTagsWithParser(output, lowercasePattern, false, htmlTags)
+  output = await processTagsWithParser(output, LOWERCASE_TAG_PATTERN, false, htmlTags)
 
   return output
 
@@ -1869,7 +1928,7 @@ export async function processComponents(
 
   // Step 2: Process ES `import { X } from 'pkg'` statements in <script> blocks
   // and register matching .stx files as component tags.
-  let output = /<script\b/i.test(template)
+  let output = (template.includes('<s') || template.includes('<S')) && template.includes('import') && /<script\b/i.test(template)
     ? await processESImports(template, context, filePath, options, dependencies)
     : template
 
@@ -1894,6 +1953,8 @@ export async function processComponents(
   const nestedComments: string[] = []
   if (output.includes('<')) {
     for (let pass = 0; pass < 3; pass++) {
+      if (!hasPotentialComponentTag(output))
+        break
       // The key names everything the placeholder depends on: the prefix, which is
       // fixed here, and the offset it counts from. Two masks sharing it produce
       // the same placeholders for the same input, which is what makes the result
