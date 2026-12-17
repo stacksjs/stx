@@ -549,6 +549,7 @@ function listHtmlFiles(dir: string): string[] {
     }
   }
   if (fs.existsSync(dir)) walk(dir)
+  found.sort()
   return found
 }
 
