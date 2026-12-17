@@ -65,7 +65,7 @@ import { normalizeVueSetupScripts, processVueTemplate } from './vue-template'
 import { processDynamicComponents } from './dynamic-components'
 import { processScopedStyles } from './style-scoping'
 import { injectColorModeBootScript, normalizeCriticalHeadOrder } from './color-mode-boot'
-import { buildIdFragment } from './build-id'
+import { BUILD_ID_META, buildIdFragment, getBuildId } from './build-id'
 import { generateOfflineRegisterScript } from './offline/app-service-worker'
 import type { OfflineAppConfig } from './offline/app-service-worker'
 import type { HeadInjections, ResolvedHeadInjections } from './head-injection'
@@ -74,7 +74,7 @@ import { serverDataScope, serverDataTag } from './server-data'
 import { prepareRuntimeConfig } from './runtime-config-loader'
 import { injectRuntimeConfig } from './runtime-config-server'
 import { APP_HEAD_KEYS, normalizeHeadKeys } from './head-keys'
-import { applyHtmlAttrs, cloakStyleFragment, ensureDocumentShell, hasDocumentShell, injectConfigHeadTags, mergeHtmlAttrs, metaDedupKey, placeDocumentPreambleInHead, startsDocument } from './document-shell'
+import { applyHtmlAttrs, CLOAK_STYLE, cloakStyleFragment, ensureDocumentShell, hasDocumentShell, injectConfigHeadTags, mergeHtmlAttrs, metaDedupKey, placeDocumentPreambleInHead, startsDocument } from './document-shell'
 
 // Extracted modules
 import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoopsToAttributes, convertServerLoopAttributesToDirectives, preEvalLiteralReactiveIfs, processSignals, scanScriptTags } from './signal-processing'
@@ -1339,6 +1339,7 @@ function fallbackToFullDirectives(
 }
 
 function applyPureHeadPostProcessing(
+  plan: CompiledPureTemplate,
   rendered: string,
   context: Record<string, any>,
   options: StxOptions,
@@ -1349,17 +1350,20 @@ function applyPureHeadPostProcessing(
   let result = rendered
   if (options.seo?.enabled)
     result = injectSeoTags(result, context, options)
-  result = placeDocumentPreambleInHead(result)
+  // Compiled pure templates never contain `<script>` or `<style>` before
+  // `<!DOCTYPE>`, and every interpolation is HTML-escaped, so
+  // `placeDocumentPreambleInHead` is a guaranteed no-op here.
   if (!context.__stx_template_only) {
-    const cloak = cloakStyleFragment(result)
-    if (cloak !== null)
-      headInjections.beforeClose.push(cloak)
-    const buildId = buildIdFragment(result)
-    if (buildId !== null)
-      headInjections.afterOpen.push(buildId)
+    // Pure templates already verified `plan.hasHead` / `plan.hasHeadClose` at
+    // compile time, so avoid re-scanning `<head>`/`</head>` twice before
+    // `applyHeadInjections` resolves both anchors in a single pass.
+    if (plan.hasHeadClose && !result.includes('data-stx-cloak'))
+      headInjections.beforeClose.push(`${CLOAK_STYLE}\n`)
+    if (!plan.hasBuildIdMeta)
+      headInjections.afterOpen.push(`\n  <meta name="${BUILD_ID_META}" content="${getBuildId()}">`)
   }
   result = applyHeadInjections(result, headInjections)
-  if (result.includes('charset') || result.includes('CHARSET') || result.includes('data-stx-color-mode') || result.includes('data-stx-before-runtime'))
+  if (plan.hasMetaCharset)
     return normalizeCriticalHeadOrder(result)
   return result
 }
@@ -1382,8 +1386,9 @@ function renderPureFastPath(
     let rendered: string | null = null
     let afterHead: string | null = null
     let cachedCss: string | undefined
+    const monitorEnabled = performanceMonitor.isEnabled()
     try {
-      const start = performance.now()
+      const start = monitorEnabled ? performance.now() : 0
       const out = renderCompiledPureTemplate(plan, context)
       if (out === null)
         return fallbackToFullDirectives(template, context, filePath, options, dependencies)
@@ -1391,14 +1396,19 @@ function renderPureFastPath(
       resetHead()
       context.__stx_signals_gate = false
       context.__stxProcessingDepth = 1
-      afterHead = plan.hasHead ? applyPureHeadPostProcessing(out, context, options) : out
+      afterHead = plan.hasHead ? applyPureHeadPostProcessing(plan, out, context, options) : out
 
       if (!needsCss) {
         rendered = afterHead
       }
       else {
         cachedCss = getCachedGeneratedCss(afterHead)
-        if (cachedCss !== undefined) {
+        if (cachedCss === '') {
+          // Pure templates never contain scoped or body `<style>` tags, so an
+          // empty cached stylesheet requires no document-style pass.
+          rendered = afterHead
+        }
+        else if (cachedCss !== undefined) {
           const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
           const preservesFragmentStyles = deferredStyles && afterHead.includes('data-stx-defer-fragment')
           const group = options._serveCssGroupNames?.size ? namedCssGroup(afterHead) : undefined
@@ -1415,7 +1425,7 @@ function renderPureFastPath(
       }
 
       if (rendered !== null) {
-        if (performanceMonitor.isEnabled())
+        if (monitorEnabled)
           performanceMonitor.recordTime('template-processing', performance.now() - start)
         return Promise.resolve(rendered)
       }
@@ -1459,7 +1469,7 @@ function renderPureFastPath(
       resetHead()
       context.__stx_signals_gate = false
       context.__stxProcessingDepth = 1
-      let result = plan.hasHead ? applyPureHeadPostProcessing(rendered, context, options) : rendered
+      let result = plan.hasHead ? applyPureHeadPostProcessing(plan, rendered, context, options) : rendered
 
       if (needsCss) {
         const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false

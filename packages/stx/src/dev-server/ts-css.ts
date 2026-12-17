@@ -16,7 +16,7 @@ import { LRUCache } from '../performance-utils'
 import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-scoping'
 import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../document-styles'
 import { colors } from './terminal-colors'
-import { contentKey, renderMemo } from '../render-memo'
+import { renderMemo } from '../render-memo'
 import { clearCssServeAssets, registerCssServeAsset } from './serve-css-assets'
 import { normalizeGeneratedKeyframes } from '../generated-css-keyframes'
 
@@ -734,6 +734,15 @@ const cssClassesByBundle = new LRUCache<string, ReadonlySet<string>>(64, {
   },
 })
 
+function cssPageCacheKey(
+  htmlContent: string,
+  appDir: string | undefined,
+  rootFingerprint: string | null,
+  extraKey: string,
+): string {
+  return `${appDir ?? ''}\0${rootFingerprint ?? ''}\0${extraKey}\0${htmlContent.length}\0${Bun.hash(htmlContent)}`
+}
+
 /**
  * Synchronous lookup into the per-page generated CSS cache.
  *
@@ -759,7 +768,7 @@ export function getCachedGeneratedCss(
   const extraKey = extraSources && extraSources.length > 0
     ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
     : ''
-  return cssByPage.get(contentKey(htmlContent, appDir, rootFingerprint, extraKey))
+  return cssByPage.get(cssPageCacheKey(htmlContent, appDir, rootFingerprint, extraKey))
 }
 
 export async function generateCss(
@@ -784,31 +793,26 @@ export async function generateCss(
   const extraKey = extraSources && extraSources.length > 0
     ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
     : ''
-  const initialKey = contentKey(htmlContent, appDir, initialFingerprint, extraKey)
+  const initialKey = cssPageCacheKey(htmlContent, appDir, initialFingerprint, extraKey)
   const remembered = cssByPage.get(initialKey)
   if (remembered !== undefined)
     return remembered
   const css = await generateCssUncached(htmlContent, appDir, extraSources)
-  // Only a non-empty result, which is the rule the class-set cache below
-  // already follows: it is written on the success path alone. '' is returned
-  // both by a page with no utility classes and by a FAILED generation —
-  // css unavailable, or the generator throwing — and the two are
-  // indistinguishable here. Remembering the second kind would leave that page
-  // with no stylesheet for the rest of the process, and because
-  // injectCss reads '' as "leave the HTML alone" there would be no
-  // second error to explain it. Re-running on a genuinely class-less page
-  // costs one extraction.
+  // Cache every successful generation result (including valid `''` on pages
+  // with zero matching utilities), while never caching `null` failures (engine
+  // unavailable or generator threw) so transient errors still retry cleanly.
   //
   // Keyed on the fingerprint as known AFTER generating: the first render
   // learns it, so this is what the next render of the page will look up.
-  if (css) {
+  if (css !== null) {
     const afterFingerprint = configByRoot.get(resolvedAppDir)?.fingerprint ?? null
     const storeKey = afterFingerprint === initialFingerprint
       ? initialKey
-      : contentKey(htmlContent, appDir, afterFingerprint, extraKey)
+      : cssPageCacheKey(htmlContent, appDir, afterFingerprint, extraKey)
     cssByPage.set(storeKey, css)
+    return css
   }
-  return css
+  return ''
 }
 
 /**
@@ -915,12 +919,12 @@ async function generateCssUncached(
   htmlContent: string,
   appDir?: string,
   extraSources?: readonly string[],
-): Promise<string> {
+): Promise<string | null> {
   try {
     // Load css module
     const hw = await loadCssEngine()
     if (!hw) {
-      return ''
+      return null
     }
 
     // Css's extractor when the installed version exports it, ours only
@@ -1160,7 +1164,7 @@ async function generateCssUncached(
   }
   catch (error) {
     console.warn('Failed to generate Css CSS:', error)
-    return ''
+    return null
   }
 }
 
@@ -1300,6 +1304,13 @@ export interface InjectCssHoistOptions {
  * Inject generated CSS into HTML content
  * Tries to inject before </head>, falls back to <body> or prepends
  */
+const BODY_STYLE_TAG_RE = /<style\b/gi
+
+function hasBodyStyleTagAfter(html: string, offset: number): boolean {
+  BODY_STYLE_TAG_RE.lastIndex = offset
+  return BODY_STYLE_TAG_RE.test(html)
+}
+
 /**
  * Synchronous counterpart to {@link injectCss} when CSS has already been
  * resolved (for example via {@link getCachedGeneratedCss}).
@@ -1322,6 +1333,23 @@ export function injectCssWithPrecomputed(
 
   const inline = inlineGeneratedCssBytes > 0 && Buffer.byteLength(css) <= inlineGeneratedCssBytes
   const serveHash = serveMode && !inline ? registerCssServeAsset(css) : undefined
+
+  // Single-splice fast path for the common document shape: no pre-existing
+  // generated style, no scoped styles to dedupe, and no body `<style>` after
+  // `</head>` to hoist. Avoids double-scanning `</head>`, edit-list planning,
+  // and intermediate multi-KB wrapper strings.
+  if (
+    !htmlContent.includes('data-css=')
+    && (!dedupeRenderedScopedStyles || !htmlContent.includes('data-stx-scoped'))
+  ) {
+    const headClose = headCloseIndex(htmlContent)
+    if (headClose !== -1 && (!hoistStyles || !hasBodyStyleTagAfter(htmlContent, headClose + 7))) {
+      if (serveHash)
+        return `${htmlContent.slice(0, headClose)}<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">\n${htmlContent.slice(headClose)}`
+      return `${htmlContent.slice(0, headClose)}<style data-css="generated">\n${css}\n</style>\n${htmlContent.slice(headClose)}`
+    }
+  }
+
   const assetTag = serveHash
     ? `<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">`
     : `<style data-css="generated">\n${css}\n</style>`

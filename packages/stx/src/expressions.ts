@@ -662,12 +662,23 @@ function isBraceLiteralInBinding(source: string, offset: number, expr: string): 
   return count % 2 === 1
 }
 
+const bunEscapeHtml: ((str: string) => string) | null
+  = typeof Bun !== 'undefined' && typeof Bun.escapeHTML === 'function' ? Bun.escapeHTML : null
+
 /**
  * HTML escape function to prevent XSS.
- * Single-pass char-code scan with zero-allocation fast path when no special
- * characters are present.
+ * Uses native SIMD `Bun.escapeHTML` when available (falling back to the
+ * single-pass char-code loop only when `'` is present so STX emits `&#39;`
+ * rather than `&#x27;`), preserving byte-identical output with zero
+ * allocations on clean strings.
  */
 export function escapeHtml(unsafe: string): string {
+  if (bunEscapeHtml !== null) {
+    const escaped = bunEscapeHtml(unsafe)
+    if (escaped === unsafe || !unsafe.includes('\''))
+      return escaped
+  }
+
   let out = ''
   let last = 0
   const len = unsafe.length

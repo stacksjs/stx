@@ -21,6 +21,7 @@ import {
   evaluateCompiledExpression,
   evaluateParsedSimplePath,
   getExpressionSafetyRule,
+  getSafeEvaluatorConfig,
   parseSafeSimplePath,
   safeEvaluateCondition,
   SANITIZE_CACHE,
@@ -67,6 +68,8 @@ interface ExprNode {
 
 interface IfBranch {
   condition: string | null
+  simpleConditionPath: readonly string[] | null
+  simpleConditionNegated: boolean
   children: PureNode[]
 }
 
@@ -81,6 +84,8 @@ interface ForeachNode {
   itemName: string
   indexName: string | null
   commaIsValueIndex: boolean
+  usesLoopMeta: boolean
+  needsSanitizeCache: boolean
   children: PureNode[]
 }
 
@@ -90,6 +95,9 @@ export interface CompiledPureTemplate {
   source: string
   hasTags: boolean
   hasHead: boolean
+  hasHeadClose: boolean
+  hasBuildIdMeta: boolean
+  hasMetaCharset: boolean
   startsDoc: boolean
   mayNeedCss: boolean
   nodes: PureNode[]
@@ -98,6 +106,112 @@ export interface CompiledPureTemplate {
 const pureTemplateCache = new Map<string, CompiledPureTemplate | null>()
 
 const PURE_BAILOUT = Symbol('stx.pure-template-bailout')
+const CONDITION_PATH_THROW = Symbol('stx.pure-cond-throw')
+
+function parseSafeConditionPath(condition: string): { path: readonly string[], negated: boolean } | null {
+  const trimmed = condition.trim()
+  if (!trimmed)
+    return null
+  const negated = trimmed.charCodeAt(0) === 33 && trimmed.charCodeAt(1) !== 33
+  const pathExpr = negated ? trimmed.slice(1).trimStart() : trimmed
+  const segments = parseSafeSimplePath(pathExpr)
+  if (segments === null || JS_BUILTIN_ROOTS.has(segments[0]))
+    return null
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].startsWith('__'))
+      return null
+  }
+  return { path: segments, negated }
+}
+
+function evaluateSafeConditionPath(
+  segments: readonly string[],
+  ctx: Record<string, any>,
+): unknown {
+  const len = segments.length
+  if (len - 1 >= getSafeEvaluatorConfig().maxSanitizeDepth)
+    return SIMPLE_PATH_MISS
+  const root = segments[0]
+  if (!Object.prototype.hasOwnProperty.call(ctx, root))
+    return SIMPLE_PATH_MISS
+  if (len === 1)
+    return ctx[root]
+
+  let cur: unknown = ctx[root]
+  for (let i = 1; i < len; i++) {
+    const seg = segments[i]
+    if (cur === null || cur === undefined)
+      return CONDITION_PATH_THROW
+    if (typeof cur === 'object') {
+      if (Array.isArray(cur)) {
+        if (seg === 'length')
+          cur = cur.length
+        else
+          return SIMPLE_PATH_MISS
+      }
+      else if (cur instanceof Date || cur instanceof RegExp || cur instanceof Map
+        || cur instanceof Set || cur instanceof Error) {
+        return SIMPLE_PATH_MISS
+      }
+      else {
+        cur = Object.prototype.hasOwnProperty.call(cur, seg)
+          ? (cur as Record<string, unknown>)[seg]
+          : undefined
+      }
+    }
+    else if (typeof cur === 'string' && seg === 'length') {
+      cur = cur.length
+    }
+    else {
+      return SIMPLE_PATH_MISS
+    }
+  }
+  return cur
+}
+
+function analyzeForeachBody(nodes: readonly PureNode[]): { usesLoopMeta: boolean, needsSanitizeCache: boolean } {
+  let usesLoopMeta = false
+  let needsSanitizeCache = false
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    switch (node.type) {
+      case 'expr':
+        if (node.simplePath === null) {
+          usesLoopMeta = true
+        }
+        else if (node.simplePath[0] === 'loop' || node.simplePath[0] === '$loop') {
+          usesLoopMeta = true
+        }
+        break
+      case 'if':
+        for (let b = 0; b < node.branches.length; b++) {
+          const branch = node.branches[b]
+          if (branch.condition !== null) {
+            if (branch.simpleConditionPath === null) {
+              usesLoopMeta = true
+              needsSanitizeCache = true
+            }
+            else if (branch.simpleConditionPath[0] === 'loop' || branch.simpleConditionPath[0] === '$loop') {
+              usesLoopMeta = true
+            }
+          }
+          const sub = analyzeForeachBody(branch.children)
+          if (sub.usesLoopMeta)
+            usesLoopMeta = true
+          if (sub.needsSanitizeCache)
+            needsSanitizeCache = true
+        }
+        break
+      case 'foreach':
+        if (node.arrayPath[0] === 'loop' || node.arrayPath[0] === '$loop')
+          usesLoopMeta = true
+        if (node.needsSanitizeCache)
+          needsSanitizeCache = true
+        break
+    }
+  }
+  return { usesLoopMeta, needsSanitizeCache }
+}
 
 function isIdentChar(code: number): boolean {
   return (code >= 65 && code <= 90)
@@ -272,7 +386,13 @@ function parsePureTemplate(template: string): CompiledPureTemplate | null {
             aborted = true
             return { nodes, stoppedBy: null }
           }
-          branches.push({ condition: currentCondition, children: body.nodes })
+          const parsedCond = currentCondition !== null ? parseSafeConditionPath(currentCondition) : null
+          branches.push({
+            condition: currentCondition,
+            simpleConditionPath: parsedCond ? parsedCond.path : null,
+            simpleConditionNegated: parsedCond ? parsedCond.negated : false,
+            children: body.nodes,
+          })
 
           if (body.stoppedBy === 'endif') {
             break
@@ -357,12 +477,15 @@ function parsePureTemplate(template: string): CompiledPureTemplate | null {
           return { nodes, stoppedBy: null }
         }
 
+        const bodyMeta = analyzeForeachBody(body.nodes)
         nodes.push({
           type: 'foreach',
           arrayPath,
           itemName,
           indexName,
           commaIsValueIndex,
+          usesLoopMeta: bodyMeta.usesLoopMeta,
+          needsSanitizeCache: bodyMeta.needsSanitizeCache,
           children: body.nodes,
         })
         textStart = cursor
@@ -384,12 +507,18 @@ function parsePureTemplate(template: string): CompiledPureTemplate | null {
     return null
 
   const hasHead = hasTags && /<head\b/i.test(template)
+  const hasHeadClose = hasHead && /<\/head\s*>/i.test(template)
+  const hasBuildIdMeta = hasHead && template.includes('name="stx-build"')
+  const hasMetaCharset = hasHead && (template.includes('charset') || template.includes('CHARSET'))
   const mayNeedCss = hasTags && (template.includes('class') || template.includes('data-css'))
 
   return {
     source: template,
     hasTags,
     hasHead,
+    hasHeadClose,
+    hasBuildIdMeta,
+    hasMetaCharset,
     startsDoc: hasTags && startsDocument(template),
     mayNeedCss,
     nodes: root.nodes,
@@ -471,7 +600,23 @@ function renderPureNodes(
         const branches = node.branches
         for (let b = 0; b < branches.length; b++) {
           const branch = branches[b]
-          if (branch.condition === null || safeEvaluateCondition(branch.condition, ctx)) {
+          let matched: boolean
+          if (branch.condition === null) {
+            matched = true
+          }
+          else if (branch.simpleConditionPath !== null) {
+            const val = evaluateSafeConditionPath(branch.simpleConditionPath, ctx)
+            if (val === CONDITION_PATH_THROW)
+              matched = false
+            else if (val !== SIMPLE_PATH_MISS)
+              matched = branch.simpleConditionNegated ? !val : Boolean(val)
+            else
+              matched = safeEvaluateCondition(branch.condition, ctx)
+          }
+          else {
+            matched = safeEvaluateCondition(branch.condition, ctx)
+          }
+          if (matched) {
             out += renderPureNodes(branch.children, ctx, plan, inLoop)
             break
           }
@@ -488,30 +633,46 @@ function renderPureNodes(
         if (count === 0)
           break
 
-        const lastIndex = count - 1
-        const sanitizeCache = (ctx as Record<symbol, unknown>)[SANITIZE_CACHE] ?? new WeakMap<object, unknown>()
-        const loopContext = {
-          index: 0,
-          iteration: 1,
-          first: true,
-          last: count === 1,
-          count,
-        }
-        const itemContext: Record<string, any> = {
-          ...ctx,
-          loop: loopContext,
-          $loop: loopContext,
-          [SANITIZE_CACHE]: sanitizeCache,
-        }
-
         const itemName = node.itemName
         const indexName = node.indexName
         const children = node.children
+
+        if (!node.usesLoopMeta && !node.needsSanitizeCache) {
+          const itemContext: Record<string, any> = { ...ctx }
+          for (let idx = 0; idx < count; idx++) {
+            itemContext[itemName] = arr[idx]
+            if (indexName !== null)
+              itemContext[indexName] = idx
+            out += renderPureNodes(children, itemContext, plan, true)
+          }
+          break
+        }
+
+        const lastIndex = count - 1
+        const loopContext = node.usesLoopMeta
+          ? {
+              index: 0,
+              iteration: 1,
+              first: true,
+              last: count === 1,
+              count,
+            }
+          : null
+        const itemContext: Record<string, any> = node.usesLoopMeta
+          ? { ...ctx, loop: loopContext, $loop: loopContext }
+          : { ...ctx }
+        if (node.needsSanitizeCache) {
+          (itemContext as Record<symbol, unknown>)[SANITIZE_CACHE]
+            = (ctx as Record<symbol, unknown>)[SANITIZE_CACHE] ?? new WeakMap<object, unknown>()
+        }
+
         for (let idx = 0; idx < count; idx++) {
-          loopContext.index = idx
-          loopContext.iteration = idx + 1
-          loopContext.first = idx === 0
-          loopContext.last = idx === lastIndex
+          if (loopContext !== null) {
+            loopContext.index = idx
+            loopContext.iteration = idx + 1
+            loopContext.first = idx === 0
+            loopContext.last = idx === lastIndex
+          }
           itemContext[itemName] = arr[idx]
           if (indexName !== null)
             itemContext[indexName] = idx

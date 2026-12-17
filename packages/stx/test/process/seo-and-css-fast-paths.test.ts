@@ -2,9 +2,12 @@ import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultConfig } from '../../src/config'
-import { generateCss, getCachedGeneratedCss, injectCss, injectCssWithPrecomputed } from '../../src/dev-server/ts-css'
+import { generateCss, getCachedGeneratedCss, injectCss, injectCssWithPrecomputed, resetCssCache } from '../../src/dev-server/ts-css'
 import { dedupeAndHoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
+import { escapeHtml, escapeHtmlValue } from '../../src/expressions'
 import { processDirectives } from '../../src/process'
+import { getCompiledPureTemplate } from '../../src/pure-template-compiler'
+import { configureSafeEvaluator, resetSafeEvaluatorConfig } from '../../src/safe-evaluator'
 import { injectSeoTags } from '../../src/seo'
 
 const BENCH_FIXTURES = join(import.meta.dir, '../../../benchmarks/fixtures')
@@ -104,5 +107,104 @@ describe('SEO, body-style hoisting, and sync CSS cache fast paths', () => {
       new Set(),
     )
     expect(fastCharset).toBe(fullCharset)
+
+    // Pure template with `<head>` but no `</head>` matches full pipeline (no spurious cloak style)
+    const openHeadOnly = '<html><head><title>{{ title }}</title><body><p>{{ body }}</p></body></html>'
+    const fastOpenHead = await processDirectives(openHeadOnly, { title: 'Open', body: 'Doc' }, 'open-head.stx', defaultConfig, new Set())
+    const fullOpenHead = await processDirectives(
+      openHeadOnly,
+      { title: 'Open', body: 'Doc', __stx_preserved_client_expressions: ['__force_full__'] },
+      'open-head.stx',
+      defaultConfig,
+      new Set(),
+    )
+    expect(fastOpenHead).toBe(fullOpenHead)
+  })
+
+  it('caches valid empty CSS results in cssByPage and matches single-splice injectCssWithPrecomputed', async () => {
+    resetCssCache()
+    // Attribute-bearing markup with zero CSS classes succeeds with empty CSS and caches `''`
+    const zeroClassHtml = '<!DOCTYPE html><html><head><title>Plain</title></head><body><a href="/about">About</a></body></html>'
+    const generated = await generateCss(zeroClassHtml)
+    expect(generated).toBe('')
+    expect(getCachedGeneratedCss(zeroClassHtml)).toBe('')
+
+    // Single-splice injectCssWithPrecomputed matches async injectCss with body <style> hoisting
+    const withBodyStyle = '<!DOCTYPE html><html><head><title>S</title></head><body><div class="p-4">Hi</div><style>.custom{color:red}</style></body></html>'
+    const css = await generateCss(withBodyStyle)
+    expect(css.length).toBeGreaterThan(0)
+    const syncHoisted = injectCssWithPrecomputed(withBodyStyle, css, false, true, 0, { deferFragments: false })
+    const asyncHoisted = await injectCss(withBodyStyle, undefined, false, true, 0, { deferFragments: false })
+    expect(syncHoisted).toBe(asyncHoisted)
+    expect(syncHoisted.indexOf('.custom{color:red}')).toBeLessThan(syncHoisted.indexOf('</head>'))
+
+    // Mixed-case body `<STYLE>` still takes the full hoist path
+    const withUpperBodyStyle = '<!DOCTYPE html><html><head><title>S</title></head><body><div class="p-4">Hi</div><STYLE>.upper{color:blue}</STYLE></body></html>'
+    const syncUpper = injectCssWithPrecomputed(withUpperBodyStyle, css, false, true, 0, { deferFragments: false })
+    const asyncUpper = await injectCss(withUpperBodyStyle, undefined, false, true, 0, { deferFragments: false })
+    expect(syncUpper).toBe(asyncUpper)
+    expect(syncUpper.indexOf('.upper{color:blue}')).toBeLessThan(syncUpper.indexOf('</head>'))
+  })
+
+  it('preserves byte-identical escapeHtml / escapeHtmlValue output and pure-template simple-path @if semantics', async () => {
+    // SIMD fast path keeps clean strings untouched and matches STX entity encoding (including &#39;)
+    expect(escapeHtml('Plain ASCII 123')).toBe('Plain ASCII 123')
+    expect(escapeHtml('<b>A & "B"</b>')).toBe('&lt;b&gt;A &amp; &quot;B&quot;&lt;/b&gt;')
+    expect(escapeHtml('It\'s <safe> & "quoted"')).toBe('It&#39;s &lt;safe&gt; &amp; &quot;quoted&quot;')
+    expect(escapeHtmlValue('Hello {{ user }} @if(x) & \'quoted\'')).toContain('&#39;quoted&#39;')
+    expect(escapeHtmlValue('Hello {{ user }} @if(x) & \'quoted\'')).not.toContain('{{')
+
+    // Simple-path @if / !@if / array.length / null-deref / maxSanitizeDepth / unused-loop-meta parity
+    const condTpl = `
+      @foreach(items as item)
+        @if(!item.disabled)
+          <p>{{ item.name }}</p>
+        @else
+          <p>off</p>
+        @endif
+        @if(!item.missingObj.flag)
+          <span>SHOULD_NOT_SHOW</span>
+        @endif
+        @if(item.tags.length)
+          <em>{{ item.tags.length }}</em>
+        @endif
+      @endforeach
+    `
+    expect(getCompiledPureTemplate(condTpl)).not.toBeNull()
+    const condData = {
+      items: [
+        { name: 'One', disabled: false, missingObj: null, tags: ['a', 'b'] },
+        { name: 'Two', disabled: true, missingObj: undefined, tags: [] },
+      ],
+    }
+    const fastCond = await processDirectives(condTpl, { ...condData }, 'cond.stx', defaultConfig, new Set())
+    const fullCond = await processDirectives(
+      condTpl,
+      { ...condData, __stx_preserved_client_expressions: ['__force_full__'] },
+      'cond.stx',
+      defaultConfig,
+      new Set(),
+    )
+    expect(fastCond).toBe(fullCond)
+    expect(fastCond).not.toContain('SHOULD_NOT_SHOW')
+    expect(fastCond).toContain('<em>2</em>')
+
+    // Respects reduced maxSanitizeDepth in pure-template simple-path @if
+    try {
+      configureSafeEvaluator({ maxSanitizeDepth: 1 })
+      const deepTpl = '@if(a.b.c)<span>DEEP</span>@else<span>BLOCKED</span>@endif'
+      const fastDeep = await processDirectives(deepTpl, { a: { b: { c: true } } }, 'deep.stx', defaultConfig, new Set())
+      const fullDeep = await processDirectives(
+        deepTpl,
+        { a: { b: { c: true } }, __stx_preserved_client_expressions: ['__force_full__'] },
+        'deep.stx',
+        defaultConfig,
+        new Set(),
+      )
+      expect(fastDeep).toBe(fullDeep)
+    }
+    finally {
+      resetSafeEvaluatorConfig()
+    }
   })
 })
