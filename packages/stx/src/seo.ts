@@ -524,7 +524,8 @@ export function injectSeoTags(
   // engines saw the placeholder instead of what the page says about itself.
   const pageHead = headSection(html)
   if (
-    /(?:og|twitter):title/i.test(pageHead) && (
+    (pageHead.includes('og:') || pageHead.includes('twitter:') || pageHead.includes('OG:') || pageHead.includes('TWITTER:'))
+    && /(?:og|twitter):title/i.test(pageHead) && (
       /<meta\s+(?:[^>]*\s)?property=["']og:title["']/i.test(pageHead)
       || /<meta\s+(?:[^>]*\s)?name=["']og:title["']/i.test(pageHead)
       || /<meta\s+(?:[^>]*\s)?name=["']twitter:title["']/i.test(pageHead)
@@ -536,10 +537,7 @@ export function injectSeoTags(
   // Check if title is already set
   const hasTitle = html.includes('<title>') || html.includes('</title>')
 
-  const pageTitle = readPageTitle(pageHead)
-  const pageDescription = readPageDescription(pageHead)
-
-  // Get the title from context or fallback
+  // Get the title from context or fallback (read pageHead <title> only when needed)
   let title = ''
   if (context.title) {
     title = context.title
@@ -547,15 +545,20 @@ export function injectSeoTags(
   else if (context.meta && context.meta.title) {
     title = context.meta.title
   }
-  else if (pageTitle) {
-    title = pageTitle
-  }
-  else if (options.seo?.defaultConfig?.title) {
-    title = options.seo.defaultConfig.title
-  }
   else {
-    title = options.defaultTitle || 'stx Project'
+    const pageTitle = readPageTitle(pageHead)
+    if (pageTitle)
+      title = pageTitle
+    else if (options.seo?.defaultConfig?.title)
+      title = options.seo.defaultConfig.title
+    else
+      title = options.defaultTitle || 'stx Project'
   }
+
+  // Scan pageHead description <meta> tags at most once for both fallback & dedupe
+  const descTags = (pageHead.includes('<meta') || pageHead.includes('<META'))
+    ? descriptionMetaTags(pageHead)
+    : []
 
   // Get the description from context or fallback
   let description = ''
@@ -565,14 +568,14 @@ export function injectSeoTags(
   else if (context.meta && context.meta.description) {
     description = context.meta.description
   }
-  else if (pageDescription) {
-    description = pageDescription
-  }
-  else if (options.seo?.defaultConfig?.description) {
-    description = options.seo.defaultConfig.description
-  }
   else {
-    description = options.defaultDescription || 'A website built with stx templating engine'
+    const pageDescription = descTags.length > 0 ? readDescriptionFromTags(descTags) : ''
+    if (pageDescription)
+      description = pageDescription
+    else if (options.seo?.defaultConfig?.description)
+      description = options.seo.defaultConfig.description
+    else
+      description = options.defaultDescription || 'A website built with stx templating engine'
   }
 
   // Get image from context or options
@@ -599,23 +602,26 @@ export function injectSeoTags(
   // page already states them: a second description is a duplicate that
   // crawlers resolve by taking the first one, which used to be ours. The
   // og/twitter tags are still emitted -- they are what the page lacked.
-  const titleTag = hasTitle ? '' : `\n<meta name="title" content="${escapeHtml(title)}">`
-  const descriptionTag = hasPageDescription(pageHead) ? '' : `\n<meta name="description" content="${escapeHtml(description)}">`
+  const escapedTitle = escapeHtml(title)
+  const escapedDescription = escapeHtml(description)
+  const titleTag = hasTitle ? '' : `\n<meta name="title" content="${escapedTitle}">`
+  const descriptionTag = descTags.length > 0 ? '' : `\n<meta name="description" content="${escapedDescription}">`
   let seoTagsMinimal = `
 <!-- stx SEO Tags -->${titleTag}${descriptionTag}
-<meta property="og:title" content="${escapeHtml(title)}">
-<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:title" content="${escapedTitle}">
+<meta property="og:description" content="${escapedDescription}">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${escapeHtml(title)}">
-<meta name="twitter:description" content="${escapeHtml(description)}">
+<meta name="twitter:title" content="${escapedTitle}">
+<meta name="twitter:description" content="${escapedDescription}">
 `
 
   // Add image tags if available
   if (image) {
+    const escapedImage = escapeHtml(image)
     seoTagsMinimal += `
-<meta property="og:image" content="${escapeHtml(image)}">
-<meta name="twitter:image" content="${escapeHtml(image)}">
+<meta property="og:image" content="${escapedImage}">
+<meta name="twitter:image" content="${escapedImage}">
 `
   }
 
@@ -630,7 +636,7 @@ export function injectSeoTags(
   // pays nothing here.
   let result = html
   if (!hasTitle) {
-    result = result.replace(/<head[^>]*>/, `$&\n<title>${escapeHtml(title)}</title>`)
+    result = result.replace(/<head[^>]*>/, `$&\n<title>${escapedTitle}</title>`)
   }
 
   // Contribute the meta block to the render's head collection when one is open,
@@ -665,6 +671,9 @@ export function injectSeoTags(
  * head is never closed is searched whole.
  */
 function headSection(html: string): string {
+  const fastEnd = html.indexOf('</head>')
+  if (fastEnd !== -1)
+    return html.slice(0, fastEnd)
   const end = html.search(/<\/head\s*>/i)
   return end === -1 ? html : html.slice(0, end)
 }
@@ -676,6 +685,8 @@ function headSection(html: string): string {
  * `&amp;` goes last so `&amp;lt;` stays the literal text `&lt;`.
  */
 function unescapeBasicEntities(str: string): string {
+  if (!str.includes('&'))
+    return str
   return str
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -696,14 +707,9 @@ function descriptionMetaTags(head: string): string[] {
     .filter(tag => /\sname\s*=\s*["']description["']/i.test(tag))
 }
 
-function hasPageDescription(head: string): boolean {
-  return descriptionMetaTags(head).length > 0
-}
-
-/** Content of the page's own description meta, trimmed; empty when absent or blank. */
-function readPageDescription(head: string): string {
-  for (const tag of descriptionMetaTags(head)) {
-    const match = tag.match(/\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
+function readDescriptionFromTags(tags: readonly string[]): string {
+  for (let i = 0; i < tags.length; i++) {
+    const match = tags[i].match(/\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
     const content = (match?.[1] ?? match?.[2] ?? '').trim()
     if (content)
       return unescapeBasicEntities(content)
@@ -720,12 +726,39 @@ function readPageDescription(head: string): string {
  * render, or out of @seo as an error comment in place of every tag.
  */
 function escapeHtml(value: unknown): string {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+  const str = String(value)
+  const len = str.length
+  let out = ''
+  let last = 0
+  for (let i = 0; i < len; i++) {
+    let entity: string
+    switch (str.charCodeAt(i)) {
+      case 38: // &
+        entity = '&amp;'
+        break
+      case 60: // <
+        entity = '&lt;'
+        break
+      case 62: // >
+        entity = '&gt;'
+        break
+      case 34: // "
+        entity = '&quot;'
+        break
+      case 39: // '
+        entity = '&#39;'
+        break
+      default:
+        continue
+    }
+    if (last !== i)
+      out += str.slice(last, i)
+    out += entity
+    last = i + 1
+  }
+  if (last === 0)
+    return str
+  return last < len ? out + str.slice(last) : out
 }
 
 // =============================================================================

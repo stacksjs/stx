@@ -87,10 +87,27 @@ function collectHoistableBodyStyleRanges(
   excludedRanges?: SourceRange[],
   skipScopedAndGenerated = false,
 ): { headCloseStart: number, ranges: SourceRange[] } | null {
-  if (!html.includes('</head>') && !/<\/head\s*>/i.test(html))
+  const firstHeadClose = html.indexOf('</head>')
+  if (firstHeadClose === -1 && !/<\/head\s*>/i.test(html))
     return null
   if (!html.includes('<style') && !/<style\b/i.test(html))
     return null
+
+  // If no `<style` tag exists anywhere after the first `</head>`, no body
+  // stylesheet can possibly sit after the real `</head>` either. Avoids a
+  // full-document `scanHtmlTags` pass when the only `<style>` is in `<head>`
+  // (such as `<style data-stx-cloak>` or `<style data-css="generated">`).
+  if (firstHeadClose !== -1) {
+    const afterHead = firstHeadClose + 7
+    if (html.indexOf('<style', afterHead) === -1) {
+      if (html.indexOf('<S', afterHead) === -1)
+        return null
+      const styleAfterHead = /<style\b/gi
+      styleAfterHead.lastIndex = afterHead
+      if (!styleAfterHead.test(html))
+        return null
+    }
+  }
 
   // Only <template> and <style> attributes are ever inspected below; skip
   // slicing attributes on <svg>, <head>, <noscript>, etc. (#1945).

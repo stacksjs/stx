@@ -734,6 +734,34 @@ const cssClassesByBundle = new LRUCache<string, ReadonlySet<string>>(64, {
   },
 })
 
+/**
+ * Synchronous lookup into the per-page generated CSS cache.
+ *
+ * Returns `''` when the markup provably needs no CSS extraction, the cached
+ * CSS string on a cache hit, or `undefined` when an async `generateCss` call
+ * is required.
+ */
+export function getCachedGeneratedCss(
+  htmlContent: string,
+  appDir?: string,
+  extraSources?: readonly string[],
+): string | undefined {
+  if (
+    (!extraSources || extraSources.length === 0)
+    && !htmlContent.includes('=')
+    && !htmlContent.includes('class')
+    && !htmlContent.includes('<script')
+    && !htmlContent.includes('/_stx/')
+  ) {
+    return ''
+  }
+  const rootFingerprint = configByRoot.get(appDir ? path.resolve(appDir) : process.cwd())?.fingerprint ?? null
+  const extraKey = extraSources && extraSources.length > 0
+    ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
+    : ''
+  return cssByPage.get(contentKey(htmlContent, appDir, rootFingerprint, extraKey))
+}
+
 export async function generateCss(
   htmlContent: string,
   appDir?: string,
@@ -1272,26 +1300,18 @@ export interface InjectCssHoistOptions {
  * Inject generated CSS into HTML content
  * Tries to inject before </head>, falls back to <body> or prepends
  */
-export async function injectCss(
+/**
+ * Synchronous counterpart to {@link injectCss} when CSS has already been
+ * resolved (for example via {@link getCachedGeneratedCss}).
+ */
+export function injectCssWithPrecomputed(
   htmlContent: string,
-  appDir?: string,
+  css: string,
   serveMode = false,
   dedupeRenderedScopedStyles = false,
   inlineGeneratedCssBytes = 0,
   hoistStyles?: InjectCssHoistOptions,
-): Promise<string> {
-  // Generate CSS for ALL utility classes in the (possibly shell-composed)
-  // content. We must NOT early-return just because a `data-css="generated"`
-  // style already exists: when a page is composed into a pre-processed app shell,
-  // the shell already carries a generated style covering the SHELL's classes
-  // only (its nav/layout used e.g. `gap-4`). Early-returning there drops the
-  // page's own utilities — `.grid` / `.grid-cols-*` never get emitted, so the
-  // page lays out as `display:block`. Instead we regenerate from the full
-  // content and REPLACE the existing style, so the single emitted stylesheet
-  // covers the union of shell + page classes — with exactly one Preflight reset.
-  // See stacksjs/stx#1749.
-  const css = await generateCss(htmlContent, appDir)
-
+): string {
   if (!css) {
     // Nothing to emit (no classes, or css unavailable). Leave any existing
     // generated style in place rather than stripping it.
@@ -1337,6 +1357,28 @@ export async function injectCss(
 
   // Last resort: prepend to content
   return assetTag + htmlContent
+}
+
+export async function injectCss(
+  htmlContent: string,
+  appDir?: string,
+  serveMode = false,
+  dedupeRenderedScopedStyles = false,
+  inlineGeneratedCssBytes = 0,
+  hoistStyles?: InjectCssHoistOptions,
+): Promise<string> {
+  // Generate CSS for ALL utility classes in the (possibly shell-composed)
+  // content. We must NOT early-return just because a `data-css="generated"`
+  // style already exists: when a page is composed into a pre-processed app shell,
+  // the shell already carries a generated style covering the SHELL's classes
+  // only (its nav/layout used e.g. `gap-4`). Early-returning there drops the
+  // page's own utilities — `.grid` / `.grid-cols-*` never get emitted, so the
+  // page lays out as `display:block`. Instead we regenerate from the full
+  // content and REPLACE the existing style, so the single emitted stylesheet
+  // covers the union of shell + page classes — with exactly one Preflight reset.
+  // See stacksjs/stx#1749.
+  const css = await generateCss(htmlContent, appDir)
+  return injectCssWithPrecomputed(htmlContent, css, serveMode, dedupeRenderedScopedStyles, inlineGeneratedCssBytes, hoistStyles)
 }
 
 export interface HtmlEdit {
@@ -1413,7 +1455,9 @@ function buildCssAndDocumentStylesEdits(
   hoistStyles?: InjectCssHoistOptions,
   requireHeadClose = false,
 ): HtmlEdit[] | null {
-  const duplicateScoped = dedupeScoped ? findDuplicateScopedStyleRanges(html) : []
+  const duplicateScoped = dedupeScoped && html.includes('data-stx-scoped')
+    ? findDuplicateScopedStyleRanges(html)
+    : []
   const hoistPlan = hoistStyles
     ? planHoistDocumentStyles(html, hoistStyles.deferFragments, duplicateScoped)
     : null
@@ -1479,14 +1523,16 @@ function buildCssAndDocumentStylesEdits(
     }
   }
 
-  edits.sort((a, b) => a.start - b.start || a.end - b.end)
+  if (edits.length > 1) {
+    edits.sort((a, b) => a.start - b.start || a.end - b.end)
 
-  // A generated style carrying data-stx-scoped is malformed, but the old
-  // sequential operations still had deterministic behaviour for it. Preserve
-  // that edge case instead of applying overlapping edits.
-  for (let i = 1; i < edits.length; i++) {
-    if (edits[i].start < edits[i - 1].end)
-      return null
+    // A generated style carrying data-stx-scoped is malformed, but the old
+    // sequential operations still had deterministic behaviour for it. Preserve
+    // that edge case instead of applying overlapping edits.
+    for (let i = 1; i < edits.length; i++) {
+      if (edits[i].start < edits[i - 1].end)
+        return null
+    }
   }
 
   return edits
@@ -1510,6 +1556,10 @@ function injectCssAndDocumentStyles(
       ? injectCssAndDocumentStyles(html, assetTag, true)
       : injectCssIntoHtml(html, assetTag)
     return hoistStyles ? hoistDocumentStyles(base, hoistStyles.deferFragments) : base
+  }
+  if (edits.length === 1) {
+    const edit = edits[0]
+    return html.slice(0, edit.start) + edit.replacement + html.slice(edit.end)
   }
 
   const chunks = new Array<string>(edits.length * 2 + 1)

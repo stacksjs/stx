@@ -17,7 +17,7 @@ import path from 'node:path'
 
 // Directive processors
 import type { HtmlEdit } from './dev-server/ts-css'
-import { injectCss, planCssAndDocumentStylesEdits } from './dev-server/ts-css'
+import { getCachedGeneratedCss, injectCss, injectCssWithPrecomputed, planCssAndDocumentStylesEdits } from './dev-server/ts-css'
 import { namedCssGroup } from './build-css-bundles'
 import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
@@ -1359,7 +1359,9 @@ function applyPureHeadPostProcessing(
       headInjections.afterOpen.push(buildId)
   }
   result = applyHeadInjections(result, headInjections)
-  return normalizeCriticalHeadOrder(result)
+  if (result.includes('charset') || result.includes('CHARSET') || result.includes('data-stx-color-mode') || result.includes('data-stx-before-runtime'))
+    return normalizeCriticalHeadOrder(result)
+  return result
 }
 
 function renderPureFastPath(
@@ -1376,30 +1378,72 @@ function renderPureFastPath(
   const needsYield = shouldYieldDuringRendering()
   const needsCss = plan.mayNeedCss && context.__stx_inject_css !== false
 
-  if (!needsYield && !needsCss) {
-    let rendered: string | null
+  if (!needsYield) {
+    let rendered: string | null = null
+    let afterHead: string | null = null
+    let cachedCss: string | undefined
     try {
-      rendered = performanceMonitor.time('template-processing', () => {
-        const out = renderCompiledPureTemplate(plan, context)
-        if (out === null)
-          return null
-        resetHead()
-        context.__stx_signals_gate = false
-        context.__stxProcessingDepth = 1
-        return plan.hasHead ? applyPureHeadPostProcessing(out, context, options) : out
-      })
+      const start = performance.now()
+      const out = renderCompiledPureTemplate(plan, context)
+      if (out === null)
+        return fallbackToFullDirectives(template, context, filePath, options, dependencies)
+
+      resetHead()
+      context.__stx_signals_gate = false
+      context.__stxProcessingDepth = 1
+      afterHead = plan.hasHead ? applyPureHeadPostProcessing(out, context, options) : out
+
+      if (!needsCss) {
+        rendered = afterHead
+      }
+      else {
+        cachedCss = getCachedGeneratedCss(afterHead)
+        if (cachedCss !== undefined) {
+          const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
+          const preservesFragmentStyles = deferredStyles && afterHead.includes('data-stx-defer-fragment')
+          const group = options._serveCssGroupNames?.size ? namedCssGroup(afterHead) : undefined
+          const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
+          rendered = injectCssWithPrecomputed(
+            afterHead,
+            cachedCss,
+            options.buildMode === 'serve' && !usesBuildCss,
+            !preservesFragmentStyles,
+            options.inlineGeneratedCssBytes,
+            { deferFragments: deferredStyles },
+          )
+        }
+      }
+
+      if (rendered !== null) {
+        if (performanceMonitor.isEnabled())
+          performanceMonitor.recordTime('template-processing', performance.now() - start)
+        return Promise.resolve(rendered)
+      }
     }
     catch {
       return fallbackToFullDirectives(template, context, filePath, options, dependencies)
     }
-    if (rendered === null)
-      return fallbackToFullDirectives(template, context, filePath, options, dependencies)
-    return Promise.resolve(rendered)
+
+    // Cold CSS cache miss: finish async CSS generation using the already-rendered head HTML.
+    const headHtml = afterHead!
+    return performanceMonitor.timeAsync('template-processing', async () => {
+      const deferredStyles = options.emitStaticFragments ? true : options.serveDeferredFragments ? 'named' : false
+      const preservesFragmentStyles = deferredStyles && headHtml.includes('data-stx-defer-fragment')
+      const group = options._serveCssGroupNames?.size ? namedCssGroup(headHtml) : undefined
+      const usesBuildCss = group?.bundled && options._serveCssGroupNames?.has(group.name)
+      return await injectCss(
+        headHtml,
+        undefined,
+        options.buildMode === 'serve' && !usesBuildCss,
+        !preservesFragmentStyles,
+        options.inlineGeneratedCssBytes,
+        { deferFragments: deferredStyles },
+      )
+    })
   }
 
   return (async () => {
-    if (needsYield)
-      await yieldDuringRendering()
+    await yieldDuringRendering()
 
     let rendered: string | null
     try {
