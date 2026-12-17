@@ -1,4 +1,4 @@
-import { scanHtmlScriptElements } from './html-masking'
+import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 /**
  * Turn a `.stx` file into TypeScript that a real compiler can check
  * (stacksjs/stx#1852, asks 4 and 5).
@@ -364,6 +364,8 @@ export const INTERPOLATION_PLACEHOLDER = '__stx_interpolated'
 
 /** Name of the generated helper that reads an iterable's element type. */
 export const ELEMENT_HELPER = '__StxElement'
+/** The type a zero-argument call of a loop's iterable returns, or `any` when it is not callable. */
+export const RETURN_HELPER = '__StxReturn'
 
 /** Name of the generated helper that models a template's signal auto-unwrap. */
 export const UNWRAP_HELPER = '__StxTemplateValue'
@@ -861,7 +863,11 @@ export function extractTemplateExpressions(source: string): TemplateExpression[]
 export interface TemplateBinding {
   name: string
   /**
-   * The iterable it was drawn from, when that is a plain identifier.
+   * The iterable it was drawn from, when that is a plain identifier, or one
+   * called with no arguments (`rows()`, written with its parentheses): a
+   * signal read, which is what a client `:for` loops over. Its rows were `any`
+   * (stx typed only the bare-identifier form), so a misspelled field in a
+   * client loop passed the check.
    *
    * `@foreach(rows as row)` can then type `row` as `rows`' element type, which
    * is what turns a renamed column into a compile error rather than a silent
@@ -923,9 +929,16 @@ export function collectTemplateBindings(source: string): TemplateBinding[] {
   }
 
   const IDENTIFIER = /^\$?[A-Z_$][\w$]*$/i
+  // A name, or a name called with nothing: `rows`, or the signal read `rows()`
+  // that every client loop is written over. Both have a type that can be named
+  // without resolving an expression.
+  const CALLED = /^(\$?[A-Z_$][\w$]*)\s*\(\s*\)$/i
   const iterableOf = (raw: string): string | undefined => {
     const trimmed = raw.trim()
-    return IDENTIFIER.test(trimmed) ? trimmed : undefined
+    if (IDENTIFIER.test(trimmed))
+      return trimmed
+    const called = CALLED.exec(trimmed)
+    return called ? `${called[1]}()` : undefined
   }
 
   /*
@@ -1912,6 +1925,77 @@ export function expandConditionAliases(condition: string, aliases: ReadonlyMap<s
   return out + condition.slice(last)
 }
 
+/** An element an `:if` renders or not, with the condition that decides. */
+export interface AttributeGuardScope {
+  /** The element, from its opening `<` to the end of its closing tag. */
+  start: number
+  end: number
+  condition: string
+  /** Where the condition itself is written, which it does not guard. */
+  conditionStart: number
+  conditionEnd: number
+}
+
+const GUARD_VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'])
+const GUARD_ATTRIBUTE = /(?:^|\s)(?::if|x-if|v-if)\s*=\s*"([^"]*)"/
+
+/**
+ * The elements of `source` that carry `:if` (or `x-if`, `v-if`).
+ *
+ * An element with `:if="row.owner"` is rendered only while the condition
+ * holds, so everything on it and inside it may rely on that: the markup
+ * `<p :if="row.owner">{{ row.owner.name }}</p>` is correct. Only the `@if`
+ * directive narrowed, so the attribute form reported "possibly null" on the
+ * guarded read wherever the row had a type.
+ */
+export function collectAttributeGuards(source: string): AttributeGuardScope[] {
+  if (!/(?::if|x-if|v-if)\s*=/.test(source))
+    return []
+  const scopes: AttributeGuardScope[] = []
+  const open = new Map<string, Array<AttributeGuardScope | null>>()
+  for (const tag of scanHtmlTags(source)) {
+    const name = tag.name.toLowerCase()
+    const stack = open.get(name)
+    if (tag.closing) {
+      const scope = stack?.pop()
+      if (scope)
+        scope.end = tag.end
+      continue
+    }
+    const match = GUARD_ATTRIBUTE.exec(tag.attributes)
+    let scope: AttributeGuardScope | null = null
+    if (match && match[1].trim()) {
+      const text = source.slice(tag.start, tag.end)
+      const at = text.indexOf(match[0])
+      if (at !== -1) {
+        const conditionStart = tag.start + at + match[0].lastIndexOf(match[1])
+        scope = { start: tag.start, end: tag.end, condition: match[1].trim(), conditionStart, conditionEnd: conditionStart + match[1].length }
+        scopes.push(scope)
+      }
+    }
+    if (tag.selfClosing || GUARD_VOID_TAGS.has(name))
+      continue
+    if (stack)
+      stack.push(scope)
+    else
+      open.set(name, [scope])
+  }
+  return scopes
+}
+
+/** The `:if` conditions that hold at `offset`, outermost first. */
+export function attributeGuardsAt(scopes: readonly AttributeGuardScope[], offset: number): string[] {
+  const guards: string[] = []
+  for (const scope of scopes) {
+    if (offset < scope.start || offset >= scope.end)
+      continue
+    if (offset >= scope.conditionStart && offset <= scope.conditionEnd)
+      continue
+    guards.push(scope.condition)
+  }
+  return guards
+}
+
 export function guardChainAt(source: string, offset: number): string[] {
   const directive = /@(if|unless|elseif|else|endif|endunless)\b\s*(\()?/g
   /*
@@ -2400,12 +2484,16 @@ export function buildVirtualTypeScript(
     // redeclaring it would report a collision against the author's own code.
     const declared = new Set(blocks.flatMap(block => collectBlockDeclarations(block.code)))
     append(`type ${ELEMENT_HELPER}<T> = T extends readonly (infer E)[] ? E : T extends Iterable<infer E2> ? E2 : any`)
+    append(`type ${RETURN_HELPER}<T> = T extends (...args: any[]) => infer R ? R : any`)
     for (const binding of component ? [] : collectTemplateBindings(source)) {
       if (declared.has(binding.name))
         continue
-      const type = binding.iterable && declared.has(binding.iterable)
-        ? `${ELEMENT_HELPER}<typeof ${binding.iterable}>`
-        : 'any'
+      const called = binding.iterable?.endsWith('()') ? binding.iterable.slice(0, -2) : undefined
+      const type = called && declared.has(called)
+        ? `${ELEMENT_HELPER}<${RETURN_HELPER}<typeof ${called}>>`
+        : binding.iterable && declared.has(binding.iterable)
+          ? `${ELEMENT_HELPER}<typeof ${binding.iterable}>`
+          : 'any'
       append(`declare var ${binding.name}: ${type}`)
     }
   }
@@ -2455,6 +2543,7 @@ export function buildVirtualTypeScript(
       const maskedSource = maskNonTemplateRegions(source)
       const slotScopes = collectSlotScopes(maskedSource)
       const nativeLoops = component ? nativeComponentLoops(maskedSource) : []
+      const attributeGuards = collectAttributeGuards(maskedSource)
       if (component) append('type __StxNativeValue<T> = T extends readonly (infer E)[] ? E : T extends object ? T[keyof T] : never; declare function __stxEach<T>(items: T, callback: (item: __StxNativeValue<T>, key: string) => void): void;')
       const conditionAliases = collectConditionAliases(blocks.map(block => block.code))
       const declared = [...new Set(blocks.flatMap(block => collectBlockDeclarations(block.code)))]
@@ -2498,7 +2587,7 @@ export function buildVirtualTypeScript(
          */
         const guards = expression.offset === undefined
           ? []
-          : guardChainAt(maskedSource, expression.offset)
+          : [...attributeGuardsAt(attributeGuards, expression.offset), ...guardChainAt(maskedSource, expression.offset)]
         // Braced, because every statement starts with `;` for ASI safety and
         // `if (x) ;void(…)` makes that semicolon the if-body - which TypeScript
         // rejects outright as TS1313.
