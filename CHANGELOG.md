@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1043...v0.2.1044)
+
+## 🐛 Bug Fixes
+
+- **stx**: give a plain element in a server loop the attribute its binding evaluated to ([c18052e](https://github.com/stacksjs/stx/commit/c18052e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1044 ([946fd5b](https://github.com/stacksjs/stx/commit/946fd5b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- wip ([65c4d05](https://github.com/stacksjs/stx/commit/65c4d05)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1042...v0.2.1043)
 
 ## 🐛 Bug Fixes
