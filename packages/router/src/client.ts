@@ -1404,7 +1404,10 @@ ${progressBlock}
     if(!routedSetup&&pendingExternalScripts[key])return pendingExternalScripts[key];
     var pending=new Promise(function(resolve){
       var el=ce('script');
-      Object.keys(attrs||{}).forEach(function(name){if(name!=='src')sa(el,name,attrs[name])});
+      Object.keys(attrs||{}).forEach(function(name){if(name!=='src'&&name!=='nonce')sa(el,name,attrs[name])});
+      var docNonce=qs('script[nonce]');
+      if(docNonce&&docNonce.nonce)el.nonce=docNonce.nonce;
+      else if(attrs&&attrs.nonce)sa(el,'nonce',attrs.nonce);
       el.src=key;
       // A shared dependency installs globals once. Page and component setup
       // recreate scopes after each swap, with the same CSP and integrity checks.

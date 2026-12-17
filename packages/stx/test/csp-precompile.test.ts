@@ -74,3 +74,20 @@ it('registers only callable setup factories and addresses them without repeating
   it('fails rendering for invalid bindings instead of returning a production error page', async () => {
     await expect(processDirectives('<div x-text="value +"></div>', {}, '/tmp/csp-invalid.stx', { csp: config, debug: false, cache: false } as any, new Set())).rejects.toThrow('CSP precompilation failed')
   })
+
+  it('wires window.__STX_CSP__.run onto late-created registries from window.__STX_CSP_RUN__ (#2237)', () => {
+    const html = precompileCspBindings('<div x-data="{ open: true }" x-text="open"></div>', false, false, false, false)
+    const code = /<script[^>]*>([\s\S]*?)<\/script>/.exec(html)![1]
+    const calls: string[] = []
+    const fakeWindow: Record<string, any> = {
+      __STX_CSP_RUN__(key: string) {
+        calls.push(key)
+        return { open: true }
+      },
+    }
+    new Function('window', code)(fakeWindow)
+    expect(typeof fakeWindow.__STX_CSP__.run).toBe('function')
+    expect(fakeWindow.__STX_CSP__.strict).toBeUndefined()
+    expect(fakeWindow.__STX_CSP__.run('return ({ open: true })', {}, [], null)).toEqual({ open: true })
+    expect(calls).toEqual(['return ({ open: true })'])
+  })

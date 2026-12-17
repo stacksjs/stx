@@ -28,10 +28,8 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
           var extFresh = document.createElement('script');
           for (var ea = 0; ea < extOld.attributes.length; ea++) extFresh.setAttribute(extOld.attributes[ea].name, extOld.attributes[ea].value);
           extFresh.removeAttribute('defer');
-          if (window.__STX_CSP__) {
-            var extNonce = document.querySelector('script[nonce]');
-            if (extNonce) extFresh.nonce = extNonce.nonce;
-          }
+          var extNonce = document.querySelector('script[nonce]');
+          if (extNonce && extNonce.nonce) extFresh.nonce = extNonce.nonce;
           extPromise = new Promise(function(resolve, reject) {
             extFresh.addEventListener('load', resolve, { once: true });
             extFresh.addEventListener('error', function() {
@@ -60,10 +58,8 @@ export const SIGNALS_HYDRATION_RUNTIME = `  // Hydrate a subtree inserted AFTER 
       if (!old.parentNode) continue;
       var fresh = document.createElement('script');
       for (var a = 0; a < old.attributes.length; a++) fresh.setAttribute(old.attributes[a].name, old.attributes[a].value);
-      if (window.__STX_CSP__) {
-        var nonceScript = document.querySelector('script[nonce]');
-        if (nonceScript) fresh.nonce = nonceScript.nonce;
-      }
+      var nonceScript = document.querySelector('script[nonce]');
+      if (nonceScript && nonceScript.nonce) fresh.nonce = nonceScript.nonce;
       fresh.textContent = old.textContent;
       fresh.__stx_ran = true;
       if (fresh.src) {

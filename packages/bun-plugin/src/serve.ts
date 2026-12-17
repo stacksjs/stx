@@ -5494,8 +5494,12 @@ function __stxOverlay(errs){
                     pageSetupScriptOffsets.add(offset)
                     pageSetupScripts.push(match[0])
                   }
-                  const routeParamsRe = /<script\b[^>]*data-stx-route-params[^>]*>[\s\S]*?<\/script>/gi
+                  const cspRegistryRe = /<script\b[^>]*\bdata-stx-csp(?=\s|=|>)[^>]*>[\s\S]*?<\/script>/gi
                   let setupMatch: RegExpExecArray | null
+                  while ((setupMatch = cspRegistryRe.exec(content)) !== null) {
+                    appendOutsideMainScript(setupMatch)
+                  }
+                  const routeParamsRe = /<script\b[^>]*data-stx-route-params[^>]*>[\s\S]*?<\/script>/gi
                   while ((setupMatch = routeParamsRe.exec(content)) !== null) {
                     appendOutsideMainScript(setupMatch)
                   }
@@ -5504,8 +5508,20 @@ function __stxOverlay(errs){
                     const scriptContent = setupMatch[0]
                     // Skip the signals runtime (huge IIFE starting with early_mounts shim)
                     if (scriptContent.includes('__stx_early_mounts')) continue
-                    // Skip the reactive bridge runtime definition (window.__stx_reactive)
-                    if (scriptContent.includes('data-stx-reactive') && scriptContent.includes('window.__stx_reactive')) continue
+                    // Skip the reactive bridge runtime definition when the incoming
+                    // fragment has no x-data scopes or the shared layout chrome already
+                    // carries x-data (meaning window.__stx_reactive is already live and
+                    // re-running chrome initializers would reset chrome state). When
+                    // only the fragment uses x-data, keep the bridge so navigating from
+                    // a non-x-data page defines window.__stx_reactive before swap.
+                    if (scriptContent.includes('data-stx-reactive') && scriptContent.includes('window.__stx_reactive')) {
+                      const fragmentHasXData = fragment.includes('data-stx-xdata')
+                      const chromeMarkup = mainContentStart !== -1
+                        ? (content.slice(0, mainContentStart) + content.slice(mainContentEnd)).replace(/<script\b[\s\S]*?<\/script>/gi, '')
+                        : ''
+                      const chromeHasXData = chromeMarkup.includes('data-stx-xdata')
+                      if (!fragmentHasXData || chromeHasXData) continue
+                    }
                     appendOutsideMainScript(setupMatch)
                   }
                   // Also include reactive bridge initScope calls (they're in a separate script tag)
@@ -5514,8 +5530,6 @@ function __stxOverlay(errs){
                   while ((setupMatch = bridgeInitRe.exec(content)) !== null) {
                     appendOutsideMainScript(setupMatch)
                   }
-                  const cspRegistryRe = /<script\b[^>]*\bdata-stx-csp(?=\s|=|>)[^>]*>[\s\S]*?<\/script>/gi
-                  while ((setupMatch = cspRegistryRe.exec(content)) !== null) appendOutsideMainScript(setupMatch)
 
                   // Strip the signals runtime IIFE — keep only page-specific scripts
                   fragment = fragment.replace(
