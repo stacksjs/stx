@@ -1,8 +1,15 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { EXTERNALIZED_ASSET_DIR } from './build-externalize'
-import { mergeCssOrders, planSharedCss, splitTopLevelCss } from './build-share-css'
+import {
+  diagnoseCssOrderConflict,
+  diagnoseSharedCssFailure,
+  mergeCssOrders,
+  type NamedCssGroupFallback,
+  planSharedCss,
+  splitTopLevelCss,
+} from './build-share-css'
 import { headCloseIndex, tagAttributes } from './document-tags'
 import { scanHtmlTags } from './html-masking'
 import { headTags } from './page-head'
@@ -18,6 +25,7 @@ export interface DocumentStyle {
 interface Page {
   file: string
   html: string
+  bundled: boolean
   styles: DocumentStyle[] | null
 }
 
@@ -83,6 +91,64 @@ export function readDocumentStyles(
   return styles
 }
 
+function diagnoseDocumentStylesFailure(
+  html: string,
+  generatedAsset?: (hash: string) => string | undefined,
+): string {
+  const end = headCloseIndex(html)
+  if (end < 0)
+    return 'missing </head> tag'
+  const tags = scanHtmlTags(html.slice(0, end), HEAD_STYLE_TAGS)
+  const opening = tags.findIndex(tag => tag.name.toLowerCase() === 'head' && !tag.closing)
+  if (opening < 0)
+    return 'missing <head> tag'
+
+  const styles: DocumentStyle[] = []
+  for (let index = opening + 1; index < tags.length; index++) {
+    const tag = tags[index]!
+    const name = tag.name.toLowerCase()
+    const attrs = tagAttributes(tag.attributes)
+    if (name === 'template' || name === 'noscript')
+      return `contains <${name}> inside <head>`
+    if (name === 'link' && attrs.rel?.toLowerCase().split(/\s+/).includes('stylesheet')) {
+      const hash = /^\/_stx\/css\.([a-f0-9]{16})\.css$/.exec(attrs.href ?? '')?.[1]
+      const css = hash && attrs['data-css'] === 'generated' && generatedAsset?.(hash)
+      const unsupported = Object.keys(attrs).filter(key => !['data-css', 'rel', 'href'].includes(key))
+      if (!css)
+        return `contains external stylesheet <link href="${attrs.href ?? ''}"> in <head>`
+      if (!canRelocateCss(css))
+        return 'contains non-relocatable CSS in linked generated stylesheet'
+      if (unsupported.length > 0)
+        return `contains <link> with unsupported attribute(s): ${unsupported.join(', ')}`
+      styles.push({ start: tag.start, end: tag.end, css, kind: 'generated' })
+      continue
+    }
+    if (name !== 'style' || tag.closing)
+      continue
+    const close = tags[++index]
+    if (close?.name.toLowerCase() !== 'style' || !close.closing)
+      return 'contains unclosed <style> tag in <head>'
+    const unsupported = Object.keys(attrs).filter(key => !STYLE_ATTRIBUTES.has(key))
+    if (unsupported.length > 0)
+      return `contains <style> with unsupported attribute(s): ${unsupported.join(', ')}`
+    const css = html.slice(tag.end, close.start)
+    if (!canRelocateCss(css))
+      return 'contains non-relocatable CSS (@import, @namespace, relative url(), or image-set())'
+    const kind = attrs['data-css'] === 'generated' ? 'generated'
+      : 'data-stx-cloak' in attrs || 'data-stx-shared-style' in attrs ? 'shared' : 'local'
+    styles.push({ start: tag.start, end: close.end, css, kind })
+  }
+
+  const generated = styles.filter(style => style.kind === 'generated')
+  if (generated.length === 0)
+    return 'missing <style data-css="generated"> stylesheet'
+  if (generated.length > 1)
+    return `contains ${generated.length} generated stylesheets`
+  if (styles.some(style => style.kind === 'local' && style.start < generated[0]!.start))
+    return 'contains page-local <style> before generated stylesheet'
+  return 'unsupported <head> stylesheet structure'
+}
+
 export function namedCssGroup(html: string): { name: string, bundled: boolean } | undefined {
   const attrs = headTags(html)
     .filter(token => /^<meta\s/i.test(token))
@@ -137,6 +203,7 @@ export async function bundleNamedCssGroups(
   outDir: string,
   files: readonly string[],
   plans?: Map<string, NamedCssGroupPlan>,
+  onFallback?: (fallback: NamedCssGroupFallback) => void,
 ): Promise<number> {
   const groups = new Map<string, Page[]>()
   for (const file of [...new Set(files)].sort()) {
@@ -146,7 +213,7 @@ export async function bundleNamedCssGroups(
     const { name, bundled } = declaration
     let pages = groups.get(name)
     if (!pages) groups.set(name, pages = [])
-    pages.push({ file, html, styles: bundled ? readDocumentStyles(html) : null })
+    pages.push({ file, html, bundled, styles: bundled ? readDocumentStyles(html) : null })
   }
 
   const directory = join(outDir, EXTERNALIZED_ASSET_DIR)
@@ -166,21 +233,103 @@ export async function bundleNamedCssGroups(
 
   let bundled = 0
   for (const [name, group] of groups) {
+    if (group.length < 2)
+      continue
+    const pageLabels = group.map(page => relative(outDir, page.file) || page.file)
     const styles = group.map(page => page.styles).filter(value => value !== null)
-    if (styles.length < 2 || styles.length !== group.length)
+    if (styles.length !== group.length) {
+      if (onFallback && group.some(page => page.bundled)) {
+        const unbundledPages = group
+          .map((page, index) => (!page.bundled ? pageLabels[index]! : null))
+          .filter((label): label is string => label !== null)
+        if (unbundledPages.length > 0) {
+          onFallback({
+            group: name,
+            reason: `missing data-stx-bundle-styles on ${unbundledPages.join(', ')}`,
+            pages: unbundledPages,
+          })
+        }
+        else {
+          const incompatible = group
+            .map((page, index) => (page.styles === null
+              ? { page: pageLabels[index]!, reason: diagnoseDocumentStylesFailure(page.html) }
+              : null))
+            .filter((entry): entry is { page: string, reason: string } => entry !== null)
+          onFallback({
+            group: name,
+            reason: incompatible.map(entry => `${entry.page} ${entry.reason}`).join('; '),
+            pages: incompatible.map(entry => entry.page),
+          })
+        }
+      }
       continue
+    }
+
     const generated = styles.map(list => list.find(style => style.kind === 'generated')!)
-    const plan = planSharedCss(generated.map(style => splitTopLevelCss(style.css)), 1)
-    const prefix = mergeCssOrders(styles.map((list, index) => list.filter(style => style.kind === 'shared' && style.start < generated[index]!.start).map(style => style.css)))
-    const suffix = mergeCssOrders(styles.map((list, index) => list.filter(style => style.kind === 'shared' && style.start > generated[index]!.start).map(style => style.css)))
-    if (!plan || !prefix || !suffix)
+    const generatedSheets = generated.map(style => splitTopLevelCss(style.css))
+    const prefixOrders = styles.map((list, index) => list.filter(style => style.kind === 'shared' && style.start < generated[index]!.start).map(style => style.css))
+    const suffixOrders = styles.map((list, index) => list.filter(style => style.kind === 'shared' && style.start > generated[index]!.start).map(style => style.css))
+    const plan = planSharedCss(generatedSheets, 1)
+    const prefix = mergeCssOrders(prefixOrders)
+    const suffix = mergeCssOrders(suffixOrders)
+    if (!plan || !prefix || !suffix) {
+      if (onFallback) {
+        if (!plan) {
+          const failure = diagnoseSharedCssFailure(generatedSheets, pageLabels, 1)
+          onFallback({
+            group: name,
+            reason: failure?.reason ?? 'could not merge generated utility stylesheets',
+            pages: failure?.pages ?? pageLabels,
+            ...(failure?.rules?.length ? { rules: failure.rules } : {}),
+          })
+        }
+        else if (!prefix) {
+          const conflict = diagnoseCssOrderConflict(prefixOrders, pageLabels)
+          onFallback({
+            group: name,
+            reason: conflict ? `shared prefix styles: ${conflict.message}` : 'shared prefix styles have an order conflict',
+            pages: conflict?.pages ?? pageLabels,
+            ...(conflict?.rules.length ? { rules: conflict.rules } : {}),
+          })
+        }
+        else {
+          const conflict = diagnoseCssOrderConflict(suffixOrders, pageLabels)
+          onFallback({
+            group: name,
+            reason: conflict ? `shared suffix styles: ${conflict.message}` : 'shared suffix styles have an order conflict',
+            pages: conflict?.pages ?? pageLabels,
+            ...(conflict?.rules.length ? { rules: conflict.rules } : {}),
+          })
+        }
+      }
       continue
+    }
 
     const baseCss = await minifyCss([...prefix, ...plan.shared, ...suffix].join('\n'))
     const local = styles.map(list => list.filter(style => style.kind === 'local').map(style => style.css))
     const pageCss = await Promise.all(local.map(sheet => minifyCss(sheet.join('\n'))))
-    if (!canRelocateCss(baseCss) || pageCss.some(css => !canRelocateCss(css)))
+    if (!canRelocateCss(baseCss) || pageCss.some(css => !canRelocateCss(css))) {
+      if (onFallback) {
+        if (!canRelocateCss(baseCss)) {
+          onFallback({
+            group: name,
+            reason: 'merged base CSS is not relocatable after minification',
+            pages: pageLabels,
+          })
+        }
+        else {
+          const failingPages = pageCss
+            .map((css, index) => (!canRelocateCss(css) ? pageLabels[index]! : null))
+            .filter((label): label is string => label !== null)
+          onFallback({
+            group: name,
+            reason: `page-local CSS is not relocatable after minification on ${failingPages.join(', ')}`,
+            pages: failingPages,
+          })
+        }
+      }
       continue
+    }
     await mkdir(directory, { recursive: true })
     const base = await writeSheet(baseCss)
     const links = await Promise.all(pageCss.map(writeSheet))

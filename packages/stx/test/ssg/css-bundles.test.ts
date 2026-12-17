@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bundleNamedCssGroups } from '../../src/build-css-bundles'
 import type { NamedCssGroupPlan } from '../../src/build-css-bundles'
+import { formatNamedCssGroupFallback, type NamedCssGroupFallback } from '../../src/build-share-css'
 import { finalizeStaticCsp } from '../../src/csp-build'
 import { getCssServeAsset, registerCssServeAsset } from '../../src/dev-server/serve-css-assets'
 import { loadServeCssGroups, reuseServeCssGroup, writeServeCssGroups } from '../../src/serve-css-groups'
@@ -143,6 +144,77 @@ it('uses build CSS for different requests and preserves the private cascade', as
       expect(await page.json(`const style = getComputedStyle(document.querySelector('.probe')); return [style.color, style.paddingLeft, style.paddingRight, style.borderTopWidth]`)).toEqual(['rgb(255, 0, 255)', '6px', '8px', '1px'])
     }
     finally { page.close() }
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('emits actionable diagnostics identifying the page and conflict when a named CSS group falls back (#2314)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stx-css-bundle-diag-'))
+  try {
+    const campaigns = join(root, 'campaigns.html')
+    const settings = join(root, 'settings.html')
+
+    // 1. Generated CSS rule-order conflict across two pages
+    await Bun.write(campaigns, html(generated('.a { color: red; }\n.b { color: blue; }')))
+    await Bun.write(settings, html(generated('.b { color: blue; }\n.a { color: red; }')))
+    const orderFallbacks: NamedCssGroupFallback[] = []
+    expect(await bundleNamedCssGroups(root, [campaigns, settings], undefined, fb => orderFallbacks.push(fb))).toBe(0)
+    expect(orderFallbacks).toHaveLength(1)
+    expect(orderFallbacks[0]!.group).toBe('workspace')
+    expect(orderFallbacks[0]!.pages).toEqual(['campaigns.html', 'settings.html'])
+    expect(orderFallbacks[0]!.rules).toEqual(['.a', '.b'])
+    const orderMsg = formatNamedCssGroupFallback(orderFallbacks[0]!)
+    expect(orderMsg).toContain('workspace')
+    expect(orderMsg).toContain('campaigns.html')
+    expect(orderMsg).toContain('settings.html')
+    expect(orderMsg).toContain('`.a`')
+    expect(orderMsg).toContain('`.b`')
+
+    // 2. Duplicate top-level rule within a single page (repeated @keyframes pulse)
+    const kf = '@keyframes pulse { 50% { opacity: .5; } }'
+    await Bun.write(campaigns, html(generated(`${kf}\n.line { opacity: 1; }\n${kf}`)))
+    await Bun.write(settings, html(generated(`.line { opacity: 1; }\n${kf}`)))
+    const dupFallbacks: NamedCssGroupFallback[] = []
+    expect(await bundleNamedCssGroups(root, [campaigns, settings], undefined, fb => dupFallbacks.push(fb))).toBe(0)
+    expect(dupFallbacks).toHaveLength(1)
+    expect(dupFallbacks[0]!.pages).toEqual(['campaigns.html'])
+    expect(dupFallbacks[0]!.rules).toEqual(['@keyframes pulse'])
+    expect(dupFallbacks[0]!.reason).toContain('repeats rule `@keyframes pulse`')
+
+    // 3. Shared suffix <style data-stx-shared-style> order conflict
+    const sharedA = shared('.shared-a { color: red; }')
+    const sharedB = shared('.shared-b { color: blue; }')
+    await Bun.write(campaigns, html(generated('.ok { display: block; }') + sharedA + sharedB))
+    await Bun.write(settings, html(generated('.ok { display: block; }') + sharedB + sharedA))
+    const suffixFallbacks: NamedCssGroupFallback[] = []
+    expect(await bundleNamedCssGroups(root, [campaigns, settings], undefined, fb => suffixFallbacks.push(fb))).toBe(0)
+    expect(suffixFallbacks).toHaveLength(1)
+    expect(suffixFallbacks[0]!.reason).toContain('shared suffix styles')
+    expect(suffixFallbacks[0]!.pages).toEqual(['campaigns.html', 'settings.html'])
+
+    // 4. Unsupported <style media="print"> and local <style> before generated CSS identify the offending page
+    await Bun.write(campaigns, html(generated('.ok { display: block; }')))
+    await Bun.write(settings, html(generated('.ok { display: block; }') + '<style media="print">.ok { padding: 8px; }</style>'))
+    const attrFallbacks: NamedCssGroupFallback[] = []
+    expect(await bundleNamedCssGroups(root, [campaigns, settings], undefined, fb => attrFallbacks.push(fb))).toBe(0)
+    expect(attrFallbacks).toHaveLength(1)
+    expect(attrFallbacks[0]!.pages).toEqual(['settings.html'])
+    expect(attrFallbacks[0]!.reason).toContain('unsupported attribute(s): media')
+
+    await Bun.write(settings, html('<style>.early { color: red; }</style>' + generated('.ok { display: block; }')))
+    const localBeforeFallbacks: NamedCssGroupFallback[] = []
+    expect(await bundleNamedCssGroups(root, [campaigns, settings], undefined, fb => localBeforeFallbacks.push(fb))).toBe(0)
+    expect(localBeforeFallbacks).toHaveLength(1)
+    expect(localBeforeFallbacks[0]!.pages).toEqual(['settings.html'])
+    expect(localBeforeFallbacks[0]!.reason).toContain('page-local <style> before generated stylesheet')
+
+    // 5. Mixed opt-in (one page missing data-stx-bundle-styles) names the missing page
+    await Bun.write(settings, html(generated('.ok { display: block; }')).replace(' data-stx-bundle-styles', ''))
+    const optInFallbacks: NamedCssGroupFallback[] = []
+    expect(await bundleNamedCssGroups(root, [campaigns, settings], undefined, fb => optInFallbacks.push(fb))).toBe(0)
+    expect(optInFallbacks).toHaveLength(1)
+    expect(optInFallbacks[0]!.pages).toEqual(['settings.html'])
+    expect(optInFallbacks[0]!.reason).toContain('data-stx-bundle-styles')
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

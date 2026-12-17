@@ -3,7 +3,22 @@
  * (stacksjs/stx#2230), without changing which rule wins anywhere.
  */
 import { describe, expect, it } from 'bun:test'
-import { planCssRemainder, planSharedCss, propertyFamilies, sharedThreshold, splitTopLevelCss } from '../../src/build-share-css'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  describeCssRule,
+  diagnoseCssOrderConflict,
+  diagnoseSharedCssFailure,
+  formatNamedCssGroupFallback,
+  type NamedCssGroupFallback,
+  planCssRemainder,
+  planSharedCss,
+  propertyFamilies,
+  shareGeneratedCss,
+  sharedThreshold,
+  splitTopLevelCss,
+} from '../../src/build-share-css'
 
 describe('splitTopLevelCss', () => {
   it('reads rules, at-rule blocks and statements in order, with nested braces and strings', () => {
@@ -122,5 +137,96 @@ describe('planCssRemainder', () => {
     expect(planCssRemainder(base, [left, color])).toBeNull()
     expect(planCssRemainder(base, [padding])).toBeNull()
     expect(planCssRemainder(base, [color, '/* note */ @layer reset, theme;'])).toBeNull()
+  })
+})
+
+describe('named CSS group conflict diagnostics (#2314)', () => {
+  it('describes rules concisely and pinpoints 2-page, 3-page, and single-page duplicate cycles', () => {
+    expect(describeCssRule('/* banner */\n@keyframes pulse { 50% { opacity: .5; } }')).toBe('@keyframes pulse')
+    expect(describeCssRule('.workspace-skeleton-line { height: 1rem; }')).toBe('.workspace-skeleton-line')
+
+    // Direct 2-page rule-order inversion
+    const swap = diagnoseCssOrderConflict(
+      [
+        ['.a { color: red; }', '.b { color: blue; }'],
+        ['.b { color: blue; }', '.a { color: red; }'],
+      ],
+      ['campaigns.html', 'settings.html'],
+    )
+    expect(swap).not.toBeNull()
+    expect(swap!.kind).toBe('cycle')
+    expect(swap!.pages).toEqual(['campaigns.html', 'settings.html'])
+    expect(swap!.rules).toContain('.a')
+    expect(swap!.rules).toContain('.b')
+    expect(swap!.message).toContain('campaigns.html')
+    expect(swap!.message).toContain('settings.html')
+    expect(swap!.message).toContain('`.a`')
+    expect(swap!.message).toContain('`.b`')
+
+    // 3-page cycle A -> B -> C -> A
+    const triple = diagnoseCssOrderConflict(
+      [
+        ['.a { color: red; }', '.b { color: blue; }'],
+        ['.b { color: blue; }', '.c { color: green; }'],
+        ['.c { color: green; }', '.a { color: red; }'],
+      ],
+      ['one.html', 'two.html', 'three.html'],
+    )
+    expect(triple).not.toBeNull()
+    expect(triple!.kind).toBe('cycle')
+    expect(triple!.edges.length).toBe(3)
+    expect(triple!.pages).toEqual(['one.html', 'two.html', 'three.html'])
+
+    // Single-page duplicate rule (the #2314 duplicate `@keyframes pulse` shape)
+    const dup = diagnoseCssOrderConflict(
+      [
+        ['@keyframes pulse { 50% { opacity: .5; } }', '.btn { display: flex; }', '@keyframes pulse { 50% { opacity: .5; } }'],
+        ['.btn { display: flex; }', '@keyframes pulse { 50% { opacity: .5; } }'],
+      ],
+      ['campaigns.html', 'settings.html'],
+    )
+    expect(dup).not.toBeNull()
+    expect(dup!.kind).toBe('duplicate')
+    expect(dup!.pages).toEqual(['campaigns.html'])
+    expect(dup!.rules).toEqual(['@keyframes pulse'])
+    expect(dup!.message).toContain('campaigns.html')
+    expect(dup!.message).toContain('@keyframes pulse')
+
+    // Cleanly mergeable sequences return null
+    expect(diagnoseCssOrderConflict([['.a{}', '.b{}'], ['.b{}', '.c{}']], ['a.html', 'b.html'])).toBeNull()
+  })
+
+  it('reports non-shareable @import and rule-order conflicts in diagnoseSharedCssFailure and shareGeneratedCss', () => {
+    const importFailure = diagnoseSharedCssFailure(
+      [['@import url("x.css");', '.a { color: red; }'], ['.a { color: red; }']],
+      ['one.html', 'two.html'],
+      1,
+    )
+    expect(importFailure).not.toBeNull()
+    expect(importFailure!.pages).toEqual(['one.html'])
+    expect(importFailure!.reason).toContain('@import')
+
+    const dir = mkdtempSync(join(tmpdir(), 'stx-share-css-diag-'))
+    try {
+      const groupMeta = '<meta name="stx-css-group" content="workspace">'
+      writeFileSync(join(dir, 'campaigns.html'), `<!doctype html><html><head>${groupMeta}<style data-css="generated">.a { color: red; } .b { color: blue; }</style></head><body></body></html>`)
+      writeFileSync(join(dir, 'settings.html'), `<!doctype html><html><head>${groupMeta}<style data-css="generated">.b { color: blue; } .a { color: red; }</style></head><body></body></html>`)
+      // Unmarked default pages with conflicting order must NOT emit a named-group diagnostic
+      writeFileSync(join(dir, 'plain1.html'), `<!doctype html><html><head><style data-css="generated">.x { color: red; } .y { color: blue; }</style></head><body></body></html>`)
+      writeFileSync(join(dir, 'plain2.html'), `<!doctype html><html><head><style data-css="generated">.y { color: blue; } .x { color: red; }</style></head><body></body></html>`)
+
+      const fallbacks: NamedCssGroupFallback[] = []
+      const res = shareGeneratedCss(dir, undefined, fb => fallbacks.push(fb))
+      expect(res.pages).toBe(0)
+      expect(fallbacks).toHaveLength(1)
+      expect(fallbacks[0]!.group).toBe('workspace')
+      expect(fallbacks[0]!.pages).toEqual(['campaigns.html', 'settings.html'])
+      expect(formatNamedCssGroupFallback(fallbacks[0]!)).toContain('group "workspace"')
+      expect(formatNamedCssGroupFallback(fallbacks[0]!)).toContain('campaigns.html')
+      expect(formatNamedCssGroupFallback(fallbacks[0]!)).toContain('settings.html')
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

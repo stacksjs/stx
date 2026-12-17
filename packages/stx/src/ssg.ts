@@ -53,7 +53,7 @@ import path from 'node:path'
 import { CONVENTIONAL_ASSET_OUTPUT, CONVENTIONAL_ASSET_ROOT, resolveConventionalAssetRoot } from './asset-roots'
 import { externalizeSharedAssets } from './build-externalize'
 import { externalizeStaticFragmentScripts } from './build-externalize-fragments'
-import { shareGeneratedCss } from './build-share-css'
+import { formatNamedCssGroupFallback, type NamedCssGroupFallback, shareGeneratedCss } from './build-share-css'
 import { bundleNamedCssGroups, type NamedCssGroupPlan } from './build-css-bundles'
 import { writeServeCssGroups } from './serve-css-groups'
 import { finalizeStaticCsp } from './csp-build'
@@ -1734,9 +1734,21 @@ else {
     // most pages carry go into one sheet they all link (#2230).
     const serveGroups = serveCssArtifact ? new Map<string, NamedCssGroupPlan>() : undefined
     if (cfg.shareCss) {
-      const bundledPages = await bundleNamedCssGroups(cfg.outputDir, result.pages.map(page => page.outputPath), serveGroups)
+      const reportedCssGroups = new Set<string>()
+      const warnGroupFallback = (fallback: NamedCssGroupFallback): void => {
+        if (reportedCssGroups.has(fallback.group))
+          return
+        reportedCssGroups.add(fallback.group)
+        console.warn(formatNamedCssGroupFallback(fallback))
+      }
+      const bundledPages = await bundleNamedCssGroups(
+        cfg.outputDir,
+        result.pages.map(page => page.outputPath),
+        serveGroups,
+        warnGroupFallback,
+      )
       if (bundledPages) console.log(`Bundled the shared and page CSS for ${bundledPages} page(s)`)
-      const sharedCss = shareGeneratedCss(cfg.outputDir)
+      const sharedCss = shareGeneratedCss(cfg.outputDir, undefined, warnGroupFallback)
       if (sharedCss.shared) {
         console.log(
           `Shared ${(sharedCss.sharedBytes / 1024).toFixed(1)}KB of generated CSS across ${sharedCss.pages} page(s) `

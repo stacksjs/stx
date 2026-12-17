@@ -60,6 +60,49 @@ export interface SharedCssPlan {
   pages: string[][]
 }
 
+export interface CssOrderConflictEdge {
+  /** Concise label of the rule that appeared earlier. */
+  before: string
+  /** Concise label of the rule that appeared later. */
+  after: string
+  /** Page label that ordered `before` ahead of `after`. */
+  page: string
+}
+
+export interface CssOrderConflict {
+  kind: 'duplicate' | 'cycle'
+  /** Distinct page labels involved in the conflict. */
+  pages: string[]
+  /** Concise rule labels participating in the conflict. */
+  rules: string[]
+  /** Directed edges forming the cycle (for `kind === 'cycle'`). */
+  edges: CssOrderConflictEdge[]
+  /** Human-readable explanation naming the page(s) and conflicting rule(s). */
+  message: string
+}
+
+export interface NamedCssGroupFallback {
+  group: string
+  reason: string
+  pages: string[]
+  rules?: string[]
+}
+
+/** Format a named CSS group fallback diagnostic for CLI / build logs. */
+export function formatNamedCssGroupFallback(fallback: NamedCssGroupFallback): string {
+  const pages = fallback.pages.length > 0 ? ` (${fallback.pages.join(', ')})` : ''
+  return `[stx:css-group] Falling back from shared CSS for group "${fallback.group}"${pages}: ${fallback.reason}`
+}
+
+/** Produce a concise, single-line label for a top-level CSS rule or at-rule. */
+export function describeCssRule(chunk: string): string {
+  const stripped = chunk.replace(/^(?:\s*\/\*[\s\S]*?\*\/)*\s*/, '')
+  const brace = stripped.indexOf('{')
+  const raw = (brace >= 0 ? stripped.slice(0, brace) : stripped).replace(/\s+/g, ' ').trim()
+  const label = raw || stripped.replace(/\s+/g, ' ').trim()
+  return label.length > 80 ? `${label.slice(0, 77)}...` : label
+}
+
 const CSS_DECL_PROP_RE = /[{;]\s*(--[\w-]+|-?[a-z][a-z-]*)\s*:/gi
 const VENDOR_PREFIX_RE = /^-(?:webkit|moz|ms|o)-/
 const INSET_PROP_RE = /^(?:top|right|bottom|left|inset)(?:-|$)/
@@ -288,6 +331,210 @@ export function mergeCssOrders(sequences: readonly string[][]): string[] | null 
   return order.length === incoming.size ? order : null
 }
 
+/**
+ * Identify the concrete page(s) and rule-order conflict that caused
+ * {@link mergeCssOrders} to return `null`, or `null` if the sequences merge cleanly.
+ */
+export function diagnoseCssOrderConflict(
+  sequences: readonly string[][],
+  labels?: readonly string[],
+): CssOrderConflict | null {
+  const pageLabel = (index: number): string => labels?.[index] ?? `page #${index + 1}`
+
+  // A repeated rule within a single page creates a self-cycle or cycle through
+  // intervening rules (e.g. duplicate `@keyframes pulse` in one sheet, #2314).
+  for (let seqIndex = 0; seqIndex < sequences.length; seqIndex++) {
+    const seen = new Set<string>()
+    for (const item of sequences[seqIndex]!) {
+      if (seen.has(item)) {
+        const rule = describeCssRule(item)
+        const page = pageLabel(seqIndex)
+        return {
+          kind: 'duplicate',
+          pages: [page],
+          rules: [rule],
+          edges: [],
+          message: `${page} repeats rule \`${rule}\``,
+        }
+      }
+      seen.add(item)
+    }
+  }
+
+  const after = new Map<string, Set<string>>()
+  const edgePage = new Map<string, Map<string, string>>()
+  const incoming = new Map<string, number>()
+  const firstSeen = new Map<string, number>()
+
+  for (let seqIndex = 0; seqIndex < sequences.length; seqIndex++) {
+    const sequence = sequences[seqIndex]!
+    const page = pageLabel(seqIndex)
+    for (let index = 0; index < sequence.length; index++) {
+      const item = sequence[index]!
+      if (!firstSeen.has(item)) firstSeen.set(item, firstSeen.size)
+      if (!incoming.has(item)) incoming.set(item, 0)
+      if (index === 0) continue
+      const before = sequence[index - 1]!
+      let next = after.get(before)
+      if (!next) after.set(before, next = new Set())
+      if (!next.has(item)) {
+        next.add(item)
+        incoming.set(item, incoming.get(item)! + 1)
+        let owners = edgePage.get(before)
+        if (!owners) edgePage.set(before, owners = new Map())
+        owners.set(item, page)
+      }
+    }
+  }
+
+  const ready = [...incoming].filter(([, count]) => count === 0).map(([item]) => item)
+  let resolved = 0
+  while (ready.length) {
+    ready.sort((a, b) => firstSeen.get(a)! - firstSeen.get(b)!)
+    const item = ready.shift()!
+    resolved++
+    for (const next of after.get(item) ?? []) {
+      const left = incoming.get(next)! - 1
+      incoming.set(next, left)
+      if (left === 0) ready.push(next)
+    }
+  }
+  if (resolved === incoming.size)
+    return null
+
+  const remaining = new Set<string>()
+  for (const [node, count] of incoming) {
+    if (count > 0) remaining.add(node)
+  }
+
+  // Prefer a direct 2-rule order inversion when one exists (the clearest case).
+  let cycleNodes: string[] | null = null
+  for (const a of remaining) {
+    for (const b of after.get(a) ?? []) {
+      if (remaining.has(b) && after.get(b)?.has(a)) {
+        cycleNodes = [a, b, a]
+        break
+      }
+    }
+    if (cycleNodes) break
+  }
+
+  if (!cycleNodes) {
+    const state = new Map<string, 0 | 1 | 2>()
+    const stack: string[] = []
+    const dfs = (node: string): boolean => {
+      state.set(node, 1)
+      stack.push(node)
+      for (const next of after.get(node) ?? []) {
+        if (!remaining.has(next)) continue
+        const s = state.get(next) ?? 0
+        if (s === 1) {
+          const startAt = stack.indexOf(next)
+          cycleNodes = [...stack.slice(startAt), next]
+          return true
+        }
+        if (s === 0 && dfs(next))
+          return true
+      }
+      stack.pop()
+      state.set(node, 2)
+      return false
+    }
+    for (const node of remaining) {
+      if ((state.get(node) ?? 0) === 0 && dfs(node))
+        break
+    }
+  }
+
+  if (!cycleNodes || cycleNodes.length < 2) {
+    return {
+      kind: 'cycle',
+      pages: [...new Set(sequences.map((_, i) => pageLabel(i)))],
+      rules: [...remaining].slice(0, 4).map(describeCssRule),
+      edges: [],
+      message: 'rule-order cycle prevented merging stylesheets',
+    }
+  }
+
+  const edges: CssOrderConflictEdge[] = []
+  const pagesSet = new Set<string>()
+  const rulesSet = new Set<string>()
+  for (let i = 0; i < cycleNodes.length - 1; i++) {
+    const from = cycleNodes[i]!
+    const to = cycleNodes[i + 1]!
+    const before = describeCssRule(from)
+    const afterRule = describeCssRule(to)
+    const page = edgePage.get(from)?.get(to) ?? pageLabel(0)
+    edges.push({ before, after: afterRule, page })
+    pagesSet.add(page)
+    rulesSet.add(before)
+    rulesSet.add(afterRule)
+  }
+
+  const pages = [...pagesSet]
+  const rules = [...rulesSet]
+  const message = edges.length === 2
+    ? `rule-order conflict: ${edges[0]!.page} orders \`${edges[0]!.before}\` before \`${edges[0]!.after}\`, while ${edges[1]!.page} orders \`${edges[1]!.before}\` before \`${edges[1]!.after}\``
+    : `rule-order cycle across ${pages.join(', ')}: ${edges.map(e => `${e.page} (\`${e.before}\` before \`${e.after}\`)`).join(' -> ')}`
+
+  return { kind: 'cycle', pages, rules, edges, message }
+}
+
+/**
+ * Explain why {@link planSharedCss} returned `null` for a set of sheets.
+ */
+export function diagnoseSharedCssFailure(
+  sheets: readonly string[][],
+  labels?: readonly string[],
+  threshold = sharedThreshold(sheets.length),
+): { reason: string, pages: string[], rules?: string[] } | null {
+  const pageLabel = (index: number): string => labels?.[index] ?? `page #${index + 1}`
+
+  if (sheets.length < 2) {
+    return {
+      reason: 'fewer than 2 pages in group',
+      pages: sheets.map((_, i) => pageLabel(i)),
+    }
+  }
+
+  for (let i = 0; i < sheets.length; i++) {
+    const blocked = sheets[i]!.find(chunk => /^@(?:import|charset)\b/i.test(chunk))
+    if (blocked) {
+      const rule = describeCssRule(blocked)
+      const page = pageLabel(i)
+      return {
+        reason: `${page} contains non-shareable at-rule \`${rule}\``,
+        pages: [page],
+        rules: [rule],
+      }
+    }
+  }
+
+  const pagesWith = new Map<string, number>()
+  for (const sheet of sheets) {
+    for (const chunk of new Set(sheet))
+      pagesWith.set(chunk, (pagesWith.get(chunk) ?? 0) + 1)
+  }
+  const isShared = (chunk: string): boolean => (pagesWith.get(chunk) ?? 0) >= threshold
+  if (![...pagesWith.keys()].some(isShared)) {
+    return {
+      reason: 'no shared rules met the sharing threshold',
+      pages: sheets.map((_, i) => pageLabel(i)),
+    }
+  }
+
+  const conflict = diagnoseCssOrderConflict(sheets.map(sheet => sheet.filter(isShared)), labels)
+  if (conflict) {
+    return {
+      reason: conflict.message,
+      pages: conflict.pages,
+      rules: conflict.rules,
+    }
+  }
+
+  return null
+}
+
 function contentHash(source: string): string {
   return Bun.hash(source).toString(16).slice(0, 8)
 }
@@ -317,7 +564,11 @@ function listHtmlFiles(dir: string): string[] {
  * Runs before `externalizeSharedAssets`; a page whose generated sheet is
  * already a link has nothing to split and is skipped.
  */
-export function shareGeneratedCss(outDir: string, basePath = `/${EXTERNALIZED_ASSET_DIR}`): ShareCssResult {
+export function shareGeneratedCss(
+  outDir: string,
+  basePath = `/${EXTERNALIZED_ASSET_DIR}`,
+  onFallback?: (fallback: NamedCssGroupFallback) => void,
+): ShareCssResult {
   const result: ShareCssResult = { pages: 0, sharedBytes: 0, bytesBefore: 0, bytesAfter: 0 }
   const groups = new Map<string, Array<{ file: string, html: string, body: string, chunks: string[] }>>()
   for (const file of listHtmlFiles(outDir)) {
@@ -348,9 +599,24 @@ export function shareGeneratedCss(outDir: string, basePath = `/${EXTERNALIZED_AS
   for (const [group, pages] of groups) {
     // Pages that opt into a named group share the whole generated stylesheet.
     // Unmarked pages keep the automatic split and can cache its own assets.
-    const plan = planSharedCss(pages.map(page => page.chunks), group ? 1 : undefined)
-    if (!plan)
+    const sheets = pages.map(page => page.chunks)
+    const threshold = group ? 1 : undefined
+    const plan = planSharedCss(sheets, threshold)
+    if (!plan) {
+      if (group && pages.length >= 2 && onFallback) {
+        const labels = pages.map(page => path.relative(outDir, page.file) || page.file)
+        const failure = diagnoseSharedCssFailure(sheets, labels, 1)
+        if (failure) {
+          onFallback({
+            group,
+            reason: failure.reason,
+            pages: failure.pages,
+            ...(failure.rules?.length ? { rules: failure.rules } : {}),
+          })
+        }
+      }
       continue
+    }
 
     const sharedCss = `${plan.shared.join('\n\n')}\n`
     const shared = `css.${contentHash(sharedCss)}.css`
