@@ -44,7 +44,7 @@ const HELPER_CALL_NAMES = [
 
 const SCRIPT_EXTENSIONS = ['', '.js', '.mjs', '.ts', '.mts', '/index.js', '/index.ts']
 const EXTERNAL_URL_RE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
-const RUNTIME_OR_ROUTER_FILE_RE = /(?:^|\/)(?:runtime(?:-(?:data|overlays))?|router)\.[a-f\d]+\.js$/i
+const RUNTIME_OR_ROUTER_FILE_RE = /(?:^|\/)(?:runtime(?:-(?:data|overlays))?|router)(?:\.[a-f\d]+)?\.js$/i
 const SERVE_MODULE_BUNDLE_RE = /^\/_stx\/modules\.([0-9a-f]{16})\.js$/i
 const RELATIVE_IMPORT_RE = /\b(?:import|export)\s+(?:[^'"]*?\bfrom\s+)?['"](\.[^'"]+)['"]|\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g
 const PIPE_OPERATOR_RE = /(?:^|[^|])\|(?![|=])/
@@ -410,7 +410,7 @@ function scanHtmlIntoCorpus(html: string, acc: SiteCorpus): void {
           acc.hasStyleDirective = true
       }
 
-      if (name === 'script' && (lower === 'src' || lower === 'data-stx-src') && attrVal && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal))
+      if (name === 'script' && (lower === 'src' || lower === 'data-stx-src') && attrVal && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal) && !('data-stx-runtime-ext' in attrs))
         acc.externalScriptRefs.add(attrVal)
       if (name === 'link' && lower === 'href' && attrVal && attrs.rel === 'modulepreload' && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal))
         acc.externalScriptRefs.add(attrVal)
@@ -501,7 +501,7 @@ function resolveLocalScriptRef(ref: string, roots: SearchRoots): string[] {
   }
 
   // Match client entrypoints bundled after static build (`assets/<name>.js` <- `resources/assets/scripts/<name>.ts`)
-  const stem = path.basename(cleanRef).replace(/\.(?:[a-f\d]{6,16}\.)?(?:js|mjs|ts|mts)$/, '')
+  const stem = path.basename(cleanRef).replace(/\.(?:(?:stx-)?[a-f\d]{6,16}\.)?(?:js|mjs|ts|mts)$/, '')
   if (stem) {
     const stemHits = [
       ...findStemMatchInDir(roots.conventionalAssets, stem),

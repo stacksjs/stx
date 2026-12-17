@@ -25,6 +25,7 @@ export { LAZY_ISLAND_RUNTIME_LOADER, lazyIslandRuntime } from './lazy-island-run
 export type { LazyIslandRuntimeResult } from './lazy-island-runtime'
 export {
   authorizeServeScripts,
+  getServeLeanRuntimeAsset,
   prepareLazyIslandRuntime,
   prepareServePageAssets,
   splitServeRuntimeExtensions,
@@ -32,7 +33,7 @@ export {
   type SplitServeRuntimeResult,
 } from './serve-page-assets'
 export { loadServeCssGroups, reuseServeCssGroup, serveCssGroupHashes } from './serve-css-groups'
-export { prepareRequestFragments, staticFragmentRanges } from './static-fragments'
+export { prepareRequestFragments, staticFragmentRanges, type PrepareRequestFragmentsOptions } from './static-fragments'
 export { createRequestFragmentStore } from './request-fragment-store'
 export { createPublicAssetFingerprinter } from './public-asset-fingerprints'
 export { EXTERNALIZED_ASSET_DIR, externalizeHtml, externalizeSharedAssets, type ExternalizedAsset, type ExternalizeHtmlOptions, type ExternalizeHtmlResult, type ExternalizeResult, type ExternalizeSharedAssetsOptions } from './build-externalize'

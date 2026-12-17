@@ -4905,15 +4905,32 @@ function __stxOverlay(errs){
               const sharedScript = path.match(SHARED_SCRIPT_PATH)
               if (sharedScript) {
                 const stx = await stxModule
-                const asset = await stx.getServeClientAsset(
-                  sharedScript[1] as 'runtime' | 'router',
-                  sharedScript[1] === 'runtime' && stxConfig.debug === true,
-                )
-                const content = asset.content
-                const etag = `"${asset.hash}"`
+                const kind = sharedScript[1] as 'runtime' | 'router'
+                const requestedHash = sharedScript[2]
+                let content: string | undefined
+                let hash: string | undefined
+                if (requestedHash && typeof stx.servedClientAssetContent === 'function') {
+                  content = stx.servedClientAssetContent(kind, requestedHash)
+                  if (content === undefined && kind === 'runtime' && stxConfig.debug !== true && typeof stx.getServeLeanRuntimeAsset === 'function') {
+                    const lean = stx.getServeLeanRuntimeAsset()
+                    if (lean.hash === requestedHash)
+                      content = lean.content
+                  }
+                  if (content !== undefined)
+                    hash = requestedHash
+                }
+                if (content === undefined || hash === undefined) {
+                  const asset = await stx.getServeClientAsset(
+                    kind,
+                    kind === 'runtime' && stxConfig.debug === true,
+                  )
+                  content = asset.content
+                  hash = asset.hash
+                }
+                const etag = `"${hash}"`
                 const headers = {
                   'Content-Type': 'application/javascript; charset=utf-8',
-                  'Cache-Control': sharedScriptCacheControl(sharedScript[2], asset.hash),
+                  'Cache-Control': sharedScriptCacheControl(requestedHash, hash),
                   'ETag': etag,
                   ...corsHeaders,
                 }
@@ -5986,21 +6003,50 @@ function __stxOverlay(errs){
           }
           if (req.method === 'HEAD') return _finalResp
           _finalResp = await (publicAssets?.rewrite(_finalResp, requestHost(req)) ?? _finalResp)
-          if (stxConfig.csp?.enabled && _finalResp.body && !_finalResp.bodyUsed
-            && _finalResp.headers.get('content-type')?.includes('text/html') && !_finalResp.headers.has('content-encoding')) {
+          const isHtmlBody = Boolean(_finalResp.body && !_finalResp.bodyUsed
+            && _finalResp.headers.get('content-type')?.includes('text/html')
+            && !_finalResp.headers.has('content-encoding'))
+          const isSpaFragment = _finalResp.headers.get('X-STX-Fragment') === 'true'
+          const shouldSplitRuntime = Boolean((production || stxConfig.deferScripts) && stxConfig.debug !== true
+            && (!isSpaFragment || _finalResp.headers.get('X-STX-Runtime') === 'true'))
+          const splitOptions = {
+            projectRoot: process.cwd(),
+            publicDir,
+            isFragment: isSpaFragment,
+          }
+          if (stxConfig.serveDeferredFragments && req.method === 'GET' && _finalResp.status === 200
+            && _finalResp.body && !_finalResp.bodyUsed
+            && _finalResp.headers.get('content-type')?.startsWith('text/html')
+            && !_finalResp.headers.has('content-encoding')) {
             const stx = await stxModule
-            const headers = new Headers(_finalResp.headers)
-            headers.delete('content-length')
-            // A hash-only policy names the runtime, router and module files by their integrity.
-            const document = await _finalResp.text()
-            const authorized = stxConfig.csp.useHashes && typeof stx.authorizeServeScripts === 'function' ? stx.authorizeServeScripts(document) : document
-            _finalResp = new Response(stx.finalizeCspDocument(authorized, stxConfig.csp), {
-              status: _finalResp.status, statusText: _finalResp.statusText, headers,
+            _finalResp = await stx.prepareRequestFragments(req, documentUrl, _finalResp, fragmentStore, {
+              splitRuntimeExtensions: shouldSplitRuntime && typeof stx.splitServeRuntimeExtensions === 'function',
+              splitOptions,
+              csp: stxConfig.csp,
             })
           }
-          if (stxConfig.serveDeferredFragments) {
-            const stx = await stxModule
-            _finalResp = await stx.prepareRequestFragments(req, documentUrl, _finalResp, fragmentStore)
+          else {
+            if (isHtmlBody && (shouldSplitRuntime || stxConfig.csp?.enabled)) {
+              const stx = await stxModule
+              const headers = new Headers(_finalResp.headers)
+              headers.delete('content-length')
+              let document = await _finalResp.text()
+              if (shouldSplitRuntime && typeof stx.splitServeRuntimeExtensions === 'function')
+                document = stx.splitServeRuntimeExtensions(document, splitOptions).html
+              if (stxConfig.csp?.enabled) {
+                // A hash-only policy names the runtime, router and module files by their integrity.
+                if (stxConfig.csp.useHashes && typeof stx.authorizeServeScripts === 'function')
+                  document = stx.authorizeServeScripts(document)
+                document = stx.finalizeCspDocument(document, stxConfig.csp)
+              }
+              _finalResp = new Response(document, {
+                status: _finalResp.status, statusText: _finalResp.statusText, headers,
+              })
+            }
+            if (stxConfig.serveDeferredFragments) {
+              const stx = await stxModule
+              _finalResp = await stx.prepareRequestFragments(req, documentUrl, _finalResp, fragmentStore)
+            }
           }
           return _finalResp
         })(), compression)
