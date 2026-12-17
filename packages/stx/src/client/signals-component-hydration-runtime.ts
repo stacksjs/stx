@@ -131,9 +131,9 @@ export const SIGNALS_COMPONENT_HYDRATION_RUNTIME = `  /*
         try {
           if (window.__STX_CSP__) {
             setup = window.__STX_CSP__.setups[setupKey];
-            if (!setup) throw new Error('[stx:csp] Missing precompiled component setup');
+            if (!setup && window.__STX_CSP__.strict) throw new Error('[stx:csp] Missing precompiled component setup');
           }
-          else setup = new Function(text);
+          if (!setup) setup = new Function(text);
           __forComponentSetupFactories.set(setupKey, setup);
         }
         catch (e) {

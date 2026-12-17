@@ -22,6 +22,8 @@ export const SIGNALS_LAZY_HYDRATION_RUNTIME = `  // Lazy hydration: defer proces
     if (!load) {
       load = islandModuleLoads[src] = { done: false, waiting: [] };
       var script = document.createElement('script');
+      var modNonce = document.querySelector('script[nonce]');
+      if (modNonce && modNonce.nonce) script.nonce = modNonce.nonce;
       script.src = src;
       script.onload = script.onerror = function(event) {
         if (event && event.type === 'error') {
@@ -118,6 +120,8 @@ export const SIGNALS_LAZY_HYDRATION_RUNTIME = `  // Lazy hydration: defer proces
             // no eval/new Function) and defer ALL downstream work to its load
             // event, since the scope isn't registered until the chunk executes.
             var s = document.createElement('script');
+            var chunkNonce = document.querySelector('script[nonce]');
+            if (chunkNonce && chunkNonce.nonce) s.nonce = chunkNonce.nonce;
             s.src = chunkSrc;
             // Subresource Integrity (opt-in at build): pin the chunk's bytes.
             var integ = islandScript.getAttribute('data-stx-integrity');
@@ -141,8 +145,9 @@ export const SIGNALS_LAZY_HYDRATION_RUNTIME = `  // Lazy hydration: defer proces
             if (window.__STX_CSP__) {
               var setupKey = islandScript.getAttribute('data-stx-csp-setup') || islandScript.textContent;
               var compiledSetup = window.__STX_CSP__.setups[setupKey];
-              if (!compiledSetup) throw new Error('[stx:csp] Missing precompiled island setup');
-              compiledSetup();
+              if (compiledSetup) compiledSetup();
+              else if (window.__STX_CSP__.strict) throw new Error('[stx:csp] Missing precompiled island setup');
+              else (new Function(islandScript.textContent))();
             }
             else (new Function(islandScript.textContent))();
           }

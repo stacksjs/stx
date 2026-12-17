@@ -38,15 +38,17 @@ export const SIGNALS_EXPRESSION_COMPILER_RUNTIME = `  // Compiled expression fun
     });
     return result;
   }
-  if (window.__STX_CSP__) window.__STX_CSP__.run = function(key, scope, args, receiver) {
-    var entry = window.__STX_CSP__.expressions[key];
-    if (!entry && !window.__STX_CSP__.strict) {
+  function __stxRunCspEntry(key, scope, args, receiver) {
+    var entry = window.__STX_CSP__ && window.__STX_CSP__.expressions[key];
+    if (!entry && (!window.__STX_CSP__ || !window.__STX_CSP__.strict)) {
       if (key.indexOf('event:') === 0) return (new Function('$event', '$el', key.slice(6))).apply(receiver, args || []);
       if (key.indexOf('reactive:') === 0) return (new Function('$event', '$el', 'with(this){' + key.slice(9) + ';}')).apply(receiver, args || []);
       return (new Function('$el', key)).apply(receiver, args || []);
     }
     return __stxRunCompiled(entry, scope, args || [], receiver);
-  };
+  }
+  window.__STX_CSP_RUN__ = __stxRunCspEntry;
+  if (window.__STX_CSP__) window.__STX_CSP__.run = __stxRunCspEntry;
   function reportUnknownBinding(error, expression, scope, node) {
     // Native setup names are final by hydration. Undefined values and async
     // object paths are not missing identifiers; the host distinguishes them.

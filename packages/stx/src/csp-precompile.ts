@@ -231,7 +231,7 @@ function emitCspRegistry({ bodies, globals, setups }: ReturnType<typeof cspRegis
   ).join('\n')
   const factories = [...setups].map(([key, value]) => `${registry}.setups[${JSON.stringify(key)}]=${value};`).join('\n')
   const strictFlag = strict ? `${registry}.strict=true;\n` : ''
-  const code = `(function(){var ${registry}=window.__STX_CSP__||(window.__STX_CSP__={expressions:Object.create(null),setups:Object.create(null)});\n${strictFlag}var ${sharedGlobals}=${accessors};\n${entries}\n${factories}\n})();`
+  const code = `(function(){var ${registry}=window.__STX_CSP__||(window.__STX_CSP__={expressions:Object.create(null),setups:Object.create(null)});\nif(!${registry}.run&&window.__STX_CSP_RUN__)${registry}.run=window.__STX_CSP_RUN__;\n${strictFlag}var ${sharedGlobals}=${accessors};\n${entries}\n${factories}\n})();`
   // The router must preserve these bytes: wrapping or appending completion
   // markers changes their CSP hash. Registry ordering also applies to fragments.
   const source = minify
