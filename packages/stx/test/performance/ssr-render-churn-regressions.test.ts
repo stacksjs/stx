@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { registerServeModuleBundle } from '../../src/caching'
+import { topLevelDeclarationSites, topLevelDeclaredNames, unboundNames } from '../../src/client-parameter-bindings'
 import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
 import { compressResponse } from '../../src/compression'
@@ -24,11 +25,14 @@ import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, tem
 import { injectSignalsRuntime } from '../../src/runtime-injection'
 import { processServerBindings, reactiveLoopScopes } from '../../src/server-bindings'
 import { convertSignalDirectivesToAttributes, processSignals, scanScriptTags } from '../../src/signal-processing'
+import { parseSlots } from '../../src/slots'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
+import { clientScriptNames, collectTopLevelDeclarations } from '../../src/stx-virtual-ts'
 import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 import { processXElementDirectives } from '../../src/x-element'
+import { measureAllocation } from './render-view-allocation-probe'
 
 describe('SSR render churn and allocation regressions (#1945)', () => {
   it('memoizes convertToCommonJS and handles large multiline initializers cleanly', () => {
@@ -979,5 +983,121 @@ export const tone = $props.tone || 'neutral'
     expect(cloaked).toContain('<template :for="item in items">')
     expect(cloaked).toContain('<template :if="ok" x-cloak>')
     expect(cloaked).toContain('<div :show="a" x-no-cloak>keep</div>')
+  })
+
+  it('parses slots without whole-content toLowerCase copies across raw script/style blocks', async () => {
+    const bigScript = `<script>const x = "<span slot='fake'>nope</span>"; /* ${'a'.repeat(40000)} */</SCRIPT>`
+    const bigStyle = `<style>.x::after { content: "<template #fake>nope</template>"; /* ${'b'.repeat(40000)} */ }</STYLE>`
+    const childHtml = [
+      '<template #header><h1>Title</h1></template>',
+      bigScript,
+      bigStyle,
+      '<Card><i slot="inner">kept-in-card</i></Card>',
+      '<span slot="footer">Foot</span>',
+      '<p>Body</p>',
+    ].join('\n')
+
+    const { result: parsed, probe } = await measureAllocation(async () => parseSlots(childHtml))
+    expect(parsed.named.get('header')?.content).toBe('<h1>Title</h1>')
+    expect(parsed.named.get('footer')?.content).toBe('<span>Foot</span>')
+    expect(parsed.named.has('fake')).toBe(false)
+    expect(parsed.named.has('inner')).toBe(false)
+    expect(parsed.default).toContain('<Card><i slot="inner">kept-in-card</i></Card>')
+    expect(parsed.default).toContain('<p>Body</p>')
+    // Previously findDirectNamedSlotTemplates + findDirectSlotAttrElements each called
+    // content.toLowerCase() per <script>/<style> block (4 x ~80KB = ~320KB+ extra copies).
+    // Even with slice extraction, materialised bytes stay bounded well below 4x the input.
+    expect(probe.bytes).toBeLessThan(childHtml.length * 4)
+
+    // Fast-path when neither <template nor slot= exists
+    const noSlots = `<script>/* ${'c'.repeat(40000)} */</SCRIPT><div>Plain</div>`
+    const { result: plainParsed, probe: plainProbe } = await measureAllocation(async () => parseSlots(noSlots))
+    expect(plainParsed.named.size).toBe(0)
+    expect(plainParsed.default).toBe(noSlots)
+    expect(plainProbe.bytes).toBe(0)
+  })
+
+  it('orders page modules with monotonic keyword scanning and fast-paths non-module documents', async () => {
+    // Fast-path returns exact reference when no candidate script or module/import/await token exists
+    const plain = '<html><body><script data-stx-scoped>const n = 1</script></body></html>'
+    expect(orderPageModules(plain)).toBe(plain)
+
+    // Many candidate scripts with no import/await after a runtime script containing both keywords
+    const fillerCandidates = Array.from({ length: 30 }, (_, i) => `<script data-stx-scoped>const v${i} = ${i}</script>`).join('\n')
+    const noModulePage = [
+      '<html><body>',
+      '<script data-stx-runtime>/* import await module */</script>',
+      fillerCandidates,
+      '</body></html>',
+    ].join('\n')
+    await withHtmlMaskMemos(async () => {
+      expect(orderPageModules(noModulePage)).toBe(noModulePage)
+    })
+
+    // A later candidate carrying top-level await is still detected and ordered after earlier plain scripts
+    const withAsyncLater = [
+      '<html><body>',
+      '<script data-stx-runtime>/* import await */</script>',
+      fillerCandidates,
+      '<template><script data-stx-scoped>await ignoredInTemplate()</script></template>',
+      '<script data-stx-scoped>const data = await Promise.resolve(42)</script>',
+      '<script data-stx-scoped>console.log(data)</script>',
+      '</body></html>',
+    ].join('\n')
+    const ordered = orderPageModules(withAsyncLater)
+    expect(ordered).toContain('data-stx-module-bootstrap')
+    expect(ordered).toContain('data-stx-module-job=')
+    expect(ordered).toContain('<template><script data-stx-scoped>await ignoredInTemplate()</script></template>')
+  })
+
+  it('memoizes client-parameter-bindings declarations/unbound indices and stx-virtual-ts clientScriptNames', () => {
+    clearRenderMemos()
+    const script = [
+      'import { helper as h, type Foo } from "./h"',
+      'const { alpha, beta: renamed } = setup()',
+      'let count = 0',
+      'function handleClick(param) {',
+      '  const nested = param + externalRef + h()',
+      '  return nested',
+      '}',
+      'class Panel {}',
+    ].join('\n')
+
+    const sites1 = topLevelDeclarationSites(script)
+    const sites2 = topLevelDeclarationSites(script)
+    expect(sites2).toEqual(sites1)
+    expect(sites1.map(s => s.name)).toEqual(['alpha', 'renamed', 'count', 'handleClick', 'Panel'])
+    // Returned array is a defensive copy; mutating it must not corrupt the memo.
+    sites1.push({ name: 'mutated', start: 0, nameEnd: 1 })
+    expect(topLevelDeclarationSites(script).map(s => s.name)).toEqual(['alpha', 'renamed', 'count', 'handleClick', 'Panel'])
+
+    const names1 = topLevelDeclaredNames(script)
+    expect(names1).toEqual(['Panel', 'alpha', 'count', 'handleClick', 'renamed'])
+    names1.push('mutated')
+    expect(topLevelDeclaredNames(script)).toEqual(['Panel', 'alpha', 'count', 'handleClick', 'renamed'])
+
+    // unboundNames reuses enclosing/inImport index across different candidate sets
+    expect(unboundNames(script, new Set())).toEqual(new Set())
+    expect(unboundNames(script, new Set(['externalRef', 'param', 'h', 'helper', 'nested', 'count']))).toEqual(new Set(['externalRef']))
+    expect(unboundNames(script, new Set(['setup', 'externalRef']))).toEqual(new Set(['setup', 'externalRef']))
+
+    // collectTopLevelDeclarations chunked blanking matches nested/destructured expectations and returns copies
+    const top1 = collectTopLevelDeclarations(script)
+    expect(top1).toEqual(['Panel', 'alpha', 'count', 'handleClick', 'renamed'])
+    top1.push('mutated')
+    expect(collectTopLevelDeclarations(script)).toEqual(['Panel', 'alpha', 'count', 'handleClick', 'renamed'])
+
+    // clientScriptNames fast-paths plain markup and memoizes per <script client> body across varying surrounding HTML
+    expect(clientScriptNames('<div>Hello</div>')).toEqual(new Set())
+    expect(clientScriptNames('<script server>const srv = 1</script><div>Hello</div>')).toEqual(new Set())
+    const page1 = `<div data-req="1">one</div><script client>\n${script}\n</script>`
+    const page2 = `<div data-req="2">two</div><script client>\n${script}\n</script>`
+    const expectedClientNames = new Set(['Panel', 'alpha', 'count', 'handleClick', 'renamed', 'h', 'Foo'])
+    expect(clientScriptNames(page1)).toEqual(expectedClientNames)
+    expect(clientScriptNames(page2)).toEqual(expectedClientNames)
+
+    clearRenderMemos()
+    expect(topLevelDeclaredNames(script)).toEqual(['Panel', 'alpha', 'count', 'handleClick', 'renamed'])
+    expect(clientScriptNames(page2)).toEqual(expectedClientNames)
   })
 })

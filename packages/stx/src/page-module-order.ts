@@ -1,8 +1,13 @@
 /** Keep ESM semantics and make hydration depend on completion, including top-level await. */
-import { scanHtmlTags } from './html-masking'
+import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { scriptAttributes } from './script-attributes'
 import { requiresAsyncBody } from './module-syntax'
 import { stripBindingLiterals } from './strip-literals'
+
+const SCRIPT_TAG_PRECHECK_RE = /<script[\t\n\f\r />]/i
+const TEMPLATE_TAG_PRECHECK_RE = /<template[\t\n\f\r />]/i
+const CANDIDATE_ATTR_RE = /^data-stx-(?:scoped|modules|stores|(?:framework-)?composables)$/
+const CANDIDATE_ATTR_PRECHECK_RE = /data-stx-(?:scoped|modules|stores|(?:framework-)?composables)/i
 
 export function usesImportMeta(code: string): boolean {
   // Stripping strings and comments copies the whole script. An import token
@@ -15,6 +20,9 @@ const SCRIPT_SCOPE_TAGS = new Set(['script', 'template'])
 
 /** Only actual element-position scripts; tag-looking prose/attributes are opaque. */
 function pageScripts(html: string) {
+  if (!TEMPLATE_TAG_PRECHECK_RE.test(html)) {
+    return scanHtmlScriptElements(html).map(script => ({ ...script, inert: false }))
+  }
   const tags = scanHtmlTags(html, SCRIPT_SCOPE_TAGS)
   const scripts: Array<{ start: number, end: number, bodyStart: number, bodyEnd: number, attrs: string, inert: boolean }> = []
   let templateDepth = 0
@@ -42,26 +50,57 @@ function renderAttributes(attrs: Map<string, string | true>): string {
  * hydration, and structural clones must retain their native setup protocol.
  */
 export function orderPageModules(html: string): string {
+  if (
+    !SCRIPT_TAG_PRECHECK_RE.test(html)
+    || !CANDIDATE_ATTR_PRECHECK_RE.test(html)
+    || (!html.includes('module') && !html.includes('import') && !html.includes('await'))
+  ) {
+    return html
+  }
   const scripts = pageScripts(html).map(script => ({ ...script, attributes: scriptAttributes(script.attrs), body: undefined as string | undefined }))
   if (scripts.some(({ attributes }) => attributes.has('data-stx-module-bootstrap'))) return html
   const candidates = scripts.filter(({ inert, attributes }) => {
     if (inert || attributes.has('data-stx-module-job') || attributes.has('data-stx-runtime') || attributes.has('data-stx-router')) return false
     const type = attributes.get('type')
     if (typeof type === 'string' && !['module', 'text/javascript', 'application/javascript'].includes(type.toLowerCase())) return false
-    return [...attributes.keys()].some(name => /^data-stx-(?:scoped|modules|stores|(?:framework-)?composables)$/.test(name))
+    for (const name of attributes.keys()) {
+      if (CANDIDATE_ATTR_RE.test(name))
+        return true
+    }
+    return false
   })
+  if (candidates.length === 0) return html
   const scriptBody = (script: (typeof scripts)[number]): string => {
     if (script.body === undefined)
       script.body = html.slice(script.bodyStart, script.bodyEnd)
     return script.body
   }
+  // Candidates are strictly ordered by ascending bodyStart. Reuse the next
+  // 'import' / 'await' offset across scripts so absent keywords scan the
+  // document once (O(N)) instead of once per script (O(N*M)) (#1945).
+  let nextImportIdx = -2
+  let importScannedFrom = 0
+  let nextAwaitIdx = -2
+  let awaitScannedFrom = 0
+  const hasKeywordInRange = (keyword: 'import' | 'await', bodyStart: number, bodyEnd: number): boolean => {
+    if (keyword === 'import') {
+      if (nextImportIdx === -2 || bodyStart < importScannedFrom || (nextImportIdx !== -1 && nextImportIdx < bodyStart)) {
+        nextImportIdx = html.indexOf('import', bodyStart)
+        importScannedFrom = bodyStart
+      }
+      return nextImportIdx !== -1 && nextImportIdx < bodyEnd
+    }
+    if (nextAwaitIdx === -2 || bodyStart < awaitScannedFrom || (nextAwaitIdx !== -1 && nextAwaitIdx < bodyStart)) {
+      nextAwaitIdx = html.indexOf('await', bodyStart)
+      awaitScannedFrom = bodyStart
+    }
+    return nextAwaitIdx !== -1 && nextAwaitIdx < bodyEnd
+  }
   const needsModule = (script: (typeof scripts)[number]): boolean => {
     const { attributes, bodyStart, bodyEnd } = script
     if (attributes.get('type') === 'module') return true
-    const importIdx = html.indexOf('import', bodyStart)
-    const maybeImportMeta = importIdx !== -1 && importIdx < bodyEnd
-    const awaitIdx = attributes.has('data-stx-page-setup') ? -1 : html.indexOf('await', bodyStart)
-    const maybeAwait = awaitIdx !== -1 && awaitIdx < bodyEnd
+    const maybeImportMeta = hasKeywordInRange('import', bodyStart, bodyEnd)
+    const maybeAwait = attributes.has('data-stx-page-setup') ? false : hasKeywordInRange('await', bodyStart, bodyEnd)
     if (!maybeImportMeta && !maybeAwait) return false
     const body = scriptBody(script)
     if (maybeImportMeta && usesImportMeta(body)) return true

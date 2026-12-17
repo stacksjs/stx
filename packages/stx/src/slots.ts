@@ -238,6 +238,21 @@ interface SlotAttrRange {
   element: string
 }
 
+const SLOT_ATTR_RE = /\bslot\s*=\s*(?:"([^"]+)"|'([^']+)')/i
+const NAMED_SLOT_OPEN_RE = /^<template\s+(?:#([a-zA-Z][\w-]*)|v-slot:([a-zA-Z][\w-]*)|slot="([a-zA-Z][\w-]*)")(?:\s*=\s*"([^"]*)")?[^>]*>$/i
+const TEMPLATE_TAG_PRECHECK_RE = /<template\s/i
+const SLOT_TAG_NAME_RE = /^<\s*(\/?)\s*([a-zA-Z][\w-]*)/
+const SELF_CLOSING_TAG_RE = /\/\s*>$/
+const SCRIPT_CLOSE_TAG_RE = /<\/script>/gi
+const STYLE_CLOSE_TAG_RE = /<\/style>/gi
+
+function findRawTextClose(content: string, tagName: 'script' | 'style', fromIndex: number): number {
+  const pattern = tagName === 'script' ? SCRIPT_CLOSE_TAG_RE : STYLE_CLOSE_TAG_RE
+  pattern.lastIndex = fromIndex
+  const match = pattern.exec(content)
+  return match ? match.index : -1
+}
+
 /**
  * A `slot="name"` attribute names a slot of the component the element is a
  * DIRECT child of -- the rule findDirectNamedSlotTemplates already applies to
@@ -254,9 +269,11 @@ interface SlotAttrRange {
  * Returned in source order, which is the order the children must render in.
  */
 function findDirectSlotAttrElements(content: string): SlotAttrRange[] {
+  if (!content.includes('<') || !SLOT_ATTR_RE.test(content))
+    return []
+
   const found: SlotAttrRange[] = []
   const stack: string[] = []
-  const slotAttrPattern = /\bslot\s*=\s*(?:"([^"]+)"|'([^']+)')/i
   let cursor = 0
 
   while (cursor < content.length) {
@@ -275,7 +292,7 @@ function findDirectSlotAttrElements(content: string): SlotAttrRange[] {
       break
 
     const tag = content.slice(tagStart, tagEnd)
-    const tagMatch = tag.match(/^<\s*(\/?)\s*([a-zA-Z][\w-]*)/)
+    const tagMatch = tag.match(SLOT_TAG_NAME_RE)
     if (!tagMatch) {
       cursor = tagEnd
       continue
@@ -290,14 +307,14 @@ function findDirectSlotAttrElements(content: string): SlotAttrRange[] {
       continue
     }
 
-    const selfClosing = /\/\s*>$/.test(tag)
-    const slotMatch = stack.length === 0 ? tag.match(slotAttrPattern) : null
+    const selfClosing = SELF_CLOSING_TAG_RE.test(tag)
+    const slotMatch = stack.length === 0 ? tag.match(SLOT_ATTR_RE) : null
     if (slotMatch) {
       const slotName = slotMatch[1] || slotMatch[2]
       // The element keeps its own open tag, minus the slot= attribute that
       // addressed it. Rebuilding the tag from parsed attributes instead used to
       // reflow whitespace and drop the original quoting.
-      const openTag = tag.replace(slotAttrPattern, '').replace(/\s+(?=\/?>$)/, '').replace(/\s{2,}/g, ' ')
+      const openTag = tag.replace(SLOT_ATTR_RE, '').replace(/\s+(?=\/?>$)/, '').replace(/\s{2,}/g, ' ')
       const closeEnd = selfClosing || VOID_ELEMENTS.has(tagName)
         ? -1
         : findMatchingElementClose(content, tagName, tagEnd)
@@ -316,7 +333,7 @@ function findDirectSlotAttrElements(content: string): SlotAttrRange[] {
     if (!selfClosing && !VOID_ELEMENTS.has(tagName)) {
       stack.push(tagName)
       if (tagName === 'script' || tagName === 'style') {
-        const rawClose = content.toLowerCase().indexOf(`</${tagName}>`, tagEnd)
+        const rawClose = findRawTextClose(content, tagName, tagEnd)
         if (rawClose !== -1) {
           cursor = rawClose
           continue
@@ -336,9 +353,11 @@ function findDirectSlotAttrElements(content: string): SlotAttrRange[] {
  * original string corrupted everything after the outer range.
  */
 function findDirectNamedSlotTemplates(content: string): NamedSlotRange[] {
+  if (!TEMPLATE_TAG_PRECHECK_RE.test(content))
+    return []
+
   const slots: NamedSlotRange[] = []
   const stack: string[] = []
-  const slotOpenPattern = /^<template\s+(?:#([a-zA-Z][\w-]*)|v-slot:([a-zA-Z][\w-]*)|slot="([a-zA-Z][\w-]*)")(?:\s*=\s*"([^"]*)")?[^>]*>$/i
   let cursor = 0
 
   while (cursor < content.length) {
@@ -357,7 +376,7 @@ function findDirectNamedSlotTemplates(content: string): NamedSlotRange[] {
       break
 
     const tag = content.slice(tagStart, tagEnd)
-    const tagMatch = tag.match(/^<\s*(\/?)\s*([a-zA-Z][\w-]*)/)
+    const tagMatch = tag.match(SLOT_TAG_NAME_RE)
     if (!tagMatch) {
       cursor = tagEnd
       continue
@@ -374,7 +393,7 @@ function findDirectNamedSlotTemplates(content: string): NamedSlotRange[] {
     }
 
     if (tagName === 'template' && stack.length === 0) {
-      const slotMatch = tag.match(slotOpenPattern)
+      const slotMatch = tag.match(NAMED_SLOT_OPEN_RE)
       if (slotMatch) {
         const closeEnd = findMatchingTemplateClose(content, tagEnd)
         if (closeEnd !== -1) {
@@ -392,11 +411,11 @@ function findDirectNamedSlotTemplates(content: string): NamedSlotRange[] {
       }
     }
 
-    const selfClosing = /\/\s*>$/.test(tag)
+    const selfClosing = SELF_CLOSING_TAG_RE.test(tag)
     if (!selfClosing && !VOID_ELEMENTS.has(tagName)) {
       stack.push(tagName)
       if (tagName === 'script' || tagName === 'style') {
-        const rawClose = content.toLowerCase().indexOf(`</${tagName}>`, tagEnd)
+        const rawClose = findRawTextClose(content, tagName, tagEnd)
         if (rawClose !== -1) {
           cursor = rawClose
           continue
@@ -421,6 +440,11 @@ export function parseSlots(childContent: string): ParsedSlots {
   const result: ParsedSlots = {
     default: '',
     named: new Map(),
+  }
+
+  if (!childContent.includes('<')) {
+    result.default = childContent.trim()
+    return result
   }
 
   let workingContent = childContent

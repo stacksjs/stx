@@ -1,12 +1,25 @@
 /** Parameter bindings shadow ambient helpers only inside their function. */
-import { renderMemo } from './render-memo'
+import { contentKey, renderMemo } from './render-memo'
 import { bracketDepths, stripBindingLiterals, stripCommentsAndLiterals } from './strip-literals'
 
 interface Token { text: string, start: number, end: number }
 interface Scope { start: number, end: number, bodyStart: number, functionBody: boolean, names: Set<string> }
 interface Site { name: string, token: number, declarationToken?: number, file?: boolean, functionScoped?: boolean }
 interface LoopScope { headStart: number, headEnd: number, start: number, end: number }
-interface Analysis { code: string, scopes: Scope[], loops: LoopScope[], declarations: Set<string>, sites: Site[], tokens: Token[], pairs: Map<number, number> }
+interface TopLevelDeclarationSite { name: string, start: number, nameEnd: number }
+interface Analysis {
+  code: string
+  scopes: Scope[]
+  loops: LoopScope[]
+  declarations: Set<string>
+  sites: Site[]
+  tokens: Token[]
+  pairs: Map<number, number>
+  topLevelSites?: TopLevelDeclarationSite[]
+  topLevelNames?: string[]
+  enclosing?: Int32Array
+  inImport?: Set<number>
+}
 // Callers alternate original, stripped and bundled scripts. A one-entry cache
 // re-tokenized each of them on the next pass (#2158). Retain a small working
 // set, bounded by entries and approximate UTF-16 + token-array footprint, and
@@ -15,22 +28,59 @@ const analyses = renderMemo<Analysis>(32, {
   maxBytes: 2 * 1024 * 1024,
   sizeOf: analysis => analysis.code.length * 4 + analysis.tokens.length * 48,
 })
+// Lightweight declaration summaries keyed by contentKey (never retaining
+// source text or token arrays) so component-dense pages with 40+ distinct
+// scripts avoid re-scanning top-level declarations or evicting the active
+// 32-entry Analysis working set (#1945).
+const topLevelSiteCache = renderMemo<readonly TopLevelDeclarationSite[]>(256)
+const topLevelNameCache = renderMemo<readonly string[]>(256)
 
 const identifier = /^[A-Za-z_$][\w$]*$/
+const wordToken = /^[\w$]+$/
+const prevWordOrClose = /^(?:[\w$]+|[)\]])$/
+const TOKEN_RE = /[A-Za-z_$][\w$]*|=>|\.\.\.|[^\s]/g
+const BOUNDARY_RE = /[A-Za-z_$][\w$]*|\d+(?:[.]\d+)?|[^\s]/g
 const controls = new Set(['if', 'for', 'while', 'switch', 'with'])
-const openers = ['(', '[', '{']
-const closers = [')', ']', '}']
+const relationalKeywords = new Set(['in', 'of', 'instanceof'])
+const declModifiers = new Set(['async', 'export', 'default', 'abstract'])
+const exprPrefixKeywords = new Set(['return', 'throw', 'yield', 'await', 'new'])
 // Words that can only start a statement. `function`, `class` and `import(…)`
 // can also be an initialiser (`var a=function(){},b=1`), so they are not here.
 const statements = new Set(['const', 'let', 'var', 'return', 'if', 'for', 'while', 'do', 'switch', 'try', 'throw', 'export'])
+
+function isOpener(token: string): boolean {
+  return token === '(' || token === '[' || token === '{'
+}
+
+function isCloser(token: string): boolean {
+  return token === ')' || token === ']' || token === '}'
+}
+
+function matchesBracket(open: string, close: string): boolean {
+  return (open === '(' && close === ')')
+    || (open === '[' && close === ']')
+    || (open === '{' && close === '}')
+}
+
+function hasLineBreak(source: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    const ch = source.charCodeAt(i)
+    if (ch === 10 || ch === 13)
+      return true
+  }
+  return false
+}
 
 /** The shared literal scanner preserves interpolation code and UTF-16 offsets. */
 function tokenize(source: string): { code: string, tokens: Token[] } {
   const code = stripCommentsAndLiterals(source)
   const tokens: Token[] = []
-  for (const match of code.matchAll(/[A-Za-z_$][\w$]*|=>|\.\.\.|[^\s]/g)) {
-    const start = match.index ?? 0
-    tokens.push({ text: match[0], start, end: start + match[0].length })
+  TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = TOKEN_RE.exec(code)) !== null) {
+    const start = match.index
+    const text = match[0]
+    tokens.push({ text, start, end: start + text.length })
   }
   return { code, tokens }
 }
@@ -43,10 +93,10 @@ function analyze(source: string): Analysis {
   const stack: number[] = []
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index].text
-    if (['(', '[', '{'].includes(token)) stack.push(index)
-    else if ([')', ']', '}'].includes(token)) {
-      const open = stack.at(-1)
-      if (open !== undefined && ['()', '[]', '{}'].includes(tokens[open].text + token)) {
+    if (isOpener(token)) stack.push(index)
+    else if (isCloser(token)) {
+      const open = stack.length > 0 ? stack[stack.length - 1] : undefined
+      if (open !== undefined && matchesBracket(tokens[open].text, token)) {
         stack.pop()
         pairs.set(open, index)
         pairs.set(index, open)
@@ -58,8 +108,12 @@ function analyze(source: string): Analysis {
     const result: Array<[number, number]> = []
     let begin = start
     for (let index = start; index < end; index++) {
-      if (['(', '[', '{'].includes(tokens[index].text) && (pairs.get(index) ?? end) < end) { index = pairs.get(index)!; continue }
-      if (tokens[index].text === ',') { result.push([begin, index]); begin = index + 1 }
+      const text = tokens[index].text
+      if (isOpener(text)) {
+        const close = pairs.get(index)
+        if (close !== undefined && close < end) { index = close; continue }
+      }
+      if (text === ',') { result.push([begin, index]); begin = index + 1 }
     }
     result.push([begin, end])
     return result
@@ -82,9 +136,13 @@ function analyze(source: string): Analysis {
       let binding = begin
       if (first === '{') {
         for (let index = begin; index < finish; index++) {
-          if (tokens[index].text === ':') { binding = index + 1; break }
-          if (tokens[index].text === '=') break
-          if (['(', '[', '{'].includes(tokens[index].text) && pairs.has(index)) index = pairs.get(index)!
+          const text = tokens[index].text
+          if (text === ':') { binding = index + 1; break }
+          if (text === '=') break
+          if (isOpener(text)) {
+            const paired = pairs.get(index)
+            if (paired !== undefined) index = paired
+          }
         }
       }
       pattern(binding, finish, names, functionScoped, declarationToken)
@@ -99,8 +157,11 @@ function analyze(source: string): Analysis {
     let index = start
     for (; index < tokens.length; index++) {
       const token = tokens[index].text
-      if (['(', '[', '{'].includes(token) && pairs.has(index)) { index = pairs.get(index)!; continue }
-      if ([',', ';', ')', ']', '}'].includes(token)) break
+      if (isOpener(token)) {
+        const paired = pairs.get(index)
+        if (paired !== undefined) { index = paired; continue }
+      }
+      if (token === ',' || token === ';' || isCloser(token)) break
     }
     return tokens[Math.max(start, index - 1)]?.end ?? code.length
   }
@@ -108,7 +169,8 @@ function analyze(source: string): Analysis {
   const declarations = new Set<string>()
   const scopes: Scope[] = []
   for (let index = 0; index < tokens.length; index++) {
-    if (tokens[index].text === '=>') {
+    const tokenText = tokens[index].text
+    if (tokenText === '=>') {
       const previous = index - 1
       let begin = previous
       let names: Set<string>
@@ -122,7 +184,7 @@ function analyze(source: string): Analysis {
       const end = tokens[body]?.text === '{' && pairs.has(body) ? tokens[pairs.get(body)!].end : expressionEnd(body)
       scopes.push({ start: tokens[begin].start, end, bodyStart: tokens[body]?.start ?? end, functionBody: true, names })
     }
-    else if (tokens[index].text === '(' && pairs.has(index)) {
+    else if (tokenText === '(' && pairs.has(index)) {
       const previous = tokens[index - 1]?.text
       if (!previous || controls.has(previous) || (!identifier.test(previous) && previous !== '*' && previous !== ']')) continue
       const close = pairs.get(index)!
@@ -130,7 +192,11 @@ function analyze(source: string): Analysis {
       // TypeScript return annotations are still present on the pre-bundle pass.
       if (tokens[body]?.text === ':') {
         body++
-        while (body < tokens.length && !['{', '=>', ';', '='].includes(tokens[body].text)) body++
+        while (body < tokens.length) {
+          const bt = tokens[body].text
+          if (bt === '{' || bt === '=>' || bt === ';' || bt === '=') break
+          body++
+        }
       }
       if (tokens[body]?.text !== '{' || !pairs.has(body)) continue
       scopes.push({ start: tokens[index].start, end: tokens[pairs.get(body)!].end, bodyStart: tokens[body].start, functionBody: previous !== 'catch', names: parameterNames(index + 1, close) })
@@ -150,15 +216,18 @@ function analyze(source: string): Analysis {
     let index = start
     for (; index < tokens.length; index++) {
       const token = tokens[index].text
-      if (openers.includes(token) && pairs.has(index)) { index = pairs.get(index)!; continue }
-      if (token === ';' || closers.includes(token)) break
+      if (isOpener(token)) {
+        const paired = pairs.get(index)
+        if (paired !== undefined) { index = paired; continue }
+      }
+      if (token === ';' || isCloser(token)) break
       const previous = tokens[index - 1]
       // The next statement, whatever the previous line ended with (a string
       // is blanked to spaces, so `'x'\nlet b` reaches here after a bare `=`).
       if (index > start && statements.has(token) && previous.text !== '.') break
-      if (index > start && /[\n\r]/.test(code.slice(previous.end, tokens[index].start))
-        && (/^[\w$]+$/.test(previous.text) || closers.includes(previous.text) || ['"', '\'', '`'].includes(previous.text))
-        && identifier.test(token) && !['in', 'of', 'instanceof'].includes(token))
+      if (index > start && hasLineBreak(code, previous.end, tokens[index].start)
+        && (wordToken.test(previous.text) || isCloser(previous.text) || previous.text === '"' || previous.text === '\'' || previous.text === '`')
+        && identifier.test(token) && !relationalKeywords.has(token))
         break
     }
     return index
@@ -197,7 +266,10 @@ function analyze(source: string): Analysis {
       let angles = 0
       for (let at = index + 1; at <= end; at++) {
         const text = tokens[at]?.text
-        if (at < end && openers.includes(text) && pairs.has(at) && pairs.get(at)! < end) { at = pairs.get(at)!; continue }
+        if (at < end && isOpener(text)) {
+          const paired = pairs.get(at)
+          if (paired !== undefined && paired < end) { at = paired; continue }
+        }
         // Only the annotation before the initialiser: a ternary's `:` is not one.
         if (at < end && text === ':' && !initialised) inType = true
         else if (at < end && text === '=' && angles === 0) { inType = false; initialised = true }
@@ -243,7 +315,7 @@ function analyze(source: string): Analysis {
     }
   }
 
-  const analysis = { code, scopes, loops, declarations, sites, tokens, pairs }
+  const analysis: Analysis = { code, scopes, loops, declarations, sites, tokens, pairs }
   analyses.set(source, analysis)
   return analysis
 }
@@ -266,16 +338,36 @@ export function declaredNames(source: string): Set<string> {
   return new Set(analyze(source).declarations)
 }
 
-/** Module declarations only; expressions, nested bindings and literal text never export names. */
-export function topLevelDeclarationSites(source: string): Array<{ name: string, start: number, nameEnd: number }> {
-  const analysis = analyze(source)
+function getTopLevelDeclarationSites(source: string, analysis: Analysis): TopLevelDeclarationSite[] {
+  if (analysis.topLevelSites !== undefined)
+    return analysis.topLevelSites
+
+  let hasCandidateSite = false
+  for (let i = 0; i < analysis.sites.length; i++) {
+    const site = analysis.sites[i]!
+    if (!site.file && site.declarationToken !== undefined) {
+      hasCandidateSite = true
+      break
+    }
+  }
+  if (!hasCandidateSite) {
+    analysis.topLevelSites = []
+    return analysis.topLevelSites
+  }
+
   const masked = stripBindingLiterals(source)
   const { depths } = bracketDepths(masked)
   // Binding boundaries differ from the general analysis tokens (literal
   // endings matter for ASI). Scan them once, then locate each declaration's
   // preceding token, rather than tokenizing its entire source prefix again.
-  const boundaries = [...masked.matchAll(/[A-Za-z_$][\w$]*|\d+(?:[.]\d+)?|[^\s]/g)]
-  const result: Array<{ name: string, start: number, nameEnd: number }> = []
+  const boundaries: Array<{ text: string, index: number }> = []
+  BOUNDARY_RE.lastIndex = 0
+  let boundaryMatch: RegExpExecArray | null
+  while ((boundaryMatch = BOUNDARY_RE.exec(masked)) !== null) {
+    boundaries.push({ text: boundaryMatch[0], index: boundaryMatch.index })
+  }
+
+  const result: TopLevelDeclarationSite[] = []
   for (const site of analysis.sites) {
     if (site.file || site.declarationToken === undefined) continue
     const keyword = analysis.tokens[site.declarationToken]!
@@ -284,25 +376,85 @@ export function topLevelDeclarationSites(source: string): Array<{ name: string, 
     let high = boundaries.length
     while (low < high) {
       const middle = (low + high) >>> 1
-      if (boundaries[middle].index! < keyword.start) low = middle + 1
+      if (boundaries[middle]!.index < keyword.start) low = middle + 1
       else high = middle
     }
     let previousIndex = low - 1
     let previous = boundaries[previousIndex--]
-    if (previous?.[0] === 'declare') continue
+    if (previous?.text === 'declare') continue
     if (keyword.text === 'function' || keyword.text === 'class') {
-      while (previous && ['async', 'export', 'default', 'abstract'].includes(previous[0])) previous = boundaries[previousIndex--]
-      if (previous && ![';', '}'].includes(previous[0])) {
-        const gap = masked.slice(previous.index! + previous[0].length, keyword.start)
-        if (!/[\r\n]/.test(gap) || !/^(?:[\w$]+|[)\]])$/.test(previous[0]) || ['return', 'throw', 'yield', 'await', 'new'].includes(previous[0])) continue
+      while (previous && declModifiers.has(previous.text)) previous = boundaries[previousIndex--]
+      if (previous && previous.text !== ';' && previous.text !== '}') {
+        if (!hasLineBreak(masked, previous.index + previous.text.length, keyword.start)
+          || !prevWordOrClose.test(previous.text)
+          || exprPrefixKeywords.has(previous.text)) {
+          continue
+        }
       }
     }
     result.push({ name: site.name, start: keyword.start, nameEnd: analysis.tokens[site.token].end })
   }
+  analysis.topLevelSites = result
   return result
 }
 
-export function topLevelDeclaredNames(source: string): string[] { return [...new Set(topLevelDeclarationSites(source).map(site => site.name))].sort() }
+/** Module declarations only; expressions, nested bindings and literal text never export names. */
+export function topLevelDeclarationSites(source: string): TopLevelDeclarationSite[] {
+  const key = contentKey(source)
+  const cached = topLevelSiteCache.get(key)
+  if (cached !== undefined)
+    return cached.slice()
+  const sites = getTopLevelDeclarationSites(source, analyze(source))
+  topLevelSiteCache.set(key, sites)
+  return sites.slice()
+}
+
+export function topLevelDeclaredNames(source: string): string[] {
+  const key = contentKey(source)
+  const cached = topLevelNameCache.get(key)
+  if (cached !== undefined)
+    return cached.slice()
+  const analysis = analyze(source)
+  if (analysis.topLevelNames === undefined) {
+    const sites = getTopLevelDeclarationSites(source, analysis)
+    topLevelSiteCache.set(key, sites)
+    analysis.topLevelNames = [...new Set(sites.map(site => site.name))].sort()
+  }
+  topLevelNameCache.set(key, analysis.topLevelNames)
+  return analysis.topLevelNames.slice()
+}
+
+function getUnboundTokenIndex(analysis: Analysis): { enclosing: Int32Array, inImport: Set<number> } {
+  if (analysis.enclosing !== undefined && analysis.inImport !== undefined)
+    return { enclosing: analysis.enclosing, inImport: analysis.inImport }
+
+  const { tokens, pairs } = analysis
+  // The innermost '{' enclosing each token, or -1 for the file.
+  const enclosing = new Int32Array(tokens.length)
+  const open: number[] = []
+  // `import { a as b }`: the imported name is a module's export, not a use.
+  const inImport = new Set<number>()
+  for (let index = 0; index < tokens.length; index++) {
+    enclosing[index] = open.length ? open[open.length - 1]! : -1
+    const text = tokens[index].text
+    if (text === '{' && pairs.has(index)) open.push(index)
+    else if (text === '}' && open.length && pairs.get(index) === open[open.length - 1]) open.pop()
+    else if (text === 'import' && tokens[index - 1]?.text !== '.') {
+      // Only `import {`, `import type {` or `import X, {`: anything else
+      // (a side-effect import, `import(`) has no specifier braces to skip.
+      let at = index + 1
+      if (tokens[at]?.text === 'type') at++
+      if (tokens[at] && identifier.test(tokens[at].text) && tokens[at + 1]?.text === ',') at += 2
+      if (tokens[at]?.text === '{' && pairs.has(at)) {
+        const close = pairs.get(at)!
+        for (let inner = at + 1; inner < close; inner++) inImport.add(inner)
+      }
+    }
+  }
+  analysis.enclosing = enclosing
+  analysis.inImport = inImport
+  return { enclosing, inImport }
+}
 
 /**
  * Which of `candidates` the source uses without binding them itself: a
@@ -316,16 +468,11 @@ export function topLevelDeclaredNames(source: string): string[] { return [...new
  * copy of the same functions (composable-loader's reachability scan).
  */
 export function unboundNames(source: string, candidates: ReadonlySet<string>): Set<string> {
-  const { scopes, loops, sites, tokens, pairs } = analyze(source)
-  // The innermost '{' enclosing each token, or -1 for the file.
-  const enclosing = Array.from({ length: tokens.length }, () => -1)
-  const open: number[] = []
-  for (let index = 0; index < tokens.length; index++) {
-    enclosing[index] = open.length ? open[open.length - 1]! : -1
-    const text = tokens[index].text
-    if (text === '{' && pairs.has(index)) open.push(index)
-    else if (text === '}' && open.length && pairs.get(index) === open[open.length - 1]) open.pop()
-  }
+  if (candidates.size === 0)
+    return new Set()
+  const analysis = analyze(source)
+  const { scopes, loops, sites, tokens, pairs } = analysis
+  const { enclosing, inImport } = getUnboundTokenIndex(analysis)
   const declaredAt = new Set<number>()
   const ranges = new Map<string, Array<[number, number]>>()
   for (const site of sites) {
@@ -347,19 +494,6 @@ export function unboundNames(source: string, candidates: ReadonlySet<string>): S
     const list = ranges.get(site.name)
     if (list) list.push(range)
     else ranges.set(site.name, [range])
-  }
-  // `import { a as b }`: the imported name is a module's export, not a use.
-  const inImport = new Set<number>()
-  for (let index = 0; index < tokens.length; index++) {
-    if (tokens[index].text !== 'import' || tokens[index - 1]?.text === '.') continue
-    // Only `import {`, `import type {` or `import X, {`: anything else
-    // (a side-effect import, `import(`) has no specifier braces to skip.
-    let at = index + 1
-    if (tokens[at]?.text === 'type') at++
-    if (tokens[at] && identifier.test(tokens[at].text) && tokens[at + 1]?.text === ',') at += 2
-    if (tokens[at]?.text === '{' && pairs.has(at)) {
-      for (let inner = at + 1; inner < pairs.get(at)!; inner++) inImport.add(inner)
-    }
   }
   const found = new Set<string>()
   for (let index = 0; index < tokens.length; index++) {

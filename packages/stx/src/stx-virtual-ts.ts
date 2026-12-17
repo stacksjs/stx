@@ -56,6 +56,7 @@ import { componentContractChecks } from './component-contract-checks'
 import type { ClientMethodValidator } from './component-library'
 import { inheritedContextBindings, inheritedContextChecks, inheritedContextContract } from './inherited-context'
 import { nativeComponentContext, nativeComponentLoops } from './native-component-context'
+import { contentKey, renderMemo } from './render-memo'
 import { collectSlotScopes } from './slot-scopes'
 
 export type ScriptKind = 'server' | 'client' | 'plain'
@@ -1520,18 +1521,46 @@ export function clientPayloadDeclarations(serverCode: string, clientCode = ''): 
  * called `say` then claimed every prop bound to `say(...)` for the build. The
  * pattern is read before it is blanked.
  */
+// Keyed by contentKey (length + wyhash) so script bodies are never retained,
+// storing only the short sorted declaration name list (#1945).
+const topLevelDeclCache = renderMemo<readonly string[]>(512)
+const clientScriptBodyNamesCache = renderMemo<readonly string[]>(512)
+const CLIENT_SCRIPT_TAG_PRECHECK_RE = /<script\b/i
+const CLIENT_SCRIPT_BLOCK_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+const CLIENT_IMPORT_RE = /^\s*import\s+(?:type\s+)?(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s/gm
+const CLIENT_IDENT_RE = /^[A-Za-z_$][\w$]*$/
+
 export function collectTopLevelDeclarations(code: string): string[] {
+  const key = contentKey(code)
+  const cached = topLevelDeclCache.get(key)
+  if (cached !== undefined)
+    return cached.slice()
+
   const source = stripCommentsAndLiterals(code)
-  const chars = source.split('')
   const destructured: string[] = []
+  const chunks: string[] = []
   let depth = 0
   let lineStart = 0
+  let keepStart = 0
+  let blankRun = 0
 
-  for (let i = 0; i < chars.length; i++) {
-    const c = chars[i]
-    if (c === '\n')
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    if (c === '\n') {
+      if (blankRun > 0) {
+        chunks.push(' '.repeat(blankRun))
+        blankRun = 0
+        keepStart = i
+      }
       lineStart = i + 1
+      continue
+    }
     if (c === '{' || c === '(' || c === '[') {
+      if (blankRun > 0) {
+        chunks.push(' '.repeat(blankRun))
+        blankRun = 0
+        keepStart = i
+      }
       if (depth === 0 && c !== '(' && DESTRUCTURING_HEAD_RE.test(source.slice(lineStart, i))) {
         const end = matchingBracket(source, i)
         if (end !== -1)
@@ -1541,18 +1570,40 @@ export function collectTopLevelDeclarations(code: string): string[] {
       continue
     }
     if (c === '}' || c === ')' || c === ']') {
+      if (blankRun > 0) {
+        chunks.push(' '.repeat(blankRun))
+        blankRun = 0
+        keepStart = i
+      }
       depth = Math.max(0, depth - 1)
       continue
     }
     // Keep newlines so the shared patterns still see line starts.
-    if (depth > 0 && c !== '\n')
-      chars[i] = ' '
+    if (depth > 0) {
+      if (blankRun === 0 && i > keepStart)
+        chunks.push(source.slice(keepStart, i))
+      blankRun++
+    }
   }
 
-  const names = collectBlockDeclarations(chars.join(''))
-  return destructured.length === 0
+  let blanked: string
+  if (chunks.length === 0 && blankRun === 0) {
+    blanked = source
+  }
+  else {
+    if (blankRun > 0)
+      chunks.push(' '.repeat(blankRun))
+    else if (keepStart < source.length)
+      chunks.push(source.slice(keepStart))
+    blanked = chunks.join('')
+  }
+
+  const names = collectBlockDeclarations(blanked)
+  const result = destructured.length === 0
     ? names
     : [...new Set([...names, ...destructured])].sort()
+  topLevelDeclCache.set(key, result)
+  return result.slice()
 }
 
 /** What stands between a line's start and a top-level destructuring pattern. */
@@ -2729,24 +2780,49 @@ export function resolvePosition(
   }
 }
 
+function collectClientScriptBodyNames(body: string): readonly string[] {
+  const key = contentKey(body)
+  const cached = clientScriptBodyNamesCache.get(key)
+  if (cached !== undefined)
+    return cached
+
+  const names = new Set<string>(collectTopLevelDeclarations(body))
+  if (body.includes('import')) {
+    CLIENT_IMPORT_RE.lastIndex = 0
+    let imported: RegExpExecArray | null
+    while ((imported = CLIENT_IMPORT_RE.exec(body)) !== null) {
+      if (imported[1]) names.add(imported[1])
+      if (imported[3]) names.add(imported[3])
+      if (imported[2]) {
+        for (const part of imported[2].split(',')) {
+          const local = part.replace(/^\s*type\s+/, '').split(/\s+as\s+/).pop()!.trim()
+          if (CLIENT_IDENT_RE.test(local)) names.add(local)
+        }
+      }
+    }
+  }
+
+  const result = [...names]
+  clientScriptBodyNamesCache.set(key, result)
+  return result
+}
+
 /**
  * The names a page's or component's own `<script client>` declares or imports.
  */
 export function clientScriptNames(html: string): Set<string> {
   const names = new Set<string>()
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  if (!html.includes('client') || !CLIENT_SCRIPT_TAG_PRECHECK_RE.test(html))
+    return names
+  CLIENT_SCRIPT_BLOCK_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = CLIENT_SCRIPT_BLOCK_RE.exec(html)) !== null) {
     const attributes = match[1]
     if (!/\bclient\b/.test(attributes) || /\bserver\b/.test(attributes))
       continue
-    for (const name of collectTopLevelDeclarations(match[2])) names.add(name)
-    for (const imported of match[2].matchAll(/^\s*import\s+(?:type\s+)?(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s/gm)) {
-      if (imported[1]) names.add(imported[1])
-      if (imported[3]) names.add(imported[3])
-      for (const part of (imported[2] ?? '').split(',')) {
-        const local = part.replace(/^\s*type\s+/, '').split(/\s+as\s+/).pop()!.trim()
-        if (/^[A-Za-z_$][\w$]*$/.test(local)) names.add(local)
-      }
-    }
+    const bodyNames = collectClientScriptBodyNames(match[2])
+    for (let i = 0; i < bodyNames.length; i++)
+      names.add(bodyNames[i]!)
   }
   return names
 }
