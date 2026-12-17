@@ -76,13 +76,28 @@ describe('dev-server theme-selector', () => {
     const select = document.getElementById('themeSelector') as HTMLSelectElement
     const runChangeTheme = new Function(`${script}; return changeTheme;`)() as () => void
 
-    select.value = 'dracula'
-    runChangeTheme()
-    expect(document.body.classList.contains('dark-mode')).toBe(true)
+    try {
+      select.value = 'dracula'
+      runChangeTheme()
+      expect(document.body.classList.contains('dark-mode')).toBe(true)
 
-    select.value = 'github-light'
-    runChangeTheme()
-    expect(document.body.classList.contains('dark-mode')).toBe(false)
+      select.value = 'github-light'
+      runChangeTheme()
+      expect(document.body.classList.contains('dark-mode')).toBe(false)
+
+      // A page without the selector leaves the theme alone instead of throwing.
+      document.body.innerHTML = ''
+      document.body.classList.add('dark-mode')
+      expect(() => runChangeTheme()).not.toThrow()
+      expect(document.body.classList.contains('dark-mode')).toBe(true)
+    }
+    finally {
+      // The script registers itself on the document every test file shares;
+      // left there, it runs in any later test that dispatches DOMContentLoaded.
+      document.removeEventListener('DOMContentLoaded', runChangeTheme)
+      document.body.classList.remove('dark-mode')
+      document.body.innerHTML = ''
+    }
   })
 
   it('renders frontmatter HTML for populated objects and empty string for empty data', () => {

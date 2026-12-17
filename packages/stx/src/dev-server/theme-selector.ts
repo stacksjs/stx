@@ -82,7 +82,11 @@ export function getThemeSelectorHtml(themeOptions: string): string {
 export function getThemeSelectorScript(): string {
   return `
     function changeTheme() {
-      const theme = document.getElementById('themeSelector').value;
+      // The page may have no selector (a layout without one, or markup swapped
+      // out after load); there is then no theme to apply.
+      const selector = document.getElementById('themeSelector');
+      if (!selector) return;
+      const theme = selector.value;
 
       // Toggle dark mode class based on theme
       // Dark themes typically include these keywords in their names
