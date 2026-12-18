@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1046...v0.2.1047)
+
+## ✨ Features
+
+- **bun-plugin**: emit weak ETag + 304 Not Modified on SSR HTML and gate production HTML CORS ([db3cfeb](https://github.com/stacksjs/stx/commit/db3cfeb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: compact inline SVG markup and expand multi-locale sitemap prewarming ([0bf1316](https://github.com/stacksjs/stx/commit/0bf1316)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **serve**: add byte-budget LRU eviction to renderCache and localize dynamic route links ([8c00a05](https://github.com/stacksjs/stx/commit/8c00a05)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **bun-plugin**: deduplicate semicolon-terminated __stxRouterConfig scripts and add anonymousPublicCacheControl helper ([aa6ddfa](https://github.com/stacksjs/stx/commit/aa6ddfa)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 💚 Continuous Integration
+
+- **release**: run component browser coverage and integration tests with --max-concurrency=1 ([801fd26](https://github.com/stacksjs/stx/commit/801fd26)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1047 ([e0b3f0e](https://github.com/stacksjs/stx/commit/e0b3f0e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1045...v0.2.1046)
 
 ## 🐛 Bug Fixes
