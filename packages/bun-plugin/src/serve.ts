@@ -898,16 +898,27 @@ export function render404Page(opts: {
  * Exported because the behaviour is worth testing without standing a server
  * up, the same reason `isRenderableCacheCandidate` is.
  */
-export function boundedCache<T>(limit: number): {
+export interface BoundedCacheOptions<T> {
+  /** Optional total retained byte ceiling; coldest entries evict until total <= maxBytes. */
+  maxBytes?: number
+  /** Byte estimator for one cached value (required when `maxBytes` is set). */
+  sizeOf?: (value: T) => number
+}
+
+export function boundedCache<T>(limit: number, options?: BoundedCacheOptions<T>): {
   read: (key: string) => T | undefined
   remember: (key: string, value: T) => T
   clear: () => void
   readonly size: number
+  readonly bytes: number
 } {
-  const entries = new Map<string, T>()
+  const entries = new Map<string, { value: T, size: number }>()
   // A limit below one would evict what was just written, so every read misses
   // and the cache costs memory and time to hold nothing.
   const ceiling = Math.max(1, Math.floor(limit))
+  const maxBytes = options?.maxBytes && options.maxBytes > 0 ? Math.floor(options.maxBytes) : Number.POSITIVE_INFINITY
+  const sizeOf = options?.sizeOf
+  let totalBytes = 0
 
   return {
     read(key) {
@@ -919,30 +930,67 @@ export function boundedCache<T>(limit: number): {
       entries.delete(key)
       entries.set(key, hit)
 
-      return hit
+      return hit.value
     },
     remember(key, value) {
-      entries.delete(key)
-      entries.set(key, value)
+      const prev = entries.get(key)
+      if (prev !== undefined) {
+        totalBytes = Math.max(0, totalBytes - prev.size)
+        entries.delete(key)
+      }
+      const entrySize = sizeOf ? Math.max(0, Math.floor(sizeOf(value))) : 0
+      entries.set(key, { value, size: entrySize })
+      totalBytes += entrySize
 
-      while (entries.size > ceiling) {
-        const coldest = entries.keys().next().value
+      while (entries.size > ceiling || (entries.size > 1 && totalBytes > maxBytes)) {
+        const coldestKey = entries.keys().next().value
 
-        if (coldest === undefined)
+        if (coldestKey === undefined)
           break
 
-        entries.delete(coldest)
+        const coldest = entries.get(coldestKey)
+        if (coldest)
+          totalBytes = Math.max(0, totalBytes - coldest.size)
+        entries.delete(coldestKey)
       }
 
       return value
     },
     clear() {
       entries.clear()
+      totalBytes = 0
     },
     get size() {
       return entries.size
     },
+    get bytes() {
+      return totalBytes
+    },
   }
+}
+
+/**
+ * Turn a relative dynamic view path (e.g. `features/[slug]` or `docs/[...path]`)
+ * into a RegExp matching concrete URL paths for i18n link localization.
+ */
+export function stxDynamicRouteToRegex(rel: string): RegExp | null {
+  const cleaned = rel.replace(/^\/+|\/+$/g, '').replace(/\/index$/, '')
+  if (!cleaned || !cleaned.includes('['))
+    return null
+  const segments = cleaned.split('/')
+  const parts: string[] = []
+  for (const seg of segments) {
+    if (/^\[\.\.\.[^\]]+\]$/.test(seg)) {
+      parts.push('.+')
+    }
+    else if (/^\[[^\]]+\]$/.test(seg)) {
+      parts.push('[^/]+')
+    }
+    else {
+      parts.push(seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    }
+  }
+  return new RegExp(`^/${parts.join('/')}$`)
 }
 
 /**
@@ -1127,6 +1175,11 @@ export interface ServeOptions extends RenderAdmissionOptions {
    * route file and the limit is never reached.
    */
   renderCacheLimit?: number
+  /**
+   * Optional total retained byte ceiling for the in-memory render cache.
+   * Defaults to 32 MiB so URL-varied caches cannot grow unbounded in RAM.
+   */
+  renderCacheMaxBytes?: number
 
   /**
    * The client address a page sees as its ambient `ip`. Defaults to the
@@ -2075,6 +2128,7 @@ export async function serve(options: ServeOptions): Promise<void> {
   const isExcludedPage = pageExcluder(options.exclude)
   /** Route paths derived from discovered `.stx` views — used to rewrite `<a href>` for non-default locales. */
   let discoveredPagePaths: Set<string> | null = null
+  let discoveredDynamicRouteMatchers: RegExp[] = []
   let assetsInitialized = false
 
   // Rendered-HTML cache. Declared here (rather than inside the route handler)
@@ -2103,7 +2157,10 @@ export async function serve(options: ServeOptions): Promise<void> {
      */
     headers?: Record<string, string>
   }
-  const htmlCache = boundedCache<HtmlCacheEntry>(options.renderCacheLimit ?? 512)
+  const htmlCache = boundedCache<HtmlCacheEntry>(options.renderCacheLimit ?? 512, {
+    maxBytes: options.renderCacheMaxBytes ?? 32 * 1024 * 1024,
+    sizeOf: entry => (entry.html?.length ?? 0) * 2 + (entry.css?.length ?? 0) * 2,
+  })
   // Only active source-shell renders live here, keyed by source file rather
   // than URL. Concurrent misses must share a completed render, not race to
   // replace the cache with independently evaluated server scripts.
@@ -3098,10 +3155,24 @@ function __stxOverlay(errs){
 
   function rebuildDiscoveredPagePaths(files: string[]) {
     const known = new Set<string>(['/'])
+    const dynamicMatchers: RegExp[] = []
     for (const filePath of files) {
       const routePath = stxViewFileToRoutePath(filePath)
-      if (routePath)
+      if (routePath) {
         known.add(routePath)
+        continue
+      }
+      const normalized = filePath.replace(/\\/g, '/')
+      for (const pattern of patterns) {
+        const normPattern = pattern.replace(/\\/g, '/').replace(/\/$/, '')
+        if (!normalized.startsWith(`${normPattern}/`))
+          continue
+        const rel = normalized.slice(normPattern.length + 1).replace(/\.(stx|md|html)$/, '')
+        const re = stxDynamicRouteToRegex(rel)
+        if (re)
+          dynamicMatchers.push(re)
+        break
+      }
     }
     const pages = options.site?.pages as Record<string, unknown> | undefined
     if (pages) {
@@ -3109,6 +3180,7 @@ function __stxOverlay(errs){
         known.add(p.startsWith('/') ? p : `/${p}`)
     }
     discoveredPagePaths = known
+    discoveredDynamicRouteMatchers = dynamicMatchers
   }
 
   async function discoverFiles() {
@@ -4368,7 +4440,8 @@ function __stxOverlay(errs){
     // paths the project declared in `site.pages` so we don't
     // accidentally prefix static assets or unknown deep links.
     const knownPaths = discoveredPagePaths ?? new Set<string>()
-    if (i18nConfig && locale !== i18nConfig.defaultLocale && knownPaths.size > 0) {
+    const staticAssetExt = /\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|pdf|json|xml|txt|webmanifest|mp4|webm|wasm)$/i
+    if (i18nConfig && locale !== i18nConfig.defaultLocale && (knownPaths.size > 0 || discoveredDynamicRouteMatchers.length > 0)) {
       html = html.replace(
         /<a\b([^>]*?)\bhref="(\/[^"]*)"([^>]*)>/gi,
         (full, before, href, after) => {
@@ -4378,7 +4451,9 @@ function __stxOverlay(errs){
           if (!m) return full
           const [, pathOnly, rest] = m
           const normalized = pathOnly === '/' ? '/' : pathOnly.replace(/\/$/, '')
-          if (!knownPaths.has(normalized)) return full
+          const matchesKnown = knownPaths.has(normalized)
+            || (!staticAssetExt.test(normalized) && discoveredDynamicRouteMatchers.some(re => re.test(normalized)))
+          if (!matchesKnown) return full
           const localized = normalized === '/' ? `/${locale}/` : `/${locale}${normalized}`
           return `<a${before}href="${localized}${rest}"${after}>`
         },

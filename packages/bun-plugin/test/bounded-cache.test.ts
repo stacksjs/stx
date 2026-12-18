@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { boundedCache } from '../src/serve'
+import { boundedCache, stxDynamicRouteToRegex } from '../src/serve'
 
 /**
  * The cache behind the generated Css CSS.
@@ -81,5 +81,44 @@ describe('a cache that forgets', () => {
 
     expect(cache.size).toBe(0)
     expect(cache.read('a')).toBeUndefined()
+  })
+
+  test('evicts coldest entries when maxBytes ceiling is exceeded', () => {
+    const cache = boundedCache<string>(100, {
+      maxBytes: 250,
+      sizeOf: s => s.length,
+    })
+
+    cache.remember('a', 'x'.repeat(100))
+    cache.remember('b', 'y'.repeat(100))
+    expect(cache.size).toBe(2)
+    expect(cache.bytes).toBe(200)
+
+    // Reading 'a' keeps it warmer than 'b'.
+    expect(cache.read('a')).toBe('x'.repeat(100))
+    cache.remember('c', 'z'.repeat(100))
+
+    expect(cache.size).toBe(2)
+    expect(cache.bytes).toBe(200)
+    expect(cache.read('b')).toBeUndefined()
+    expect(cache.read('a')).toBe('x'.repeat(100))
+    expect(cache.read('c')).toBe('z'.repeat(100))
+  })
+})
+
+describe('dynamic route regex for i18n link localization', () => {
+  test('matches single-segment and catch-all dynamic view patterns', () => {
+    const single = stxDynamicRouteToRegex('features/[slug]')
+    expect(single?.test('/features/automated-herding')).toBe(true)
+    expect(single?.test('/features/a/b')).toBe(false)
+    expect(single?.test('/features')).toBe(false)
+
+    const nested = stxDynamicRouteToRegex('playground/herding/[scenario]')
+    expect(nested?.test('/playground/herding/rolling-ridge-chain')).toBe(true)
+    expect(nested?.test('/playground/herding')).toBe(false)
+
+    const catchAll = stxDynamicRouteToRegex('docs/[...path]')
+    expect(catchAll?.test('/docs/guide/getting-started')).toBe(true)
+    expect(stxDynamicRouteToRegex('about')).toBeNull()
   })
 })
