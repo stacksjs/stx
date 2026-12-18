@@ -5790,9 +5790,9 @@ function __stxOverlay(errs){
                 const cacheControl = pageHeaders.get('Cache-Control') || ''
                 if (
                   finalStatus === 200
-                  && (req.method === 'GET' || req.method === 'HEAD')
-                  && (reqCtx.actionCookies?.length ?? 0) === 0
-                  && !/\bno-store\b/i.test(cacheControl)
+                    && (req.method === 'GET' || req.method === 'HEAD')
+                    && (reqCtx.actionCookies?.length ?? 0) === 0
+                    && !/\bno-store\b/i.test(cacheControl)
                 ) {
                   const etag = pageHeaders.get('ETag') ?? computeWeakEtag(finalHtml)
                   pageHeaders.set('ETag', etag)
