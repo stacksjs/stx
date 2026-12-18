@@ -28,6 +28,24 @@ async function mount(source: string, platform: 'macos' | 'ios' | 'android' = 'ma
 
 const words = (node: NativeNode): string => node.children.map(child => typeof child === 'string' ? child : words(child)).join('')
 
+describe('native accessibility', () => {
+  it('preserves live regions on a compiled container and a reactive payment status', async () => {
+    const screen = await mount(`<script client>
+const urgent = state(false)
+window.probe = { urgent }
+</script>
+<View testID="review" accessibilityLiveRegion="polite">
+  <Text testID="payment" :accessibilityLiveRegion="urgent() ? 'assertive' : 'polite'" text="Checking payment" />
+</View>`, 'ios')
+    expect(screen.byTestID('review')!.props.accessibilityLiveRegion).toBe('polite')
+    const status = screen.byTestID('payment')!
+    expect(status.props.accessibilityLiveRegion).toBe('polite')
+    screen.context.probe.urgent.set(true)
+    await screen.settle()
+    expect(status.props.accessibilityLiveRegion).toBe('assertive')
+  })
+})
+
 describe('the shared Button on the AppKit host', () => {
   const source = `<script client>
 const busy = state(false)

@@ -8,6 +8,8 @@ describe('nativePropName and NATIVE_BOOLEAN_PROPS', () => {
     expect(nativePropName('press-feedback')).toBe('pressFeedback')
     expect(nativePropName('accessibilityactions')).toBe('accessibilityActions')
     expect(nativePropName('accessibilitylanguage')).toBe('accessibilityLanguage')
+    expect(nativePropName('accessibilityliveregion')).toBe('accessibilityLiveRegion')
+    expect(nativePropName('accessibility-live-region')).toBe('accessibilityLiveRegion')
     expect(nativePropName('iossolid')).toBe('ios_solid')
     expect(nativePropName('ios_solid')).toBe('ios_solid')
   })

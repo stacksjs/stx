@@ -31,6 +31,8 @@ export interface BaseProps {
   accessibilityValue?: string | number
   /** Accessibility state exposed to assistive technologies. */
   accessibilityState?: AccessibilityState
+  /** Announce changed content to screen readers on supported native hosts. */
+  accessibilityLiveRegion?: 'none' | 'polite' | 'assertive'
   /** Accessibility role */
   accessibilityRole?: AccessibilityRole
   /** Native list chrome slot for keyed FlatList/SectionList children. */
