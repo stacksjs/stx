@@ -34,6 +34,7 @@ const analyses = renderMemo<Analysis>(32, {
 // 32-entry Analysis working set (#1945).
 const topLevelSiteCache = renderMemo<readonly TopLevelDeclarationSite[]>(256)
 const topLevelNameCache = renderMemo<readonly string[]>(256)
+const unboundNameCache = renderMemo<ReadonlySet<string>>(256)
 
 const identifier = /^[A-Za-z_$][\w$]*$/
 const wordToken = /^[\w$]+$/
@@ -467,16 +468,18 @@ function getUnboundTokenIndex(analysis: Analysis): { enclosing: Int32Array, inIm
  * functions by name, and those mentions must not pull in a second, global
  * copy of the same functions (composable-loader's reachability scan).
  */
-export function unboundNames(source: string, candidates: ReadonlySet<string>): Set<string> {
-  if (candidates.size === 0)
-    return new Set()
+function allUnboundNames(source: string): ReadonlySet<string> {
+  const key = contentKey(source)
+  const cached = unboundNameCache.get(key)
+  if (cached !== undefined)
+    return cached
+
   const analysis = analyze(source)
   const { scopes, loops, sites, tokens, pairs } = analysis
   const { enclosing, inImport } = getUnboundTokenIndex(analysis)
   const declaredAt = new Set<number>()
   const ranges = new Map<string, Array<[number, number]>>()
   for (const site of sites) {
-    if (!candidates.has(site.name)) continue
     declaredAt.add(site.token)
     const brace = site.file ? -1 : enclosing[site.token]!
     let range: [number, number] = brace === -1 ? [0, Number.POSITIVE_INFINITY] : [tokens[brace].start, tokens[pairs.get(brace)!].end]
@@ -495,17 +498,38 @@ export function unboundNames(source: string, candidates: ReadonlySet<string>): S
     if (list) list.push(range)
     else ranges.set(site.name, [range])
   }
-  const found = new Set<string>()
+  const unbound = new Set<string>()
   for (let index = 0; index < tokens.length; index++) {
     const name = tokens[index].text
-    if (!candidates.has(name) || found.has(name) || declaredAt.has(index) || inImport.has(index)) continue
+    const first = name.charCodeAt(0)
+    if (!((first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first === 95 || first === 36)) continue
+    if (unbound.has(name) || declaredAt.has(index) || inImport.has(index)) continue
     const previous = tokens[index - 1]?.text
     if (previous === '#' || previous === '.' && tokens[index - 2]?.text !== '..') continue
     if (tokens[index + 1]?.text === ':' && (previous === '{' || previous === ',')) continue
     const at = tokens[index].start
     if (ranges.get(name)?.some(([from, to]) => at >= from && at < to)) continue
     if (scopes.some(scope => at >= scope.start && at < scope.end && scope.names.has(name))) continue
-    found.add(name)
+    unbound.add(name)
+  }
+  unboundNameCache.set(key, unbound)
+  return unbound
+}
+
+export function unboundNames(source: string, candidates: ReadonlySet<string>): Set<string> {
+  if (candidates.size === 0)
+    return new Set()
+  const unbound = allUnboundNames(source)
+  const found = new Set<string>()
+  if (candidates.size < unbound.size) {
+    for (const name of candidates) {
+      if (unbound.has(name)) found.add(name)
+    }
+  }
+  else {
+    for (const name of unbound) {
+      if (candidates.has(name)) found.add(name)
+    }
   }
   return found
 }

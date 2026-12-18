@@ -15,7 +15,7 @@ import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src
 import { bodyCloseIndex, headCloseIndex } from '../../src/document-tags'
 import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
 import { initializeComponentClientFactories, injectComponentClientFactories, registerComponentClientFactory } from '../../src/component-client-factories'
-import { processExpressions, replaceInterpolations } from '../../src/expressions'
+import { clientLoopScopes, interpolateScriptsInTemplate, processExpressions, replaceInterpolations } from '../../src/expressions'
 import { clearFrameworkComposableCache, referencedFrameworkComposables } from '../../src/framework-composables'
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { getRenderBlankCache, getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
@@ -28,7 +28,7 @@ import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
 import { processServerBindings, reactiveLoopScopes } from '../../src/server-bindings'
-import { convertSignalDirectivesToAttributes, preEvalLiteralReactiveIfs, processSignals, scanScriptTags } from '../../src/signal-processing'
+import { convertSignalDirectivesToAttributes, findMarkupIndexOutsideScripts, preEvalLiteralReactiveIfs, processSignals, scanScriptTags } from '../../src/signal-processing'
 import { parseSlots } from '../../src/slots'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
@@ -1284,5 +1284,43 @@ export const tone = $props.tone || 'neutral'
     // Chunked cloak assembly matches single-pass expectations for unresolved mustaches and conditional directives.
     expect(addCloakToUnresolvedExpressions('<div>{{ a() }}</div><p>{{ b() }}</p>')).toBe('<div x-cloak>{{ a() }}</div><p x-cloak>{{ b() }}</p>')
     expect(addCloakToConditionalDirectives('<div :if="a">A</div><input :show="b"/>')).toBe('<div :if="a" x-cloak>A</div><input :show="b" x-cloak />')
+  })
+
+  it('fast-paths interpolateScriptsInTemplate, clientLoopScopes, unboundNames cache, and SIMD raw-text close scanning', () => {
+    // interpolateScriptsInTemplate returns exact reference when no script holds expressions
+    const noScriptExpr = '<div>{{ title }}</div><script client>const count = state(0)</script>'
+    expect(interpolateScriptsInTemplate(noScriptExpr, { title: 'Hello' }, { skipServer: true })).toBe(noScriptExpr)
+    // Interpolates attributes and body when present, while skipping data-raw, server, and application/json bodies
+    const mixedScripts = [
+      '<script server>const a = {{ x }}</script>',
+      '<script data-raw>const b = {{ x }}</script>',
+      '<script type="application/json" data-id="{{ x }}">{"raw":"{{ x }}"}</script>',
+      '<script client data-k="{{ x }}">const c = {{ x }}</script>',
+    ].join('')
+    const interp = interpolateScriptsInTemplate(mixedScripts, { x: 7 }, { skipServer: true })
+    expect(interp).toContain('<script server>const a = {{ x }}</script>')
+    expect(interp).toContain('<script data-raw>const b = {{ x }}</script>')
+    expect(interp).toContain('<script type="application/json" data-id="7">{"raw":"{{ x }}"}</script>')
+    expect(interp).toContain('<script client data-k="7">const c = 7</script>')
+
+    // clientLoopScopes fast-paths templates with no :for / x-for / @for
+    expect(clientLoopScopes('<label for="email">Email</label>')).toEqual([])
+    const scopes = clientLoopScopes('<ul><li :for="row in rows">{{ row.name }}</li></ul>')
+    expect(scopes).toHaveLength(1)
+    expect([...scopes[0]!.names]).toEqual(['row'])
+
+    // unboundNames memoizes per-script unbound sets across >32 distinct scripts without losing accuracy
+    clearRenderMemos()
+    const candidates = new Set(['state', 'derived', 'useQuery', 'localVal'])
+    for (let i = 0; i < 45; i++) {
+      const src = `const localVal = ${i}; const x = state(localVal); const q = useQuery('/api/${i}')`
+      expect([...unboundNames(src, candidates)].sort()).toEqual(['state', 'useQuery'])
+    }
+    expect([...unboundNames('const localVal = 0; const x = state(localVal); const q = useQuery(\'/api/0\')', new Set(['useQuery', 'derived']))]).toEqual(['useQuery'])
+
+    // findMarkupIndexOutsideScripts skips uppercase/spaced </SCRIPT > and </STYLE > blocks cleanly
+    const rawDoc = '<SCRIPT>const x = "</body>";</SCRIPT ><STYLE >/* </body> */</STYLE ><body>ok</body>'
+    expect(findMarkupIndexOutsideScripts(rawDoc, /<\/body>/i)).toBe(rawDoc.lastIndexOf('</body>'))
+    expect(findMarkupIndexOutsideScripts('<main>plain</main>', /<\/body>/i)).toBe(-1)
   })
 })

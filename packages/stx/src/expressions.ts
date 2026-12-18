@@ -991,6 +991,8 @@ export function usesSignalsInScript(template: string, filePath?: string): boolea
  */
 export function clientLoopScopes(html: string): Array<{ start: number, end: number, names: Set<string> }> {
   const scopes: Array<{ start: number, end: number, names: Set<string> }> = []
+  if (!html.includes(':for') && !html.includes('x-for') && !html.includes('@for'))
+    return scopes
   const opener = /<([a-zA-Z][\w-]*)\b[^>]*?\s(?::for|x-for|@for)\s*=\s*(["'])([\s\S]*?)\2[^>]*>/g
 
   for (let match = opener.exec(html); match; match = opener.exec(html)) {
@@ -1677,37 +1679,48 @@ export function interpolateScriptsInTemplate(
   context: Record<string, any>,
   options: InterpolateScriptsOptions = {},
 ): string {
-  const { output, scripts } = stashScriptElements(template)
-  const interpolatedScripts = scripts.map((full) => {
-    const opening = full.match(/^<script\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>/i)
-    const closingStart = full.search(/<\/script\s*>$/i)
-    if (!opening || closingStart === -1)
-      return full
+  if (!template.includes('{{') && !template.includes('{!!'))
+    return template
 
-    const attrs = opening[1]
-    const body = full.slice(opening[0].length, closingStart)
+  const scripts = scanHtmlScriptElements(template)
+  if (scripts.length === 0)
+    return template
 
+  let chunks: string[] | null = null
+  let cursor = 0
+  for (let i = 0; i < scripts.length; i++) {
+    const script = scripts[i]!
+    // Scripts with neither `{{...}}` nor `{!!...!!}` cannot change in either
+    // attributes or body; skip slicing and stashing the surrounding document (#1945).
+    if (!hasTemplateExpressionInRange(template, script.start, script.end))
+      continue
+
+    const attrs = script.attrs
     // `data-raw` opts the whole tag out; a server script's body is executed
     // rather than emitted, so templating either would be wrong.
-    if (/\bdata-raw\b/.test(attrs)) return full
-    if (options.skipServer && /\bserver\b/.test(attrs)) return full
+    if (/\bdata-raw\b/.test(attrs)) continue
+    if (options.skipServer && /\bserver\b/.test(attrs)) continue
 
     // Attributes are interpolated even when the body is not. `src="{{ url }}"`
     // and `data-session="{{ id }}"` are the point of the attribute channel, and
     // an external or JSON script has attributes worth templating even though
     // its body is not code we own.
     const nextAttrs = interpolateScriptAttributes(attrs, context)
-    const openTag = `<script${nextAttrs}>`
+    const body = template.slice(script.bodyStart, script.bodyEnd)
+    const skipBody = /\bsrc\s*=/.test(attrs) || /\btype\s*=\s*["']application\/json["']/.test(attrs)
+    const nextBody = skipBody ? body : interpolateScriptExpressions(body, context)
+    if (nextAttrs === attrs && nextBody === body && template.slice(script.start, script.start + 7) === '<script')
+      continue
 
-    // Skip the BODY of external scripts (there is none) and of JSON blocks
-    // (their "body" is data, not code).
-    if (/\bsrc\s*=/.test(attrs) || /\btype\s*=\s*["']application\/json["']/.test(attrs))
-      return openTag + body + full.slice(closingStart)
+    if (chunks === null) chunks = []
+    chunks.push(template.slice(cursor, script.start), `<script${nextAttrs}>`, nextBody, template.slice(script.bodyEnd, script.end))
+    cursor = script.end
+  }
 
-    return openTag + interpolateScriptExpressions(body, context) + full.slice(closingStart)
-  })
-
-  return restoreStashedScripts(output, interpolatedScripts)
+  if (chunks === null)
+    return template
+  chunks.push(template.slice(cursor))
+  return chunks.join('')
 }
 
 /**
@@ -1735,16 +1748,16 @@ function hasTemplateExpressionInRange(html: string, start: number, end: number):
  * than O(ranges * html.length) when a token is absent (#1945).
  */
 class MonotonicTokenCursor {
-  private next: number
+  // -2 = uninitialized; defers the first indexOf scan until inRange() is called
+  // so cursors unused by style-only blocks or short-circuited scripts do zero work (#1945).
+  private next = -2
 
-  constructor(private readonly html: string, private readonly needle: string) {
-    this.next = html.indexOf(needle)
-  }
+  constructor(private readonly html: string, private readonly needle: string) {}
 
   inRange(start: number, end: number): boolean {
     if (this.next === -1)
       return false
-    if (this.next < start) {
+    if (this.next === -2 || this.next < start) {
       this.next = this.html.indexOf(this.needle, start)
       if (this.next === -1)
         return false

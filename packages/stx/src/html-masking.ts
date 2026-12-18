@@ -71,7 +71,34 @@ export function skipLeadingHtmlTrivia(html: string): number {
 
 // RCDATA and legacy raw-text bodies can contain tag-looking text. Treat them
 // as opaque just like scripts/styles when callers scan actual DOM elements.
-const RAW_TEXT_CLOSE = new Map(['textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'].map(name => [name, new RegExp(`</${name}\\s*>`, 'ig')]))
+const RAW_TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
+
+/**
+ * Locate the first closing tag `</<lowerTag>\s*>` at or after `from` using SIMD
+ * `indexOf('</', ...)` instead of the case-insensitive regex engine (#1945).
+ */
+function findRawTextClose(html: string, from: number, lowerTag: string, returnEnd: boolean): number {
+  const len = html.length
+  const tagLen = lowerTag.length
+  let pos = from
+  while (pos < len) {
+    const idx = html.indexOf('</', pos)
+    if (idx === -1) return -1
+    const afterName = idx + 2 + tagLen
+    if (afterName < len && eqAsciiLower(html, idx + 2, lowerTag)) {
+      let k = afterName
+      while (k < len) {
+        const c = html.charCodeAt(k)
+        if (c === 32 || (c >= 9 && c <= 13)) k++
+        else break
+      }
+      if (k < len && html.charCodeAt(k) === 62)
+        return returnEnd ? k + 1 : idx
+    }
+    pos = idx + 2
+  }
+  return -1
+}
 
 /** Find an opening or closing tag's delimiter, skipping each quoted value. */
 function htmlTagEnd(html: string, start: number): number {
@@ -280,49 +307,40 @@ export function scanHtmlTags(
     cursor = end + 1
     if (!closing && lower === 'plaintext')
       break
-    const rawClose = RAW_TEXT_CLOSE.get(lower)
-    if (!closing && (lower === 'script' || lower === 'style' || rawClose)) {
-      const close = rawClose ?? (lower === 'script' ? SCRIPT_CLOSE : STYLE_CLOSE)
-      close.lastIndex = cursor
-      const found = close.exec(html)
-      if (!found) break
-      cursor = found.index
+    if (!closing && RAW_TEXT_TAGS.has(lower)) {
+      const closeStart = findRawTextClose(html, cursor, lower, false)
+      if (closeStart === -1) break
+      cursor = closeStart
     }
   }
   return tags
 }
 
-// The sticky matchers recognize just the tag name. Attribute values can
-// contain a closing angle bracket or even closing-tag text.
-const SCRIPT_OPEN = /<script(?=[\t\n\f\r />])/iy
-const SCRIPT_CLOSE = /<\/script\s*>/ig
-const STYLE_OPEN = /<style(?=[\t\n\f\r />])/iy
-const STYLE_CLOSE = /<\/style\s*>/ig
-
-function rawTextBodyStart(html: string, i: number, open: RegExp): number {
-  open.lastIndex = i
-  if (!open.test(html)) return -1
-  const end = htmlTagEnd(html, open.lastIndex)
+function rawTextBodyStart(html: string, i: number, lowerTag: string): number {
+  const afterName = i + 1 + lowerTag.length
+  if (afterName >= html.length || !eqAsciiLower(html, i + 1, lowerTag)) return -1
+  const delim = html.charCodeAt(afterName)
+  if (delim !== 62 && delim !== 32 && delim !== 47 && !(delim >= 9 && delim <= 13)) return -1
+  const end = delim === 62 ? afterName : htmlTagEnd(html, afterName)
   return end === -1 ? -1 : end + 1
 }
 
-function matchElement(html: string, i: number, second: number, open: RegExp, close: RegExp): number {
-  // Reject ordinary markup before passing the document to the regexp engine.
+function matchElement(html: string, i: number, second: number, lowerTag: string): number {
+  // Reject ordinary markup before checking the full tag name.
   if ((html.charCodeAt(i + 1) | 0x20) !== 0x73 || (html.charCodeAt(i + 2) | 0x20) !== second) return -1
-  const bodyStart = rawTextBodyStart(html, i, open)
+  const bodyStart = rawTextBodyStart(html, i, lowerTag)
   if (bodyStart === -1) return -1
-  close.lastIndex = bodyStart
-  return close.test(html) ? close.lastIndex : -1
+  return findRawTextClose(html, bodyStart, lowerTag, true)
 }
 
 /** Matches a real `<script…>…</script>` element (through the first `</script>`). */
 export function matchScriptElement(html: string, i: number): number {
-  return matchElement(html, i, 0x63, SCRIPT_OPEN, SCRIPT_CLOSE)
+  return matchElement(html, i, 0x63, 'script')
 }
 
 /** Matches a real `<style…>…</style>` element (through the first `</style>`). */
 export function matchStyleElement(html: string, i: number): number {
-  return matchElement(html, i, 0x74, STYLE_OPEN, STYLE_CLOSE)
+  return matchElement(html, i, 0x74, 'style')
 }
 
 /** Matches an HTML comment `<!-- … -->` (through the first `-->`). */
@@ -350,16 +368,15 @@ function matchOpaqueRegion(html: string, i: number): number {
     return end === -1 ? html.length : end
   }
 
-  // Most tags are ordinary elements. Reject them before invoking a regexp.
+  // Most tags are ordinary elements. Reject them before inspecting the full name.
   if ((first | 0x20) !== 0x73) return -1
   const second = html.charCodeAt(i + 2) | 0x20
   if (second !== 0x63 && second !== 0x74) return -1
-  const open = second === 0x63 ? SCRIPT_OPEN : STYLE_OPEN
-  const close = second === 0x63 ? SCRIPT_CLOSE : STYLE_CLOSE
-  const bodyStart = rawTextBodyStart(html, i, open)
+  const lowerTag = second === 0x63 ? 'script' : 'style'
+  const bodyStart = rawTextBodyStart(html, i, lowerTag)
   if (bodyStart === -1) return -1
-  close.lastIndex = bodyStart
-  return close.test(html) ? close.lastIndex : html.length
+  const closeEnd = findRawTextClose(html, bodyStart, lowerTag, true)
+  return closeEnd === -1 ? html.length : closeEnd
 }
 
 /**
@@ -368,8 +385,8 @@ function matchOpaqueRegion(html: string, i: number): number {
  */
 function mayContainToken(html: string, match: TokenMatcher): boolean {
   if (match === matchHtmlComment) return html.includes('<!--')
-  if (match === matchScriptElement) return /<script\b/i.test(html)
-  if (match === matchStyleElement) return /<style\b/i.test(html)
+  if (match === matchScriptElement) return (html.includes('<s') || html.includes('<S')) && /<script\b/i.test(html)
+  if (match === matchStyleElement) return (html.includes('<s') || html.includes('<S')) && /<style\b/i.test(html)
   return true
 }
 

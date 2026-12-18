@@ -20,7 +20,7 @@ import { transformStoreImports } from './store-imports'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
 import { applyRuntimeEdits, hasInjectedSignalsRuntime, injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
 import { findFirstScriptTag } from './first-script-tag'
-import { evictOldest, getRenderScriptTagCache, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
+import { evictOldest, getRenderScriptTagCache, matchScriptElement, matchStyleElement, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
 import { stripCommentsAndLiterals } from './strip-literals'
@@ -646,7 +646,8 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
     // attribute substring across the whole document (#1945).
     const tags = scanHtmlTags(input, undefined, () => false)
     let tagIndex = 0
-    const clientLoopScopes = CLIENT_LOOP_SCOPE_PRECHECK_RE.test(input) ? collectClientLoopScopes(input) : []
+    const hasLoopHint = input.includes(':for') || input.includes('x-for') || input.includes('@for') || input.includes('v-for')
+    const clientLoopScopes = hasLoopHint && CLIENT_LOOP_SCOPE_PRECHECK_RE.test(input) ? collectClientLoopScopes(input) : []
     const loopVarsAt = (position: number): Set<string> => {
       if (clientLoopScopes.length === 0)
         return EMPTY_CLIENT_LOOP_VARS
@@ -2122,29 +2123,47 @@ export async function processSignals(
  * the tag early.
  */
 export function findMarkupIndexOutsideScripts(html: string, pattern: RegExp): number {
-  const scriptOrStyleRe = /<(script|style)\b[\s\S]*?<\/\1>/gi
-  const skipRanges: Array<[number, number]> = []
-  let block: RegExpExecArray | null
-  while ((block = scriptOrStyleRe.exec(html)) !== null)
-    skipRanges.push([block.index, block.index + block[0].length])
-
   // `pattern` is caller-owned and may carry the `g`/`y` flags, whose shared
   // `lastIndex` would make repeated calls return different answers for the
   // same input. Search with a stateless global copy so retries never slice
   // the remaining document.
   const probe = new RegExp(pattern.source, `${pattern.flags.replace(/[gy]/g, '')}g`)
+  const firstHit = probe.exec(html)
+  if (!firstHit) return -1
+  if (!html.includes('<s') && !html.includes('<S'))
+    return firstHit.index
 
-  let searchFrom = 0
-  while (searchFrom < html.length) {
-    probe.lastIndex = searchFrom
-    const hit = probe.exec(html)
-    if (!hit) return -1
+  // Locate <script> / <style> blocks via SIMD indexOf + matchScriptElement/matchStyleElement
+  // instead of a backreferencing `/<(script|style)\b[\s\S]*?<\/\1>/gi` scan (#1945).
+  const skipRanges: Array<[number, number]> = []
+  let scanPos = 0
+  const len = html.length
+  while (scanPos < len) {
+    const lt = html.indexOf('<', scanPos)
+    if (lt === -1) break
+    const end = matchScriptElement(html, lt)
+    if (end !== -1) {
+      skipRanges.push([lt, end])
+      scanPos = end
+      continue
+    }
+    const styleEnd = matchStyleElement(html, lt)
+    if (styleEnd !== -1) {
+      skipRanges.push([lt, styleEnd])
+      scanPos = styleEnd
+      continue
+    }
+    scanPos = lt + 1
+  }
 
+  let hit: RegExpExecArray | null = firstHit
+  while (hit !== null) {
     const absoluteIndex = hit.index
     const insideSkip = skipRanges.some(([start, end]) => absoluteIndex >= start && absoluteIndex < end)
     if (!insideSkip) return absoluteIndex
 
-    searchFrom = absoluteIndex + Math.max(hit[0].length, 1)
+    probe.lastIndex = absoluteIndex + Math.max(hit[0].length, 1)
+    hit = probe.exec(html)
   }
 
   return -1
