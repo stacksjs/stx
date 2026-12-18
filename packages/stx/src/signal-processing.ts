@@ -2056,7 +2056,10 @@ export async function processSignals(
   filePath?: string,
   serverData?: Record<string, unknown>,
   sharedSetup?: { authoredBodies: ReadonlySet<string>, collectSource: (source: string) => void },
-  deferRuntime?: { markPending: () => void },
+  deferRuntime?: {
+    markPending: () => void
+    collectEdits?: (edits: RuntimeDocumentEdit[], removedScriptStarts?: ReadonlySet<number>) => void
+  },
 ): Promise<string> {
   if (!hasSignalsSyntax(template, filePath)) {
     return template
@@ -2087,7 +2090,13 @@ export async function processSignals(
     if (deferRuntime) {
       if (!hasInjectedSignalsRuntime(template))
         deferRuntime.markPending()
-      return autoEdit ? applyRuntimeEdits(template, autoEdit) : template
+      if (!autoEdit)
+        return template
+      if (deferRuntime.collectEdits) {
+        deferRuntime.collectEdits(autoEdit)
+        return template
+      }
+      return applyRuntimeEdits(template, autoEdit)
     }
     return await injectSignalsRuntime(template, options, autoEdit)
   }
@@ -2098,17 +2107,22 @@ export async function processSignals(
     // lands directly in its final position without ever being sliced or moved (#1945).
     const setupInsertion = computeSetupInsertion(template, plan.setupCode)
     const edits: RuntimeDocumentEdit[] = []
+    const removedStarts = deferRuntime.collectEdits ? new Set<number>() : undefined
     for (let i = 0; i < plan.signalScripts.length; i++) {
       const range = plan.signalScripts[i]
       edits.push({ start: range.start, end: range.end, text: '' })
+      removedStarts?.add(range.start)
     }
     if (plan.markerAt !== null)
       edits.push({ start: plan.markerAt, end: plan.markerAt, text: ` data-stx="${plan.setupFnName}"` })
     edits.push({ start: setupInsertion.at, end: setupInsertion.at, text: setupInsertion.text })
-    const output = applyRuntimeEdits(template, edits)
-    if (!hasInjectedSignalsRuntime(output))
+    if (!hasInjectedSignalsRuntime(template))
       deferRuntime.markPending()
-    return output
+    if (deferRuntime.collectEdits) {
+      deferRuntime.collectEdits(edits, removedStarts)
+      return template
+    }
+    return applyRuntimeEdits(template, edits)
   }
 
   if (canFuseSetupWithRuntime(template, plan.signalScripts)) {

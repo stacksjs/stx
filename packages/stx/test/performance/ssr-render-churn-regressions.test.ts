@@ -1453,4 +1453,33 @@ export const tone = $props.tone || 'neutral'
     expect(templateNeedsRuntime('<div :if="open">live</div><pre>later sample</pre>')).toBe(true)
     expect(blankInertHtmlRegions('<p>plain text without inert tags</p>')).toBe('<p>plain text without inert tags</p>')
   })
+
+  it('fuses deferred signal edits, client script transforms, and HTML comment unmasking, and stamps slot roots zero-slice', async () => {
+    // End-of-pipeline fusion: page with signals <script>, plain <script client>, and HTML comments
+    // produces exact restored comments, setup function, and transformed client script.
+    const doc = [
+      '<!DOCTYPE html><html><head><title>Fused</title></head><body>',
+      '<!-- header comment -->',
+      '<div :show="open">{{ count }}</div>',
+      '<!-- middle comment -->',
+      '<script>const open = state(true); const count = state(1)</script>',
+      '<script client>window.__extraClient = 42</script>',
+      '<!-- footer comment -->',
+      '</body></html>',
+    ].join('\n')
+    const out = await processDirectives(doc, {}, 'fused-end.stx', { seo: { enabled: false } } as any, new Set())
+    expect(out).toContain('<!-- header comment -->')
+    expect(out).toContain('<!-- middle comment -->')
+    expect(out).toContain('<!-- footer comment -->')
+    expect(out).not.toContain('STX_HTML_COMMENT_')
+    expect(out).toContain('data-stx-page-setup')
+    expect(out).toContain('window.__extraClient = 42')
+    expect(out).toMatch(/<body[^>]*data-stx="/)
+
+    // Zero-slice markProjectedSlotRoots stamps depth-0 roots (preserving trailing space before />),
+    // ignores nested tags, script/style siblings, and already-owned roots.
+    const slotHtml = '<div class="a"><span>nested</span></div><input type="text" /><p data-stx-slot-owner="keep">owned</p><script>const s = "<b>raw</b>"</script>'
+    const stamped = markProjectedSlotRoots(slotHtml, 'r1')
+    expect(stamped).toBe('<div class="a" data-stx-slot-owner="r1"><span>nested</span></div><input type="text" data-stx-slot-owner="r1" /><p data-stx-slot-owner="keep">owned</p><script>const s = "<b>raw</b>"</script>')
+  })
 })

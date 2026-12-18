@@ -6,7 +6,7 @@
  * the x-cloak utility for unresolved expressions.
  */
 import { errorLogger } from './error-handling'
-import { mightContainOwnTextMustache, scanAtElementPosition, skipLeadingHtmlTrivia } from './html-masking'
+import { mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, skipLeadingHtmlTrivia } from './html-masking'
 import { createSafeFunction, isExpressionSafe } from './safe-evaluator'
 import { contentKey, renderMemo } from './render-memo'
 
@@ -238,28 +238,42 @@ export function processRefAttributes(template: string): string {
 /** Preserve lexical ownership without adding a wrapper between List and its rows. */
 export function markProjectedSlotRoots(template: string, receiver: string): string {
   if (!template.includes('<')) return template
-  const tagPattern = /<\/?([a-zA-Z][\w-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/y
-  const tags = scanAtElementPosition(template, (html, index) => {
-    tagPattern.lastIndex = index
-    const match = tagPattern.exec(html)
-    if (!match || /^(?:script|style)$/i.test(match[1])) return -1
-    return tagPattern.lastIndex
-  })
+  const tags = scanHtmlTags(template, undefined, () => false)
   const ancestors: string[] = []
   let cursor = 0
   let output: string[] | null = null
-  for (const { start, end, token } of tags) {
-    const name = /^<\/?([\w-]+)/.exec(token)![1].toLowerCase()
-    if (token.startsWith('</')) {
+  for (let i = 0; i < tags.length; i++) {
+    const tag = tags[i]!
+    const name = tag.name.toLowerCase()
+    if (name === 'script' || name === 'style')
+      continue
+    if (tag.closing) {
       while (ancestors.length && ancestors.pop() !== name) {}
       continue
     }
-    if (!ancestors.length && !/\sdata-stx-slot-owner\s*=/.test(token)) {
-      if (output === null) output = []
-      output.push(template.slice(cursor, start), token.replace(/\s*\/?>$/, ending => ` data-stx-slot-owner="${receiver}"${ending}`))
-      cursor = end
+    if (!ancestors.length) {
+      const existing = template.indexOf('data-stx-slot-owner', tag.start)
+      const hasOwner = existing !== -1 && existing < tag.end
+        && /\sdata-stx-slot-owner\s*=/.test(template.slice(tag.start, tag.end))
+      if (!hasOwner) {
+        // Match `token.replace(/\s*\/?>$/, ending => \` data-stx-slot-owner="${receiver}"${ending}\`)`
+        // without slicing nested tags or running regexes per tag (#1945).
+        let insertAt = tag.end - 1
+        if (insertAt > tag.start && template.charCodeAt(insertAt - 1) === 47)
+          insertAt--
+        while (insertAt > tag.start) {
+          const ch = template.charCodeAt(insertAt - 1)
+          if (ch === 32 || (ch >= 9 && ch <= 13))
+            insertAt--
+          else
+            break
+        }
+        if (output === null) output = []
+        output.push(template.slice(cursor, insertAt), ` data-stx-slot-owner="${receiver}"`)
+        cursor = insertAt
+      }
     }
-    if (!VOID_TAGS.has(name) && !/\/>$/.test(token)) ancestors.push(name)
+    if (!VOID_TAGS.has(name) && !tag.selfClosing) ancestors.push(name)
   }
   if (output === null) return template
   output.push(template.slice(cursor))

@@ -96,7 +96,7 @@ import { staticFragmentRanges } from './static-fragments'
 
 // Re-export public API from extracted modules (preserves backwards compatibility)
 export { injectRouterScript } from './runtime-injection'
-import { buildSignalsRuntimeTag, computeRuntimeInsertionParts, hasInjectedSignalsRuntime, injectSignalsRuntime, injectTooltipRuntime, outputNeedsSignalsRuntime, pageShipsSignalsRuntime } from './runtime-injection'
+import { applyRuntimeEdits, buildSignalsRuntimeTag, computeRuntimeInsertionParts, hasInjectedSignalsRuntime, injectSignalsRuntime, injectTooltipRuntime, outputNeedsSignalsRuntime, pageShipsSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
 import { absolutizeTemplateImports } from './import-rebase'
 export { processJsonDirective, processOnceDirective } from './misc-directives'
 export { validateClientScript } from './script-validation'
@@ -2727,7 +2727,7 @@ async function processDirectivesInternal(
       context.__originalFilePath = filePath
 
       // Process the fully combined layout content with all other directives
-      output = await processOtherDirectives(processedLayout, context, layoutFullPath, resolvedOptions, dependencies)
+      output = await processOtherDirectives(processedLayout, context, layoutFullPath, resolvedOptions, dependencies, htmlComments)
       // Embed layout identifier for SPA layout-change detection
       output = `<!-- stx-layout: ${layoutPath} -->\n${output}`
       return unmaskHtmlComments(output)
@@ -2745,7 +2745,7 @@ async function processDirectivesInternal(
   }
 
   // If no layout, process all other directives
-  return unmaskHtmlComments(await processOtherDirectives(output, context, filePath, resolvedOptions, dependencies))
+  return unmaskHtmlComments(await processOtherDirectives(output, context, filePath, resolvedOptions, dependencies, htmlComments))
 }
 
 /**
@@ -3160,6 +3160,7 @@ async function processOtherDirectives(
   filePath: string,
   options: StxOptions,
   dependencies: Set<string>,
+  pendingHtmlComments?: string[],
 ): Promise<string> {
   let output = template
   if (shouldYieldDuringRendering()) await yieldDuringRendering()
@@ -3623,8 +3624,25 @@ async function processOtherDirectives(
   const authoredBodies = context.__stxProcessingDepth === 1
     ? context.__stx_authored_page_scripts as Set<string> | undefined
     : undefined
+  let pendingEndEdits: RuntimeDocumentEdit[] | null = null
+  let removedSignalScriptStarts: ReadonlySet<number> | null = null
+  const flushPendingEndEdits = (): void => {
+    if (pendingEndEdits !== null && pendingEndEdits.length > 0)
+      output = applyRuntimeEdits(output, pendingEndEdits)
+    pendingEndEdits = null
+    removedSignalScriptStarts = null
+  }
   const deferSignalsRuntime = context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true
-    ? { markPending: () => { context.__stx_pending_signals_runtime = true } }
+    ? {
+        markPending: () => { context.__stx_pending_signals_runtime = true },
+        collectEdits: (edits: RuntimeDocumentEdit[], removedStarts?: ReadonlySet<number>) => {
+          if (edits.length > 0) {
+            pendingEndEdits = pendingEndEdits === null ? edits.slice() : pendingEndEdits.concat(edits)
+            if (removedStarts && removedStarts.size > 0)
+              removedSignalScriptStarts = removedStarts
+          }
+        },
+      }
     : undefined
   if (hasOutputTags) {
     output = await processSignals(output, opts, pageFilePath, serverData, authoredBodies && {
@@ -3635,11 +3653,14 @@ async function processOtherDirectives(
   }
 
   // Apply persisted appearance after signal analysis
-  if (output.includes('@appearanceBootstrap'))
+  if (output.includes('@appearanceBootstrap')) {
+    flushPendingEndEdits()
     output = processAppearanceBootstrapDirective(output, context)
+  }
 
   // Run post-processing middleware
   if (opts.middleware?.length) {
+    flushPendingEndEdits()
     output = await runPostProcessingMiddleware(output, context, filePath, opts)
     if (shouldYieldDuringRendering()) await yieldDuringRendering()
   }
@@ -3648,13 +3669,25 @@ async function processOtherDirectives(
   // refs and wrap them in <picture>. Opt-in via media.image.autoSiblings —
   // off by default because every render adds an FS stat call per <img>.
   if (opts.media?.image?.autoSiblings) {
+    flushPendingEndEdits()
     const publicDir = opts.publicDir || 'public'
     const { rewriteImagesWithSiblings } = await importOnce('stx/image-optimization/auto-sibling', () => import('./image-optimization/auto-sibling'))
     output = await rewriteImagesWithSiblings(output, { publicDir })
   }
 
-  // Auto-inject SEO tags if enabled
+  // Auto-inject SEO tags if enabled. When `<head` is absent or head injections
+  // are staged with `<title>` already present, `injectSeoTags` leaves `output`
+  // untouched so deferred signal/client-script/comment edits stay fused (#1945).
   if (opts.seo?.enabled) {
+    if (
+      pendingEndEdits !== null
+      && context.__stx_seo_staged !== true
+      && opts.skipDefaultSeoTags !== true
+      && (output.includes('<head>') || output.includes('<head '))
+      && (!context.__stx_head_injections || (!output.includes('<title>') && !output.includes('</title>')))
+    ) {
+      flushPendingEndEdits()
+    }
     output = injectSeoTags(output, context, opts)
   }
 
@@ -3709,31 +3742,39 @@ async function processOtherDirectives(
   const headConfig = contextHead ?? getHeadStatic()
   if (headConfig.title || headConfig.meta?.length || headConfig.link?.length) {
     const renderedHead = renderHead(headConfig)
-    if (renderedHead)
+    if (renderedHead) {
+      flushPendingEndEdits()
       output = injectIntoHead(output, renderedHead)
+    }
   }
 
   // Also inject head content from @head directive blocks
-  if (headResult.headContent)
+  if (headResult.headContent) {
+    flushPendingEndEdits()
     output = injectIntoHead(output, headResult.headContent, !headConfig.title)
+  }
 
   // Auto-inject CSP meta tag if enabled
   if (opts.csp?.enabled && opts.csp.addMetaTag) {
+    flushPendingEndEdits()
     output = injectCspMetaTag(output, opts.csp as any, context)
   }
 
   // Auto-inject analytics if enabled (an AnalyticsHQ driver is on unless switched off)
   if (analyticsRequested(opts.analytics)) {
+    flushPendingEndEdits()
     output = injectAnalytics(output, opts)
   }
 
   // Auto-inject heatmap tracking if enabled
   if (opts.heatmap?.enabled) {
+    flushPendingEndEdits()
     output = injectHeatmap(output, opts)
   }
 
   // Auto-inject PWA tags if enabled
   if (opts.pwa?.enabled && opts.pwa.autoInject !== false) {
+    flushPendingEndEdits()
     const { injectPwaTags } = getLoadedModule<typeof import('./pwa/inject')>('stx/pwa/inject')
       ?? await importOnce('stx/pwa/inject', () => import('./pwa/inject'))
     output = injectPwaTags(output, opts)
@@ -3744,6 +3785,7 @@ async function processOtherDirectives(
   // Auto-inject STX lifecycle runtime if client scripts use STX APIs
   // This provides window.STX with useRefs, el, onKey, activeElement, escapeHtml, etc.
   if (hasScripts && output.includes('STX.')) {
+    flushPendingEndEdits()
     const hasClientScripts = /<script\b(?![^>]*\bserver\b)[^>]*>[\s\S]*?<\/script>/i.test(output)
     const hasStxUsage = /\bSTX\.\w+/.test(output)
     const alreadyHasRuntime = /window\.STX\s*=/.test(output)
@@ -3794,6 +3836,7 @@ async function processOtherDirectives(
       serverRemoveRanges.push({ start: script.start, end: rangeEnd })
     }
     if (serverRemoveRanges.length > 0) {
+      flushPendingEndEdits()
       const kept = new Array<string>(serverRemoveRanges.length + 1)
       let cursor = 0
       for (let ri = 0; ri < serverRemoveRanges.length; ri++) {
@@ -3808,6 +3851,8 @@ async function processOtherDirectives(
 
   // Process <style scoped> blocks: scope CSS selectors and add scope attributes to elements
   if (output.includes('<') && /<style\b/i.test(output)) {
+    if (pendingEndEdits !== null && /<style\s+[^>]*scoped/i.test(output))
+      flushPendingEndEdits()
     const scopedResult = processScopedStyles(output, filePath)
     if (scopedResult.hasScoped) {
       output = scopedResult.html
@@ -3824,23 +3869,22 @@ async function processOtherDirectives(
     for (const s of scanScriptTags(output, {
       skipAttrs: /\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
     })) {
+      if (removedSignalScriptStarts?.has(s.start))
+        continue
       if (scriptAttributes(s.attrs).has('server'))
         continue
       clientScriptMatches.push({ start: s.start, end: s.end, attrs: s.attrs, content: s.body })
     }
 
     if (clientScriptMatches.length > 0) {
-      const parts: string[] = []
-      let cursor = 0
+      if (pendingEndEdits === null)
+        pendingEndEdits = []
       for (const { start, end, attrs, content } of clientScriptMatches) {
         clientScriptsTransformed = true
         validateClientScript(content, filePath, options.strict, context.__originalFilePath as string | undefined)
         const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
-        parts.push(output.slice(cursor, start), scriptResult)
-        cursor = end
+        pendingEndEdits.push({ start, end, text: scriptResult })
       }
-      parts.push(output.slice(cursor))
-      output = parts.join('')
     }
   }
   if (clientScriptsTransformed) {
@@ -3851,6 +3895,7 @@ async function processOtherDirectives(
   if (!clientScriptsTransformed && context.__stxProcessingDepth === 1) {
     const orphaned = (context.__stx_event_bindings || []) as import('./events').ParsedEvent[]
     if (orphaned.length > 0) {
+      flushPendingEndEdits()
       const script = generateRuntimeScript(orphaned)
       if (script) {
         const bodyIdx = bodyCloseIndex(output)
@@ -3860,23 +3905,68 @@ async function processOtherDirectives(
     }
   }
 
-  if (output.includes('<') && !opts.skipSignalsRuntime && !context.__stx_pending_signals_runtime && !pageShipsSignalsRuntime(output) && outputNeedsSignalsRuntime(output)) {
-    if (context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true)
-      context.__stx_pending_signals_runtime = true
-    else
-      output = await injectSignalsRuntime(output, opts)
+  if (output.includes('<') && !opts.skipSignalsRuntime && !context.__stx_pending_signals_runtime) {
+    flushPendingEndEdits()
+    if (!pageShipsSignalsRuntime(output) && outputNeedsSignalsRuntime(output)) {
+      if (context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true)
+        context.__stx_pending_signals_runtime = true
+      else
+        output = await injectSignalsRuntime(output, opts)
+    }
   }
 
   // Same question, asked of the same finished output: `x-tooltip` had a complete
   // runtime that nothing ever called, so the attribute shipped and no tooltip
   // appeared (#1922). Before the nonce pass below, so CSP still covers it.
-  if (output.includes('x-tooltip'))
+  if (output.includes('x-tooltip') || (pendingEndEdits !== null && pendingEndEdits.some(e => e.text.includes('x-tooltip')))) {
+    flushPendingEndEdits()
     output = injectTooltipRuntime(output)
+  }
 
   // Nonces must be applied last. Compiler-owned runtime, scoped, analytics,
   // and appearance scripts may be introduced after @csp was processed.
-  if (opts.csp?.enabled && opts.csp.useNonce && typeof context.cspNonce === 'string')
+  if (opts.csp?.enabled && opts.csp.useNonce && typeof context.cspNonce === 'string') {
+    flushPendingEndEdits()
     output = addNonceToInlineContent(output, context.cspNonce)
+  }
+
+  // Fuse deferred signal setup edits, transformed client scripts, and masked
+  // HTML comment restoration into one single forward rebuild instead of three
+  // consecutive full-document copies (#1945).
+  if (pendingEndEdits !== null && pendingEndEdits.length > 0) {
+    if (pendingHtmlComments && pendingHtmlComments.length > 0) {
+      const COMMENT_PREFIX = '\x00STX_HTML_COMMENT_'
+      for (let i = 0; i < pendingEndEdits.length; i++) {
+        const edit = pendingEndEdits[i]!
+        if (edit.text.includes(COMMENT_PREFIX)) {
+          edit.text = edit.text.replace(/\x00STX_HTML_COMMENT_(\d+)\x00/g, (_, idx) => pendingHtmlComments[Number(idx)] ?? '')
+        }
+      }
+      let pos = output.indexOf(COMMENT_PREFIX)
+      while (pos !== -1) {
+        const end = output.indexOf('\x00', pos + COMMENT_PREFIX.length)
+        if (end === -1)
+          break
+        const idx = Number(output.slice(pos + COMMENT_PREFIX.length, end))
+        if (Number.isInteger(idx)) {
+          // Skip placeholders inside a range replaced by a script edit.
+          let insideEdit = false
+          for (let ei = 0; ei < pendingEndEdits.length; ei++) {
+            const e = pendingEndEdits[ei]!
+            if (e.end > e.start && pos >= e.start && end + 1 <= e.end) {
+              insideEdit = true
+              break
+            }
+          }
+          if (!insideEdit)
+            pendingEndEdits.push({ start: pos, end: end + 1, text: pendingHtmlComments[idx] ?? '' })
+        }
+        pos = output.indexOf(COMMENT_PREFIX, end + 1)
+      }
+      pendingHtmlComments.length = 0
+    }
+    flushPendingEndEdits()
+  }
 
   // Note: Css CSS injection is done at the top level in processDirectives
   // to avoid duplicate injection for includes/layouts/components
