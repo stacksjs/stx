@@ -1758,10 +1758,31 @@ async function renderDirectives(
         const setupMatch = result.match(/function (__stx_setup_\w+)\(/)
         const bodyTag = setupMatch ? findBodyOpenTag(result) : null
         if (setupMatch && bodyTag && !/\bdata-stx=/.test(bodyTag.tag)) {
-          result = replaceBodyOpenTag(result, (_tag, attrs) => `<body${attrs} data-stx="${setupMatch[1]}">`)
-          // Remove data-stx from the wrong element (if it was placed elsewhere)
-          const wrongAttrRegex = new RegExp(`(<(?!body)[a-zA-Z][^>]*) data-stx="${setupMatch[1]}"`, 'i')
-          result = result.replace(wrongAttrRegex, '$1')
+          const setupName = setupMatch[1]
+          const bodyReplacement = `<body${bodyTag.attrs} data-stx="${setupName}">`
+          const bodyEnd = bodyTag.index + bodyTag.tag.length
+          const wrongAttrToken = ` data-stx="${setupName}"`
+          if (result.includes(wrongAttrToken)) {
+            // Remove data-stx from the wrong element in the same pass as stamping <body> (#1945)
+            const wrongAttrRegex = new RegExp(`(<(?!body)[a-zA-Z][^>]*)${wrongAttrToken}`, 'i')
+            const wrongMatch = wrongAttrRegex.exec(result)
+            if (wrongMatch && wrongMatch.index !== undefined) {
+              const wrongStart = wrongMatch.index + wrongMatch[1]!.length
+              const wrongEnd = wrongStart + wrongAttrToken.length
+              if (bodyEnd <= wrongStart)
+                result = result.slice(0, bodyTag.index) + bodyReplacement + result.slice(bodyEnd, wrongStart) + result.slice(wrongEnd)
+              else if (wrongEnd <= bodyTag.index)
+                result = result.slice(0, wrongStart) + result.slice(wrongEnd, bodyTag.index) + bodyReplacement + result.slice(bodyEnd)
+              else
+                result = (result.slice(0, bodyTag.index) + bodyReplacement + result.slice(bodyEnd)).replace(wrongAttrRegex, '$1')
+            }
+            else {
+              result = result.slice(0, bodyTag.index) + bodyReplacement + result.slice(bodyEnd)
+            }
+          }
+          else {
+            result = result.slice(0, bodyTag.index) + bodyReplacement + result.slice(bodyEnd)
+          }
         }
       }
 

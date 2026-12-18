@@ -237,6 +237,7 @@ export function processRefAttributes(template: string): string {
 /** Keep the caller of a projected ref explicit after slot content is flattened. */
 /** Preserve lexical ownership without adding a wrapper between List and its rows. */
 export function markProjectedSlotRoots(template: string, receiver: string): string {
+  if (!template.includes('<')) return template
   const tagPattern = /<\/?([a-zA-Z][\w-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/y
   const tags = scanAtElementPosition(template, (html, index) => {
     tagPattern.lastIndex = index
@@ -246,7 +247,7 @@ export function markProjectedSlotRoots(template: string, receiver: string): stri
   })
   const ancestors: string[] = []
   let cursor = 0
-  const output: string[] = []
+  let output: string[] | null = null
   for (const { start, end, token } of tags) {
     const name = /^<\/?([\w-]+)/.exec(token)![1].toLowerCase()
     if (token.startsWith('</')) {
@@ -254,11 +255,13 @@ export function markProjectedSlotRoots(template: string, receiver: string): stri
       continue
     }
     if (!ancestors.length && !/\sdata-stx-slot-owner\s*=/.test(token)) {
+      if (output === null) output = []
       output.push(template.slice(cursor, start), token.replace(/\s*\/?>$/, ending => ` data-stx-slot-owner="${receiver}"${ending}`))
       cursor = end
     }
     if (!VOID_TAGS.has(name) && !/\/>$/.test(token)) ancestors.push(name)
   }
+  if (output === null) return template
   output.push(template.slice(cursor))
   return output.join('')
 }
@@ -519,13 +522,16 @@ export function addCloakToUnresolvedExpressions(html: string): string {
   }
   if (!positions.length) return html
 
-  let result = ''
+  const chunks = new Array<string>(positions.length * 2 + 1)
   let offset = 0
-  for (const position of positions) {
-    result += html.slice(offset, position) + ' x-cloak>'
+  for (let i = 0; i < positions.length; i++) {
+    const position = positions[i]!
+    chunks[i * 2] = html.slice(offset, position)
+    chunks[i * 2 + 1] = ' x-cloak>'
     offset = position + 1
   }
-  return result + html.slice(offset)
+  chunks[positions.length * 2] = html.slice(offset)
+  return chunks.join('')
 }
 
 function findUnresolvedCloakPositions(html: string): number[] {
@@ -631,7 +637,7 @@ export function addCloakToConditionalDirectives(html: string): string {
   if (!html.includes(':') && !html.includes('@') && !html.includes('x-'))
     return html
   const tagStartRe = /<[a-z][\w-]*/gi
-  let result = ''
+  let chunks: string[] | null = null
   let lastIndex = 0
   let tagMatch: RegExpExecArray | null
 
@@ -715,13 +721,14 @@ export function addCloakToConditionalDirectives(html: string): string {
     // Self-closing tags end in "/>" — insert x-cloak before the trailing slash.
     const isSelfClosing = html.charCodeAt(tagCloseIdx - 1) === 47
     const insertAt = isSelfClosing ? tagCloseIdx - 1 : tagCloseIdx
-    result += `${html.slice(lastIndex, insertAt)} x-cloak${isSelfClosing ? ' ' : ''}`
+    if (chunks === null) chunks = []
+    chunks.push(html.slice(lastIndex, insertAt), isSelfClosing ? ' x-cloak ' : ' x-cloak')
     lastIndex = insertAt
   }
 
-  if (lastIndex === 0)
+  if (chunks === null)
     return html
 
-  result += html.slice(lastIndex)
-  return result
+  chunks.push(html.slice(lastIndex))
+  return chunks.join('')
 }

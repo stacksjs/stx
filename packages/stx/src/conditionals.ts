@@ -367,104 +367,96 @@ function processConditionalsIn(template: string, context: Record<string, any>, f
   if (output.includes('@auth') || output.includes('@guest') || output.includes('@can'))
     output = processAuthDirectives(output, context)
 
-  // Process @if, @else, @elseif directives using the new parser
-  const processIfStatements = () => {
-    // Find all @if blocks using proper balanced parsing (cached for repeated
-    // templates and loop bodies)
-    const ifBlocks = getCachedIfBlocks(output)
-    if (ifBlocks.length === 0) {
-      return false
-    }
+  // Process @if, @else, @elseif directives using the new parser. Nested @if
+  // blocks inside a winning branch are resolved inline before reassembling the
+  // surrounding template, avoiding one full-document rebuild per nesting level (#1945).
+  const evaluateIfBlocks = (source: string): string => {
+    let current = source
+    while (current.includes('@if')) {
+      const ifBlocks = getCachedIfBlocks(current)
+      if (ifBlocks.length === 0)
+        break
 
-    // Evaluate from end to start as before, including any side effects in
-    // conditions. The parsed outer blocks are disjoint, so their replacements
-    // can then be applied with one forward rebuild instead of one page-sized
-    // rebuild per block (#1945).
-    const replacements = new Array<string>(ifBlocks.length)
-    for (let i = ifBlocks.length - 1; i >= 0; i--) {
-      const block = ifBlocks[i]
+      // Evaluate from end to start as before, including any side effects in
+      // conditions. The parsed outer blocks are disjoint, so their replacements
+      // can then be applied with one forward rebuild instead of one page-sized
+      // rebuild per block (#1945).
+      const replacements = new Array<string>(ifBlocks.length)
+      for (let i = ifBlocks.length - 1; i >= 0; i--) {
+        const block = ifBlocks[i]
 
-      try {
-        let result = ''
-        let foundTrueBranch = false
+        try {
+          let result = ''
+          let foundTrueBranch = false
+          let errored = false
 
-        for (const branch of block.branches) {
-          if (foundTrueBranch) {
-            break
-          }
-
-          if (branch.type === 'else') {
-            // @else - use this content since no previous branch matched
-            result = branch.content
-            foundTrueBranch = true
-          }
-          else {
-            // @if or @elseif - evaluate condition using safe evaluation
-            try {
-              const conditionResult = branch.condition
-                ? safeEvaluateCondition(branch.condition, context)
-                : false
-
-              if (conditionResult) {
-                result = branch.content
-                foundTrueBranch = true
-              }
+          for (const branch of block.branches) {
+            if (foundTrueBranch) {
+              break
             }
-            catch (error: unknown) {
-              result = inlineError(
-                branch.type === 'if' ? 'If' : 'Elseif',
-                `Error in @${branch.type}(${branch.condition}): ${error instanceof Error ? error.message : String(error)}`,
-                ErrorCodes.EVALUATION_ERROR,
-              )
+
+            if (branch.type === 'else') {
+              // @else - use this content since no previous branch matched
+              result = branch.content
               foundTrueBranch = true
             }
+            else {
+              // @if or @elseif - evaluate condition using safe evaluation
+              try {
+                const conditionResult = branch.condition
+                  ? safeEvaluateCondition(branch.condition, context)
+                  : false
+
+                if (conditionResult) {
+                  result = branch.content
+                  foundTrueBranch = true
+                }
+              }
+              catch (error: unknown) {
+                result = inlineError(
+                  branch.type === 'if' ? 'If' : 'Elseif',
+                  `Error in @${branch.type}(${branch.condition}): ${error instanceof Error ? error.message : String(error)}`,
+                  ErrorCodes.EVALUATION_ERROR,
+                )
+                foundTrueBranch = true
+                errored = true
+              }
+            }
           }
+
+          if (!errored && result.includes('@if') && result !== current)
+            result = evaluateIfBlocks(result)
+          replacements[i] = result
         }
-
-        replacements[i] = result
+        catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error)
+          replacements[i] = inlineError('If', `Error processing @if block: ${msg}`, ErrorCodes.EVALUATION_ERROR)
+        }
       }
-      catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error)
-        replacements[i] = inlineError('If', `Error processing @if block: ${msg}`, ErrorCodes.EVALUATION_ERROR)
+
+      const chunks = new Array<string>(ifBlocks.length * 2 + 1)
+      let cursor = 0
+      for (let i = 0; i < ifBlocks.length; i++) {
+        const block = ifBlocks[i]
+        chunks[i * 2] = current.slice(cursor, block.start)
+        chunks[i * 2 + 1] = replacements[i]
+        cursor = block.end
       }
+      chunks[ifBlocks.length * 2] = current.slice(cursor)
+      const next = chunks.join('')
+      // Non-progress guard: if substitution leaves the template byte-identical,
+      // stop so a pathological branch cannot spin forever.
+      if (next === current)
+        break
+      current = next
+      if (!current.includes('@if(') && !/@if\s*\(/.test(current))
+        break
     }
-
-    const chunks = new Array<string>(ifBlocks.length * 2 + 1)
-    let cursor = 0
-    for (let i = 0; i < ifBlocks.length; i++) {
-      const block = ifBlocks[i]
-      chunks[i * 2] = output.slice(cursor, block.start)
-      chunks[i * 2 + 1] = replacements[i]
-      cursor = block.end
-    }
-    chunks[ifBlocks.length * 2] = output.slice(cursor)
-    output = chunks.join('')
-
-    return true
+    return current
   }
 
-  // Process @if statements until no more matches are found. This handles
-  // nested conditionals: each pass replaces the outer @if…@endif with its
-  // taken branch, exposing any @if the branch contained for the next pass,
-  // so the block count shrinks to zero as nesting unwinds.
-  //
-  // Non-progress guard: processIfStatements() returns true whenever it finds
-  // ANY block, and only false at zero blocks — so if a pass finds a block but
-  // substitution leaves `output` byte-identical (a pathological template where
-  // findIfBlocks keeps matching an @if that a branch body reintroduces
-  // verbatim, or that balanced parsing can't consume), the naive loop spins
-  // forever and wedges the whole single-threaded render. If a full pass makes
-  // no change, the next pass is guaranteed to make no change either, so we
-  // stop and leave the unprocessed @if in the output as a visible signal —
-  // the same fail-loud fallback the per-block error handling above uses.
-  while (output.includes('@if')) {
-    const before = output
-    const found = processIfStatements()
-    if (!found)
-      break
-    if (output === before)
-      break
-  }
+  if (output.includes('@if'))
+    output = evaluateIfBlocks(output)
 
   return output
 }

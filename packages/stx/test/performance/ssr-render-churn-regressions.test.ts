@@ -20,7 +20,7 @@ import { clearFrameworkComposableCache, referencedFrameworkComposables } from '.
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { getRenderBlankCache, getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
-import { addCloakToConditionalDirectives, processRefAttributes } from '../../src/misc-directives'
+import { addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, markProjectedSlotRoots, processRefAttributes } from '../../src/misc-directives'
 import { requiresAsyncBody } from '../../src/module-syntax'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
@@ -33,7 +33,7 @@ import { parseSlots } from '../../src/slots'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
 import { clientScriptNames, collectTopLevelDeclarations } from '../../src/stx-virtual-ts'
-import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot, slotContentHasExpressions } from '../../src/utils'
+import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot, scopeOnRootElement, slotContentHasExpressions } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 import { processXElementDirectives } from '../../src/x-element'
 import { measureAllocation } from './render-view-allocation-probe'
@@ -1258,5 +1258,31 @@ export const tone = $props.tone || 'neutral'
     const nestedOut = convertSignalDirectivesToAttributes(nested, { serverFlag: true })
     expect(nestedOut).toContain('@if(serverFlag)')
     expect(nestedOut).toContain('<span @if="open()">Inside</span>')
+  })
+
+  it('resolves nested @if blocks inline, avoids leading-trivia root slices, and preserves cloak/slot-root identity', () => {
+    // Deeply nested @if blocks inside a large document resolve in a single outer pass.
+    const filler = '<p>unchanged</p>'.repeat(500)
+    const nestedCond = `${filler}@if(a)@if(b)@if(c)<em>deep-ok</em>@else<em>no-c</em>@endif@endif@endif${filler}`
+    const resolved = processConditionals(nestedCond, { a: true, b: true, c: true }, 'nested-cond.stx')
+    expect(resolved).toBe(`${filler}<em>deep-ok</em>${filler}`)
+    // Unbalanced / non-progress @if terminates cleanly without spinning.
+    const nonProgress = '@if(a)plain'
+    expect(processConditionals(nonProgress, { a: true }, 'non-progress.stx')).toBe(nonProgress)
+
+    // scopeOnRootElement uses sticky matching at leading trivia without slicing large markup.
+    expect(scopeOnRootElement('  <!-- note -->\n<li class="row">Item</li>', ' data-stx-scope="s1"')).toBe('  <!-- note -->\n<li data-stx-scope="s1" class="row">Item</li>')
+    expect(scopeOnRootElement('  <div class="box">Item</div>', ' data-stx-scope="s1"')).toBeNull()
+
+    // markProjectedSlotRoots returns exact reference when there are no tags or roots are already stamped.
+    const textOnly = 'plain projected text'
+    expect(markProjectedSlotRoots(textOnly, 'owner1')).toBe(textOnly)
+    const alreadyOwned = '<div data-stx-slot-owner="owner0"><span>child</span></div>'
+    expect(markProjectedSlotRoots(alreadyOwned, 'owner1')).toBe(alreadyOwned)
+    expect(markProjectedSlotRoots('<div><span>child</span></div>', 'owner1')).toBe('<div data-stx-slot-owner="owner1"><span>child</span></div>')
+
+    // Chunked cloak assembly matches single-pass expectations for unresolved mustaches and conditional directives.
+    expect(addCloakToUnresolvedExpressions('<div>{{ a() }}</div><p>{{ b() }}</p>')).toBe('<div x-cloak>{{ a() }}</div><p x-cloak>{{ b() }}</p>')
+    expect(addCloakToConditionalDirectives('<div :if="a">A</div><input :show="b"/>')).toBe('<div :if="a" x-cloak>A</div><input :show="b" x-cloak />')
   })
 })

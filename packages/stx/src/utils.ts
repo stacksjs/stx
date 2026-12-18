@@ -1018,9 +1018,16 @@ const WRAPPER_HOISTED_OUT_BY_PARSER: ReadonlySet<string> = new Set([
  * name is checked against the set above, and the element has to be the only one
  * of its kind at the top level, closing at the end.
  */
+const OPENING_TAG_NAME_RE = /<([a-zA-Z][a-zA-Z0-9-]*)/y
+const INLINE_ROOT_RE = /<span(?=[\s/>])/iy
+const LAYOUT_ROOT_RE = /<[^>]+\bdata-stx-layout-root(?:\s|=|>)/iy
+const FILL_ROOT_RE = /<[^>]+\bdata-stx-fill-root(?:\s|=|>)/iy
+const NON_WHITESPACE_RE = /\S/
+
 export function scopeOnRootElement(html: string, attrs: string): string | null {
   const leadingLen = skipLeadingHtmlTrivia(html)
-  const opening = html.slice(leadingLen).match(/^<([a-zA-Z][a-zA-Z0-9-]*)/)
+  OPENING_TAG_NAME_RE.lastIndex = leadingLen
+  const opening = OPENING_TAG_NAME_RE.exec(html)
   if (!opening)
     return null
 
@@ -2376,7 +2383,7 @@ export async function renderComponentWithSlot(
       const shouldTranspile = shouldTranspileTypeScript(attrs)
 
       // Transpile TypeScript if needed
-      if (shouldTranspile && content.trim()) {
+      if (shouldTranspile && NON_WHITESPACE_RE.test(content)) {
         content = transpileTypeScript(content)
       }
 
@@ -2766,17 +2773,20 @@ export async function renderComponentWithSlot(
        * would need a scope per sibling rather than one moved attribute, and
        * nothing in the library does that.
        */
-      const rootContent = result.slice(skipLeadingHtmlTrivia(result))
-      const inlineRoot = /^<span(?=[\s/>])/i.test(rootContent)
+      const rootStart = skipLeadingHtmlTrivia(result)
+      INLINE_ROOT_RE.lastIndex = rootStart
+      const inlineRoot = INLINE_ROOT_RE.test(result)
       // Bounded layout components fill the parent's available viewport. Web
       // scopes can be transparent, but native hosts need a real flex item:
       // UIKit/Android do not implement display:contents. Keep the scope (and
       // separate parent/child event handlers) while giving its root a bound.
-      const layoutRoot = /^<[^>]+\bdata-stx-layout-root(?:\s|=|>)/i.test(rootContent)
+      LAYOUT_ROOT_RE.lastIndex = rootStart
+      const layoutRoot = LAYOUT_ROOT_RE.test(result)
       // A percentage-sized component needs its scope to keep the containing
       // box too. An auto-height scope between Image and a definite parent
       // otherwise turns 100% into the decoded image's intrinsic height.
-      const fillRoot = /^<[^>]+\bdata-stx-fill-root(?:\s|=|>)/i.test(rootContent)
+      FILL_ROOT_RE.lastIndex = rootStart
+      const fillRoot = FILL_ROOT_RE.test(result)
       const wrapperTag = inlineRoot ? 'span' : 'div'
       const wrapperStyle = layoutRoot && options._nativeHostAttrs
         ? ' style="display:flex;flex-direction:column;flex:1;min-height:0;min-width:0"'
