@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1047...v0.2.1048)
+
+## 💄 Styles
+
+- **bun-plugin**: format serve.ts with pickier ([8526e16](https://github.com/stacksjs/stx/commit/8526e16)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1048 ([f6c7fdc](https://github.com/stacksjs/stx/commit/f6c7fdc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1046...v0.2.1047)
 
 ## ✨ Features
