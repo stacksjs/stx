@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1049...v0.2.1050)
+
+## 🐛 Bug Fixes
+
+- **native**: preserve live region names through compilation and updates ([afdc17f](https://github.com/stacksjs/stx/commit/afdc17f)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2348](https://github.com/stacksjs/stx/issues/2348))
+
+## ⚡ Performance Improvements
+
+- **stx**: resolve nested @if inline, eliminate leading-trivia root slices, and fuse body setup stamping and cloak chunking (#1945) ([613ce77](https://github.com/stacksjs/stx/commit/613ce77)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: eliminate quadratic CSP precompile splices, cache script AST scans, and short-circuit server @if and slot checks (#1945) ([14fbe7d](https://github.com/stacksjs/stx/commit/14fbe7d)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## 💚 Continuous Integration
+
+- match release concurrency for component coverage and integration ([9706c17](https://github.com/stacksjs/stx/commit/9706c17)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#2349](https://github.com/stacksjs/stx/issues/2349))
+
+## 🔧 Chores
+
+- release v0.2.1050 ([c365cd4](https://github.com/stacksjs/stx/commit/c365cd4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1048...v0.2.1049)
 
 ## 🐛 Bug Fixes
