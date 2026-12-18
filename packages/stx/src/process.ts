@@ -81,7 +81,7 @@ import { hasSignalsSyntax, convertSignalDirectivesToAttributes, convertSignalLoo
 import { processComponents } from './component-renderer'
 import { withComponentResolutionMemos } from './component-resolution'
 import { processInlineAssets } from './inline-assets'
-import { addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, processJsonDirective, processMemoDirective, processOnceDirective, processRefAttributes } from './misc-directives'
+import { addCloakDirectives, addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, processJsonDirective, processMemoDirective, processOnceDirective, processRefAttributes } from './misc-directives'
 import { scriptAttributes } from './script-attributes'
 import { validateClientScript } from './script-validation'
 import { safeEvaluate } from './safe-evaluator'
@@ -3587,15 +3587,23 @@ async function processOtherDirectives(
     if (shouldYieldDuringRendering()) await yieldDuringRendering()
   }
 
-  // Add x-cloak to elements containing unresolved {{ }} expressions (preserved for client-side).
+  // Add x-cloak to elements containing unresolved {{ }} expressions and/or
+  // reactive conditional directives (:if, :show, :for, x-if, x-show, x-for).
+  // Fuse both passes into one splice rebuild whenever legacy `$store.prop`
+  // template bindings are absent (#1945).
   if (output.includes('<')) {
-    if (output.includes('{{')) {
+    const hasMustache = output.includes('{{')
+    const needsTemplateBindings = hasMustache && output.includes('$') && /\{\{[^}]*\$\w/.test(output) && /\$\w+\./.test(output)
+    const hasConditionalCloak = (output.includes(':') || output.includes('@') || output.includes('x-')) && CONDITIONAL_CLOAK_PRECHECK_RE.test(output)
+    if (needsTemplateBindings) {
       output = addCloakToUnresolvedExpressions(output)
-      if (output.includes('$'))
-        output = processTemplateBindings(output)
+      output = processTemplateBindings(output)
+      if ((output.includes(':') || output.includes('@') || output.includes('x-')) && CONDITIONAL_CLOAK_PRECHECK_RE.test(output))
+        output = addCloakToConditionalDirectives(output)
     }
-    if ((output.includes(':') || output.includes('@') || output.includes('x-')) && CONDITIONAL_CLOAK_PRECHECK_RE.test(output))
-      output = addCloakToConditionalDirectives(output)
+    else if (hasMustache || hasConditionalCloak) {
+      output = addCloakDirectives(output, hasMustache, hasConditionalCloak)
+    }
   }
 
   // Process x-element directives (x-data, x-model, x-text, etc.)

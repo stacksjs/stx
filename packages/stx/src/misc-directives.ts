@@ -514,12 +514,7 @@ const cloakPositions = renderMemo<number[]>(256, {
 })
 
 export function addCloakToUnresolvedExpressions(html: string): string {
-  const key = html.length >= 1024 ? contentKey(html) : undefined
-  let positions = key === undefined ? undefined : cloakPositions.get(key)
-  if (positions === undefined) {
-    positions = findUnresolvedCloakPositions(html)
-    if (key !== undefined) cloakPositions.set(key, positions)
-  }
+  const positions = getUnresolvedCloakPositions(html)
   if (!positions.length) return html
 
   const chunks = new Array<string>(positions.length * 2 + 1)
@@ -633,33 +628,75 @@ const LOOP_ONLY_RE = /(?:^|\s)(?::else-if|:if|:else|:show|x-else-if|x-if|x-else|
 const SCRIPT_CLOSE_TAG = /<\/script>/gi
 const STYLE_CLOSE_TAG = /<\/style>/gi
 
-export function addCloakToConditionalDirectives(html: string): string {
-  if (!html.includes(':') && !html.includes('@') && !html.includes('x-'))
-    return html
-  const tagStartRe = /<[a-z][\w-]*/gi
-  let chunks: string[] | null = null
-  let lastIndex = 0
-  let tagMatch: RegExpExecArray | null
+interface ConditionalCloakEdit {
+  insertAt: number
+  isSelfClosing: boolean
+}
 
-  // eslint-disable-next-line no-cond-assign
-  while ((tagMatch = tagStartRe.exec(html)) !== null) {
-    const tagOpenStart = tagMatch.index
-    const tagRaw = tagMatch[0]
-    const tagLen = tagRaw.length
+const conditionalCloakEdits = renderMemo<ConditionalCloakEdit[]>(256, {
+  maxBytes: 1024 * 1024,
+  sizeOf: edits => 32 + edits.length * 24,
+})
+
+function getUnresolvedCloakPositions(html: string): number[] {
+  const key = html.length >= 1024 ? contentKey(html) : undefined
+  let positions = key === undefined ? undefined : cloakPositions.get(key)
+  if (positions === undefined) {
+    positions = findUnresolvedCloakPositions(html)
+    if (key !== undefined) cloakPositions.set(key, positions)
+  }
+  return positions
+}
+
+function getConditionalCloakEdits(html: string): ConditionalCloakEdit[] {
+  if (!html.includes(':') && !html.includes('@') && !html.includes('x-'))
+    return []
+  const key = html.length >= 1024 ? contentKey(html) : undefined
+  let edits = key === undefined ? undefined : conditionalCloakEdits.get(key)
+  if (edits === undefined) {
+    edits = findConditionalCloakEdits(html)
+    if (key !== undefined) conditionalCloakEdits.set(key, edits)
+  }
+  return edits
+}
+
+function findConditionalCloakEdits(html: string): ConditionalCloakEdit[] {
+  const edits: ConditionalCloakEdit[] = []
+  const len = html.length
+  let pos = 0
+
+  while (pos < len) {
+    const tagOpenStart = html.indexOf('<', pos)
+    if (tagOpenStart === -1 || tagOpenStart + 1 >= len)
+      break
+    const c1 = html.charCodeAt(tagOpenStart + 1)
+    if (!((c1 >= 65 && c1 <= 90) || (c1 >= 97 && c1 <= 122))) {
+      pos = tagOpenStart + 1
+      continue
+    }
+
+    let attrStart = tagOpenStart + 2
+    while (attrStart < len) {
+      const c = html.charCodeAt(attrStart)
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 45)
+        attrStart++
+      else
+        break
+    }
+    const tagLen = attrStart - tagOpenStart
 
     // Skip <script> / <style> bodies entirely — their raw JS/CSS text (e.g.
     // `if (a < b)`) can contain `<`-prefixed substrings that look like tags
     // and could trip a conditional-directive false positive. Same lesson as
-    // the component-scanner fix in stacksjs/stx#1730. Check length first so
-    // common tags (`div`, `span`, `path`, `button`) avoid slicing + lowercasing.
-    if (tagLen === 7 || tagLen === 6) {
-      const tagName = tagRaw.slice(1).toLowerCase()
+    // the component-scanner fix in stacksjs/stx#1730. Check first letter and
+    // length before slicing/lowercasing (#1945).
+    if ((c1 | 0x20) === 115 && (tagLen === 7 || tagLen === 6)) {
+      const tagName = html.slice(tagOpenStart + 1, attrStart).toLowerCase()
       if (tagName === 'script' || tagName === 'style') {
         const closeRe = tagName === 'script' ? SCRIPT_CLOSE_TAG : STYLE_CLOSE_TAG
         closeRe.lastIndex = tagOpenStart
         const close = closeRe.exec(html)
-        if (close !== null)
-          tagStartRe.lastIndex = close.index + close[0].length
+        pos = close !== null ? close.index + close[0].length : attrStart
         continue
       }
     }
@@ -669,12 +706,11 @@ export function addCloakToConditionalDirectives(html: string): string {
     // same pass (#1945). Directives only appear in unquoted attribute-name
     // positions, so skipping quoted class/SVG/JSON payloads avoids inspecting
     // most bytes of every tag.
-    const attrStart = tagOpenStart + tagLen
     let i = attrStart
     let tagCloseIdx = -1
     let hasTrigger = false
 
-    while (i < html.length) {
+    while (i < len) {
       const code = html.charCodeAt(i)
       if (code === 62) { // '>'
         tagCloseIdx = i
@@ -689,11 +725,11 @@ export function addCloakToConditionalDirectives(html: string): string {
       }
       if (!hasTrigger && (i === attrStart || html.charCodeAt(i - 1) <= 32)) {
         if (code === 58 || code === 64) { // ':' or '@'
-          const next = i + 1 < html.length ? html.charCodeAt(i + 1) : 0
+          const next = i + 1 < len ? html.charCodeAt(i + 1) : 0
           if (next === 105 || next === 101 || next === 115 || next === 102)
             hasTrigger = true
         }
-        else if (code === 120 && i + 2 < html.length && html.charCodeAt(i + 1) === 45) { // 'x-'
+        else if (code === 120 && i + 2 < len && html.charCodeAt(i + 1) === 45) { // 'x-'
           const next = html.charCodeAt(i + 2)
           if (next === 105 || next === 101 || next === 115 || next === 102)
             hasTrigger = true
@@ -702,8 +738,11 @@ export function addCloakToConditionalDirectives(html: string): string {
       i++
     }
 
-    if (tagCloseIdx === -1) continue
-    tagStartRe.lastIndex = tagCloseIdx + 1
+    if (tagCloseIdx === -1) {
+      pos = attrStart
+      continue
+    }
+    pos = tagCloseIdx + 1
     if (!hasTrigger) continue
 
     // The attribute span is everything between the tag name and the ">".
@@ -716,19 +755,101 @@ export function addCloakToConditionalDirectives(html: string): string {
     if (NO_CLOAK_RE.test(attrSpan)) continue
     if (/(?:^|\s)x-cloak(?:=|\s|\/|>|$)/.test(attrSpan)) continue
     if (!CONDITIONAL_DIRECTIVE_RE.test(attrSpan)) continue
-    if (tagLen === 9 && tagRaw.slice(1).toLowerCase() === 'template' && !LOOP_ONLY_RE.test(attrSpan)) continue
+    if (tagLen === 9 && (c1 | 0x20) === 116 && html.slice(tagOpenStart + 1, attrStart).toLowerCase() === 'template' && !LOOP_ONLY_RE.test(attrSpan)) continue
 
     // Self-closing tags end in "/>" — insert x-cloak before the trailing slash.
     const isSelfClosing = html.charCodeAt(tagCloseIdx - 1) === 47
-    const insertAt = isSelfClosing ? tagCloseIdx - 1 : tagCloseIdx
-    if (chunks === null) chunks = []
-    chunks.push(html.slice(lastIndex, insertAt), isSelfClosing ? ' x-cloak ' : ' x-cloak')
-    lastIndex = insertAt
+    edits.push({ insertAt: isSelfClosing ? tagCloseIdx - 1 : tagCloseIdx, isSelfClosing })
   }
 
-  if (chunks === null)
+  return edits
+}
+
+export function addCloakToConditionalDirectives(html: string): string {
+  const edits = getConditionalCloakEdits(html)
+  if (!edits.length)
     return html
 
-  chunks.push(html.slice(lastIndex))
+  const chunks = new Array<string>(edits.length * 2 + 1)
+  let lastIndex = 0
+  for (let i = 0; i < edits.length; i++) {
+    const edit = edits[i]!
+    chunks[i * 2] = html.slice(lastIndex, edit.insertAt)
+    chunks[i * 2 + 1] = edit.isSelfClosing ? ' x-cloak ' : ' x-cloak'
+    lastIndex = edit.insertAt
+  }
+  chunks[edits.length * 2] = html.slice(lastIndex)
+  return chunks.join('')
+}
+
+/**
+ * Fuse unresolved-expression cloaking and conditional-directive cloaking into
+ * a single sorted splice rebuild so full-document renders copy the HTML at most
+ * once instead of twice (#1945).
+ */
+export function addCloakDirectives(
+  html: string,
+  includeUnresolved: boolean,
+  includeConditional: boolean,
+): string {
+  const unresolved = includeUnresolved ? getUnresolvedCloakPositions(html) : []
+  const conditional = includeConditional ? getConditionalCloakEdits(html) : []
+  if (unresolved.length === 0) {
+    if (conditional.length === 0)
+      return html
+    const chunks = new Array<string>(conditional.length * 2 + 1)
+    let lastIndex = 0
+    for (let i = 0; i < conditional.length; i++) {
+      const edit = conditional[i]!
+      chunks[i * 2] = html.slice(lastIndex, edit.insertAt)
+      chunks[i * 2 + 1] = edit.isSelfClosing ? ' x-cloak ' : ' x-cloak'
+      lastIndex = edit.insertAt
+    }
+    chunks[conditional.length * 2] = html.slice(lastIndex)
+    return chunks.join('')
+  }
+  if (conditional.length === 0) {
+    const chunks = new Array<string>(unresolved.length * 2 + 1)
+    let offset = 0
+    for (let i = 0; i < unresolved.length; i++) {
+      const position = unresolved[i]!
+      chunks[i * 2] = html.slice(offset, position)
+      chunks[i * 2 + 1] = ' x-cloak>'
+      offset = position + 1
+    }
+    chunks[unresolved.length * 2] = html.slice(offset)
+    return chunks.join('')
+  }
+
+  // Two-pointer merge of strictly ascending edit lists. If both passes target
+  // the same tag (either identical `>` index or a self-closing tag where
+  // unresolved targets `>` and conditional targets `/`), emit only once so the
+  // result stays byte-identical to running unresolved followed by conditional.
+  const chunks: string[] = []
+  let cursor = 0
+  let ui = 0
+  let ci = 0
+  while (ui < unresolved.length || ci < conditional.length) {
+    const uPos = ui < unresolved.length ? unresolved[ui]! : Infinity
+    const cEdit = ci < conditional.length ? conditional[ci]! : null
+    const cPos = cEdit !== null ? cEdit.insertAt : Infinity
+    if (cEdit !== null && cPos < uPos) {
+      if (cEdit.isSelfClosing && uPos === cPos + 1) {
+        ci++
+        continue
+      }
+      chunks.push(html.slice(cursor, cPos), cEdit.isSelfClosing ? ' x-cloak ' : ' x-cloak')
+      cursor = cPos
+      ci++
+    }
+    else {
+      if (cEdit !== null && cPos === uPos)
+        ci++
+      chunks.push(html.slice(cursor, uPos), ' x-cloak>')
+      cursor = uPos + 1
+      ui++
+    }
+  }
+  chunks.push(html.slice(cursor))
   return chunks.join('')
 }

@@ -21,7 +21,7 @@ import { clearFrameworkComposableCache, referencedFrameworkComposables } from '.
 import { applyHeadInjections, createHeadInjections, resolveHeadInjections } from '../../src/head-injection'
 import { getRenderBlankCache, getRenderScriptTagCache, maskAtElementPosition, matchScriptElement, scanHtmlScriptElements, scanHtmlTags, withHtmlMaskMemos } from '../../src/html-masking'
 import { classifyHtmlInterpolation } from '../../src/interpolation-context'
-import { addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, markProjectedSlotRoots, processRefAttributes } from '../../src/misc-directives'
+import { addCloakDirectives, addCloakToConditionalDirectives, addCloakToUnresolvedExpressions, markProjectedSlotRoots, processRefAttributes } from '../../src/misc-directives'
 import { requiresAsyncBody } from '../../src/module-syntax'
 import { orderPageModules } from '../../src/page-module-order'
 import { processDirectives } from '../../src/process'
@@ -1369,5 +1369,54 @@ export const tone = $props.tone || 'neutral'
     const injectedDoc = injectSeoTags(stagedDoc, {}, { seo: { enabled: true } } as any)
     expect(injectedDoc).toContain('<!-- stx SEO Tags -->')
     expect(injectSeoTags(injectedDoc, {}, { seo: { enabled: true } } as any)).toBe(injectedDoc)
+  })
+
+  it('fuses unresolved and conditional cloaking, selectively masks scripts in conditionals, and scans slot scripts zero-copy', async () => {
+    // Fused addCloakDirectives matches sequential unresolved + conditional cloaking byte-for-byte
+    // including deduplicating elements that carry BOTH an unresolved mustache and a conditional directive.
+    const cloakInput = [
+      '<div :if="show">{{ count }}</div>',
+      '<span :show="visible">static</span>',
+      '<p>{{ label }}</p>',
+      '<input :show="ok"/>',
+      '<div :if="skip" x-no-cloak>{{ raw }}</div>',
+      '<script>const x = "<div :if=\\"a\\">{{ b }}</div>";</script>',
+      '<template :for="item in items">{{ item }}</template>',
+    ].join('')
+    const twoPass = addCloakToConditionalDirectives(addCloakToUnresolvedExpressions(cloakInput))
+    const fused = addCloakDirectives(cloakInput, true, true)
+    expect(fused).toBe(twoPass)
+    // Verify no duplicate x-cloak on the element carrying both :if and {{ count }}.
+    expect(fused).toContain('<div :if="show" x-cloak>{{ count }}</div>')
+    expect(fused).not.toContain('x-cloak x-cloak')
+
+    // processConditionals skips masking inert scripts (even with @email/@click) while still protecting scripts containing @if/@endif.
+    const inertScriptCond = '@if(show)<script data-stx-owner="c1">const e = "a@b.com"; el.setAttribute("@click", "x")</script>@endif'
+    expect(processConditionals(inertScriptCond, { show: true }, 'cond.stx'))
+      .toBe('<script data-stx-owner="c1">const e = "a@b.com"; el.setAttribute("@click", "x")</script>')
+    expect(processConditionals(inertScriptCond, { show: false }, 'cond.stx')).toBe('')
+
+    const directiveInScriptCond = '@if(show)<script>const doc = "@if(inner) no @endif";</script>ok@endif'
+    expect(processConditionals(directiveInScriptCond, { show: true }, 'cond.stx'))
+      .toBe('<script>const doc = "@if(inner) no @endif";</script>ok')
+
+    // renderComponentWithSlot leaves data-stx-owner child scripts in place zero-copy while still hoisting plain caller scripts.
+    const dir = mkdtempSync(path.join(tmpdir(), 'stx-slot-script-'))
+    try {
+      const cardPath = path.join(dir, 'Card.stx')
+      const pagePath = path.join(dir, 'page.stx')
+      writeFileSync(cardPath, '<section class="card"><slot /></section>')
+      const ownerSlot = '<div id="c1">child</div><script data-stx-owner="c1" data-stx-scoped>window.__c1 = 1;</script>'
+      const ownerOut = await renderComponentWithSlot('Card', {}, ownerSlot, dir, {}, pagePath, { componentsDir: dir } as any, new Set(), new Set(), [])
+      expect(ownerOut).toContain('<section class="card"><div id="c1">child</div><script data-stx-owner="c1" data-stx-scoped>window.__c1 = 1;</script></section>')
+
+      const callerSlot = '<div id="c2">child</div><script>window.__caller = 2;</script>'
+      const callerOut = await renderComponentWithSlot('Card', {}, callerSlot, dir, {}, pagePath, { componentsDir: dir } as any, new Set(), new Set(), [])
+      expect(callerOut).toContain('<section class="card"><div id="c2">child</div></section>')
+      expect(callerOut.indexOf('window.__caller = 2;')).toBeGreaterThan(callerOut.indexOf('</section>'))
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

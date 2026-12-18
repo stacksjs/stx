@@ -39,7 +39,7 @@ import { processScopedStyles } from './style-scoping'
 import { readComponentStyles } from './component-styles'
 import { findSfcTemplateBlock } from './sfc-template'
 import { importOnce } from './lazy-module'
-import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stashScriptElements, stripRawTextElements } from './html-masking'
+import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stripRawTextElements } from './html-masking'
 import { hasReactiveDirectives } from './reactive'
 import { markProjectedRefs, markProjectedSlotRoots } from './misc-directives'
 import { clientScriptNames, collectBlockDeclarations } from './stx-virtual-ts'
@@ -2206,32 +2206,46 @@ export async function renderComponentWithSlot(
     const callerClientScripts: string[] = []
     let componentSlotContent = callerSlotContent
     if (callerSlotContent.includes('<script') || callerSlotContent.includes('<SCRIPT') || /<script\b/i.test(callerSlotContent)) {
-      const stashedCallerScripts = stashScriptElements(callerSlotContent)
-      componentSlotContent = stashedCallerScripts.output.replace(
-        /\x00STX_SCRIPT_(\d+)\x00/g,
-        (_match, index: string) => {
-          const script = stashedCallerScripts.scripts[Number(index)] || ''
-          const attrs = script.match(/^<script\b([^>]*)>/i)?.[1] || ''
-          const type = attrs.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase()
-          const executable = !type || ['module', 'text/javascript', 'application/javascript'].includes(type)
-          /*
-           * A component expanded in the slot above emits its own setup script,
-           * stamped data-stx-owner (or data-stx-instance), right after its root.
-           * That one is compiled already and binds its root by id, so it is not
-           * the caller's to hoist, and it must stay where it is: inside a `:for`
-           * row it is cloned with the row, and the runtime runs it for each
-           * clone. Hoisted, it ended up after the slot host, every clone came up
-           * with no setup, and a component in a loop inside a slot rendered its
-           * raw `:class` and `{{ }}` once an `:if` mounted the host.
-           */
-          const instance = /\sdata-stx-(?:owner|instance)(?=[\s=/>])/i.test(` ${attrs}`)
-          if (!scriptAttributes(attrs).has('server') && executable && !instance) {
-            callerClientScripts.push(script)
-            return ''
-          }
-          return script
-        },
-      )
+      // Scan script boundaries zero-copy instead of stashing and restoring every
+      // script with placeholders. Container slots filled with compiled child
+      // components only carry `data-stx-owner`/`data-stx-instance` scripts and
+      // hoist nothing, so skipping placeholder rewrite avoids copying hundreds
+      // of KB of slot markup twice per render (#1945).
+      const callerScripts = scanHtmlScriptElements(callerSlotContent)
+      let removeRanges: Array<[number, number]> | null = null
+      for (let i = 0; i < callerScripts.length; i++) {
+        const s = callerScripts[i]!
+        const attrs = s.attrs
+        const type = attrs.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase()
+        const executable = !type || ['module', 'text/javascript', 'application/javascript'].includes(type)
+        /*
+         * A component expanded in the slot above emits its own setup script,
+         * stamped data-stx-owner (or data-stx-instance), right after its root.
+         * That one is compiled already and binds its root by id, so it is not
+         * the caller's to hoist, and it must stay where it is: inside a `:for`
+         * row it is cloned with the row, and the runtime runs it for each
+         * clone. Hoisted, it ended up after the slot host, every clone came up
+         * with no setup, and a component in a loop inside a slot rendered its
+         * raw `:class` and `{{ }}` once an `:if` mounted the host.
+         */
+        const instance = /\sdata-stx-(?:owner|instance)(?=[\s=/>])/i.test(` ${attrs}`)
+        if (!scriptAttributes(attrs).has('server') && executable && !instance) {
+          callerClientScripts.push(callerSlotContent.slice(s.start, s.end))
+          if (removeRanges === null) removeRanges = []
+          removeRanges.push([s.start, s.end])
+        }
+      }
+      if (removeRanges !== null) {
+        const parts = new Array<string>(removeRanges.length + 1)
+        let cursor = 0
+        for (let i = 0; i < removeRanges.length; i++) {
+          const [start, end] = removeRanges[i]!
+          parts[i] = callerSlotContent.slice(cursor, start)
+          cursor = end
+        }
+        parts[removeRanges.length] = callerSlotContent.slice(cursor)
+        componentSlotContent = parts.join('')
+      }
     }
 
     const scopeSeq = (parentContext.__stx_scope_seq ??= {

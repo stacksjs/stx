@@ -244,21 +244,53 @@ function getCachedIfBlocks(template: string): IfBlocks {
   return blocks
 }
 
+const CONDITIONAL_SCRIPT_TOKEN_RE = /@(?:if|else|end|unless|switch|case|default|isset|empty|env|production|development|staging|testing|auth|guest|can)/
+const SCRIPT_OPEN_SCAN_RE = /<script\b/gi
+const SCRIPT_CLOSE_SCAN_RE = /<\/script\s*>/gi
+
 function maskScripts(template: string): { masked: string, scripts: string[] } {
   if ((!template.includes('<s') && !template.includes('<S')) || !/<script\b/i.test(template))
     return { masked: template, scripts: [] }
 
-  const scripts: string[] = []
+  // Only mask `<script>` blocks that actually contain a conditional directive
+  // token (`@if`, `@else`, `@end*`, `@switch`, ...). Compiled component setup
+  // scripts rarely contain conditional keywords; leaving inert scripts in place
+  // avoids copying and restoring hundreds of KB of markup on every pass (#1945).
+  const ranges: Array<[number, number]> = []
+  SCRIPT_OPEN_SCAN_RE.lastIndex = 0
+  let openMatch: RegExpExecArray | null
+  // eslint-disable-next-line no-cond-assign
+  while ((openMatch = SCRIPT_OPEN_SCAN_RE.exec(template)) !== null) {
+    const start = openMatch.index
+    SCRIPT_CLOSE_SCAN_RE.lastIndex = start + openMatch[0].length
+    const closeMatch = SCRIPT_CLOSE_SCAN_RE.exec(template)
+    if (!closeMatch)
+      break
+    const end = closeMatch.index + closeMatch[0].length
+    SCRIPT_OPEN_SCAN_RE.lastIndex = end
+    const firstAt = template.indexOf('@', start)
+    if (firstAt !== -1 && firstAt < end && CONDITIONAL_SCRIPT_TOKEN_RE.test(template.slice(firstAt, end)))
+      ranges.push([start, end])
+  }
 
-  // `\0` because it cannot appear in a template, cannot be typed, and survives
-  // every string operation between here and the restore.
-  const masked = template.replace(/<script\b[\s\S]*?<\/script\s*>/gi, (match) => {
-    scripts.push(match)
+  if (ranges.length === 0)
+    return { masked: template, scripts: [] }
 
-    return `\u0000stx-script-${scripts.length - 1}\u0000`
-  })
+  const scripts = new Array<string>(ranges.length)
+  const chunks = new Array<string>(ranges.length * 2 + 1)
+  let cursor = 0
+  for (let i = 0; i < ranges.length; i++) {
+    const [start, end] = ranges[i]!
+    scripts[i] = template.slice(start, end)
+    chunks[i * 2] = template.slice(cursor, start)
+    // `\0` because it cannot appear in a template, cannot be typed, and survives
+    // every string operation between here and the restore.
+    chunks[i * 2 + 1] = `\u0000stx-script-${i}\u0000`
+    cursor = end
+  }
+  chunks[ranges.length * 2] = template.slice(cursor)
 
-  return { masked, scripts }
+  return { masked: chunks.join(''), scripts }
 }
 
 /** Put the scripts back. A placeholder whose branch was dropped simply never returns. */
