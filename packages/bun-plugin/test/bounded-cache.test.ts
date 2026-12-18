@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { boundedCache, stxDynamicRouteToRegex } from '../src/serve'
+import { compactSvgMarkup } from '../../stx/src/build-optimizer'
+import { boundedCache, expandLocalePrewarmPaths, extractSitemapPaths, stxDynamicRouteToRegex } from '../src/serve'
 
 /**
  * The cache behind the generated Css CSS.
@@ -120,5 +121,42 @@ describe('dynamic route regex for i18n link localization', () => {
     const catchAll = stxDynamicRouteToRegex('docs/[...path]')
     expect(catchAll?.test('/docs/guide/getting-started')).toBe(true)
     expect(stxDynamicRouteToRegex('about')).toBeNull()
+  })
+})
+
+describe('SVG markup compaction and multi-locale sitemap prewarming', () => {
+  test('compactSvgMarkup trims comments and inter-tag whitespace while keeping text nodes intact', () => {
+    const input = `<div class="wrap"><svg viewBox="0 0 100 100">
+      <!-- decorative grid -->
+      <rect   x="0"   y="0" width="100" height="100" />
+      <text x="10" y="20">Keep   spaced   label</text>
+    </svg></div>`
+    const out = compactSvgMarkup(input)
+    expect(out).not.toContain('decorative grid')
+    expect(out).toContain('<rect x="0" y="0" width="100" height="100"/><text x="10" y="20">Keep   spaced   label</text></svg>')
+  })
+
+  test('extractSitemapPaths distinguishes sitemapindex child sitemaps from urlset paths', () => {
+    const indexXml = `<sitemapindex><sitemap><loc>https://openfarm.ing/sitemap-de.xml</loc></sitemap></sitemapindex>`
+    const idx = extractSitemapPaths(indexXml)
+    expect(idx.childSitemaps).toEqual(['/sitemap-de.xml'])
+    expect(idx.paths).toEqual([])
+
+    const urlsetXml = `<urlset><url><loc>https://openfarm.ing/playground/herding/rotation</loc></url></urlset>`
+    const urls = extractSitemapPaths(urlsetXml)
+    expect(urls.paths).toEqual(['/playground/herding/rotation'])
+    expect(urls.childSitemaps).toEqual([])
+  })
+
+  test('expandLocalePrewarmPaths expands routes across configured non-default locales', () => {
+    const expanded = expandLocalePrewarmPaths(['/', '/playground/herding'], ['en', 'de', 'nl'], 'en')
+    expect(expanded).toEqual([
+      '/',
+      '/de',
+      '/nl',
+      '/playground/herding',
+      '/de/playground/herding',
+      '/nl/playground/herding',
+    ])
   })
 })

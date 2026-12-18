@@ -567,10 +567,39 @@ export function foldConstants(
 // =============================================================================
 
 /**
+ * Compact inline `<svg>...</svg>` blocks by removing comments and inter-tag
+ * whitespace while preserving `<text>`, `<tspan>`, `<title>`, and `<desc>` text.
+ */
+export function compactSvgMarkup(html: string): string {
+  return html.replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, (svgBlock) => {
+    const kept: Array<{ marker: string, content: string }> = []
+    let idx = 0
+    let body = svgBlock.replace(/<(text|tspan|title|desc)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+      const marker = `__SVG_TEXT_${idx++}__`
+      kept.push({ marker, content: m })
+      return marker
+    })
+    body = body
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/>\s+</g, '><')
+      .replace(/>\s+(__SVG_TEXT_\d+__)/g, '>$1')
+      .replace(/(__SVG_TEXT_\d+__)\s+</g, '$1<')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\s+\/>/g, '/>')
+    for (const { marker, content } of kept) {
+      const pos = body.indexOf(marker)
+      if (pos !== -1)
+        body = body.slice(0, pos) + content + body.slice(pos + marker.length)
+    }
+    return body
+  })
+}
+
+/**
  * Minify HTML content while preserving template directives.
  */
 export function minifyHtml(template: string): string {
-  let result = template
+  let result = compactSvgMarkup(template)
 
   // Preserve pre, code, script, style, and template blocks
   const preserved: Array<{ marker: string, content: string }> = []

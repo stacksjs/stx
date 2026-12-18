@@ -6329,11 +6329,14 @@ function __stxOverlay(errs){
     // request-varying caches still benefit callers that use this origin.
     void (async () => {
       const files = await discoverFiles()
-      const pending = [...new Set(
-        files
-          .map(stxViewFileToRoutePath)
-          .filter((routePath): routePath is string => routePath !== null),
-      )]
+      const baseRoutes = files
+        .map(stxViewFileToRoutePath)
+        .filter((routePath): routePath is string => routePath !== null)
+      const i18nLocales = Array.isArray((stxConfig as { i18n?: { locales?: string[] } }).i18n?.locales)
+        ? (stxConfig as { i18n?: { locales?: string[] } }).i18n!.locales!
+        : []
+      const defaultLocale = (stxConfig as { i18n?: { defaultLocale?: string } }).i18n?.defaultLocale ?? 'en'
+      const pending = expandLocalePrewarmPaths(baseRoutes, i18nLocales, defaultLocale)
       let nextIndex = 0
 
       await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, async () => {
@@ -6407,6 +6410,59 @@ function __stxOverlay(errs){
 
   // Keep the process running
   await Bun.sleep(Number.POSITIVE_INFINITY)
+}
+
+/**
+ * Extract same-origin route paths from `<urlset>` or `<sitemapindex>` XML.
+ * For `<sitemapindex>`, returns child sitemap paths in `childSitemaps` so a
+ * prewarmer can recurse cleanly across multi-locale sitemaps.
+ */
+export function extractSitemapPaths(xml: string): { paths: string[], childSitemaps: string[] } {
+  const isIndex = /<sitemapindex\b/i.test(xml)
+  const paths: string[] = []
+  const childSitemaps: string[] = []
+  const re = /<loc>\s*([^<\s]+)\s*<\/loc>/gi
+  let match: RegExpExecArray | null
+  while ((match = re.exec(xml)) !== null) {
+    const raw = match[1]!.trim()
+    try {
+      const parsed = raw.startsWith('http://') || raw.startsWith('https://')
+        ? new URL(raw)
+        : new URL(raw, 'http://localhost')
+      const pathname = parsed.pathname || '/'
+      if (isIndex)
+        childSitemaps.push(pathname)
+      else
+        paths.push(pathname)
+    }
+    catch {}
+  }
+  return {
+    paths: [...new Set(paths)],
+    childSitemaps: [...new Set(childSitemaps)],
+  }
+}
+
+/**
+ * Expand discovered route paths across configured non-default i18n locales
+ * for bounded render-cache prewarming.
+ */
+export function expandLocalePrewarmPaths(
+  routes: readonly string[],
+  locales: readonly string[] = [],
+  defaultLocale = 'en',
+): string[] {
+  const out = new Set<string>()
+  const extraLocales = locales.filter(l => l && l !== defaultLocale)
+  for (const raw of routes) {
+    const route = raw.startsWith('/') ? raw : `/${raw}`
+    out.add(route)
+    for (const loc of extraLocales) {
+      const prefixed = route === '/' ? `/${loc}` : `/${loc}${route}`
+      out.add(prefixed)
+    }
+  }
+  return [...out]
 }
 
 async function main() {
