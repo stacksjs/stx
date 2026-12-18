@@ -3836,16 +3836,12 @@ async function processOtherDirectives(
       serverRemoveRanges.push({ start: script.start, end: rangeEnd })
     }
     if (serverRemoveRanges.length > 0) {
-      flushPendingEndEdits()
-      const kept = new Array<string>(serverRemoveRanges.length + 1)
-      let cursor = 0
+      if (pendingEndEdits === null)
+        pendingEndEdits = []
       for (let ri = 0; ri < serverRemoveRanges.length; ri++) {
         const { start, end } = serverRemoveRanges[ri]
-        kept[ri] = output.slice(cursor, start)
-        cursor = end
+        pendingEndEdits.push({ start, end, text: '' })
       }
-      kept[serverRemoveRanges.length] = output.slice(cursor)
-      output = kept.join('')
     }
   }
 

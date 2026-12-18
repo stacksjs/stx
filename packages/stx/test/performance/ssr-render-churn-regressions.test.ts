@@ -1460,6 +1460,7 @@ export const tone = $props.tone || 'neutral'
     const doc = [
       '<!DOCTYPE html><html><head><title>Fused</title></head><body>',
       '<!-- header comment -->',
+      '<script server>const serverSecret = "should_not_leak_in_html"</script>',
       '<div :show="open">{{ count }}</div>',
       '<!-- middle comment -->',
       '<script>const open = state(true); const count = state(1)</script>',
@@ -1472,6 +1473,7 @@ export const tone = $props.tone || 'neutral'
     expect(out).toContain('<!-- middle comment -->')
     expect(out).toContain('<!-- footer comment -->')
     expect(out).not.toContain('STX_HTML_COMMENT_')
+    expect(out).not.toContain('should_not_leak_in_html')
     expect(out).toContain('data-stx-page-setup')
     expect(out).toContain('window.__extraClient = 42')
     expect(out).toMatch(/<body[^>]*data-stx="/)
