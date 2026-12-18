@@ -37,6 +37,7 @@ import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-
 import { clientScriptNames, collectTopLevelDeclarations } from '../../src/stx-virtual-ts'
 import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot, scopeOnRootElement, slotContentHasExpressions } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
+import { hasVueTemplateSyntax, processVueTemplate } from '../../src/vue-template'
 import { processXElementDirectives } from '../../src/x-element'
 import { measureAllocation } from './render-view-allocation-probe'
 
@@ -1418,5 +1419,38 @@ export const tone = $props.tone || 'neutral'
     finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('fast-paths Vue same-name detection, lazy signal-tag scanning, single-pass client-for cursors, and bounded inert-tag scans', () => {
+    // Vue same-name binding scanner skips CSS/URL/assigned colons while catching shorthand bindings.
+    expect(hasVueTemplateSyntax('<div class="hover:bg-red-500" :title="x" style="color: red;">https://stx.sh</div>')).toBe(false)
+    expect(hasVueTemplateSyntax('<div :title = "x">assigned with spaces</div>')).toBe(false)
+    expect(hasVueTemplateSyntax('<div :user-id>shorthand</div>')).toBe(true)
+    expect(hasVueTemplateSyntax('<div v-bind:count/>')).toBe(true)
+    expect(processVueTemplate('<div :user-id>ok</div>')).toBe('<div :user-id="userId">ok</div>')
+
+    // convertSignalDirectivesToAttributes leaves server-only @if untouched (lazy tags),
+    // converts reactive @if blocks, and still skips inline reactive @if inside opening tags.
+    const serverOnly = '<script>const open = state(false)</script>@if(serverFlag)<div>hi</div>@endif'
+    expect(convertSignalDirectivesToAttributes(serverOnly, { serverFlag: true })).toBe(serverOnly)
+    const reactiveAndInline = '<script>const open = state(false)</script><div @if(open) class="a">@if(open)<span>shown</span>@endif</div>'
+    const converted = convertSignalDirectivesToAttributes(reactiveAndInline, {})
+    expect(converted).toContain('<div @if(open) class="a">')
+    expect(converted).toContain('<span @if="open">shown</span>')
+
+    // clientLoopScopes + processExpressions single-pass client-for cursor protects `:for`/`x-for`/`@for` in scripts and scopes loops.
+    expect(clientLoopScopes('<label for="email">Email</label>')).toEqual([])
+    const scopes = clientLoopScopes('<ul><li :for="item in items">{{ item }}</li><li x-for="row in rows">{{ row }}</li></ul>')
+    expect(scopes).toHaveLength(2)
+    const exprOut = processExpressions('<script>const s = "<li :for=\\"item in items\\">{{ item }}</li>"</script><p>{{ title }}</p>', { title: 'Hi', item: 'SERVER' }, 'expr.stx')
+    expect(exprOut).toContain('<p>Hi</p>')
+    expect(exprOut).toContain('{{ item }}')
+
+    // Bounded inert-tag scans distinguish inert <pre>/<code>/<script server> samples from live reactive markup.
+    expect(templateNeedsRuntime('<pre>&lt;div :if="open"&gt;doc sample&lt;/div&gt;</pre>')).toBe(false)
+    expect(templateNeedsRuntime('<CODE>&lt;button @click="go()"&gt;doc&lt;/button&gt;</CODE>')).toBe(false)
+    expect(templateNeedsRuntime('<SCRIPT server>const s = ":if=\\"open\\""</SCRIPT><p>plain</p>')).toBe(false)
+    expect(templateNeedsRuntime('<div :if="open">live</div><pre>later sample</pre>')).toBe(true)
+    expect(blankInertHtmlRegions('<p>plain text without inert tags</p>')).toBe('<p>plain text without inert tags</p>')
   })
 })
