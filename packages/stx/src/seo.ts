@@ -471,17 +471,12 @@ export function injectSeoTags(
   context: Record<string, any>,
   options: StxOptions,
 ): string {
-  // Check if SEO is explicitly disabled in options
-  if (options.seo?.enabled === false) {
-    return html
-  }
-
-  // If the HTML already has meta tags or if auto-injection is disabled, return unchanged.
-  // `__stx_seo_staged` is the same check for the staged path below: once this
+  // Check O(1) bailout flags first before scanning the HTML string.
+  // `__stx_seo_staged` is the same check as the HTML marker below: once this
   // render has contributed the block to the head collection it is no longer
   // findable in `html`, so the marker alone would let a nested call stage it a
   // second time.
-  if (html.includes('<!-- stx SEO Tags -->')
+  if (options.seo?.enabled === false
     || context.__stx_seo_staged === true
     || options.skipDefaultSeoTags === true) {
     return html
@@ -511,8 +506,20 @@ export function injectSeoTags(
   if (hasUserSeo) {
     return html
   }
-  // Check if document has a head tag
-  if (!html.includes('<head>') && !html.includes('<head ')) {
+
+  // Check if document has a <head> / <head ...> tag in a single pass (skipping
+  // <header> and avoiding a full-string marker scan on component fragments).
+  let headIdx = html.indexOf('<head')
+  let hasHeadTag = false
+  while (headIdx !== -1) {
+    const after = html.charCodeAt(headIdx + 5)
+    if (after === 62 || after === 32) { // '>' or ' '
+      hasHeadTag = true
+      break
+    }
+    headIdx = html.indexOf('<head', headIdx + 5)
+  }
+  if (!hasHeadTag || html.includes('<!-- stx SEO Tags -->')) {
     return html
   }
 

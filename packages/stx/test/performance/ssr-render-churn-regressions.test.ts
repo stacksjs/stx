@@ -9,6 +9,7 @@ import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
 import { compressResponse } from '../../src/compression'
 import { processConditionals, processIssetEmptyDirectives } from '../../src/conditionals'
+import { processCustomDirectives } from '../../src/custom-directives'
 import { compileCspExpressionPartsCached } from '../../src/csp-expression'
 import { precompileCspBindings } from '../../src/csp-precompile'
 import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
@@ -27,6 +28,7 @@ import { processDirectives } from '../../src/process'
 import { clearRenderMemos } from '../../src/render-memo'
 import { blankInertHtmlRegions, clearBlankCache, templateHasReactiveContext, templateNeedsRuntime, usesReactiveRuntime } from '../../src/runtime-globals'
 import { injectSignalsRuntime } from '../../src/runtime-injection'
+import { injectSeoTags } from '../../src/seo'
 import { processServerBindings, reactiveLoopScopes } from '../../src/server-bindings'
 import { convertSignalDirectivesToAttributes, findMarkupIndexOutsideScripts, preEvalLiteralReactiveIfs, processSignals, scanScriptTags } from '../../src/signal-processing'
 import { parseSlots } from '../../src/slots'
@@ -1322,5 +1324,50 @@ export const tone = $props.tone || 'neutral'
     const rawDoc = '<SCRIPT>const x = "</body>";</SCRIPT ><STYLE >/* </body> */</STYLE ><body>ok</body>'
     expect(findMarkupIndexOutsideScripts(rawDoc, /<\/body>/i)).toBe(rawDoc.lastIndexOf('</body>'))
     expect(findMarkupIndexOutsideScripts('<main>plain</main>', /<\/body>/i)).toBe(-1)
+  })
+
+  it('indexes custom directives in a single @ pass, fast-paths loop/SEO/form/transition guards without breaking real directives', async () => {
+    const directives = [
+      { name: 'first', hasEndTag: true, handler: (content: string) => `@second(${content.trim()})` },
+      { name: 'second', hasEndTag: false, handler: (_content: string, params: any[]) => `<b>${params[0]}</b>` },
+      { name: 'unused', hasEndTag: false, handler: () => 'NEVER' },
+    ]
+    const plain = '<div>no at signs at all</div>'
+    expect(await processCustomDirectives(plain, {}, 'custom.stx', { customDirectives: directives } as any)).toBe(plain)
+    const unmatchedAt = '<button @click="go()">Go</button>'
+    expect(await processCustomDirectives(unmatchedAt, {}, 'custom.stx', { customDirectives: directives } as any)).toBe(unmatchedAt)
+    // Chained directive emitted by an earlier custom directive still resolves cleanly.
+    const chained = await processCustomDirectives('@first hello @endfirst', {}, 'custom.stx', { customDirectives: directives } as any)
+    expect(chained).toBe('<b>hello</b>')
+
+    // reactiveLoopScopes fast-paths label for= attributes without false positives while catching real loops (including whitespace before =).
+    expect(reactiveLoopScopes('<label for="name">Name</label><input id="name" />')).toEqual([])
+    const loops = reactiveLoopScopes('<ul><li x-for = "item in items">{{ item }}</li><li :for\t="row in rows">{{ row }}</li></ul>')
+    expect(loops).toHaveLength(2)
+    expect(loops[0]!.names).toEqual(['item'])
+    expect(loops[1]!.names).toEqual(['row'])
+
+    // Form and transition directive masks ignore @input="..." event bindings and Tailwind transition-* classes,
+    // while still processing @input('email'), @transition.fade="open", and case-insensitive @TRANSITION.fade="open".
+    const formAndTransition = await processDirectives(
+      '<input class="transition-colors" @input="onInput" />@input(\'email\')<div @transition.fade="open">A</div><div @TRANSITION.slide.200="open">B</div>',
+      {},
+      'forms-transitions.stx',
+      { seo: { enabled: false } } as any,
+      new Set(),
+    )
+    expect(formAndTransition).toContain('name="email"')
+    expect(formAndTransition).toContain('data-stx-transition="fade"')
+    expect(formAndTransition).toContain('data-stx-transition="slide"')
+    expect(formAndTransition).toContain('data-stx-transition-duration="200"')
+
+    // injectSeoTags skips fragments and <header>-only markup without scanning the full document, while injecting into <head>.
+    const headerOnly = '<header><nav>Top</nav></header><main>Body</main>'
+    expect(injectSeoTags(headerOnly, {}, { seo: { enabled: true } } as any)).toBe(headerOnly)
+    const stagedDoc = '<html><head><title>Doc</title></head><body>Hi</body></html>'
+    expect(injectSeoTags(stagedDoc, { __stx_seo_staged: true }, { seo: { enabled: true } } as any)).toBe(stagedDoc)
+    const injectedDoc = injectSeoTags(stagedDoc, {}, { seo: { enabled: true } } as any)
+    expect(injectedDoc).toContain('<!-- stx SEO Tags -->')
+    expect(injectSeoTags(injectedDoc, {}, { seo: { enabled: true } } as any)).toBe(injectedDoc)
   })
 })

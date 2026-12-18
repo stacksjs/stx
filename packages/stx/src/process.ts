@@ -3037,6 +3037,10 @@ function scanAtDirectiveMask(html: string): number {
     const p = idx + 1
     const c1 = html.charCodeAt(p)
     switch (c1) {
+      case 84: // T (case-insensitive @transition)
+        if ((html.charCodeAt(p + 1) === 82 || html.charCodeAt(p + 1) === 114) && html.slice(p, p + 10).toLowerCase() === 'transition')
+          mask |= AT_TRANSITION
+        break
       case 97: // a
         if (html.startsWith('async', p)) mask |= AT_ASYNC
         else if (html.startsWith('auth', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
@@ -3048,7 +3052,7 @@ function scanAtDirectiveMask(html: string): number {
         else if (html.startsWith('computed', p)) mask |= AT_COMPUTED_WATCH
         else if (html.startsWith('can', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
         else if (html.startsWith('csrf', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD | AT_FORMS
-        else if (html.startsWith('checkbox', p)) mask |= AT_FORMS
+        else if (html.startsWith('checkbox(', p)) mask |= AT_FORMS
         else if (html.startsWith('csp', p)) mask |= AT_CSP
         break
       case 100: // d
@@ -3067,9 +3071,9 @@ function scanAtDirectiveMask(html: string): number {
         else if (html.startsWith('endform', p)) mask |= AT_FORMS
         break
       case 102: // f
-        if (html.startsWith('form', p)) mask |= AT_FORMS
+        if (html.startsWith('form(', p)) mask |= AT_FORMS
         else if (html.startsWith('for', p)) mask |= AT_LOOP
-        else if (html.startsWith('file', p)) mask |= AT_FORMS
+        else if (html.startsWith('file(', p)) mask |= AT_FORMS
         break
       case 103: // g
         if (html.startsWith('guest', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
@@ -3084,7 +3088,7 @@ function scanAtDirectiveMask(html: string): number {
         else if (html.startsWith('include', p)) mask |= AT_INCLUDES
         else if (html.startsWith('if', p)) mask |= AT_CONDITIONALS
         else if (html.startsWith('isset', p)) mask |= AT_ISSET_EMPTY
-        else if (html.startsWith('input', p)) mask |= AT_FORMS
+        else if (html.startsWith('input(', p)) mask |= AT_FORMS
         break
       case 106: // j
         if (html.startsWith('json', p)) mask |= AT_JSON_ONCE_MEMO
@@ -3094,11 +3098,11 @@ function scanAtDirectiveMask(html: string): number {
         if (html.startsWith('keepAlive', p)) mask |= AT_KEEP_ALIVE
         break
       case 108: // l
-        if (html.startsWith('label', p)) mask |= AT_FORMS
+        if (html.startsWith('label(', p)) mask |= AT_FORMS
         break
       case 109: // m
         if (html.startsWith('meta', p)) mask |= AT_HEAD_TITLE_META
-        else if (html.startsWith('method', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD | AT_FORMS
+        else if (html.startsWith('method', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD | (html.charCodeAt(p + 6) === 40 ? AT_FORMS : 0)
         else if (html.startsWith('markdown', p)) mask |= AT_MARKDOWN
         else if (html.startsWith('memo', p)) mask |= AT_JSON_ONCE_MEMO
         break
@@ -3112,7 +3116,7 @@ function scanAtDirectiveMask(html: string): number {
         break
       case 114: // r
         if (html.startsWith('route', p)) mask |= AT_ROUTE_AUTH_CSRF_METHOD
-        else if (html.startsWith('radio', p)) mask |= AT_FORMS
+        else if (html.startsWith('radio(', p)) mask |= AT_FORMS
         break
       case 115: // s
         if (html.startsWith('stream', p)) mask |= AT_STREAM
@@ -3121,17 +3125,17 @@ function scanAtDirectiveMask(html: string): number {
         else if (html.startsWith('switch', p)) mask |= AT_CONDITIONALS
         else if (html.startsWith('status', p)) mask |= AT_STATUS
         else if (html.startsWith('staging', p)) mask |= AT_ENV
-        else if (html.startsWith('select', p)) mask |= AT_FORMS
+        else if (html.startsWith('select(', p)) mask |= AT_FORMS
         else if (html.startsWith('screenReader', p)) mask |= AT_A11Y
         else if (html.startsWith('structuredData', p) || html.startsWith('seo', p)) mask |= AT_SEO_STRUCTURED
         break
       case 116: // t
         if (html.startsWith('ts', p)) mask |= AT_JS_TS
         else if (html.startsWith('teleport', p)) mask |= AT_TELEPORT
-        else if (html.startsWith('transition', p)) mask |= AT_TRANSITION
+        else if (html.startsWith('transition', p) || ((html.charCodeAt(p + 1) === 82 || html.charCodeAt(p + 1) === 114) && html.slice(p, p + 10).toLowerCase() === 'transition')) mask |= AT_TRANSITION
         else if (html.startsWith('title', p)) mask |= AT_HEAD_TITLE_META
         else if (html.startsWith('testing', p)) mask |= AT_ENV
-        else if (html.startsWith('textarea', p)) mask |= AT_FORMS
+        else if (html.startsWith('textarea(', p)) mask |= AT_FORMS
         else if (html.startsWith('translate', p) || html.startsWith('t(', p) || html.startsWith('t (', p)) mask |= AT_TRANSLATE
         break
       case 117: // u
@@ -3196,8 +3200,8 @@ async function processOtherDirectives(
   }
   if (shouldYieldDuringRendering()) await yieldDuringRendering()
 
-  // Process custom directives
-  if (opts.customDirectives?.length) {
+  // Process custom directives (every custom directive is anchored on `@`)
+  if (opts.customDirectives?.length && (atMask & AT_ANY) !== 0) {
     const prev = output
     output = await processCustomDirectives(output, context, filePath, opts)
     refreshAtMask(prev)
@@ -3296,14 +3300,13 @@ async function processOtherDirectives(
     refreshAtMask(prev)
   }
 
-  // Process transition directives (@transition for animations)
-  if ((atMask & AT_TRANSITION) !== 0 || (output.includes('<') && output.includes('transition'))) {
+  // Process transition directives (@transition(...) and @transition.<name>="...")
+  if ((atMask & AT_TRANSITION) !== 0) {
     const prev = output
     const { processTransitionDirectives, processTransitionAttributes } = getLoadedModule<typeof import('./transitions')>('stx/transitions')
       ?? await importOnce('stx/transitions', () => import('./transitions'))
-    if ((atMask & AT_TRANSITION) !== 0)
-      output = processTransitionDirectives(output, context, filePath)
-    if (output.includes('<') && output.includes('transition'))
+    output = processTransitionDirectives(output, context, filePath)
+    if (output.includes('<'))
       output = processTransitionAttributes(output)
     refreshAtMask(prev)
   }

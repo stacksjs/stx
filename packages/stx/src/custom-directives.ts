@@ -5,6 +5,68 @@ import { getCachedRegex } from './performance-utils'
 
 const literalDirectiveName = /^[A-Za-z_][\w-]*$/u
 
+interface CustomDirectiveIndex {
+  length: number
+  byFirstChar: Map<number, string[]>
+  literalNames: Set<string>
+  hasNonLiteral: boolean
+}
+
+const customDirectiveIndexCache = new WeakMap<readonly CustomDirective[], CustomDirectiveIndex>()
+
+function getCustomDirectiveIndex(directives: readonly CustomDirective[]): CustomDirectiveIndex {
+  const cached = customDirectiveIndexCache.get(directives)
+  if (cached && cached.length === directives.length)
+    return cached
+
+  const byFirstChar = new Map<number, string[]>()
+  const literalNames = new Set<string>()
+  let hasNonLiteral = false
+  for (let i = 0; i < directives.length; i++) {
+    const directive = directives[i]
+    if (!directive?.name || typeof directive.handler !== 'function')
+      continue
+    if (literalDirectiveName.test(directive.name)) {
+      if (!literalNames.has(directive.name)) {
+        literalNames.add(directive.name)
+        const first = directive.name.charCodeAt(0)
+        const bucket = byFirstChar.get(first)
+        if (bucket) bucket.push(directive.name)
+        else byFirstChar.set(first, [directive.name])
+      }
+    }
+    else {
+      hasNonLiteral = true
+    }
+  }
+  const index: CustomDirectiveIndex = { length: directives.length, byFirstChar, literalNames, hasNonLiteral }
+  customDirectiveIndexCache.set(directives, index)
+  return index
+}
+
+function scanPresentCustomDirectives(html: string, index: CustomDirectiveIndex): Set<string> | null {
+  let present: Set<string> | null = null
+  const len = html.length
+  let pos = 0
+  while (pos < len) {
+    const at = html.indexOf('@', pos)
+    if (at === -1 || at + 1 >= len)
+      break
+    const bucket = index.byFirstChar.get(html.charCodeAt(at + 1))
+    if (bucket !== undefined) {
+      for (let i = 0; i < bucket.length; i++) {
+        const name = bucket[i]!
+        if (html.startsWith(name, at + 1)) {
+          if (present === null) present = new Set()
+          present.add(name)
+        }
+      }
+    }
+    pos = at + 1
+  }
+  return present
+}
+
 /**
  * Process all custom directives registered in the app
  */
@@ -14,8 +76,14 @@ export async function processCustomDirectives(
   filePath: string,
   options: StxOptions,
 ): Promise<string> {
-  if (!options.customDirectives || options.customDirectives.length === 0) {
+  if (!options.customDirectives || options.customDirectives.length === 0 || !template.includes('@')) {
     return template // No custom directives to process
+  }
+
+  const index = getCustomDirectiveIndex(options.customDirectives)
+  let present = scanPresentCustomDirectives(template, index)
+  if (present === null && !index.hasNonLiteral) {
+    return template
   }
 
   let output = template
@@ -31,8 +99,9 @@ export async function processCustomDirectives(
     }
 
     // Earlier handlers can emit another directive, so inspect the current output.
-    if (literalDirectiveName.test(directive.name) && !output.includes(`@${directive.name}`)) continue
+    if (index.literalNames.has(directive.name) && (!present || !present.has(directive.name))) continue
 
+    const prev = output
     if (directive.hasEndTag) {
       // Process directives with end tags
       output = await processDirectiveWithEndTag(
@@ -53,6 +122,8 @@ export async function processCustomDirectives(
         options,
       )
     }
+    if (output !== prev)
+      present = scanPresentCustomDirectives(output, index)
   }
 
   return output

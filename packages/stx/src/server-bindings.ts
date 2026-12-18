@@ -40,6 +40,38 @@ const BOOLEAN_ATTRS = new Set([
 const LOOP_ATTRIBUTES = new Set([':for', 'x-for', 'v-for', '@for'])
 const LOOP_ASSIGNMENT = /(?::for|x-for|v-for|@for)\s*=/
 
+function hasLoopAssignment(text: string): boolean {
+  const len = text.length
+  let idx = text.indexOf('for')
+  while (idx !== -1) {
+    if (idx > 0) {
+      const c1 = text.charCodeAt(idx - 1)
+      if (
+        c1 === 58 // ':'
+        || c1 === 64 // '@'
+        || (c1 === 45 && idx > 1 && (text.charCodeAt(idx - 2) === 120 || text.charCodeAt(idx - 2) === 118)) // 'x-' | 'v-'
+      ) {
+        let p = idx + 3
+        while (p < len) {
+          const ws = text.charCodeAt(p)
+          if (ws === 32 || (ws >= 9 && ws <= 13)) {
+            p++
+          }
+          else {
+            if (ws === 61) // '='
+              return true
+            if (ws >= 160)
+              return LOOP_ASSIGNMENT.test(text)
+            break
+          }
+        }
+      }
+    }
+    idx = text.indexOf('for', idx + 3)
+  }
+  return false
+}
+
 const VOID_TAGS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
   'meta', 'param', 'source', 'track', 'wbr',
@@ -66,7 +98,7 @@ export function reactiveLoopRanges(template: string): Array<[number, number]> {
  * which needs the names to keep treating them as the loop's.
  */
 export function reactiveLoopScopes(template: string): ReactiveLoopScope[] {
-  return LOOP_ASSIGNMENT.test(template)
+  return hasLoopAssignment(template)
     ? collectReactiveLoopScopes(scanHtmlTags(template, undefined, (html, start, end) => rangeHasServerBindingOrLoop(html, start, end, true, false)))
     : []
 }
@@ -85,7 +117,7 @@ function collectReactiveLoopScopes(tags: readonly HtmlTagToken[]): ReactiveLoopS
       if (stack?.length === 0) active.delete(tagName)
       continue
     }
-    const loopAttr = LOOP_ASSIGNMENT.test(tag.attributes) ? parseAttributes(tag.attributes).find(attr => LOOP_ATTRIBUTES.has(attr.name)) : undefined
+    const loopAttr = hasLoopAssignment(tag.attributes) ? parseAttributes(tag.attributes).find(attr => LOOP_ATTRIBUTES.has(attr.name)) : undefined
     const loopValue = typeof loopAttr?.value === 'string' ? loopAttr.value : null
     const scope = loopValue !== null
       ? { start: tag.start, end: tag.end, names: loopBoundNames(loopValue), tag: tagName }
@@ -316,8 +348,8 @@ export function processServerBindings(
   // natively via scanHtmlTags (and slicing attribute strings only for tags
   // that actually carry `:` or loop directives) (#1945).
   let output = template
-  const hasLoops = LOOP_ASSIGNMENT.test(template)
-  const templateHasNative = DATA_NATIVE_RE.test(template)
+  const hasLoops = hasLoopAssignment(template)
+  const templateHasNative = template.includes('data-native') && DATA_NATIVE_RE.test(template)
   const tags = scanHtmlTags(
     template,
     undefined,
