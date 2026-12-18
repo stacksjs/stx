@@ -3,9 +3,12 @@ import { compactSvgMarkup } from '../../stx/src/build-optimizer'
 import {
   anonymousPublicCacheControl,
   boundedCache,
+  computeWeakEtag,
   dedupeRouterConfigScript,
   expandLocalePrewarmPaths,
   extractSitemapPaths,
+  ifNoneMatchMatches,
+  resolveHtmlCorsHeaders,
   stxDynamicRouteToRegex,
 } from '../src/serve'
 
@@ -181,5 +184,31 @@ describe('SVG markup compaction and multi-locale sitemap prewarming', () => {
 
     const authed = new Request('https://openfarm.ing/', { headers: { cookie: 'theme=dark; stacks_session=abc123' } })
     expect(anonymousPublicCacheControl(authed)).toBe('private, no-store')
+  })
+
+  test('computeWeakEtag and ifNoneMatchMatches implement RFC 9110 weak ETag matching', () => {
+    const html = '<!doctype html><html><body><h1>Open Farming</h1></body></html>'
+    const etag = computeWeakEtag(html)
+    expect(etag.startsWith('W/"')).toBe(true)
+    expect(computeWeakEtag(html)).toBe(etag)
+    expect(computeWeakEtag(`${html} `)).not.toBe(etag)
+
+    expect(ifNoneMatchMatches(etag, etag)).toBe(true)
+    expect(ifNoneMatchMatches(etag.replace(/^W\//, ''), etag)).toBe(true)
+    expect(ifNoneMatchMatches(`W/"other", ${etag}`, etag)).toBe(true)
+    expect(ifNoneMatchMatches('*', etag)).toBe(true)
+    expect(ifNoneMatchMatches('W/"different"', etag)).toBe(false)
+    expect(ifNoneMatchMatches(null, etag)).toBe(false)
+  })
+
+  test('resolveHtmlCorsHeaders omits wildcard CORS on production HTML by default and allows explicit override', () => {
+    const defaults = { 'Access-Control-Allow-Origin': '*' }
+    expect(resolveHtmlCorsHeaders(undefined, true, defaults)).toEqual({})
+    expect(resolveHtmlCorsHeaders(undefined, false, defaults)).toEqual(defaults)
+    expect(resolveHtmlCorsHeaders(true, true, defaults)).toEqual(defaults)
+    expect(resolveHtmlCorsHeaders(false, false, defaults)).toEqual({})
+    expect(resolveHtmlCorsHeaders({ 'Access-Control-Allow-Origin': 'https://openfarm.ing' }, true, defaults)).toEqual({
+      'Access-Control-Allow-Origin': 'https://openfarm.ing',
+    })
   })
 })

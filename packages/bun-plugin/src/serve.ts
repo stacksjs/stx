@@ -1195,6 +1195,14 @@ export interface ServeOptions extends RenderAdmissionOptions {
   clientAddress?: (req: Request, server: ServeServer) => string | null | undefined
 
   /**
+   * Whether to attach CORS headers (`Access-Control-Allow-Origin: *`) to
+   * rendered HTML documents. Defaults to `false` in production (so HTML pages
+   * do not expose wildcard cross-origin reads, including authenticated routes)
+   * and `true` in development (needed for Craft WebView). Pass a custom header
+   * map to specify explicit HTML CORS headers.
+   */
+  htmlCors?: boolean | Record<string, string>
+  /**
    * How many class sets' worth of generated CSS to keep. Defaults to 512.
    *
    * The cache is keyed by the class set of the *rendered page*, so a site
@@ -4302,12 +4310,13 @@ function __stxOverlay(errs){
   // Discover files and generate routes before printing banner
   await discoverFiles()
 
-  // CORS headers for cross-origin requests (needed for Craft WebView)
+  // CORS headers for cross-origin asset/API requests (needed for Craft WebView)
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token, X-Requested-With',
   }
+  const htmlCorsHeaders = resolveHtmlCorsHeaders(options.htmlCors, production, corsHeaders)
 
   // ── Site-aware response post-processing ────────────────────────
   // When `options.site` (or `options.i18n`) is set, we run the same
@@ -5750,7 +5759,7 @@ function __stxOverlay(errs){
                   // `no-store` for 500 error pages and form-action redraws that
                   // set cookies.
                   'Cache-Control': (pageRenderFailed || (reqCtx.actionCookies?.length ?? 0) > 0) ? 'no-store' : 'no-cache',
-                  ...corsHeaders,
+                  ...htmlCorsHeaders,
                 })
                 // What the page asked for, last so it can correct the
                 // defaults above: a page answering 301 needs its own
@@ -5776,8 +5785,24 @@ function __stxOverlay(errs){
                   pageHeaders.set(BUILD_ID_HEADER, getBuildId())
                 }
 
-                return new Response(injectHmrClient(cleaned), {
-                  status: pageRenderFailed ? 500 : responseStatus,
+                const finalHtml = injectHmrClient(cleaned)
+                const finalStatus = pageRenderFailed ? 500 : responseStatus
+                const cacheControl = pageHeaders.get('Cache-Control') || ''
+                if (
+                  finalStatus === 200
+                  && (req.method === 'GET' || req.method === 'HEAD')
+                  && (reqCtx.actionCookies?.length ?? 0) === 0
+                  && !/\bno-store\b/i.test(cacheControl)
+                ) {
+                  const etag = pageHeaders.get('ETag') ?? computeWeakEtag(finalHtml)
+                  pageHeaders.set('ETag', etag)
+                  if (ifNoneMatchMatches(req.headers.get('if-none-match'), etag)) {
+                    return new Response(null, { status: 304, headers: pageHeaders })
+                  }
+                }
+
+                return new Response(req.method === 'HEAD' ? null : finalHtml, {
+                  status: finalStatus,
                   headers: pageHeaders,
                 })
               }
@@ -5795,7 +5820,7 @@ function __stxOverlay(errs){
                     headers: {
                       'Content-Type': 'text/html; charset=utf-8',
                       'Cache-Control': 'no-cache',
-                      ...corsHeaders,
+                      ...htmlCorsHeaders,
                     },
                   })
                 }
@@ -6500,6 +6525,55 @@ export function anonymousPublicCacheControl(
     }
   }
   return publicHeader
+}
+
+/**
+ * Compute a deterministic weak ETag for an SSR HTML document using Bun's
+ * native wyhash so browsers and CDNs can revalidate with `If-None-Match` and
+ * receive 0-byte `304 Not Modified` responses.
+ */
+export function computeWeakEtag(body: string): string {
+  const digest = typeof Bun !== 'undefined' && typeof Bun.hash?.wyhash === 'function'
+    ? Bun.hash.wyhash(body).toString(36)
+    : Array.from(body).reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261).toString(36)
+  return `W/"${digest}-${body.length.toString(36)}"`
+}
+
+/**
+ * RFC 9110 §13.1.2 weak comparison for `If-None-Match` against a response ETag.
+ */
+export function ifNoneMatchMatches(header: string | null | undefined, etag: string): boolean {
+  if (!header)
+    return false
+  const normalize = (tag: string): string => tag.trim().replace(/^W\//, '')
+  const target = normalize(etag)
+  if (!target)
+    return false
+  for (const part of header.split(',')) {
+    const token = part.trim()
+    if (token === '*' || normalize(token) === target)
+      return true
+  }
+  return false
+}
+
+/**
+ * Resolve CORS headers for HTML documents: defaults to omitted in production
+ * so private/authenticated HTML never advertises wildcard CORS, while keeping
+ * wildcard CORS in development for Craft WebView unless explicitly overridden.
+ */
+export function resolveHtmlCorsHeaders(
+  option: boolean | Record<string, string> | undefined,
+  production: boolean,
+  defaultCors: Record<string, string>,
+): Record<string, string> {
+  if (option && typeof option === 'object')
+    return { ...option }
+  if (option === true)
+    return { ...defaultCors }
+  if (option === false || production)
+    return {}
+  return { ...defaultCors }
 }
 
 async function main() {
