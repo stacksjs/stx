@@ -1019,17 +1019,71 @@ function nextSiblingHasElse(template: string, fromIndex: number): boolean {
 // `evalLiteralCondition`, so templates with only dynamic `:if="expr"`/`:show="expr"`
 // skip full-document tag walking completely (#1945).
 const LITERAL_REACTIVE_IF_PRECHECK_RE = /\s(?::if|:show|x-if|x-show|@if|@show)\s*=\s*"\s*(?:true|false|null|undefined|NaN|-?\d+(?:\.\d+)?|'(?:\\.|[^'\\])*')\s*"/
+const LITERAL_REACTIVE_IF_STICKY_RE = /\s(?::if|:show|x-if|x-show|@if|@show)\s*=\s*"\s*(?:true|false|null|undefined|NaN|-?\d+(?:\.\d+)?|'(?:\\.|[^'\\])*')\s*"/y
+
+function isAsciiWs(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13)
+}
+
+/**
+ * Single-pass SIMD pre-check equivalent to `LITERAL_REACTIVE_IF_PRECHECK_RE.test(template)`:
+ * scans `if` and `show` once instead of six `includes()` calls plus a backtracking regex (#1945).
+ */
+function hasLiteralReactiveIf(template: string): boolean {
+  const len = template.length
+  for (let pass = 0; pass < 2; pass++) {
+    const kw = pass === 0 ? 'if' : 'show'
+    const kwLen = kw.length
+    let idx = template.indexOf(kw)
+    while (idx !== -1) {
+      if (idx >= 2) {
+        const c1 = template.charCodeAt(idx - 1)
+        let wsIdx = -1
+        if (c1 === 58 || c1 === 64) // ':' | '@'
+          wsIdx = idx - 2
+        else if (c1 === 45 && idx >= 3 && template.charCodeAt(idx - 2) === 120) // 'x-'
+          wsIdx = idx - 3
+        if (wsIdx >= 0) {
+          const pre = template.charCodeAt(wsIdx)
+          if (isAsciiWs(pre) || pre >= 160) {
+            let q = idx + kwLen
+            while (q < len && isAsciiWs(template.charCodeAt(q)))
+              q++
+            if (q < len && template.charCodeAt(q) === 61) { // '='
+              q++
+              while (q < len && isAsciiWs(template.charCodeAt(q)))
+                q++
+              if (q < len && template.charCodeAt(q) === 34) { // '"'
+                q++
+                while (q < len && isAsciiWs(template.charCodeAt(q)))
+                  q++
+                if (q < len) {
+                  const v = template.charCodeAt(q)
+                  if (v === 116 || v === 102 || v === 110 || v === 117 || v === 78 || v === 45 || v === 39 || (v >= 48 && v <= 57) || v >= 160) {
+                    LITERAL_REACTIVE_IF_STICKY_RE.lastIndex = wsIdx
+                    if (LITERAL_REACTIVE_IF_STICKY_RE.test(template))
+                      return true
+                  }
+                }
+              }
+              else if (q < len && template.charCodeAt(q) >= 160) {
+                return LITERAL_REACTIVE_IF_PRECHECK_RE.test(template)
+              }
+            }
+            else if (q < len && template.charCodeAt(q) >= 160) {
+              return LITERAL_REACTIVE_IF_PRECHECK_RE.test(template)
+            }
+          }
+        }
+      }
+      idx = template.indexOf(kw, idx + kwLen)
+    }
+  }
+  return false
+}
 
 export function preEvalLiteralReactiveIfs(template: string): string {
-  if (!template.includes(':if')
-    && !template.includes(':show')
-    && !template.includes('x-if')
-    && !template.includes('x-show')
-    && !template.includes('@if=')
-    && !template.includes('@show=')) {
-    return template
-  }
-  if (!LITERAL_REACTIVE_IF_PRECHECK_RE.test(template))
+  if (!hasLiteralReactiveIf(template))
     return template
 
   // Reuse the element-position walker so quoted attribute contents and raw

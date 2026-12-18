@@ -1079,6 +1079,62 @@ const PASCAL_TAG_PATTERN = /[A-Z][a-zA-Z0-9]*/
 const LOWERCASE_TAG_PATTERN = /[a-z][a-z0-9]*/
 const UPPERCASE_HTML_SKIP = uppercaseHtmlTagSkip(htmlTags)
 
+function isCommonLowerHtmlTag(html: string, start: number, len: number): boolean {
+  const c0 = html.charCodeAt(start)
+  switch (len) {
+    case 1:
+      return c0 === 112 || c0 === 97 || c0 === 98 || c0 === 105 || c0 === 115 || c0 === 117
+    case 2: {
+      const c1 = html.charCodeAt(start + 1)
+      if (c0 === 108 && c1 === 105) return true // li
+      if (c0 === 117 && c1 === 108) return true // ul
+      if (c0 === 111 && c1 === 108) return true // ol
+      if (c0 === 104 && c1 >= 49 && c1 <= 54) return true // h1..h6
+      if (c0 === 116 && (c1 === 114 || c1 === 100 || c1 === 104)) return true // tr, td, th
+      if ((c0 === 98 || c0 === 104) && c1 === 114) return true // br, hr
+      return c0 === 101 && c1 === 109 // em
+    }
+    case 3:
+      if (c0 === 100) return html.startsWith('iv', start + 1) // div
+      if (c0 === 115) return html.startsWith('vg', start + 1) // svg
+      if (c0 === 105) return html.startsWith('mg', start + 1) // img
+      if (c0 === 110) return html.startsWith('av', start + 1) // nav
+      if (c0 === 112) return html.startsWith('re', start + 1) // pre
+      return false
+    case 4:
+      if (c0 === 115) return html.startsWith('pan', start + 1) // span
+      if (c0 === 112) return html.startsWith('ath', start + 1) // path
+      if (c0 === 102) return html.startsWith('orm', start + 1) // form
+      if (c0 === 109) return html.startsWith('ain', start + 1) || html.startsWith('eta', start + 1) // main, meta
+      if (c0 === 108) return html.startsWith('ink', start + 1) || html.startsWith('ine', start + 1) // link, line
+      if (c0 === 99) return html.startsWith('ode', start + 1) // code
+      if (c0 === 114) return html.startsWith('ect', start + 1) // rect
+      if (c0 === 104) return html.startsWith('ead', start + 1) || html.startsWith('tml', start + 1) // head, html
+      if (c0 === 98) return html.startsWith('ody', start + 1) // body
+      return false
+    case 5:
+      if (c0 === 105) return html.startsWith('nput', start + 1) // input
+      if (c0 === 108) return html.startsWith('abel', start + 1) // label
+      if (c0 === 115) return html.startsWith('tyle', start + 1) // style
+      if (c0 === 116) return html.startsWith('able', start + 1) || html.startsWith('head', start + 1) || html.startsWith('body', start + 1) || html.startsWith('itle', start + 1) // table, thead, tbody, title
+      return false
+    case 6:
+      if (c0 === 98) return html.startsWith('utton', start + 1) // button
+      if (c0 === 115) return html.startsWith('cript', start + 1) || html.startsWith('elect', start + 1) || html.startsWith('trong', start + 1) // script, select, strong
+      if (c0 === 111) return html.startsWith('ption', start + 1) // option
+      if (c0 === 104) return html.startsWith('eader', start + 1) // header
+      if (c0 === 102) return html.startsWith('ooter', start + 1) // footer
+      if (c0 === 99) return html.startsWith('ircle', start + 1) // circle
+      return false
+    case 7:
+      return c0 === 115 && html.startsWith('ection', start + 1) // section
+    case 8:
+      return c0 === 116 && (html.startsWith('emplate', start + 1) || html.startsWith('extarea', start + 1)) // template, textarea
+    default:
+      return false
+  }
+}
+
 /**
  * Fast linear pre-scan proving an HTML string contains no custom component
  * tags (PascalCase, kebab-case, or unknown lowercase tags). Returns `false`
@@ -1123,6 +1179,10 @@ export function hasPotentialComponentTag(html: string): boolean {
       }
       if (hasHyphen || (hasUpper && hasLower))
         return true
+      if (isLowerStart && isCommonLowerHtmlTag(html, start, end - start)) {
+        pos = html.indexOf('<', end)
+        continue
+      }
       const name = html.slice(start, end)
       if (isUpperStart ? !htmlTags.has(name.toLowerCase()) : !htmlTags.has(name))
         return true

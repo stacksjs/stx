@@ -100,6 +100,58 @@ function findRawTextClose(html: string, from: number, lowerTag: string, returnEn
   return -1
 }
 
+/**
+ * Monotonic forward quote cursor for finding `>` outside HTML attribute quotes
+ * via SIMD `indexOf` jumps in strict O(n) total time across a forward tag scan (#1945).
+ */
+class MonotonicTagEndCursor {
+  private nextDq = -2
+  private nextSq = -2
+
+  constructor(private readonly html: string) {}
+
+  find(start: number): number {
+    const html = this.html
+    let pos = start
+    let gt = html.indexOf('>', pos)
+    if (gt === -1) return -1
+    if (this.nextDq === -2 || (this.nextDq !== -1 && this.nextDq < pos))
+      this.nextDq = html.indexOf('"', pos)
+    if (this.nextSq === -2 || (this.nextSq !== -1 && this.nextSq < pos))
+      this.nextSq = html.indexOf('\'', pos)
+    while (true) {
+      const hasDq = this.nextDq !== -1 && this.nextDq < gt
+      const hasSq = this.nextSq !== -1 && this.nextSq < gt
+      if (!hasDq && !hasSq)
+        return gt
+      if (hasDq && (!hasSq || this.nextDq < this.nextSq)) {
+        const close = html.indexOf('"', this.nextDq + 1)
+        if (close === -1) return -1
+        pos = close + 1
+        if (pos > gt) {
+          gt = html.indexOf('>', pos)
+          if (gt === -1) return -1
+        }
+        this.nextDq = html.indexOf('"', pos)
+        if (this.nextSq !== -1 && this.nextSq < pos)
+          this.nextSq = html.indexOf('\'', pos)
+      }
+      else {
+        const close = html.indexOf('\'', this.nextSq + 1)
+        if (close === -1) return -1
+        pos = close + 1
+        if (pos > gt) {
+          gt = html.indexOf('>', pos)
+          if (gt === -1) return -1
+        }
+        this.nextSq = html.indexOf('\'', pos)
+        if (this.nextDq !== -1 && this.nextDq < pos)
+          this.nextDq = html.indexOf('"', pos)
+      }
+    }
+  }
+}
+
 /** Find an opening or closing tag's delimiter, skipping each quoted value. */
 function htmlTagEnd(html: string, start: number): number {
   const len = html.length
@@ -218,6 +270,7 @@ export function scanHtmlTags(
 ): HtmlTagToken[] {
   const tags: HtmlTagToken[] = []
   const filter = names ? tagFilterFor(names) : null
+  const tagEndCursor = new MonotonicTagEndCursor(html)
   let cursor = startOffset
   const len = html.length
   while (cursor < len) {
@@ -238,7 +291,7 @@ export function scanHtmlTags(
     }
     const end = html.charCodeAt(attributeStart) === 0x3e
       ? attributeStart
-      : htmlTagEnd(html, attributeStart)
+      : tagEndCursor.find(attributeStart)
     // An unfinished tag consumes the suffix. Retrying its inner '<' would
     // read quoted content as markup and can rescan the suffix repeatedly.
     if (end === -1) break
@@ -436,12 +489,11 @@ function visitMatchingTokens(
   visit: (start: number, end: number) => void,
   firstOnly = false,
 ): void {
+  const tagEndCursor = new MonotonicTagEndCursor(html)
   let i = 0
   const n = html.length
   while (i < n) {
-    const ch = html[i]
-
-    if (ch !== '<') {
+    if (html.charCodeAt(i) !== 60) {
       // Most pages are text (or a large inlined runtime). Seek the next tag
       // in native code instead of indexing one JS character at a time.
       const next = html.indexOf('<', i + 1)
@@ -470,7 +522,7 @@ function visitMatchingTokens(
     // state for a closing `</...>` because the slash occupied that span.
     const letter = html.charCodeAt(i + 1)
     if ((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122)) {
-      const tagEnd = htmlTagEnd(html, i + 1)
+      const tagEnd = tagEndCursor.find(i + 1)
       if (tagEnd === -1) break
       i = tagEnd + 1
     }

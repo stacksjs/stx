@@ -199,8 +199,15 @@ function hasAtAnimationDirective(template: string): boolean {
   let idx = template.indexOf('@')
   while (idx !== -1) {
     const next = template.charCodeAt(idx + 1)
-    // Only @animate, @animationGroup, @transition, @scroll*, @staggered, @sequence, @motion
-    if (next === 97 || next === 116 || next === 115 || next === 109) {
+    // Only @animate, @animationGroup, @transition, @scroll*, @staggered, @sequence, @motion.
+    // Checking the second character skips common event bindings (@submit, @select, @mousedown).
+    const c2 = template.charCodeAt(idx + 2)
+    if (
+      (next === 97 && c2 === 110) // an: animate, animationGroup
+      || (next === 116 && c2 === 114) // tr: transition
+      || (next === 115 && (c2 === 99 || c2 === 116 || c2 === 101)) // sc/st/se: scroll*, staggered, sequence
+      || (next === 109 && c2 === 111) // mo: motion
+    ) {
       AT_ANIMATION_DIRECTIVE_RE.lastIndex = idx
       if (AT_ANIMATION_DIRECTIVE_RE.test(template))
         return true
@@ -214,12 +221,13 @@ function hasStxAnimationClass(template: string): boolean {
   const len = template.length
   let idx = template.indexOf('stx-')
   while (idx !== -1) {
-    // Reject `data-stx-scoped`, `data-stx-owner`, `data-stx-runtime`, etc. in
-    // 2 charCode checks instead of invoking a regex alternation on every data-stx-* (#1945).
+    // Reject `data-stx-scoped`, `data-stx-owner`, `data-stx-slot-owner`,
+    // `data-stx-runtime`, `data-stx-ref`, etc. via 2–3 charCode checks without
+    // calling `startsWith` on every `data-stx-*` attribute (#1945).
     if (idx === 0 || !isAnimWordChar(template.charCodeAt(idx - 1))) {
       const p = idx + 4
       const c0 = template.charCodeAt(p)
-      if (c0 === 116) { // 't': transition
+      if (c0 === 116 && template.charCodeAt(p + 1) === 114) { // 'tr': transition
         const end = p + 10
         if (template.startsWith('transition', p) && (end >= len || !isAnimWordChar(template.charCodeAt(end))))
           return true
@@ -234,19 +242,19 @@ function hasStxAnimationClass(template: string): boolean {
         if (c1 === 114 && template.startsWith('from-', p) && p + 5 < len && isAnimWordChar(template.charCodeAt(p + 5)))
           return true
       }
-      else if (c0 === 115) { // 's': scale | slide
+      else if (c0 === 115) { // 's': scale | slide (rejects data-stx-scoped / data-stx-slot-owner on c2)
         const c1 = template.charCodeAt(p + 1)
-        if (c1 === 99 && template.startsWith('scale', p) && (p + 5 >= len || !isAnimWordChar(template.charCodeAt(p + 5))))
+        if (c1 === 99 && template.charCodeAt(p + 2) === 97 && template.startsWith('scale', p) && (p + 5 >= len || !isAnimWordChar(template.charCodeAt(p + 5))))
           return true
-        if (c1 === 108 && template.startsWith('slide', p) && (p + 5 >= len || !isAnimWordChar(template.charCodeAt(p + 5))))
+        if (c1 === 108 && template.charCodeAt(p + 2) === 105 && template.startsWith('slide', p) && (p + 5 >= len || !isAnimWordChar(template.charCodeAt(p + 5))))
           return true
       }
-      else if (c0 === 114) { // 'r': rotate
+      else if (c0 === 114 && template.charCodeAt(p + 1) === 111) { // 'ro': rotate (rejects data-stx-ref / data-stx-runtime)
         const end = p + 6
         if (template.startsWith('rotate', p) && (end >= len || !isAnimWordChar(template.charCodeAt(end))))
           return true
       }
-      else if (c0 === 111) { // 'o': observe
+      else if (c0 === 111 && template.charCodeAt(p + 1) === 98) { // 'ob': observe (rejects data-stx-owner)
         const end = p + 7
         if (template.startsWith('observe', p) && (end >= len || !isAnimWordChar(template.charCodeAt(end))))
           return true

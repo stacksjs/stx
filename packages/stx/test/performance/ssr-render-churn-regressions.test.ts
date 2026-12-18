@@ -6,7 +6,7 @@ import { processAnimationDirectives } from '../../src/animation'
 import { registerServeModuleBundle } from '../../src/caching'
 import { topLevelDeclarationSites, topLevelDeclaredNames, unboundNames } from '../../src/client-parameter-bindings'
 import { findComponentTags } from '../../src/component-processing'
-import { processComponents } from '../../src/component-renderer'
+import { hasPotentialComponentTag, processComponents } from '../../src/component-renderer'
 import { compressResponse } from '../../src/compression'
 import { processConditionals, processIssetEmptyDirectives } from '../../src/conditionals'
 import { processCustomDirectives } from '../../src/custom-directives'
@@ -1481,5 +1481,32 @@ export const tone = $props.tone || 'neutral'
     const slotHtml = '<div class="a"><span>nested</span></div><input type="text" /><p data-stx-slot-owner="keep">owned</p><script>const s = "<b>raw</b>"</script>'
     const stamped = markProjectedSlotRoots(slotHtml, 'r1')
     expect(stamped).toBe('<div class="a" data-stx-slot-owner="r1"><span>nested</span></div><input type="text" data-stx-slot-owner="r1" /><p data-stx-slot-owner="keep">owned</p><script>const s = "<b>raw</b>"</script>')
+  })
+
+  it('accelerates monotonic tag-end quotes, literal reactive-if precheck, common HTML tag checks, and animation guards', () => {
+    // MonotonicTagEndCursor handles quoted > in double/single quotes and documents with zero single quotes.
+    const quotedTags = scanHtmlTags('<div title="a > b" data-x=\'c > d\'><span>ok</span></div><section class="no-sq">hi</section>')
+    expect(quotedTags.map(t => `${t.closing ? '/' : ''}${t.name}`)).toEqual(['div', 'span', '/span', '/div', 'section', '/section'])
+    expect(quotedTags[0]!.attributes).toBe(' title="a > b" data-x=\'c > d\'')
+
+    // hasLiteralReactiveIf skips dynamic reactive bindings while still pre-evaluating literal false/true/string/numeric ones.
+    const dynamicIf = '<div :if="isOpen" :show="visible" x-if="ready" x-show="shown">dyn</div>'
+    expect(preEvalLiteralReactiveIfs(dynamicIf)).toBe(dynamicIf)
+    expect(preEvalLiteralReactiveIfs('<div :if="false">drop</div><span :if="true">keep</span>')).toBe('<span>keep</span>')
+    expect(preEvalLiteralReactiveIfs('<div x-show="\'nonempty\'">ok</div>')).toBe('<div>ok</div>')
+
+    // hasPotentialComponentTag fast-paths common HTML/SVG tags zero-slice while still flagging custom tags.
+    expect(hasPotentialComponentTag('<section><div><svg><path d="M0 0"/><rect/><circle/></svg><input/><label>x</label><button>go</button></div></section>')).toBe(false)
+    expect(hasPotentialComponentTag('<div><MyCard>hi</MyCard></div>')).toBe(true)
+    expect(hasPotentialComponentTag('<div><my-widget></my-widget></div>')).toBe(true)
+    expect(hasPotentialComponentTag('<div><customtag></customtag></div>')).toBe(true)
+
+    // Animation pre-checks reject data-stx-owner/scoped/slot-owner/runtime/ref and @submit/@select cleanly while catching real animations.
+    const noAnim = '<html><head></head><body><div data-stx-owner="1" data-stx-scoped data-stx-slot-owner="2" data-stx-runtime data-stx-ref="r" @submit="go()" @select="pick()">plain</div></body></html>'
+    expect(processAnimationDirectives(noAnim, {}, 'no-anim.stx', {})).toBe(noAnim)
+    const withStxAnim = '<html><head></head><body><div class="stx-fade">hi</div></body></html>'
+    expect(processAnimationDirectives(withStxAnim, {}, 'anim.stx', {})).toContain('<style')
+    const withAtAnim = '@animate(\'fade\')<div>hi</div>@endanimate'
+    expect(processAnimationDirectives(withAtAnim, {}, 'anim2.stx', {})).not.toBe(withAtAnim)
   })
 })
