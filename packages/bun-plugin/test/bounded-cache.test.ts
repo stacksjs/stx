@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { compactSvgMarkup } from '../../stx/src/build-optimizer'
-import { boundedCache, expandLocalePrewarmPaths, extractSitemapPaths, stxDynamicRouteToRegex } from '../src/serve'
+import {
+  anonymousPublicCacheControl,
+  boundedCache,
+  dedupeRouterConfigScript,
+  expandLocalePrewarmPaths,
+  extractSitemapPaths,
+  stxDynamicRouteToRegex,
+} from '../src/serve'
 
 /**
  * The cache behind the generated Css CSS.
@@ -158,5 +165,21 @@ describe('SVG markup compaction and multi-locale sitemap prewarming', () => {
       '/de/playground/herding',
       '/nl/playground/herding',
     ])
+  })
+
+  test('dedupeRouterConfigScript replaces existing or duplicate semicolon-terminated router configs with a single block', () => {
+    const dup = '<html><body><script>window.__stxRouterConfig={"container":"main"};</script><script>window.__stxRouterConfig={"container":"main","interceptAllLinks":true};</script></body></html>'
+    const canonical = '<script>window.__stxRouterConfig={"container":"main","interceptAllLinks":true};</script>\n'
+    const out = dedupeRouterConfigScript(dup, canonical)
+    expect((out.match(/window\.__stxRouterConfig=/g) ?? []).length).toBe(1)
+    expect(out).toContain(canonical)
+  })
+
+  test('anonymousPublicCacheControl caches anonymous requests publicly and forces private no-store on session cookies', () => {
+    const anon = new Request('https://openfarm.ing/')
+    expect(anonymousPublicCacheControl(anon)).toContain('s-maxage=86400')
+
+    const authed = new Request('https://openfarm.ing/', { headers: { cookie: 'theme=dark; stacks_session=abc123' } })
+    expect(anonymousPublicCacheControl(authed)).toBe('private, no-store')
   })
 })

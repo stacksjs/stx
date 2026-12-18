@@ -4360,17 +4360,12 @@ function __stxOverlay(errs){
     }
   }
 
-  /** Ensure `window.__stxRouterConfig` is present (older @stacksjs/stx builds may omit it). */
+  /** Ensure `window.__stxRouterConfig` is present exactly once. */
   function ensureRouterConfig(html: string): string {
     const routerOpts = getRouterInjectOptions().router
     if (routerOpts.enabled === false || routerDisabledForDocument(html)) return html
     const block = `<script>window.__stxRouterConfig=${JSON.stringify(routerOpts)};</script>\n`
-    // Match only the dedicated config tag — the inlined router bundle mentions
-    // `window.__stxRouterConfig` in comments, which must not short-circuit us.
-    const configTagRe = /<script>window\.__stxRouterConfig=\{[^<]*\}<\/script>\s*/i
-    if (configTagRe.test(html))
-      return html.replace(configTagRe, block)
-    return insertBeforeBodyClose(html, block)
+    return dedupeRouterConfigScript(html, block)
   }
 
   async function applyI18nToResponse(res: Response, locale: string, normalizedPath: string): Promise<Response> {
@@ -6463,6 +6458,48 @@ export function expandLocalePrewarmPaths(
     }
   }
   return [...out]
+}
+
+/**
+ * Replace any existing (or duplicate) `<script>window.__stxRouterConfig=...;</script>`
+ * tag with a single canonical config block, or insert it before `</body>`.
+ */
+export function dedupeRouterConfigScript(html: string, block: string): string {
+  const configTagRe = /<script(?:\s[^>]*)?>\s*window\.__stxRouterConfig=\{[^<]*\};?\s*<\/script>\s*/gi
+  if (configTagRe.test(html)) {
+    let replaced = false
+    return html.replace(configTagRe, () => {
+      if (replaced)
+        return ''
+      replaced = true
+      return block
+    })
+  }
+  const bodyClose = html.lastIndexOf('</body>')
+  if (bodyClose !== -1)
+    return `${html.slice(0, bodyClose)}${block}${html.slice(bodyClose)}`
+  return `${html}${block}`
+}
+
+/**
+ * Choose a safe `Cache-Control` header for public pages that also carry an
+ * optional authenticated navigation bar: anonymous visitors get edge caching
+ * (`s-maxage=86400`), while any request carrying a session cookie receives
+ * `private, no-store`.
+ */
+export function anonymousPublicCacheControl(
+  req: Pick<Request, 'headers'>,
+  sessionCookieNames: readonly string[] = ['stacks_session', 'session', 'auth_token'],
+  publicHeader = 'public, max-age=300, s-maxage=86400, stale-while-revalidate=86400',
+): string {
+  const cookie = req.headers.get('cookie') || ''
+  if (cookie) {
+    for (const name of sessionCookieNames) {
+      if (new RegExp(`(?:^|;\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=[^;]+`).test(cookie))
+        return 'private, no-store'
+    }
+  }
+  return publicHeader
 }
 
 async function main() {
