@@ -56,11 +56,11 @@ jobs:
 
       - name: Component Tests with Coverage
         working-directory: ./packages/components
-        run: bun test --preload ../../scripts/browser-test-preload.ts --coverage
+        run: bun test --preload ../../scripts/browser-test-preload.ts --coverage --max-concurrency=1
 
       - name: Integration Tests
         working-directory: ./packages/components
-        run: bun test --preload ../../scripts/browser-test-preload.ts test/integration/
+        run: bun test --preload ../../scripts/browser-test-preload.ts test/integration/ --max-concurrency=1
 
   npm:
     needs: [gate, native-signing]
