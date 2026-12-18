@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1048...v0.2.1049)
+
+## 🐛 Bug Fixes
+
+- **bun-plugin**: remove unused css property access in htmlCache sizeOf ([80f8f9b](https://github.com/stacksjs/stx/commit/80f8f9b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1049 ([8139c9d](https://github.com/stacksjs/stx/commit/8139c9d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1047...v0.2.1048)
 
 ## 💄 Styles
