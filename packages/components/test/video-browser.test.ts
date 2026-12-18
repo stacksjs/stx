@@ -19,7 +19,7 @@ window.probe = { url, enabled, plays: 0 }
     port: 0,
     hostname: '127.0.0.1',
     fetch: request => new URL(request.url).pathname === '/'
-      ? new Response(html, { headers: { 'Content-Type': 'text/html' } })
+      ? new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
       : new Response('', { status: 404 }),
   })
   const view = new WebView({

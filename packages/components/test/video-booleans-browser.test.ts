@@ -43,7 +43,7 @@ window.probe = { controls, autoplay, loop, muted, shown, url, plays: 0 }
   for (const name of ['controls', 'loop', 'muted'] as const)
     expect(new RegExp(`\\s${name}(?=\\s|=|>)`).test(fallbackTag)).toBe(defaults[names.indexOf(name)])
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => new URL(request.url).pathname === '/'
-    ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 }) })
+    ? new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : new Response('', { status: 404 }) })
   const snapshot = () => view.evaluate(`(() => {
     const el = document.querySelector('video-player');
     if (!window.probe || !el?.player) return null;

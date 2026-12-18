@@ -98,7 +98,10 @@ export function indexedDbBackend(name?: string): KeptBackend | null {
     get: key => run('readonly', store => store.get(key)),
     set: (key, value) => run('readwrite', (store) => { store.put(value, key) }),
     remove: key => run('readwrite', (store) => { store.delete(key) }),
-    removePrefix: prefix => run('readwrite', (store) => { store.delete(IDBKeyRange.bound(prefix, `${prefix}￿`)) }),
+    // Construct U+FFFF via pure ASCII so Function.toString() / bundled inline
+    // runtimes never emit raw EF BF BF bytes beside a closing backtick, which
+    // Chromium's GB18030 fallback decoder could swallow into a SyntaxError (#2341).
+    removePrefix: prefix => run('readwrite', (store) => { store.delete(IDBKeyRange.bound(prefix, prefix + String.fromCharCode(65535))) }),
   }
 }
 
