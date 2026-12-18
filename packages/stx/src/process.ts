@@ -3625,12 +3625,12 @@ async function processOtherDirectives(
     ? context.__stx_authored_page_scripts as Set<string> | undefined
     : undefined
   let pendingEndEdits: RuntimeDocumentEdit[] | null = null
-  let removedSignalScriptStarts: ReadonlySet<number> | null = null
+  const pendingSignalState: { removedStarts: ReadonlySet<number> | null } = { removedStarts: null }
   const flushPendingEndEdits = (): void => {
     if (pendingEndEdits !== null && pendingEndEdits.length > 0)
       output = applyRuntimeEdits(output, pendingEndEdits)
     pendingEndEdits = null
-    removedSignalScriptStarts = null
+    pendingSignalState.removedStarts = null
   }
   const deferSignalsRuntime = context.__stxProcessingDepth === 1 && context.__stx_defer_signals_runtime === true
     ? {
@@ -3639,7 +3639,7 @@ async function processOtherDirectives(
           if (edits.length > 0) {
             pendingEndEdits = pendingEndEdits === null ? edits.slice() : pendingEndEdits.concat(edits)
             if (removedStarts && removedStarts.size > 0)
-              removedSignalScriptStarts = removedStarts
+              pendingSignalState.removedStarts = removedStarts
           }
         },
       }
@@ -3865,7 +3865,7 @@ async function processOtherDirectives(
     for (const s of scanScriptTags(output, {
       skipAttrs: /\bsrc\s*=|(?:^|\s)stx-inline(?:\s|=|$)|\bdata-stx-inlined\b|\bdata-stx-scoped\b|\bdata-stx-router\b|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/,
     })) {
-      if (removedSignalScriptStarts?.has(s.start))
+      if (pendingSignalState.removedStarts?.has(s.start))
         continue
       if (scriptAttributes(s.attrs).has('server'))
         continue
