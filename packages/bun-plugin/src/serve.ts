@@ -2167,7 +2167,7 @@ export async function serve(options: ServeOptions): Promise<void> {
   }
   const htmlCache = boundedCache<HtmlCacheEntry>(options.renderCacheLimit ?? 512, {
     maxBytes: options.renderCacheMaxBytes ?? 32 * 1024 * 1024,
-    sizeOf: entry => (entry.html?.length ?? 0) * 2 + (entry.css?.length ?? 0) * 2,
+    sizeOf: entry => (entry.html?.length ?? 0) * 2,
   })
   // Only active source-shell renders live here, keyed by source file rather
   // than URL. Concurrent misses must share a completed render, not race to
