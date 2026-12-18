@@ -1251,12 +1251,14 @@ export function isHydrateTrigger(trigger: string): boolean {
  * would flag components that have no slot expressions at all.
  */
 export function slotContentHasExpressions(slotContent: string): boolean {
-  if (!slotContent)
+  if (!slotContent || (!slotContent.includes('{{') && !slotContent.includes('{!!')))
     return false
 
-  const withoutScripts = slotContent
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
+  const withoutScripts = slotContent.includes('<s') || slotContent.includes('<S')
+    ? slotContent
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+    : slotContent
 
   return /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}/.test(withoutScripts)
 }

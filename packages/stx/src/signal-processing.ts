@@ -687,6 +687,12 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
 
       const condition = output.substring(exprStart, i - 1).trim()
       const afterCondition = i
+      // Both single @if and @if/@elseif/@else chains require the leading branch's
+      // condition to be client-reactive. Short-circuit before scanning for @endif
+      // or slicing/trimming server-side blocks (#1945).
+      const clientLoopVars = loopVarsAt(startIdx)
+      if (!conditionIsClientReactive(condition, signalNames, context, clientLoopVars))
+        continue
 
       // Find the matching @endif (handle nested @if)
       let ifDepth = 1
@@ -723,7 +729,6 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
         const parsed = findIfBlocks(output.substring(startIdx, endIdx))
         if (parsed.length === 0) continue // Defensive: shouldn't happen, leave for server
         const valueBranches = parsed[0].branches.filter(b => b.type !== 'else')
-        const clientLoopVars = loopVarsAt(startIdx)
         const isReactiveChain = valueBranches.length > 0
           && valueBranches.every(b => conditionIsClientReactive(b.condition, signalNames, context, clientLoopVars))
         if (!isReactiveChain) continue // Server/loop-data chain — leave for processConditionals
@@ -742,10 +747,6 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
         replacement = parts.join('\n')
       }
       else {
-        // Single boolean condition. Convert only when it's client-reactive; a server-data
-        // @if (e.g. a loop-variable check) stays textual for processConditionals so it
-        // isn't evaluated against the client scope, where its variables don't exist.
-        if (!conditionIsClientReactive(condition, signalNames, context, loopVarsAt(startIdx))) continue
         // Recurse into the body for nested reactive @if blocks (see above).
         replacement = branchToAttrElement(convert(content), '@if', condition)
       }

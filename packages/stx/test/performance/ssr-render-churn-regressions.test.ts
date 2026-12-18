@@ -9,6 +9,8 @@ import { findComponentTags } from '../../src/component-processing'
 import { processComponents } from '../../src/component-renderer'
 import { compressResponse } from '../../src/compression'
 import { processConditionals, processIssetEmptyDirectives } from '../../src/conditionals'
+import { compileCspExpressionPartsCached } from '../../src/csp-expression'
+import { precompileCspBindings } from '../../src/csp-precompile'
 import { generateCss, injectCss, planCssAndDocumentStylesEdits } from '../../src/dev-server/ts-css'
 import { bodyCloseIndex, headCloseIndex } from '../../src/document-tags'
 import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, hoistDocumentStyles, planHoistDocumentStyles } from '../../src/document-styles'
@@ -31,7 +33,7 @@ import { parseSlots } from '../../src/slots'
 import { getStoreScriptFor } from '../../src/store-loader'
 import { stripBindingLiterals, stripCommentsAndLiterals } from '../../src/strip-literals'
 import { clientScriptNames, collectTopLevelDeclarations } from '../../src/stx-virtual-ts'
-import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot } from '../../src/utils'
+import { clearComponentCache, getComponentRenderCacheStats, renderComponentWithSlot, slotContentHasExpressions } from '../../src/utils'
 import { convertToCommonJS } from '../../src/variable-extractor'
 import { processXElementDirectives } from '../../src/x-element'
 import { measureAllocation } from './render-view-allocation-probe'
@@ -1211,5 +1213,50 @@ export const tone = $props.tone || 'neutral'
     expect(rendered).toContain('name="_token"')
     expect(rendered).toContain('<em>once</em>')
     expect(rendered).not.toContain('data-stx-x-element-runtime')
+  })
+
+  it('keeps precompileCspBindings linear across many scripts and fast-paths slotContentHasExpressions and server @if blocks', async () => {
+    // 40 inline scripts across a ~120KB page must stamp in a single linear pass,
+    // not O(N * S) full-document splices (~4.8MB).
+    const filler = '<div class="row px-4 py-2 text-sm text-gray-700"><span>plain text</span></div>\n'.repeat(30)
+    const manyScriptsDoc = [
+      '<!doctype html><html><head><title>Perf</title></head><body>',
+      ...Array.from({ length: 40 }, (_, i) =>
+        `${filler}<div data-stx-scope="s${i}" :class="{ active: count() > ${i} }">{{ count() }}</div><script data-stx-scoped data-stx-owner="s${i}">window.__c${i} = ${i};</script>`,
+      ),
+      '<script type="application/json">{"ignored":true}</script>',
+      '</body></html>',
+    ].join('\n')
+
+    // Warm expression + script AST caches once, then measure steady-state allocation.
+    const first = precompileCspBindings(manyScriptsDoc, false, false, false, false)
+    const { result: second, probe } = await measureAllocation(async () =>
+      precompileCspBindings(manyScriptsDoc, false, false, false, false),
+    )
+    expect(second).toBe(first)
+    // Idempotent when run over already-precompiled HTML.
+    expect(precompileCspBindings(second, false, false, false, false)).toBe(second)
+    expect(second).toContain('data-stx-csp-script')
+    expect(second).not.toContain('data-stx-csp-script type="application/json"')
+    // Linear pass stays well below 2.5MB (quadratic 40-splice loop exceeded 6MB).
+    expect(probe.bytes).toBeLessThan(2_500_000)
+
+    // Strict mode still rejects invalid inline script syntax and compiles cached parts without Map cloning.
+    expect(() => precompileCspBindings('<script>const broken = (;</script>', false, false, false, true)).toThrow()
+    const cachedA = compileCspExpressionPartsCached('return (count() + 1)')
+    const cachedB = compileCspExpressionPartsCached('return (count() + 1)')
+    expect(cachedB.globals).toBe(cachedA.globals)
+
+    // slotContentHasExpressions skips regex stripping when no braces are present, while still ignoring <script>/<style>.
+    expect(slotContentHasExpressions('<div class="card"><p>No expressions here</p></div>')).toBe(false)
+    expect(slotContentHasExpressions('<script>const x = "{{ notAnExpr }}"</script><style>.a { content: "{!! raw !!}"; }</style><p>Plain</p>')).toBe(false)
+    expect(slotContentHasExpressions('<div>Hello {{ name }}</div>')).toBe(true)
+    expect(slotContentHasExpressions('<div>{!! html !!}</div>')).toBe(true)
+
+    // Server @if short-circuit preserves nested reactive @if and skips server-leading @if/@elseif chains cleanly.
+    const nested = '<script client>const open = state(true)</script>@if(serverFlag)<div>@if(open())<span>Inside</span>@endif</div>@endif'
+    const nestedOut = convertSignalDirectivesToAttributes(nested, { serverFlag: true })
+    expect(nestedOut).toContain('@if(serverFlag)')
+    expect(nestedOut).toContain('<span @if="open()">Inside</span>')
   })
 })

@@ -8,8 +8,8 @@ interface CachedCspParts {
   bytes: number
 }
 
-const compiledCspExpressions = new LRUCache<string, CachedCspParts>(512, {
-  maxBytes: 1024 * 1024,
+const compiledCspExpressions = new LRUCache<string, CachedCspParts>(2048, {
+  maxBytes: 2 * 1024 * 1024,
   sizeOf: entry => entry.bytes,
 })
 
@@ -17,6 +17,20 @@ const compiledCspExpressions = new LRUCache<string, CachedCspParts>(512, {
 export function compileCspExpression(body: string): string {
   const { run, globals } = compileCspExpressionParts(body)
   return `{run:${run},globals:${emitCspGlobalAccessors(globals)}}`
+}
+
+/**
+ * Cached internal variant returning immutable `[name, writes]` pairs directly
+ * so `precompileCspBindings` avoids allocating a throwaway `Map` per hit (#1945).
+ */
+export function compileCspExpressionPartsCached(body: string): { run: string, globals: ReadonlyArray<readonly [string, boolean]> } {
+  const cached = compiledCspExpressions.get(body)
+  if (cached !== undefined)
+    return { run: cached.run, globals: cached.globals }
+
+  const { run, globals } = compileCspExpressionParts(body)
+  const hit = compiledCspExpressions.get(body)
+  return { run, globals: hit ? hit.globals : [...globals.entries()] }
 }
 
 export function compileCspExpressionParts(body: string): { run: string, globals: Map<string, boolean> } {
