@@ -1506,7 +1506,7 @@ export const tone = $props.tone || 'neutral'
     expect(processAnimationDirectives(noAnim, {}, 'no-anim.stx', {})).toBe(noAnim)
     const withStxAnim = '<html><head></head><body><div class="stx-fade">hi</div></body></html>'
     expect(processAnimationDirectives(withStxAnim, {}, 'anim.stx', {})).toContain('<style')
-    const withAtAnim = '@animate(\'fade\')<div>hi</div>@endanimate'
-    expect(processAnimationDirectives(withAtAnim, {}, 'anim2.stx', {})).not.toBe(withAtAnim)
+    const withAtAnim = '<html><head></head><body>@animate(\'fade\')<div>hi</div>@endanimate</body></html>'
+    expect(processAnimationDirectives(withAtAnim, {}, 'anim2.stx', {})).toContain('<style')
   })
 })
