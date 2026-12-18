@@ -989,9 +989,22 @@ export function usesSignalsInScript(template: string, filePath?: string): boolea
  * the server as the request's Host header - a string, so `.key` was undefined
  * and the row rendered empty - and the client never saw the mustache.
  */
+function hasClientLoopAttr(html: string): boolean {
+  let idx = html.indexOf('for')
+  while (idx !== -1) {
+    if (idx > 0) {
+      const c1 = html.charCodeAt(idx - 1)
+      if (c1 === 58 || c1 === 64 || (c1 === 45 && idx > 1 && html.charCodeAt(idx - 2) === 120))
+        return true
+    }
+    idx = html.indexOf('for', idx + 3)
+  }
+  return false
+}
+
 export function clientLoopScopes(html: string): Array<{ start: number, end: number, names: Set<string> }> {
   const scopes: Array<{ start: number, end: number, names: Set<string> }> = []
-  if (!html.includes(':for') && !html.includes('x-for') && !html.includes('@for'))
+  if (!hasClientLoopAttr(html))
     return scopes
   const opener = /<([a-zA-Z][\w-]*)\b[^>]*?\s(?::for|x-for|@for)\s*=\s*(["'])([\s\S]*?)\2[^>]*>/g
 
@@ -1766,6 +1779,43 @@ class MonotonicTokenCursor {
   }
 }
 
+/**
+ * Single-pass monotonic forward cursor matching `:for`, `@for`, or `x-for`
+ * within sorted `[start, end)` ranges via one `indexOf('for')` sweep instead
+ * of three full-document scans (#1945).
+ */
+class MonotonicClientForCursor {
+  private next = -2
+
+  constructor(private readonly html: string) {}
+
+  inRange(start: number, end: number): boolean {
+    if (this.next === -1)
+      return false
+    if (this.next === -2 || this.next < start) {
+      let idx = this.html.indexOf('for', start + 1)
+      while (idx !== -1) {
+        const c1 = this.html.charCodeAt(idx - 1)
+        if (c1 === 58 || c1 === 64) {
+          this.next = idx - 1
+          break
+        }
+        if (c1 === 45 && idx - 2 >= start && this.html.charCodeAt(idx - 2) === 120) {
+          this.next = idx - 2
+          break
+        }
+        idx = this.html.indexOf('for', idx + 3)
+      }
+      if (idx === -1) {
+        this.next = -1
+        return false
+      }
+    }
+    const tokenLen = this.html.charCodeAt(this.next) === 120 ? 5 : 4
+    return this.next + tokenLen <= end
+  }
+}
+
 function findScriptTagOpenClose(html: string, start: number, end: number): number {
   let quote = 0
   for (let i = start + 7; i < end; i++) {
@@ -1820,9 +1870,7 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
     const closeMustache = new MonotonicTokenCursor(src, '}}')
     const openRaw = new MonotonicTokenCursor(src, '{!!')
     const closeRaw = new MonotonicTokenCursor(src, '!!}')
-    const colonFor = new MonotonicTokenCursor(src, ':for')
-    const xFor = new MonotonicTokenCursor(src, 'x-for')
-    const atFor = new MonotonicTokenCursor(src, '@for')
+    const clientFor = new MonotonicClientForCursor(src)
     const constKw = new MonotonicTokenCursor(src, 'const')
     const letKw = new MonotonicTokenCursor(src, 'let')
     const varKw = new MonotonicTokenCursor(src, 'var')
@@ -1832,9 +1880,7 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
       || closeMustache.inRange(start, end)
       || openRaw.inRange(start, end)
       || closeRaw.inRange(start, end)
-      || colonFor.inRange(start, end)
-      || xFor.inRange(start, end)
-      || atFor.inRange(start, end)
+      || clientFor.inRange(start, end)
 
     const selectiveMatcher: TokenMatcher = (html, i) => {
       if ((html.charCodeAt(i + 1) | 0x20) !== 0x73)
@@ -1865,15 +1911,23 @@ function* processExpressionsPass(template: string, context: Record<string, any>,
         const end = matchStyleElement(html, i)
         if (end === -1)
           return -1
-        if (openMustache.inRange(i, end) && closeMustache.inRange(i, end)) {
+        const hasOpenM = openMustache.inRange(i, end)
+        const hasCloseM = hasOpenM ? closeMustache.inRange(i, end) : false
+        if (hasOpenM && hasCloseM) {
           if (hasTemplateExpressionInRange(html, i, end))
             return -1
+          return end
         }
-        else if (openRaw.inRange(i, end) && closeRaw.inRange(i, end)) {
+        const hasOpenR = openRaw.inRange(i, end)
+        const hasCloseR = hasOpenR ? closeRaw.inRange(i, end) : false
+        if (hasOpenR && hasCloseR) {
           if (hasTemplateExpressionInRange(html, i, end))
             return -1
+          return end
         }
-        return hasSensitiveToken(i, end) ? end : -1
+        if (hasOpenM || hasOpenR || closeMustache.inRange(i, end) || closeRaw.inRange(i, end) || clientFor.inRange(i, end))
+          return end
+        return -1
       }
       return -1
     }

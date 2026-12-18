@@ -614,6 +614,24 @@ const IF_DIRECTIVE_START_PRECHECK_RE = /@if\s*\(/
 const CLIENT_LOOP_SCOPE_PRECHECK_RE = /(?::for|x-for|v-for|@for)\s*=/
 const EMPTY_CLIENT_LOOP_VARS = new Set<string>()
 
+function hasClientLoopHint(text: string): boolean {
+  let idx = text.indexOf('for')
+  while (idx !== -1) {
+    if (idx > 0) {
+      const c1 = text.charCodeAt(idx - 1)
+      if (
+        c1 === 58 // ':'
+        || c1 === 64 // '@'
+        || (c1 === 45 && idx > 1 && (text.charCodeAt(idx - 2) === 120 || text.charCodeAt(idx - 2) === 118)) // 'x-' | 'v-'
+      ) {
+        return true
+      }
+    }
+    idx = text.indexOf('for', idx + 3)
+  }
+  return false
+}
+
 export function convertSignalDirectivesToAttributes(template: string, context?: Record<string, any>, componentSignals: readonly string[] = []): string {
   if (!template.includes('@if') || !IF_DIRECTIVE_START_PRECHECK_RE.test(template))
     return template
@@ -642,12 +660,13 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
   function convert(input: string): string {
     if (!input.includes('@if') || !IF_DIRECTIVE_START_PRECHECK_RE.test(input)) return input
     const output = input
-    // Only tag start/end offsets are consulted below; skip slicing every tag's
-    // attribute substring across the whole document (#1945).
-    const tags = scanHtmlTags(input, undefined, () => false)
+    // Lazily scan HTML tag boundaries only once an `@if(...)` condition is
+    // actually client-reactive. When all `@if(...)` blocks in a component or
+    // page are server-side, skipping `scanHtmlTags` avoids walking thousands
+    // of tags per render (#1945).
+    let tags: ReturnType<typeof scanHtmlTags> | null = null
     let tagIndex = 0
-    const hasLoopHint = input.includes(':for') || input.includes('x-for') || input.includes('@for') || input.includes('v-for')
-    const clientLoopScopes = hasLoopHint && CLIENT_LOOP_SCOPE_PRECHECK_RE.test(input) ? collectClientLoopScopes(input) : []
+    const clientLoopScopes = hasClientLoopHint(input) && CLIENT_LOOP_SCOPE_PRECHECK_RE.test(input) ? collectClientLoopScopes(input) : []
     const loopVarsAt = (position: number): Set<string> => {
       if (clientLoopScopes.length === 0)
         return EMPTY_CLIENT_LOOP_VARS
@@ -669,10 +688,6 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
 
     while ((match = ifDirectiveStart.exec(output)) !== null) {
       const startIdx = match.index
-      while (tagIndex < tags.length && tags[tagIndex]!.end <= startIdx) tagIndex++
-      // Inline attribute directives are evaluated by the server. A reactive
-      // template in their place would end the surrounding opening tag.
-      if (tags[tagIndex] && tags[tagIndex]!.start < startIdx) continue
       const exprStart = startIdx + match[0].length
 
       // Find balanced closing paren for the condition
@@ -689,11 +704,18 @@ export function convertSignalDirectivesToAttributes(template: string, context?: 
       const condition = output.substring(exprStart, i - 1).trim()
       const afterCondition = i
       // Both single @if and @if/@elseif/@else chains require the leading branch's
-      // condition to be client-reactive. Short-circuit before scanning for @endif
-      // or slicing/trimming server-side blocks (#1945).
+      // condition to be client-reactive. Short-circuit before scanning HTML tags
+      // or scanning for @endif / slicing server-side blocks (#1945).
       const clientLoopVars = loopVarsAt(startIdx)
       if (!conditionIsClientReactive(condition, signalNames, context, clientLoopVars))
         continue
+
+      if (tags === null)
+        tags = scanHtmlTags(input, undefined, () => false)
+      while (tagIndex < tags.length && tags[tagIndex]!.end <= startIdx) tagIndex++
+      // Inline attribute directives are evaluated by the server. A reactive
+      // template in their place would end the surrounding opening tag.
+      if (tags[tagIndex] && tags[tagIndex]!.start < startIdx) continue
 
       // Find the matching @endif (handle nested @if)
       let ifDepth = 1

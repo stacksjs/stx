@@ -315,20 +315,87 @@ function replaceTagAttrs(html: string, parsed: ParsedTag, newAttrs: string): str
 export function hasVueTemplateSyntax(template: string): boolean {
   if (template.includes('v-') && /\bv-(?:if|else-if|else|for|show|model|html|text|pre|once|cloak|memo|bind|on|slot)\b/.test(template))
     return true
-  return template.includes(':') && sameNameBinding.test(template)
+  return hasSameNameBinding(template)
 }
 
 const sameNameBinding = /\s(?:v-bind)?:[a-zA-Z_][\w-]*(?=[\s/>])(?!\s*=)/
 
+function isAsciiWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13)
+}
+
+/**
+ * Single-pass `indexOf(':')` equivalent of `sameNameBinding.test(text)` that
+ * rejects CSS `prop: val`, URLs (`https://`), and utility prefixes (`hover:`)
+ * in one integer check without regex backtracking (#1945).
+ */
+function hasSameNameBinding(text: string): boolean {
+  const len = text.length
+  let idx = text.indexOf(':')
+  while (idx !== -1) {
+    if (idx > 0 && idx + 1 < len) {
+      const first = text.charCodeAt(idx + 1)
+      if ((first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first === 95) {
+        const before = text.charCodeAt(idx - 1)
+        let prefixOk = isAsciiWhitespace(before)
+        if (!prefixOk && before >= 160)
+          return sameNameBinding.test(text)
+        if (!prefixOk && idx >= 7 && before === 100 && text.startsWith('v-bind', idx - 6)) {
+          const pre = text.charCodeAt(idx - 7)
+          if (isAsciiWhitespace(pre))
+            prefixOk = true
+          else if (pre >= 160)
+            return sameNameBinding.test(text)
+        }
+        if (prefixOk) {
+          let p = idx + 2
+          while (p < len) {
+            const c = text.charCodeAt(p)
+            if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 45)
+              p++
+            else
+              break
+          }
+          if (p < len) {
+            const delim = text.charCodeAt(p)
+            if (delim === 47 || delim === 62) // '/' or '>'
+              return true
+            if (isAsciiWhitespace(delim)) {
+              let q = p + 1
+              while (q < len && isAsciiWhitespace(text.charCodeAt(q)))
+                q++
+              if (q >= len)
+                return true
+              const next = text.charCodeAt(q)
+              if (next >= 160)
+                return sameNameBinding.test(text)
+              if (next !== 61) // not '='
+                return true
+            }
+            else if (delim >= 160) {
+              return sameNameBinding.test(text)
+            }
+          }
+        }
+      }
+    }
+    idx = text.indexOf(':', idx + 1)
+  }
+  return false
+}
+
 /** Normalize Vue 3.4 same-name bindings into the ordinary expression form. */
 function expandSameNameBindings(html: string): string {
-  if (!sameNameBinding.test(html)) return html
+  if (!hasSameNameBinding(html)) return html
 
   const attribute = /([^\s="'<>]+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>]+))?/g
   const bindingName = /^(?:v-bind)?:([a-zA-Z_][\w-]*)$/
   const parts: string[] = []
   let cursor = 0
-  for (const tag of scanHtmlTags(html)) {
+  for (const tag of scanHtmlTags(html, undefined, (s, start, end) => {
+    const colon = s.indexOf(':', start)
+    return colon !== -1 && colon < end
+  })) {
     if (tag.closing || !tag.attributes.includes(':')) continue
     const attrs = tag.attributes.replace(attribute, (original, name: string, value?: string) => {
       const binding = value === undefined ? bindingName.exec(name)?.[1] : undefined

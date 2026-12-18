@@ -269,9 +269,69 @@ const HAS_EVENT_HANDLER = /\s@[a-z][\w.:-]*\s*=/i
  * unreachable.
  */
 const INERT_REGION_SCAN_RE = /<!--[\s\S]*?-->|<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>/gi
-const SCRIPT_OPEN_SCAN_RE = /<script\b/gi
-const PRE_CODE_OPEN_SCAN_RE = /<(?:pre|code)\b/gi
 const SERVER_WORD_RE = /\bserver\b/i
+
+function isWordCharCode(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95
+}
+
+/** Bounded SIMD scan for `/<script\b/i` stopping at `limit` (#1945). */
+function findScriptOpen(html: string, from: number, limit: number): number {
+  let pos = from
+  while (pos < limit) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1 || lt >= limit)
+      return -1
+    if (
+      lt + 7 <= html.length
+      && (html.charCodeAt(lt + 1) | 0x20) === 115 // s
+      && (html.charCodeAt(lt + 2) | 0x20) === 99 // c
+      && (html.charCodeAt(lt + 3) | 0x20) === 114 // r
+      && (html.charCodeAt(lt + 4) | 0x20) === 105 // i
+      && (html.charCodeAt(lt + 5) | 0x20) === 112 // p
+      && (html.charCodeAt(lt + 6) | 0x20) === 116 // t
+      && (lt + 7 === html.length || !isWordCharCode(html.charCodeAt(lt + 7)))
+    ) {
+      return lt
+    }
+    pos = lt + 1
+  }
+  return -1
+}
+
+/** Bounded SIMD scan for `/<(?:pre|code)\b/i` stopping at `limit` (#1945). */
+function findPreOrCodeOpen(html: string, limit: number): number {
+  let pos = 0
+  while (pos < limit) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1 || lt >= limit)
+      return -1
+    const c1 = html.charCodeAt(lt + 1) | 0x20
+    if (c1 === 112) { // p -> pre\b
+      if (
+        lt + 4 <= html.length
+        && (html.charCodeAt(lt + 2) | 0x20) === 114
+        && (html.charCodeAt(lt + 3) | 0x20) === 101
+        && (lt + 4 === html.length || !isWordCharCode(html.charCodeAt(lt + 4)))
+      ) {
+        return lt
+      }
+    }
+    else if (c1 === 99) { // c -> code\b
+      if (
+        lt + 5 <= html.length
+        && (html.charCodeAt(lt + 2) | 0x20) === 111
+        && (html.charCodeAt(lt + 3) | 0x20) === 100
+        && (html.charCodeAt(lt + 4) | 0x20) === 101
+        && (lt + 5 === html.length || !isWordCharCode(html.charCodeAt(lt + 5)))
+      ) {
+        return lt
+      }
+    }
+    pos = lt + 1
+  }
+  return -1
+}
 
 function findOpenTagEnd(html: string, start: number): number {
   let quote = 0
@@ -300,18 +360,16 @@ function findOpenTagEnd(html: string, start: number): number {
  * exact semantics while live reactive pages avoid copying the full HTML (#1945).
  */
 function isOutsideInertRegions(html: string, start: number, end: number): boolean {
-  SCRIPT_OPEN_SCAN_RE.lastIndex = 0
-  const firstScript = SCRIPT_OPEN_SCAN_RE.exec(html)
-  if (firstScript !== null && firstScript.index < end && SERVER_WORD_RE.test(html)) {
+  let scriptIdx = findScriptOpen(html, 0, end)
+  if (scriptIdx !== -1 && SERVER_WORD_RE.test(html)) {
     let hasServerScriptBeforeEnd = false
-    let m: RegExpExecArray | null = firstScript
-    while (m !== null && m.index < end) {
-      const tagEnd = findOpenTagEnd(html, m.index + 7)
-      if (tagEnd === -1 || SERVER_WORD_RE.test(html.slice(m.index + 7, tagEnd))) {
+    while (scriptIdx !== -1 && scriptIdx < end) {
+      const tagEnd = findOpenTagEnd(html, scriptIdx + 7)
+      if (tagEnd === -1 || SERVER_WORD_RE.test(html.slice(scriptIdx + 7, tagEnd))) {
         hasServerScriptBeforeEnd = true
         break
       }
-      m = SCRIPT_OPEN_SCAN_RE.exec(html)
+      scriptIdx = findScriptOpen(html, tagEnd + 1, end)
     }
     if (hasServerScriptBeforeEnd) {
       for (const script of scanHtmlScriptElements(html)) {
@@ -325,9 +383,7 @@ function isOutsideInertRegions(html: string, start: number, end: number): boolea
   const firstComment = html.indexOf('<!--')
   let hasInertBeforeEnd = firstComment !== -1 && firstComment < end
   if (!hasInertBeforeEnd) {
-    PRE_CODE_OPEN_SCAN_RE.lastIndex = 0
-    const firstPreCode = PRE_CODE_OPEN_SCAN_RE.exec(html)
-    hasInertBeforeEnd = firstPreCode !== null && firstPreCode.index < end
+    hasInertBeforeEnd = findPreOrCodeOpen(html, end) !== -1
   }
   if (hasInertBeforeEnd) {
     INERT_REGION_SCAN_RE.lastIndex = 0
@@ -393,7 +449,7 @@ function hasReactivePatternTrigger(html: string): boolean {
 }
 
 function hasScriptTagFast(html: string): boolean {
-  return (html.includes('<s') || html.includes('<S')) && /<script\b/i.test(html)
+  return findScriptOpen(html, 0, html.length) !== -1
 }
 
 function hasAnyRuntimeTrigger(html: string): boolean {
@@ -409,7 +465,7 @@ function hasInertRegionCandidate(html: string): boolean {
     return true
   if (!html.includes('<'))
     return false
-  return hasScriptTagFast(html) || /<(?:pre|code)\b/i.test(html)
+  return hasScriptTagFast(html) || findPreOrCodeOpen(html, html.length) !== -1
 }
 
 export function templateHasReactiveContext(template: string, filePath?: string): boolean {
@@ -662,10 +718,10 @@ export function clearBlankCache(): void {
 export function blankInertHtmlRegions(html: string): string {
   if (!html)
     return html
-  const mayHaveServerScripts = /<script\b/i.test(html) && /\bserver\b/i.test(html)
+  const mayHaveServerScripts = hasScriptTagFast(html) && /\bserver\b/i.test(html)
   // Nothing inert to blank: the same string comes back, which costs nothing and
   // must not take a cache slot.
-  if (!mayHaveServerScripts && !html.includes('<!--') && !/<(?:pre|code)\b/i.test(html))
+  if (!mayHaveServerScripts && !html.includes('<!--') && findPreOrCodeOpen(html, html.length) === -1)
     return html
 
   // Inside a render (`withHtmlMaskMemos`), store full-document blanked pairs
@@ -699,7 +755,7 @@ export function blankInertHtmlRegions(html: string): string {
 
   // Blank comments, <pre>, and <code> in a single pass instead of three
   // consecutive full-document `.replace()` rebuilds (#1945).
-  const blanked = (clientHtml.includes('<!--') || /<(?:pre|code)\b/i.test(clientHtml))
+  const blanked = (clientHtml.includes('<!--') || findPreOrCodeOpen(clientHtml, clientHtml.length) !== -1)
     ? clientHtml.replace(
         /(<!--[\s\S]*?-->)|(<pre\b[^>]*>)([\s\S]*?)(<\/pre>)|(<code\b[^>]*>)([\s\S]*?)(<\/code>)/gi,
         (
