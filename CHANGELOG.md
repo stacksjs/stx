@@ -1,5 +1,44 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1050...v0.2.1051)
+
+## ✨ Features
+
+- **native**: support pointermove events and type desktop modifier listeners ([29f75b2](https://github.com/stacksjs/stx/commit/29f75b2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: support sized AppKit controls and growing text editors ([757216b](https://github.com/stacksjs/stx/commit/757216b)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: expose the macOS appearance preference ([87a47d2](https://github.com/stacksjs/stx/commit/87a47d2)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **native**: deliver resize and collapse events to split panes ([f63e9f0](https://github.com/stacksjs/stx/commit/f63e9f0)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: omit the background route from screen-only bundles ([41c3244](https://github.com/stacksjs/stx/commit/41c3244)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **stx**: avoid TS closure narrowing on deferred signal script starts in process.ts (#1945) ([fc4ce4e](https://github.com/stacksjs/stx/commit/fc4ce4e)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: avoid raw U+FFFF byte next to backtick in kept-store and declare UTF-8 in Video browser tests (#2341) ([9c9adab](https://github.com/stacksjs/stx/commit/9c9adab)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2341](https://github.com/stacksjs/stx/issues/2341))
+- **stx**: fuse server script removals into pending end-of-pipeline edits (#1945) ([3f0afe4](https://github.com/stacksjs/stx/commit/3f0afe4)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## ⚡ Performance Improvements
+
+- **stx**: monotonic tag-end quote cursor, SIMD literal reactive-if precheck, zero-slice HTML tag check, and tighter animation guards (#1945) ([56a80a9](https://github.com/stacksjs/stx/commit/56a80a9)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fuse signal setup, client script, and HTML comment unmask rebuilds and scan slot roots zero-slice (#1945) ([279805c](https://github.com/stacksjs/stx/commit/279805c)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: single-pass Vue shorthand, lazy signal tag scan, unified client-for cursor, and bounded inert scans (#1945) ([60651d5](https://github.com/stacksjs/stx/commit/60651d5)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fast-path Vue same-name detection, lazy signal tag scan, single-pass client-for cursor, and bounded inert scans (#1945) ([fcf5892](https://github.com/stacksjs/stx/commit/fcf5892)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: fuse cloak rebuilds, selectively mask scripts in conditionals, and scan slot scripts zero-copy (#1945) ([32880a4](https://github.com/stacksjs/stx/commit/32880a4)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: single-pass custom directive, loop, SEO, form, and transition guards (#1945) ([0ed4b91](https://github.com/stacksjs/stx/commit/0ed4b91)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+- **stx**: lazy expression token cursors, zero-rebuild script interpolation, cached unboundNames, and SIMD raw-text close scanning (#1945) ([e041ff9](https://github.com/stacksjs/stx/commit/e041ff9)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## ✅ Tests
+
+- **stx**: include document head wrapper in @animate regression assertion (#1945) ([86bb23e](https://github.com/stacksjs/stx/commit/86bb23e)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#1945](https://github.com/stacksjs/stx/issues/1945))
+
+## 🔧 Chores
+
+- release v0.2.1051 ([a54fc41](https://github.com/stacksjs/stx/commit/a54fc41)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1049...v0.2.1050)
 
 ## 🐛 Bug Fixes
