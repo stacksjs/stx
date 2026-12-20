@@ -1130,8 +1130,21 @@ function expressionUsesOnlyContextVars(expr: string, context: Record<string, any
     while (prevIdx >= 0 && exprWithoutStrings.charCodeAt(prevIdx) <= 32) prevIdx--
     const isPropAccess = prevIdx >= 0 && exprWithoutStrings.charCodeAt(prevIdx) === 46 // '.'
 
+    // An object literal key reads nothing: in `t('k', { name: item.name })`
+    // the reads are `t` and `item`. A key follows `{` or `,` and precedes a
+    // single `:`, which a ternary branch (`a ? b : c`, after `?`) never does.
+    // Counted as a read, `name` kept the whole mustache for the browser, and
+    // in a static attribute it shipped as literal `{{ ... }}` text.
+    // `readsAnyName` in loop-binding.ts skips keys by the same rule.
+    const before = prevIdx >= 0 ? exprWithoutStrings.charCodeAt(prevIdx) : -1
+    let nextIdx = identifierMatch.index + identifier.length
+    while (nextIdx < exprWithoutStrings.length && exprWithoutStrings.charCodeAt(nextIdx) <= 32) nextIdx++
+    const isObjectKey = (before === 123 /* { */ || before === 44 /* , */)
+      && exprWithoutStrings.charCodeAt(nextIdx) === 58 /* : */
+      && exprWithoutStrings.charCodeAt(nextIdx + 1) !== 58
+
     // Only check top-level identifiers (not property accesses like .foo)
-    if (!isPropAccess) {
+    if (!isPropAccess && !isObjectKey) {
       // If this identifier is not a JS built-in and not in context, it's a runtime variable
       if (!CONTEXT_CHECK_JS_BUILTINS.has(identifier) && !(identifier in context)) {
         return false
