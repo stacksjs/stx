@@ -504,7 +504,9 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
   function recordOf(node: NativeNode): NodeRecord {
     let record = records.get(node.__stxId) ?? revive(node)
     if (!record) {
-      record = { type: 'View', props: {}, style: {}, baseStyle: {}, classes: '', events: {}, children: [], visible: true, materialized: true }
+      // A descendant walk can write selection or styles to a binding anchor.
+      // Keep its metadata local: the renderer never receives a createNode for it.
+      record = { type: 'View', props: {}, style: {}, baseStyle: {}, classes: '', events: {}, children: [], visible: true, materialized: node.__stxAnchor === undefined }
       records.set(node.__stxId, record)
     }
     return record

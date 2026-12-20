@@ -341,6 +341,23 @@ describe('the three operations a DOM shape would have leaked through', () => {
     ])
   })
 
+  it('keeps selection and style writes to a conditional anchor out of native mutations', () => {
+    const { host, node, ops } = harness()
+    const item = node('item')
+    const badge = host.anchor('if-badge')
+    host.insert(item, badge)
+    host.insert(item, node('label', 'Text'), badge)
+    // Settings propagates the selected state to every descendant of a sidebar item.
+    for (const child of host.descendants(item))
+      host.setAttribute(child, 'aria-selected', 'true')
+    host.setStyle(badge, { color: 'red' })
+    host.removeAttribute(badge, 'aria-selected')
+    host.flush()
+
+    expect(ops().filter(op => 'id' in op && op.id === badge.__stxId)).toEqual([])
+    expect(ops().some(op => op.op === 'updateNode' && op.id === 'label')).toBe(true)
+  })
+
   it('removing an anchor is bookkeeping, not an operation', () => {
     const { host, node, ops } = harness()
     const parent = node('p1')
