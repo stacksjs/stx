@@ -297,7 +297,7 @@ function onClick(event) {
   data-native="Button"
   data-stx-native-host-root
   type="{{ type }}"
-  class="text-accent {{ fullWidth ? 'w-full' : '' }} {{ className }}"
+  class="{{ desktopVariant === 'primary' ? '' : 'text-accent' }} {{ fullWidth ? 'w-full' : '' }} {{ className }}"
   @if(desktopVariant)variant="{{ desktopVariant }}"@endif
   @if(symbol)symbol="{{ symbol }}"@endif
   :symbol="symbolProp() || null"
@@ -639,11 +639,14 @@ function onClick(event) {
 
 === Extracted Classes ===
 ''
+'primary'
 'stx-mac-button-full'
+'text-accent'
 'w-full'
 -
 --
 :
+===
 ?
 A
 ActivityIndicator
@@ -684,6 +687,7 @@ danger
 data-native-exclude
 data-stx-public-style
 default
+desktopVariant
 destructive
 direct
 disabled
