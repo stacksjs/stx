@@ -74,6 +74,7 @@ window.probe = { busy, creating, off, glyph, clicks }
     // Nothing of the phone's filled button: the host sizes and fills its own.
     expect(signIn.style.minHeight).toBeUndefined()
     expect(signIn.style.backgroundColor).toBeUndefined()
+    expect(signIn.style.color).toBeUndefined()
     expect(signIn.children).toEqual([])
     expect(mac.ofType('Pressable')).toEqual([])
 
@@ -287,4 +288,48 @@ describe('desktop typography utilities', () => {
     expect(clock.style.fontFamily).toBe('rounded')
     expect(clock.style.fontWeight).toBe('500')
   })
+})
+
+it('passes split pane sizing and live divider and collapse events to AppKit', async () => {
+  const screen = await mount(`<script client>
+const hidden = state(false)
+const width = state(0)
+</script>
+<SplitView testID="split" autosaveName="boards" dividerStyle="thin" dividerColor="separator"
+  @resize="width.set($event.sizes[0])" @collapse-change="hidden.set($event.collapsed)">
+  <View testID="pane" collapsible :collapsed="hidden()" initialSize="220" minSize="184" maxSize="300" />
+  <View><Text testID="width" :text="String(width())" /></View>
+</SplitView>`)
+  const split = screen.byTestID('split')!
+  expect(split.type).toBe('SplitView')
+  expect(split.props).toMatchObject({ autosaveName: 'boards', dividerStyle: 'thin', dividerColor: 'separator' })
+  expect(screen.byTestID('pane')!.props).toMatchObject({ collapsible: true, initialSize: 220, minSize: 184, maxSize: 300 })
+  screen.press(split, 'onResize', { sizes: [244, 710] })
+  screen.press(split, 'onCollapseChange', { index: 0, collapsed: true })
+  await screen.settle()
+  expect(screen.byTestID('pane')!.props.collapsed).toBe(true)
+  expect(screen.texts()).toContain('244')
+})
+
+it('updates the native scroll document width without changing its vertical flow', async () => {
+  const screen = await mount(`<script client>
+const width = state(960)
+</script>
+<View>
+  <ScrollView testID="board" :contentContainerStyle="{ minWidth: width() }" :showsHorizontalScrollIndicator="width() > 0" />
+  <Button testID="reset" title="Reset" @click="width.set(0)" />
+</View>`)
+  expect(screen.byTestID('board')!.props).toMatchObject({ contentContainerStyle: { minWidth: 960 }, showsHorizontalScrollIndicator: true })
+  screen.press(screen.byTestID('reset')!)
+  await screen.settle()
+  expect(screen.byTestID('board')!.props).toMatchObject({ contentContainerStyle: { minWidth: 0 }, showsHorizontalScrollIndicator: false })
+})
+
+it('passes self-sizing text inputs and scroll reveal margins to AppKit', async () => {
+  const screen = await mount(`<ScrollView :scrollTarget="{ id: 'title', margin: 12 }">
+    <TextInput testID="title" multiline autoGrow :style="{ minHeight: 32, maxHeight: 80 }" />
+  </ScrollView>`)
+  expect(screen.byTestID('title')?.props.autoGrow).toBe(true)
+  expect(screen.byTestID('title')?.style.maxHeight).toBe(80)
+  expect(screen.ofType('ScrollView')[0]?.props.scrollTarget).toEqual({ id: 'title', margin: 12 })
 })

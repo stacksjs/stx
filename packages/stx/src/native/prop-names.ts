@@ -7,7 +7,7 @@ const NATIVE_PROP_NAMES = [
   ...SVG_PROP_NAMES,
   'accessibilityActions', 'accessibilityHidden', 'accessibilityHint', 'accessibilityLabel', 'accessibilityLanguage', 'accessibilityLiveRegion', 'accessibilityRole', 'accessibilityState', 'accessibilityValue',
   'barStyle', 'activeOpacity', 'alwaysBounceHorizontal', 'alwaysBounceVertical', 'animationType', 'autoCapitalize',
-  'autoComplete', 'autoCorrect', 'autoFocus', 'contentContainerStyle', 'currentTime', 'defaultSource', 'defaultValue',
+  'autoComplete', 'autoCorrect', 'autoFocus', 'autoGrow', 'controlSize', 'contentContainerStyle', 'currentTime', 'defaultSource', 'defaultValue',
   'ellipsizeMode', 'hidesWhenStopped', 'hitSlop', 'imageStyle', 'initialNumToRender',
   'ios_backgroundColor', 'ios_solid', 'keyboardDismissMode', 'keyboardShouldPersistTaps', 'keyboardType',
   'keyboardVerticalOffset', 'keyExtractor', 'listRole', 'maxLength', 'mostRecentEventCount', 'maximumDate', 'maximumTrackTintColor', 'maximumValue',
@@ -60,7 +60,7 @@ const NATIVE_PROP_NAMES = [
  * `<video controls>` or a folded `:multiline="true"` reached the host as "".
  */
 export const NATIVE_BOOLEAN_PROPS = new Set([
-  'alwaysBounceHorizontal', 'alwaysBounceVertical', 'animating', 'autoCorrect', 'autoFocus', 'autoplay', 'autoPlay', 'bounces', 'controls', 'disabled', 'draggable', 'dropInside',
+  'alwaysBounceHorizontal', 'alwaysBounceVertical', 'animating', 'autoCorrect', 'autoFocus', 'autoGrow', 'autoplay', 'autoPlay', 'bounces', 'controls', 'disabled', 'draggable', 'dropInside',
   'editable', 'hidesWhenStopped', 'horizontal', 'indeterminate', 'inverted', 'ios_solid', 'loop', 'multiline', 'muted', 'pagingEnabled', 'paused',
   'refreshing', 'scrollEnabled', 'secureTextEntry', 'selectable', 'selectTextOnFocus', 'showsHorizontalScrollIndicator',
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',

@@ -4,6 +4,8 @@ import { NATIVE_BOOLEAN_PROPS, nativePropName } from '../../src/native/prop-name
 
 describe('nativePropName and NATIVE_BOOLEAN_PROPS', () => {
   it('restores Craft native protocol props lowercased by the HTML parser', () => {
+    expect(nativePropName('control-size')).toBe('controlSize')
+    expect(nativePropName('controlsize')).toBe('controlSize')
     expect(nativePropName('pressfeedback')).toBe('pressFeedback')
     expect(nativePropName('press-feedback')).toBe('pressFeedback')
     expect(nativePropName('accessibilityactions')).toBe('accessibilityActions')

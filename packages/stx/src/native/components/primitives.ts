@@ -13,6 +13,8 @@ import type { STXStyle } from '../compiler/ir'
 // ============================================================================
 
 export interface BaseProps {
+  /** Native AppKit sizing, independent of the surrounding layout box. */
+  controlSize?: 'mini' | 'small' | 'regular' | 'large'
   /** Unique key for list rendering */
   key?: string
   /** Inline styles (merged with Headwind classes) */
@@ -85,7 +87,24 @@ export type AccessibilityRole =
 // Layout Components
 // ============================================================================
 
+export interface SplitViewProps extends BaseProps {
+  orientation?: 'horizontal' | 'vertical'
+  dividerStyle?: 'thin' | 'thick' | 'paneSplitter'
+  dividerColor?: string
+  autosaveName?: string
+  onResize?: (event: { sizes: number[] }) => void
+  onCollapseChange?: (event: { index: number, collapsed: boolean }) => void
+}
+
 export interface ViewProps extends BaseProps {
+  /** Pane constraints when this view is a direct child of a SplitView. */
+  initialSize?: number | string
+  minSize?: number | string
+  maxSize?: number | string
+  collapsible?: boolean
+  collapsed?: boolean
+  /** AppKit appearance inherited by native controls on a fixed-color surface. */
+  appearance?: 'light' | 'dark' | 'system'
   /** Press handler */
   onPress?: () => void
   /** DOM-compatible press alias accepted by the maintained native hosts. */
@@ -151,9 +170,11 @@ export interface ScrollViewProps extends ViewProps {
   /**
    * Scrolls the view with this `testID` to the top of the visible area, below
    * a sticky header, whenever the value changes; a new `key` scrolls to the
-   * same view again (Craft iOS).
+   * same view again (Craft iOS). On macOS the host scrolls only as far as
+   * needed to reveal the target in the document, on either axis. On macOS,
+   * margin requests extra space in points around the target where possible.
    */
-  scrollTarget?: string | { id: string, key?: string | number, animated?: boolean } | null
+  scrollTarget?: string | { id: string, key?: string | number, animated?: boolean, margin?: number } | null
   /** Controlled viewport-sized pages; requires a host with nativePager support. */
   pageIndex?: number
   onPageSelected?: (event: { nativeEvent: { index: number, count: number } }) => void
@@ -235,6 +256,8 @@ export interface TextInputProps extends BaseProps {
   maxLength?: number
   /** Multiline */
   multiline?: boolean
+  /** Size a multiline editor to its text on macOS, respecting minHeight and maxHeight. Explicit height wins. */
+  autoGrow?: boolean
   /** Number of visible lines for multiline inputs */
   numberOfLines?: number
   /** Editable */
@@ -812,6 +835,7 @@ export interface ScrollEvent {
 export const ComponentRegistry = {
   // Layout
   View: 'View',
+  SplitView: 'SplitView',
   ScrollView: 'ScrollView',
   SafeAreaView: 'SafeAreaView',
   KeyboardAvoidingView: 'KeyboardAvoidingView',

@@ -279,7 +279,7 @@ function onClick(event) {
   data-native="Button"
   data-stx-native-host-root
   type="{{ type }}"
-  class="text-accent {{ fullWidth ? 'w-full' : '' }} {{ className }}"
+  class="{{ desktopVariant === 'primary' ? '' : 'text-accent' }} {{ fullWidth ? 'w-full' : '' }} {{ className }}"
   @if(desktopVariant)variant="{{ desktopVariant }}"@endif
   @if(symbol)symbol="{{ symbol }}"@endif
   :symbol="symbolProp() || null"
