@@ -202,6 +202,23 @@ describe('x-for reconciliation stays correct (#1882)', () => {
     new Function(generateSignalsRuntimeDev())()
   })
 
+  it('moves a retained row atomically when the host supports it', async () => {
+    const a = { id: 1, label: 'a' }
+    const b = { id: 2, label: 'b' }
+    const { items, list } = await mountList([a, b])
+    const second = rows()[1]
+    const moved: unknown[] = []
+    list.moveBefore = (node: Node, before: Node | null) => {
+      moved.push(node)
+      list.insertBefore(node, before)
+    }
+    items.set([b, a, { id: 3, label: 'c' }])
+    await settle()
+    expect(moved.length).toBe(1)
+    expect(moved[0]).toBe(second)
+    expect(labels()).toEqual(['b', 'a', 'c'])
+  })
+
   it('inserts a new row in the middle at the right place', async () => {
     const { items } = await mountList([
       { id: 1, label: 'a' },

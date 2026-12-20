@@ -234,7 +234,14 @@ ${replaceStyle ? `      // A binding owns its current keys, not the element's en
 
     anchor: function(label) { return document.createComment(label); },
     clone: function(node) { return node.cloneNode(true); },
-    insert: function(parent, node, before) { parent.insertBefore(node, before); },
+    insert: function(parent, node, before) {
+      // Reordering a connected row with insertBefore blurs its focused control.
+      // New nodes and fragments still need ordinary insertion.
+      if (node.parentNode === parent && typeof parent.moveBefore === 'function')
+        parent.moveBefore(node, before);
+      else
+        parent.insertBefore(node, before);
+    },
     remove: function(node) { if (node.parentNode) node.parentNode.removeChild(node); },
 
     // Teardown needs to reach a subtree, and both ways of reaching one were
