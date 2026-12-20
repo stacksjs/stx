@@ -1208,6 +1208,128 @@ export function splitTopLevelImports(code: string): { imports: string, body: str
   return { imports: imports.join('\n'), body }
 }
 
+interface ImportedBinding {
+  /** The name the module exports: `default`, `*` for a namespace, or the export's own name. */
+  imported: string
+  /** The name the importing block binds it to. */
+  local: string
+  typeOnly: boolean
+}
+
+interface ParsedImport {
+  module: string
+  typeOnly: boolean
+  bindings: ImportedBinding[]
+}
+
+const IMPORT_WITH_BINDINGS = /^import\s+(type\s+)?([\s\S]*?)\s+from\s*(['"])([^'"]*)\3\s*;?$/
+
+/** The bindings one `import` statement makes, or null for a statement without any. */
+export function parseImportStatement(statement: string): ParsedImport | null {
+  const match = statement.trim().match(IMPORT_WITH_BINDINGS)
+  if (!match)
+    return null
+
+  const typeOnly = Boolean(match[1])
+  const bindings: ImportedBinding[] = []
+  let clause = match[2].trim()
+
+  const leading = clause.match(/^([A-Za-z_$][\w$]*)\s*(?:,|$)/)
+  if (leading && !clause.startsWith('{')) {
+    bindings.push({ imported: 'default', local: leading[1], typeOnly })
+    clause = clause.slice(leading[0].length).trim()
+  }
+
+  const namespace = clause.match(/^\*\s*as\s+([A-Za-z_$][\w$]*)$/)
+  if (namespace)
+    bindings.push({ imported: '*', local: namespace[1], typeOnly })
+
+  const named = clause.match(/^\{([\s\S]*)\}$/)
+  if (named) {
+    for (const raw of named[1].split(',')) {
+      const specifier = raw.trim().match(/^(type\s+)?([A-Za-z_$][\w$]*|['"][^'"]*['"])(?:\s+as\s+([A-Za-z_$][\w$]*))?$/)
+      if (!specifier)
+        continue
+      const imported = specifier[2].replace(/^['"]|['"]$/g, '')
+      bindings.push({ imported, local: specifier[3] ?? imported, typeOnly: typeOnly || Boolean(specifier[1]) })
+    }
+  }
+
+  return { module: match[4], typeOnly, bindings }
+}
+
+/** The statements `splitTopLevelImports` joined, each whole even when it spans lines. */
+function importStatements(imports: string): string[] {
+  return imports ? imports.split(/\n(?=[ \t]*import\b)/) : []
+}
+
+function importStatementText(parsed: ParsedImport): string {
+  const defaultBinding = parsed.bindings.find(b => b.imported === 'default' && b.local !== 'default')
+  const namespace = parsed.bindings.find(b => b.imported === '*')
+  const named = parsed.bindings.filter(b => b !== defaultBinding && b !== namespace)
+  const clauses: string[] = []
+  if (defaultBinding)
+    clauses.push(defaultBinding.local)
+  if (namespace)
+    clauses.push(`* as ${namespace.local}`)
+  if (named.length > 0) {
+    const specifiers = named.map((b) => {
+      const modifier = b.typeOnly && !parsed.typeOnly ? 'type ' : ''
+      return b.local === b.imported ? `${modifier}${b.imported}` : `${modifier}${b.imported} as ${b.local}`
+    })
+    clauses.push(`{ ${specifiers.join(', ')} }`)
+  }
+  return `import ${parsed.typeOnly ? 'type ' : ''}${clauses.join(', ')} from '${parsed.module}'`
+}
+
+/**
+ * The server block's imports, less each binding the client block already makes.
+ *
+ * The payload projection lifts the server block's imports to the top of the
+ * client block's buffer. A page that renders the same thing on both sides
+ * imports the same helper in both blocks (a badge class, a date format), and
+ * they are separate bundles at runtime, so both imports are needed. Lifted
+ * beside the client's own, the server's copy was "Duplicate identifier" on
+ * code that runs.
+ *
+ * A binding is left out only when the client's is the same binding: the same
+ * export of the same module under the same name, and usable as a value
+ * whenever the server's is. Then the projection reads the client's import and
+ * infers exactly what it did from its own. A client name bound to anything
+ * else still collides, and is still reported.
+ */
+export function liftedServerImports(serverImports: string, clientCode: string): string {
+  if (!serverImports)
+    return ''
+
+  const clientBindings = new Map<string, ImportedBinding>()
+  for (const statement of importStatements(splitTopLevelImports(clientCode).imports)) {
+    const parsed = parseImportStatement(statement)
+    for (const binding of parsed?.bindings ?? [])
+      clientBindings.set(`${parsed!.module}\0${binding.imported}\0${binding.local}`, binding)
+  }
+  if (clientBindings.size === 0)
+    return serverImports
+
+  const kept: string[] = []
+  for (const statement of importStatements(serverImports)) {
+    const parsed = parseImportStatement(statement)
+    if (!parsed) {
+      kept.push(statement)
+      continue
+    }
+    const remaining = parsed.bindings.filter((binding) => {
+      const client = clientBindings.get(`${parsed.module}\0${binding.imported}\0${binding.local}`)
+      return !client || (client.typeOnly && !binding.typeOnly)
+    })
+    if (remaining.length === parsed.bindings.length)
+      kept.push(statement)
+    else if (remaining.length > 0)
+      kept.push(importStatementText({ ...parsed, bindings: remaining }))
+  }
+  return kept.join('\n')
+}
+
 /**
  * Declarations that give a client block the server values it is actually given.
  *
@@ -1478,8 +1600,9 @@ export function clientPayloadDeclarations(serverCode: string, clientCode = ''): 
     `// ${PAYLOAD_COMMENT}`,
   ]
 
-  if (imports)
-    parts.push(imports)
+  const lifted = liftedServerImports(imports, clientCode)
+  if (lifted)
+    parts.push(lifted)
 
   // Ahead of the scope function, which redeclares them in its own scope — the
   // inner one shadows and both are legal.

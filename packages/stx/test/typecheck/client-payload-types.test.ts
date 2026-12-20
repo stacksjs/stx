@@ -27,6 +27,8 @@ import { describe, expect, it } from 'bun:test'
 import {
   clientPayloadDeclarations,
   extractClientPayloadNames,
+  liftedServerImports,
+  parseImportStatement,
   splitTopLevelImports,
   substituteInterpolationsInPlace,
 } from '../../src/stx-virtual-ts'
@@ -280,6 +282,83 @@ describe('hoisting the server block into the projection', () => {
 
   it('emits nothing at all for a server block with no bindings', () => {
     expect(clientPayloadDeclarations('')).toBe('')
+  })
+})
+
+describe('an import both blocks make', () => {
+  // A page rendering the same rows on the server and, after a filter, in the
+  // browser imports the same helpers in both blocks: they are separate bundles,
+  // so both imports are needed. The projection lifted the server's copy beside
+  // the client's own, which was "Duplicate identifier" on code that runs.
+  it('is checked once, and the payload still infers through it', async () => {
+    const helpers = `${import.meta.dir}/.tmp-helpers-${crypto.randomUUID()}.ts`
+    await Bun.write(helpers, 'export function badge(level: string): string { return `badge-${level}` }\nexport const count = 3\n')
+    const module = `./${helpers.split('/').pop()!.replace(/\.ts$/, '')}`
+    try {
+      expect(await check(`<script server>
+import { badge, count } from '${module}'
+const first = badge('high')
+const total = count
+defineClientPayload({ first, total })
+</script>
+<script client>
+import { badge } from '${module}'
+const label: string = badge(first)
+const wrong: string = total
+</script>`)).toEqual([
+        expect.objectContaining({ message: expect.stringContaining(`Type 'number' is not assignable to type 'string'`) }),
+      ])
+    }
+    finally {
+      await Bun.file(helpers).delete().catch(() => {})
+    }
+  })
+
+  it('reads every form an import binding takes', () => {
+    expect(parseImportStatement(`import def, { a, b as c, type T } from './m'`)).toEqual({
+      module: './m',
+      typeOnly: false,
+      bindings: [
+        { imported: 'default', local: 'def', typeOnly: false },
+        { imported: 'a', local: 'a', typeOnly: false },
+        { imported: 'b', local: 'c', typeOnly: false },
+        { imported: 'T', local: 'T', typeOnly: true },
+      ],
+    })
+    expect(parseImportStatement(`import * as ns from "./m";`)?.bindings).toEqual([{ imported: '*', local: 'ns', typeOnly: false }])
+    expect(parseImportStatement(`import type { U } from './m'`)?.bindings).toEqual([{ imported: 'U', local: 'U', typeOnly: true }])
+    expect(parseImportStatement(`import './side-effect'`)).toBeNull()
+  })
+
+  it('drops only the bindings the client makes the same way', () => {
+    const server = [
+      `import { a, b, c as d } from './m'`,
+      `import { a as e } from './other'`,
+      `import './side-effect'`,
+      `import {\n  f,\n  g,\n} from './n'`,
+    ].join('\n')
+    const client = `import { a, c as d } from './m'\nimport {\n  f,\n} from './n'\nconst x = 1`
+
+    expect(liftedServerImports(server, client).split('\n')).toEqual([
+      `import { b } from './m'`,
+      `import { a as e } from './other'`,
+      `import './side-effect'`,
+      `import { g } from './n'`,
+    ])
+  })
+
+  it('keeps one the client binds differently, so a real collision is still reported', () => {
+    // Another module, another export, or a type-only import where the server
+    // needs a value: not the same binding, so the server's copy stays.
+    const server = `import { a } from './m'\nimport { b } from './m'\nimport { c } from './m'`
+    const client = `import { a } from './other'\nimport { x as b } from './m'\nimport type { c } from './m'`
+
+    expect(liftedServerImports(server, client)).toBe(server)
+  })
+
+  it('drops a whole statement when nothing is left of it, and leaves a client with no imports alone', () => {
+    expect(liftedServerImports(`import { a } from './m'`, `import { a } from './m'`)).toBe('')
+    expect(liftedServerImports(`import { a } from './m'`, 'const a2 = 1')).toBe(`import { a } from './m'`)
   })
 })
 
