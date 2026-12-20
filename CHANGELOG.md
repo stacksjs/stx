@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1051...v0.2.1052)
+
+## ✅ Tests
+
+- **components**: update Button template snapshot for primary desktop variant ([5fd5aab](https://github.com/stacksjs/stx/commit/5fd5aab)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1052 ([78b3a6f](https://github.com/stacksjs/stx/commit/78b3a6f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1050...v0.2.1051)
 
 ## ✨ Features
