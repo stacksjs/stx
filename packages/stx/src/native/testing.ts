@@ -68,13 +68,13 @@ function nativeTapAction(node: NativeNode): { kind: 'blocked' | 'event' } | { ki
 export interface NativeOperation { op: string, id: string, parentId?: string, childId?: string, index?: number, node?: NativeNode, patch?: Partial<NativeNode> }
 export interface NativeMessage { id: string, type: string, payload: { document?: NativeNode, operations?: NativeOperation[], handlerId?: string } & Record<string, unknown> }
 
-/** An API answer other than 200, for `api` to return: `status(403, { error })`. */
+/** An API answer with an explicit HTTP status, for `api` to return: `status(403, { error })`. */
 export class StatusAnswer {
-  constructor(readonly status: number, readonly body: unknown = {}) {}
+  constructor(readonly status: number, readonly body: unknown = {}, readonly headers?: Record<string, string>) {}
 }
 
-/** An API answer with this status and body. */
-export const status = (code: number, body?: unknown): StatusAnswer => new StatusAnswer(code, body)
+/** An API answer with this status, body and optional response headers. */
+export const status = (code: number, body?: unknown, headers?: Record<string, string>): StatusAnswer => new StatusAnswer(code, body, headers)
 
 /** Wait for `check` to hold, polling every 5ms; throws after `timeoutMs`. */
 export async function waitFor(check: () => boolean, description: string, timeoutMs = 5000): Promise<void> {
@@ -403,16 +403,14 @@ function plainHeaders(headers: unknown): Record<string, string> | undefined {
  * the body as `json()` or `text()`, so code shared with the page that reads
  * `res.headers.get('date')` or `res.text()` reads it natively too.
  */
-function answered(status: number, body: unknown): Record<string, unknown> {
-  const headers: Record<string, string> = { 'content-type': 'application/json' }
+function answered(status: number, body: unknown, responseHeaders?: Record<string, string>): Record<string, unknown> {
+  const headers = new Headers(responseHeaders)
+  if (!headers.has('content-type'))
+    headers.set('content-type', 'application/json')
   return {
     ok: status >= 200 && status < 300,
     status,
-    headers: {
-      get: (name: string) => headers[String(name).toLowerCase()] ?? null,
-      has: (name: string) => String(name).toLowerCase() in headers,
-      forEach: (callback: (value: string, name: string) => void) => Object.entries(headers).forEach(([name, value]) => callback(value, name)),
-    },
+    headers,
     json: async () => body,
     text: async () => JSON.stringify(body),
   }
@@ -602,7 +600,7 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
         const accepts = Object.entries(init.headers || {}).some(([name, value]) => name.toLowerCase() === 'accept' && /text\/event-stream/i.test(String(value)))
         if (accepts) {
           const refused = options.stream?.(at)
-          if (refused) return { ok: refused.status < 300, status: refused.status, headers: { get: () => 'application/json' }, json: async () => refused.body }
+          if (refused) return answered(refused.status, refused.body, refused.headers)
           return openStream(at, init.signal as any)
         }
         const given = options.api?.(at, init)
@@ -617,7 +615,7 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
             : given)
         }
         if (answer === undefined) return answered(404, {})
-        if (answer instanceof StatusAnswer) return answered(answer.status, answer.body)
+        if (answer instanceof StatusAnswer) return answered(answer.status, answer.body, answer.headers)
         return answered(200, answer)
       }
       finally {

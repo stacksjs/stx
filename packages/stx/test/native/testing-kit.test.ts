@@ -186,6 +186,24 @@ window.completed = completed
     expect(phone.messages.some(message => message.type === 'RENDER')).toBe(true)
   })
 
+  it('exposes response headers to native fetch without changing request headers', async () => {
+    const code = (await compileNativeScreen(`<script client>
+const result = state('')
+onMount(async () => {
+  const reply = await fetch('https://fixture.invalid/session')
+  const cookie = reply.headers.get('set-cookie')
+  result.set([reply.status, cookie, reply.headers.has('SET-COOKIE'), reply.headers.get('Content-Type')].join('|'))
+})
+</script>
+<View><Text testID="response" :text="result()" /></View>`, { name: 'HeadersFixture' })).code
+    const phone = mountNativeScreen(code, 'HeadersFixture', {
+      api: () => status(204, null, { 'Set-Cookie': 'token=fixture', 'Content-Type': 'text/plain' }),
+    })
+    await phone.waitFor(() => Boolean(text(phone, 'response')), 'the response')
+    expect(text(phone, 'response')).toBe('204|token=fixture|true|text/plain')
+    expect(phone.headers).toEqual([{}])
+  })
+
   it('answers with another status, and fails every request while offline', async () => {
     let answer: unknown = status(403, { error: 'no' })
     const phone = mountNativeScreen((await screen()).code, 'Kit', { apiBase: 'https://fixture.invalid/api', api: () => answer })
