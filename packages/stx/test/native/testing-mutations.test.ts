@@ -63,3 +63,21 @@ it('lets a shape hold its animation, as Craft does', () => {
   expect(validateTestMutations(nodes, [animate, { op: 'insertChild', parentId: 'path', childId: 'move', index: 0 }] as NativeOperation[])).toBeNull()
   expect(validateTestMutations(nodes, [animate, { op: 'insertChild', parentId: 'text', childId: 'move', index: 0 }] as NativeOperation[])?.code).toBe('INVALID_PARENT')
 })
+
+it('accepts a detail pane added to an existing native split', async () => {
+  const { code } = await compileNativeScreen(`<script client>
+const open = state(false)
+</script>
+<SplitView testID="split">
+  <View><Button testID="open" title="Open" @click="open.set(true)" /></View>
+  <View :if="open()" testID="detail" minSize="300" />
+</SplitView>`)
+  const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+  try {
+    await screen.settle()
+    screen.press(screen.byTestID('open')!)
+    await screen.settle()
+    expect(screen.byTestID('split')!.children).toContain(screen.byTestID('detail')!)
+  }
+  finally { screen.unmount() }
+})

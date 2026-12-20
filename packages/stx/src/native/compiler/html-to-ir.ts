@@ -172,6 +172,7 @@ export const NATIVE_EVENTS = new Set([
   'onPageSelected',
   'onReady',
   'onResize',
+  'onCollapseChange',
   'onLost',
   'onRestored',
   'onLayout',
@@ -854,13 +855,13 @@ export async function translateHtmlToIR(
           diagnostics.push({ kind: 'unsupported-list-prop', tag: type, name: publicName })
       }
     }
-    // Only a RenderSurface raises these. Anywhere else `@ready`, `@lost` and
+    // Only a RenderSurface raises these, except that a SplitView also reports resize. Anywhere else `@ready`, `@lost` and
     // `@restored` are a component's own events, which reach their listener
     // through the shared runtime, and `@resize` is the browser's, reported as
     // it always was.
     if (type !== 'RenderSurface') {
       for (const name of SURFACE_EVENTS) {
-        if (events[name] === undefined) continue
+        if (events[name] === undefined || (name === 'onResize' && type === 'SplitView')) continue
         delete events[name]
         if (name === 'onResize') diagnostics.push({ kind: 'unread-event', tag, name: '@resize' })
       }
