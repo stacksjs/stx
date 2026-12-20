@@ -1,5 +1,27 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1052...v0.2.1053)
+
+## ✨ Features
+
+- **native**: expose location.setRecordingPowerMode to native screens ([87a4169](https://github.com/stacksjs/stx/commit/87a4169)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **typecheck**: check an import both script blocks make once ([31513ef](https://github.com/stacksjs/stx/commit/31513ef)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **expressions**: an object literal key is not a variable the server lacks ([4332d9b](https://github.com/stacksjs/stx/commit/4332d9b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **signals**: preserve focus when reordering keyed rows ([dfebfc8](https://github.com/stacksjs/stx/commit/dfebfc8)) _(by Chris Breuer <chris@stacksjs.com>)_ ([stacksjs/tipami#366](https://github.com/stacksjs/tipami/issues/366))
+- **native**: expose response headers in screen test fixtures ([dfca535](https://github.com/stacksjs/stx/commit/dfca535)) _(by Chris Breuer <chris@stacksjs.com>)_ ([stacksjs/tipami#367](https://github.com/stacksjs/tipami/issues/367))
+
+## 🔧 Chores
+
+- release v0.2.1053 ([64bd5ae](https://github.com/stacksjs/stx/commit/64bd5ae)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1051...v0.2.1052)
 
 ## ✅ Tests
