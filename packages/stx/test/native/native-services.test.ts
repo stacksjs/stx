@@ -193,6 +193,20 @@ describe('menu-bar items and global shortcuts', () => {
     host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftGlobalShortcut', detail: { id: 'summon' } } })
     expect(pressed).toEqual([{ id: 'summon', accelerator: 'cmd+shift+space' }])
   })
+
+  it('delivers modifier key transitions via craft.desktop.onModifiers', async () => {
+    const host = await runtime(['desktop'])
+    const changes: unknown[] = []
+    const stop = host.scope.craft.desktop.onModifiers((mods: unknown) => changes.push(mods))
+    host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftModifierKeys', detail: { command: true, shift: false, option: false, control: false } } })
+    host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftModifierKeys', detail: { command: false, shift: false, option: false, control: false } } })
+    stop()
+    host.receive({ type: 'CRAFT_EVENT', payload: { event: 'craftModifierKeys', detail: { command: true } } })
+    expect(changes).toEqual([
+      { command: true, shift: false, option: false, control: false },
+      { command: false, shift: false, option: false, control: false },
+    ])
+  })
 })
 
 describe('appearance', () => {

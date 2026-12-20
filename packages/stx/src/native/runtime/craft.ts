@@ -1071,6 +1071,13 @@ export interface NativeLaunchAtLoginState {
   error?: string
 }
 
+export interface NativeModifierKeys {
+  command: boolean
+  shift: boolean
+  option: boolean
+  control: boolean
+}
+
 export interface NativeDesktop {
   /** `floating` keeps the window above others (a small window for a link from another app). */
   openWindow: (options: { name: string, route: string, title?: string, titlebarStyle?: 'standard' | 'transparent', width?: number, height?: number, minWidth?: number, minHeight?: number, floating?: boolean, resizable?: boolean, params?: Record<string, unknown> }) => Promise<{ name: string }>
@@ -1097,6 +1104,8 @@ export interface NativeDesktop {
   qrCode: (text: string) => Promise<string>
   setBadge: (count: number) => Promise<boolean>
   onCommand: (callback: (id: string) => void) => () => void
+  /** Modifier keys (`⌘`, `⇧`, `⌥`, `⌃`) pressed or released while the app is active. Returns the unsubscribe. */
+  onModifiers: (callback: (modifiers: NativeModifierKeys) => void) => () => void
   /**
    * Run `callback` when the app is about to quit, and wait for the promise it
    * returns (a final save). The host waits a few seconds at most; returns the

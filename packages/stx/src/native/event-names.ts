@@ -114,6 +114,13 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   // The pointer moved onto or off the node ({ hovered }), for what a style alone cannot do (a row's close button).
   'hover-change': 'onHoverChange',
   hoverchange: 'onHoverChange',
+  // The pointer moved across the node ({ x, y, width, height, ratioX, ratioY, viewBoxX?, viewBoxY?, shapeId? }).
+  'pointer-move': 'onPointerMove',
+  pointermove: 'onPointerMove',
+  'mouse-move': 'onPointerMove',
+  mousemove: 'onPointerMove',
+  'hover-move': 'onPointerMove',
+  hovermove: 'onPointerMove',
   // A key a field does not type: ArrowUp, ArrowDown and Tab ({ key, shiftKey, text }), to drive a list from it.
   keydown: 'onKeyPress',
   keypress: 'onKeyPress',

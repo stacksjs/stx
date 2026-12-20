@@ -197,6 +197,7 @@ export const NATIVE_EVENTS = new Set([
   'onDragStart',
   'onDrop',
   'onHoverChange',
+  'onPointerMove',
   'onKeyPress',
   'onPress',
   'onPressIn',

@@ -54,6 +54,21 @@ it('hears a field\'s arrow keys as @keydown, and leaves a key filter to the brow
   finally { await rm(root, { recursive: true, force: true }) }
 }, 30_000)
 
+it('compiles @pointermove, @mousemove and @hover-move to onPointerMove', async () => {
+  const root = createTempDir('stx-pointer-move-')
+  const file = join(root, 'Main.stx')
+  const source = `<script client>const x = state(0)</script>
+<View><svg testID="chart" viewBox="0 0 100 50" @pointermove="x.set($event.viewBoxX)" @hover-change="x.set(0)"><path id="US" d="M0 0 L10 0 L10 10 Z" /></svg></View>`
+  await Bun.write(file, source)
+  try {
+    const result = await compileScreenSource(source, file, { root })
+    const chart = find(result.document.root ?? result.document, 'chart')
+    expect(Object.keys(chart.events).sort()).toEqual(['onHoverChange', 'onPointerMove'])
+    expect(result.diagnostics.filter((d: any) => /unknown|unsupported|unread/i.test(String(d.message ?? d.kind ?? '')))).toEqual([])
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+}, 30_000)
+
 it('compiles @contextmenu, @longpress and @long-press to onLongPress', async () => {
   const root = createTempDir('stx-long-press-')
   const file = join(root, 'Main.stx')
