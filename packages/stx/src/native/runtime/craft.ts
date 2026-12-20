@@ -806,6 +806,15 @@ export interface NativeCraft {
     acknowledgeRecording: (options: { expectedId: string }) => Promise<boolean>
     getRecordingState: (options?: { expectedId?: string, includeBarometerSamples?: boolean }) => Promise<NativeLocationRecordingState & { sampleCount: number }>
     readRecording: (options?: { expectedId: string }) => Promise<NativeLocation[]>
+    /**
+     * Change how hard the running recording works the GPS: `'saver'` between
+     * the moments that need precision, `'default'` for them, `'auto'` to save
+     * power only while the device does. A recording can also start in one with
+     * `startRecording({ powerMode })`. Needs `capabilities.locationRecordingPowerMode`;
+     * rejects with `RECORDING_POWER_MODE_UNSUPPORTED` on an older host and
+     * `RECORDING_CONFLICT` when `expectedId` is not the running recording.
+     */
+    setRecordingPowerMode: (options: { expectedId: string, powerMode: 'default' | 'saver' | 'auto' }) => Promise<NativeLocationRecordingState & { powerMode?: 'default' | 'saver' | 'auto', effectivePowerMode?: 'default' | 'saver' }>
     /** Whether location is granted, and whether precisely. A host without it rejects with `UNKNOWN_ACTION`. */
     getAuthorization: () => Promise<NativeLocationAuthorization>
     /**

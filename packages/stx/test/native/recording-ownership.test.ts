@@ -112,3 +112,29 @@ test('secure UUIDs cross the public native capability boundary', async () => {
   host.resolve('c4847342-93ce-4b80-bdc1-d26075fbc1d3')
   expect(await answer).toBe('c4847342-93ce-4b80-bdc1-d26075fbc1d3')
 })
+
+test('location changes a running recording\'s power mode only on a host that has it', async () => {
+  const old = setup(true)
+  await expect(old.craft.location.setRecordingPowerMode({ expectedId: 'recording-B', powerMode: 'saver' }))
+    .rejects.toMatchObject({ code: 'RECORDING_POWER_MODE_UNSUPPORTED' })
+  expect(old.sent).toEqual([])
+
+  const sent: any[] = []
+  let receive: (raw: string) => void = () => {}
+  const native = {
+    capabilities: ['storage', 'geolocation', 'locationRecordingOwnership', 'locationRecordingIntentIdentity', 'locationRecordingPowerMode'],
+    postMessage(raw: string) { sent.push(JSON.parse(raw)) },
+    onMessage(callback: (raw: string) => void) { receive = callback },
+  }
+  const protocol = new STXBridge()
+  protocol.initialize(native)
+  const craft = installCraftBridge(protocol, native, {}) as any
+  for (const invalid of [{ powerMode: 'saver' }, { expectedId: 'recording-B', powerMode: 'battery' }])
+    await expect(craft.location.setRecordingPowerMode(invalid)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+  expect(sent).toEqual([])
+  const answer = craft.location.setRecordingPowerMode({ expectedId: 'recording-B', powerMode: 'auto' })
+  const request = sent.at(-1)
+  expect(request.payload).toMatchObject({ module: 'Location', method: 'setRecordingPowerMode', args: [{ expectedId: 'recording-B', powerMode: 'auto' }] })
+  receive(JSON.stringify({ type: 'API_RESPONSE', correlationId: request.id, payload: { version: 1, requestId: request.id, data: { id: 'recording-B', active: true, powerMode: 'auto', effectivePowerMode: 'default' } } }))
+  expect(await answer).toMatchObject({ powerMode: 'auto', effectivePowerMode: 'default' })
+})

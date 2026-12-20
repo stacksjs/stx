@@ -868,6 +868,19 @@ export function installCraftBridge(
       getRecordingState: (options?: AnyRecord) => recordingRequest('Location', 'getRecordingState', options),
       acknowledgeRecording: (options: AnyRecord) => recordingRequest('Location', 'acknowledgeRecording', options),
       readRecording: (options?: AnyRecord) => recordingRequest('Location', 'readRecording', options),
+      // How hard the running recording works the GPS: 'default', 'saver' or
+      // 'auto' (save power while the device does). Fenced to the recording's
+      // ID like stop, and only on a host that reports the capability, so an
+      // older one is refused here instead of answering UNKNOWN_ACTION.
+      setRecordingPowerMode: (options: AnyRecord) => {
+        if (!options || typeof options !== 'object' || !Object.prototype.hasOwnProperty.call(options, 'expectedId'))
+          return Promise.reject(Object.assign(new Error('setRecordingPowerMode needs expectedId'), { code: 'INVALID_ARGUMENT' }))
+        if (!['default', 'saver', 'auto'].includes(options.powerMode as string))
+          return Promise.reject(Object.assign(new Error("powerMode must be 'default', 'saver' or 'auto'"), { code: 'INVALID_ARGUMENT' }))
+        if (!capabilities.has('locationRecordingPowerMode'))
+          return Promise.reject(Object.assign(new Error('This app build cannot change the recording power mode'), { code: 'RECORDING_POWER_MODE_UNSUPPORTED' }))
+        return recordingRequest('Location', 'setRecordingPowerMode', { expectedId: options.expectedId, powerMode: options.powerMode })
+      },
       // Precise or approximate (iOS 14+). The Location module reads its
       // first argument as the options object.
       getAuthorization: () => request('Location', 'getAuthorization', []),
