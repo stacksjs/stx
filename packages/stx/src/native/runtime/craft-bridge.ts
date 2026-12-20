@@ -524,6 +524,10 @@ export function installCraftBridge(
       openWindow: (options: AnyRecord) => request('Desktop', 'openWindow', [options]),
       closeWindow: () => request('Desktop', 'closeWindow', []),
       quit: () => request('Desktop', 'quit', []).then(Boolean),
+      appearance: {
+        get: () => request('Desktop', 'getAppearance', []),
+        set: (value: 'system' | 'light' | 'dark') => request('Desktop', 'setAppearance', [value]),
+      },
       launchAtLogin: {
         get: () => request('Desktop', 'getLaunchAtLogin', []),
         set: (enabled: boolean) => request('Desktop', 'setLaunchAtLogin', [Boolean(enabled)]),

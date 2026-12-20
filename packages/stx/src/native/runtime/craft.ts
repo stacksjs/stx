@@ -1077,6 +1077,11 @@ export interface NativeDesktop {
   closeWindow: () => Promise<void>
   /** Quit the native application cleanly (still giving `onQuit` handlers their chance to save). */
   quit: () => Promise<boolean>
+  /** The app-wide preference. craft.appearance reports the effective scheme. */
+  appearance: {
+    get: () => Promise<'system' | 'light' | 'dark'>
+    set: (value: 'system' | 'light' | 'dark') => Promise<'system' | 'light' | 'dark'>
+  }
   /** Native macOS Launch at Login via `SMAppService.mainApp` (macOS 13+). */
   launchAtLogin: {
     get: () => Promise<NativeLaunchAtLoginState>

@@ -1015,7 +1015,24 @@ describe('ActivityKit on native screens', () => {
   })
 })
 
-describe('desktop quit and launchAtLogin capabilities', () => {
+describe('desktop preferences and quit', () => {
+  it('reads and changes the app preference independently of the effective color scheme', async () => {
+    const host = await runtime(['desktop'])
+    const preference = host.scope.craft.desktop.appearance
+    const current = preference.get()
+    const read = host.requests().at(-1)!
+    expect(read.payload).toMatchObject({ module: 'Desktop', method: 'getAppearance', args: [] })
+    host.answer(read, 'system')
+    expect(await current).toBe('system')
+    for (const value of ['dark', 'light', 'system'] as const) {
+      const changed = preference.set(value)
+      const write = host.requests().at(-1)!
+      expect(write.payload).toMatchObject({ module: 'Desktop', method: 'setAppearance', args: [value] })
+      host.answer(write, value)
+      expect(await changed).toBe(value)
+    }
+  })
+
   it('wires craft.desktop.quit and craft.desktop.launchAtLogin through Desktop', async () => {
     const host = await runtime(['desktop'])
     const desktop = host.scope.craft.desktop
