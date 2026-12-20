@@ -522,7 +522,7 @@ var installJSCGlobals = runtime.installJSCGlobals;
 var prepareNativeApp = runtime.prepareNativeApp;
 var prepareSharedNativeScreen = runtime.prepareSharedNativeScreen;`
       : `import { installJSCGlobals } from ${JSON.stringify(runtimeGlobals)};
-import { prepareNativeApp, prepareSharedNativeScreen } from ${JSON.stringify(sharedScreen)};`
+import { ${app ? 'prepareNativeApp, ' : ''}prepareSharedNativeScreen } from ${JSON.stringify(sharedScreen)};`
     const contents = `
 ${runtimeImports}
 ${browser ? `import { createBrowserScreenBridge } from ${JSON.stringify(browserRuntime)};\nimport { createBrowserPlatform } from ${JSON.stringify(platformModule)};` : ''}
@@ -541,12 +541,12 @@ var nativeDocument;
 var manifest;
 ${selections}
 var screen = null;
-var app = null;
+${app ? `var app = null;
 if (isApp) {
   app = prepareNativeApp(bridge, { routeName: routeName, routeNames: routeNames, shareStorage: shareStorage });
   g.__stxNativeUnmount = function() { app.unmount(); };
 }
-else {
+else` : ''} {
   screen = prepareSharedNativeScreen(nativeDocument, manifest, bridge, { routeName: routeName, routeNames: routeNames, shareStorage: shareStorage });
   g.__stx_host = screen.host;
   g.__stxNativeUnmount = function() { screen.unmount(); };
@@ -563,8 +563,7 @@ ${setups}
 var screenSetup = g.__stx_latestSetup || null;
 g.__stx_latestSetup = pageSetup;
 if (g.stx) g.stx._latestSetup = pageRuntimeSetup || null;
-if (isApp) app.start(nativeAppModule);
-else screen.mount(g.stx, screenSetup);
+${app ? 'if (isApp) app.start(nativeAppModule); else ' : ''}screen.mount(g.stx, screenSetup);
 ${browser ? `var stopApp = nativeAppModule && typeof nativeAppModule.default === 'function' ? nativeAppModule.default(g.craft) : null;
 var unmount = g.__stxNativeUnmount;
 var ended = false;

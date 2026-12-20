@@ -116,6 +116,8 @@ describe('the app script', () => {
     const root = createTempDir('stx-native-noapp-')
     await Bun.write(path.join(root, 'Home.stx'), '<script client></script><View><Text>Home</Text></View>')
     const { code } = await compileNativeBundle({ root, screens: { Home: 'Home.stx' } })
+    // A bundled Mac host discovers the background route by its literal name.
+    expect(code).not.toContain(JSON.stringify(NATIVE_APP_ROUTE))
     const scope2: Record<string, any> = { __stxNativeRoute: NATIVE_APP_ROUTE, __stxNativeParams: {}, __stxNativeBridge: { platform: 'ios', capabilities: [], onMessage: () => {}, postMessage: () => {} }, setTimeout, clearTimeout }
     expect(() => vm.runInNewContext(code, scope2)).toThrow(/Unknown native screen: __app/)
   })
