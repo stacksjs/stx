@@ -233,6 +233,16 @@ export interface STXSvgGradient {
   stops: Array<{ offset: number; color: string; opacity: number }>
 }
 
+/** Ordered native box-shadow layer, in logical points. The first layer paints on top. */
+export interface STXBoxShadow {
+  offsetX: number
+  offsetY: number
+  blurRadius?: number
+  spreadDistance?: number
+  color?: string
+  inset?: boolean
+}
+
 export interface STXStyle {
   // Layout (Yoga Flexbox & Craft Zig 2D CSS Grid)
   display?: 'flex' | 'none' | 'grid'
@@ -372,7 +382,10 @@ export interface STXStyle {
   gradientTo?: string
   opacity?: number
 
-  // Shadow (iOS)
+  /** Layered outer and inset shadows on macOS. An empty list clears the stack. */
+  boxShadow?: STXBoxShadow[]
+
+  // Single platform shadow
   shadowColor?: string
   shadowOffset?: { width: number; height: number }
   shadowOpacity?: number

@@ -1,4 +1,4 @@
-import type { STXStyle } from './ir'
+import type { STXBoxShadow, STXStyle } from './ir'
 import { parseGridTrackList } from './grid-position'
 import { createStyleVariables, type NativeStyleVariables } from './style-variables'
 
@@ -38,7 +38,7 @@ const STYLE_KEYS = new Set([
   'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'borderRadius',
   'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius',
   'borderBottomRightRadius', 'borderStyle', 'backgroundColor', 'backgroundImage',
-  'opacity', 'shadowColor', 'shadowOffset', 'shadowOpacity', 'shadowRadius', 'elevation',
+  'opacity', 'boxShadow', 'shadowColor', 'shadowOffset', 'shadowOpacity', 'shadowRadius', 'elevation',
   'color', 'fontSize', 'fontWeight', 'fontStyle', 'fontFamily', 'lineHeight',
   'letterSpacing', 'textAlign', 'textDecorationLine', 'textDecorationColor',
   'textTransform', 'resizeMode', 'objectFit', 'objectPosition', 'tintColor', 'transform', 'overflow', 'pointerEvents',
@@ -113,6 +113,25 @@ function finite(value: unknown): value is number {
 }
 
 function structuredStyle(property: string, value: unknown): unknown {
+  if (property === 'boxShadow' && Array.isArray(value)) {
+    const shadows: STXBoxShadow[] = []
+    for (const layer of value) {
+      if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return undefined
+      const { offsetX, offsetY, blurRadius, spreadDistance, color, inset } = layer
+      if (!finite(offsetX) || !finite(offsetY)
+        || (blurRadius !== undefined && (!finite(blurRadius) || blurRadius < 0))
+        || (spreadDistance !== undefined && !finite(spreadDistance))
+        || (color !== undefined && (typeof color !== 'string' || !color.trim()))
+        || (inset !== undefined && typeof inset !== 'boolean')) return undefined
+      const shadow: STXBoxShadow = { offsetX, offsetY }
+      if (blurRadius !== undefined) shadow.blurRadius = blurRadius
+      if (spreadDistance !== undefined) shadow.spreadDistance = spreadDistance
+      if (color !== undefined) shadow.color = color
+      if (inset !== undefined) shadow.inset = inset
+      shadows.push(shadow)
+    }
+    return shadows
+  }
   if (property === 'shadowOffset' && value && typeof value === 'object' && !Array.isArray(value)) {
     const { width, height } = value as Record<string, unknown>
     return finite(width) && finite(height) ? { width, height } : undefined
@@ -353,7 +372,7 @@ function snapshotStructuredEntries(entries: Array<[string, unknown]>): Array<[st
     const [name, raw] = entries[i]
     if (!raw || typeof raw !== 'object') continue
     const property = normalizedProperty(name)
-    if (property !== 'shadowOffset' && property !== 'transform' && property !== 'hoverStyle' && property !== 'pressStyle') continue
+    if (property !== 'boxShadow' && property !== 'shadowOffset' && property !== 'transform' && property !== 'hoverStyle' && property !== 'pressStyle') continue
     snapshots ??= entries.slice()
     snapshots[i] = [name, structuredStyle(property, raw) ?? INVALID_STRUCTURED_STYLE]
   }
@@ -368,8 +387,8 @@ function cacheableValue(name: string, value: unknown): boolean {
   const property = normalizedProperty(name)
   if (property === 'shadowOffset' && value && typeof value === 'object' && !Array.isArray(value))
     return Object.values(value).every(part => finite(part) && !Object.is(part, -0))
-  if (property === 'transform' && Array.isArray(value))
-    return value.every(step => Object.values(step).every(part => typeof part === 'string' || (finite(part) && !Object.is(part, -0))))
+  if ((property === 'transform' || property === 'boxShadow') && Array.isArray(value))
+    return value.every(step => Object.values(step).every(part => typeof part === 'string' || typeof part === 'boolean' || (finite(part) && !Object.is(part, -0))))
   if ((property === 'hoverStyle' || property === 'pressStyle') && value && typeof value === 'object' && !Array.isArray(value))
     return Object.values(value).every(part => part == null || typeof part === 'string' || typeof part === 'boolean' || (typeof part === 'number' && finite(part) && !Object.is(part, -0)))
   return false
@@ -429,7 +448,7 @@ function parseEntries(entries: Array<[string, unknown]>, variables: ReturnType<t
         translated = undefined
     }
     else if (property === 'display' && value === 'inline-flex') translated = 'flex'
-    else if (property === 'shadowOffset' || property === 'transform' || property === 'hoverStyle' || property === 'pressStyle') translated = structuredStyle(property, value)
+    else if (property === 'boxShadow' || property === 'shadowOffset' || property === 'transform' || property === 'hoverStyle' || property === 'pressStyle') translated = structuredStyle(property, value)
     else if (property === 'gridColumn' || property === 'gridRow') {
       const axis = property === 'gridColumn' ? 'Column' : 'Row'
       const text = typeof value === 'string' ? value.trim() : String(value)
