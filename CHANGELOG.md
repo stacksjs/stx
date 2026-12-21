@@ -1,5 +1,26 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1059...v0.2.1060)
+
+## ✨ Features
+
+- **components**: support native macOS sidebar vibrancy and Craft NSMenu popups ([8016df9](https://github.com/stacksjs/stx/commit/8016df9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: ship 41-theme Rex desktop catalog and appearance helpers ([0697f20](https://github.com/stacksjs/stx/commit/0697f20)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **serve**: fingerprint resolved CSS config in persisted render cache (#2223) ([aba6208](https://github.com/stacksjs/stx/commit/aba6208)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2223](https://github.com/stacksjs/stx/issues/2223))
+- **screenshot-flow**: guard macOS Chrome paths by platform and cover implicit defaults (#2286) ([0daf263](https://github.com/stacksjs/stx/commit/0daf263)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2286](https://github.com/stacksjs/stx/issues/2286))
+
+## 🔧 Chores
+
+- release v0.2.1060 ([b270308](https://github.com/stacksjs/stx/commit/b270308)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1058...v0.2.1059)
 
 ## ✨ Features
