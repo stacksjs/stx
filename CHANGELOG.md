@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1061...v0.2.1062)
+
+## ✅ Tests
+
+- **settings**: update native sidebar vibrancy assertions and Select snapshot ([445051c](https://github.com/stacksjs/stx/commit/445051c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1062 ([780d450](https://github.com/stacksjs/stx/commit/780d450)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1060...v0.2.1061)
 
 ## 🐛 Bug Fixes
