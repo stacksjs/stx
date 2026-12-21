@@ -116,6 +116,8 @@ way, as attributes on the host's views.
 | `storageKey` | | Remembers the last pane under `stx:settings:<key>`. |
 | `loadingPane`, `failedPane`, `retryPane` | English | Labels for loading, failure and retry on deferred panes. |
 | `presentation` | `'window'` | `window` fills a titlebar-less window and clears its buttons. `sheet` is a rounded panel inside another window. |
+| `vibrantSidebar` | `false` | Keeps the sidebar translucent over a native macOS `NSVisualEffectView` `.sidebar` material (also auto-enabled when Craft stamps `data-craft-native-sidebar`). |
+| `theme` | | Optional desktop theme object (`createDesktopTheme` / `createDesktopSurfaceTheme`) for native Rex-style canvas and pane surfaces. |
 | `sidebarWidth` | `226` | Pixels. |
 | `height` | viewport, or `min(640px, 90vh)` for a sheet | A CSS length. |
 | `id`, `className` | | |
@@ -407,6 +409,7 @@ point where a display can draw one. Motion stops under
 
 ## In a Craft window
 
+- **Sidebar vibrancy.** When opening `<SettingsWindow>` from a Craft WebView app, pass `webSidebarMaterial: true, webSidebarWidth: 226` to `craft.window.open(...)` so macOS renders real `NSVisualEffectView` `.sidebar` vibrancy behind the sidebar. Craft stamps `data-craft-native-sidebar` automatically (or pass `vibrantSidebar` explicitly), transitioning cleanly in inactive windows while preserving the opaque `--stx-mac-sidebar` fallback in standard browsers.
 - **Window buttons.** In `presentation="window"` the top of the sidebar leaves
   room for the traffic lights, read from `--craft-window-buttons-*`. Nothing is
   drawn under them.

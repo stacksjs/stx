@@ -34,6 +34,10 @@ export interface SettingsWindowProps {
   retryPane?: string
   /** `window` fills a titlebar-less window and clears its buttons; `sheet` is a rounded panel inside another window. Default `window`. */
   presentation?: 'window' | 'sheet'
+  /** Let an underlying Craft macOS NSVisualEffectView `.sidebar` material show through the sidebar. Automatically enabled when Craft sets `data-craft-native-sidebar`. */
+  vibrantSidebar?: boolean
+  /** Optional Rex/DesktopTheme styling object applied to native shell, detail pane, toolbar title and history buttons. */
+  theme?: Record<string, unknown>
   /** Pixels. Default 226. */
   sidebarWidth?: number
   /** A CSS length. Default the viewport for a window, `min(640px, 90vh)` for a sheet. */

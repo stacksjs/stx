@@ -62,6 +62,74 @@ function detectApple(): boolean {
   return /mac|iphone|ipad/i.test(platform)
 }
 
+interface CraftPopupMenuItem {
+  id?: string
+  label?: string
+  type?: 'standard' | 'separator' | 'submenu'
+  separator?: boolean
+  icon?: string
+  shortcut?: string
+  enabled?: boolean
+  checked?: boolean
+  submenu?: CraftPopupMenuItem[]
+}
+
+function getCraftPopupMenu(): ((options: {
+  positioning: 'context' | 'popup'
+  x: number
+  y: number
+  items: CraftPopupMenuItem[]
+}) => Promise<string | null>) | null {
+  if (typeof window === 'undefined')
+    return null
+  const craft = (window as unknown as { craft?: { platform?: string, menu?: { popup?: unknown } } }).craft
+  if (!craft || !craft.menu || typeof craft.menu.popup !== 'function')
+    return null
+  const platform = craft.platform || (typeof navigator !== 'undefined' ? (navigator.platform || navigator.userAgent || '') : '')
+  if (!/mac/i.test(String(platform)))
+    return null
+  return craft.menu.popup.bind(craft.menu) as (options: {
+    positioning: 'context' | 'popup'
+    x: number
+    y: number
+    items: CraftPopupMenuItem[]
+  }) => Promise<string | null>
+}
+
+function toCraftPopupItems(items: ResolvedItem[]): CraftPopupMenuItem[] {
+  return items.map((item) => {
+    if (item.separator)
+      return { type: 'separator', separator: true }
+    const out: CraftPopupMenuItem = {
+      id: item.id,
+      label: item.label || '',
+      enabled: !item.disabled,
+      ...(typeof item.checked === 'boolean' ? { checked: item.checked } : {}),
+      ...(item.shortcut ? { shortcut: item.shortcut } : {}),
+    }
+    if (hasSubmenu(item) && item.children) {
+      out.type = 'submenu'
+      out.submenu = toCraftPopupItems(item.children)
+    }
+    return out
+  })
+}
+
+function findResolvedItemById(items: ResolvedItem[], id: string): ResolvedItem | null {
+  for (const item of items) {
+    if (item.separator)
+      continue
+    if (item.id === id)
+      return item
+    if (item.children) {
+      const nested = findResolvedItemById(item.children, id)
+      if (nested)
+        return nested
+    }
+  }
+  return null
+}
+
 let menuCounter = 0
 
 export class ContextMenuView {
@@ -141,6 +209,34 @@ export class ContextMenuView {
     this.target = target
     const active = document.activeElement
     this.returnFocus = active instanceof HTMLElement && active !== document.body ? active : null
+
+    const craftPopup = this.apple ? getCraftPopupMenu() : null
+    if (craftPopup) {
+      const rect = anchor ? anchor.getBoundingClientRect() : null
+      const x = Math.round(rect ? rect.left : (at as MenuPoint).x)
+      const y = Math.round(rect ? rect.bottom : (at as MenuPoint).y)
+      const craftItems = toCraftPopupItems(resolved)
+      this.callbacks.onOpen?.({ x, y, target, keyboard: Boolean(options.keyboard) })
+      void craftPopup({ positioning: 'context', x, y, items: craftItems }).then((chosen) => {
+        if (chosen != null) {
+          const matched = findResolvedItemById(resolved, String(chosen))
+          if (matched && !matched.disabled) {
+            this.callbacks.onSelect?.({
+              item: matched.source,
+              id: matched.id,
+              path: matched.path,
+              target,
+            })
+            this.callbacks.onClose?.({ reason: 'select' })
+            return
+          }
+        }
+        this.callbacks.onClose?.({ reason: 'outside' })
+      }).catch(() => {
+        this.callbacks.onClose?.({ reason: 'outside' })
+      })
+      return true
+    }
 
     this.showLayer()
     const menu = this.buildMenu(resolved, null)

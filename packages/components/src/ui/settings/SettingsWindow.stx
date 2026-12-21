@@ -15,6 +15,7 @@ export const retryPane = $props.retryPane || 'Try again'
  * room for the traffic lights. `sheet` is the same two columns inside a page.
  */
 export const presentation = $props.presentation === 'sheet' ? 'sheet' : 'window'
+export const vibrantSidebar = $bool($props.vibrantSidebar, false)
 /* A window that is all Settings hears its shortcuts anywhere in the document; a sheet only inside itself. */
 export const globalKeys = presentation === 'window'
 export const className = $props.className || ''
@@ -71,6 +72,23 @@ let settings = null
 const native = {{ $native }}
 const settingsId = {{ settingsId }}
 const wash = {{ $native ? wash : null }}
+const liveTheme = useReactiveProp('theme', null)
+const shellStyle = derived(() => {
+  const t = liveTheme()
+  return t && typeof t === 'object' && t.canvas ? t.canvas : undefined
+})
+const detailStyle = derived(() => {
+  const t = liveTheme()
+  return t && typeof t === 'object' && t.pane ? t.pane : undefined
+})
+const titleStyle = derived(() => {
+  const t = liveTheme()
+  return t && typeof t === 'object' && t.text ? t.text : undefined
+})
+const historyStyle = derived(() => {
+  const t = liveTheme()
+  return t && typeof t === 'object' && t.sidebarText ? t.sidebarText : undefined
+})
 const paneTitle = state('')
 const canGoBack = state(false)
 const canGoForward = state(false)
@@ -165,6 +183,9 @@ onMount(() => {
     if (craftHost && craftHost.desktop && typeof craftHost.desktop.onCommand === 'function') {
       stopCommands = craftHost.desktop.onCommand((id) => {
         if (id === 'escape' && settings && query() !== '') settings.search('')
+        else if (id === 'find' || id === 'search') focusSearch()
+        else if (id === 'back' || id === 'settings-back') back()
+        else if (id === 'forward' || id === 'settings-forward') forward()
       })
     }
     // No DOM to find the window in: componentApi(id) reads it from here.
@@ -260,6 +281,7 @@ defineExpose(api)
   role="group"
   aria-label="{{ title }}"
   class="{{ T.shell }} {{ className }}"
+  :style="shellStyle()"
 >
   <div class="{{ T.sidebar }}" style="width: {{ nativeSidebarWidth }}px" material="{{ T.sidebarMaterial }}" data-settings-sidebar>
     <div class="{{ T.sidebarTop }}">
@@ -298,13 +320,13 @@ defineExpose(api)
     </div>
   </div>
 
-  <div class="{{ T.detail }}" data-settings-detail>
+  <div class="{{ T.detail }}" :style="detailStyle()" data-settings-detail>
     <div class="{{ T.toolbar }}" data-settings-toolbar>
       <div class="{{ T.history }}" role="group" aria-label="History">
-        <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.back }}" iconOnly="true" class="{{ T.historyButton }}" aria-label="Back" :disabled="!canGoBack()" @click="back()" data-settings-back></button>
-        <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.forward }}" iconOnly="true" class="{{ T.historyButton }}" aria-label="Forward" :disabled="!canGoForward()" @click="forward()" data-settings-forward></button>
+        <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.back }}" iconOnly="true" class="{{ T.historyButton }}" :style="historyStyle()" aria-label="Back" :disabled="!canGoBack()" @click="back()" data-settings-back></button>
+        <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.forward }}" iconOnly="true" class="{{ T.historyButton }}" :style="historyStyle()" aria-label="Forward" :disabled="!canGoForward()" @click="forward()" data-settings-forward></button>
       </div>
-      <span class="{{ T.title }}" role="heading" numberOfLines="1" :text="paneTitle()" data-settings-title></span>
+      <span class="{{ T.title }}" :style="titleStyle()" role="heading" numberOfLines="1" :text="paneTitle()" data-settings-title></span>
     </div>
 
     <div class="{{ T.body }}" data-settings-body><slot /></div>
@@ -316,6 +338,7 @@ defineExpose(api)
   id="{{ settingsId }}"
   data-stx-settings
   data-presentation="{{ presentation }}"
+  @if(vibrantSidebar)data-vibrant-sidebar="true"@endif
   data-stx-window-active="true"
   role="group"
   aria-label="{{ title }}"
@@ -459,12 +482,22 @@ defineExpose(api)
   box-shadow: inset calc(-1 * var(--stx-mac-hairline)) 0 0 color-mix(in srgb, var(--stx-mac-separator) 60%, transparent);
 }
 /*
- * Craft stamps this on the root element when it has drawn a material behind
- * the web view. Only then does the sidebar let it through; in a browser there
- * is nothing behind and an opaque sidebar is the right answer.
+ * Craft stamps `data-craft-native-sidebar` on the root element when it has
+ * drawn an NSVisualEffectView `.sidebar` material behind the web view, or an
+ * app can opt in explicitly via `vibrantSidebar`. Only then does the sidebar
+ * become translucent so the native material shows through; in a standard
+ * browser there is nothing behind and the opaque `--stx-mac-sidebar` fill
+ * remains the fallback.
  */
-:root[data-craft-native-sidebar] [data-stx-settings][data-presentation="window"] .stx-settings-sidebar {
+:root[data-craft-native-sidebar] [data-stx-settings][data-presentation="window"] .stx-settings-sidebar,
+[data-stx-settings][data-vibrant-sidebar="true"] .stx-settings-sidebar {
   background: color-mix(in srgb, var(--stx-mac-sidebar) var(--stx-settings-material-opacity), transparent);
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+:root[data-craft-native-sidebar][data-craft-window-active='false'] [data-stx-settings][data-presentation="window"] .stx-settings-sidebar,
+[data-stx-settings][data-vibrant-sidebar="true"][data-stx-window-active="false"] .stx-settings-sidebar {
+  background: color-mix(in srgb, var(--stx-mac-sidebar) calc(var(--stx-settings-material-opacity) + 22%), transparent);
+  box-shadow: inset calc(-1 * var(--stx-mac-hairline)) 0 0 color-mix(in srgb, var(--stx-mac-separator) 42%, transparent);
 }
 
 .stx-settings-sidebar-top {

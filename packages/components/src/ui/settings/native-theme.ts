@@ -52,8 +52,8 @@ export const SETTINGS_NATIVE = {
   // ---------- The window: two columns ----------
   /** The root. Not named `window`: a template's evaluator refuses that word. */
   shell: 'flex-1 flex-row',
-  /** The sidebar column. Its width is `sidebarWidth` (226) and its fill sits under the host's sidebar material. */
-  sidebar: 'flex-col bg-[#f2f1f0] dark:bg-[#2a2a2a]',
+  /** The sidebar column. Transparent over the host's `.sidebar` NSVisualEffectView material so macOS vibrancy shows through natively. */
+  sidebar: 'flex-col border-r-[0.5px] border-[#000000]/12 dark:border-[#ffffff]/12',
   sidebarWidth: 226,
   /** The AppKit material drawn behind the sidebar (`material` on the host's box). */
   sidebarMaterial: 'sidebar',
