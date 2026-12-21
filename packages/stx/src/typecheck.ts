@@ -38,6 +38,7 @@ import path from 'node:path'
 import type { ComposableModule } from './composable-loader'
 import { listComposableModules } from './composable-loader'
 import { STX_RUNTIME_GLOBALS } from './runtime-globals'
+import { SERVER_ONLY_COMPOSABLES } from './unresolved-identifiers'
 import { stateDir } from './state-dir'
 import { loadStxConfig } from './config'
 import {
@@ -357,6 +358,51 @@ export function findRuntimeTypeDeclarations(): string | null {
  */
 export function findStxModuleDeclarations(): string | null {
   return findPackageDeclarations('stx-module.d.ts')
+}
+
+/**
+ * The framework's composables barrel, without its extension, or null.
+ *
+ * `src/composables/index.ts` in the repo and `dist/composables/index.d.ts`
+ * once installed; the CLI runs from `dist/bin`, one level further down.
+ */
+export function findFrameworkComposablesIndex(): string | null {
+  for (const dir of [import.meta.dir, path.resolve(import.meta.dir, '..')]) {
+    for (const file of ['index.ts', 'index.d.ts']) {
+      const candidate = path.join(dir, 'composables', file)
+      if (existsSync(candidate))
+        return candidate.replace(/(?:\.d)?\.ts$/, '')
+    }
+  }
+  return null
+}
+
+/**
+ * Ambient declarations for the framework composables a client script calls
+ * without an import and the runtime delivers on demand (framework-composables.ts).
+ *
+ * `useClipboard`, `useGeolocation`, `useShare` and the rest are not on the
+ * client runtime, so `stx.d.ts` does not declare them; the page build scans
+ * the script for a call to one of them and ships that module. The checker
+ * knew nothing of that, and reported a working `useClipboard()` as "Cannot
+ * find name", suggesting a local variable instead.
+ *
+ * The list is the one the runtime scans for, `SERVER_ONLY_COMPOSABLES`, which
+ * a test recomputes from the composables' real exports, and each name is
+ * typed from its own module, so the checker cannot drift from what ships.
+ * A name the typed runtime already declares is left to it.
+ */
+export function frameworkComposableDeclarations(taken: ReadonlySet<string>): string {
+  const index = findFrameworkComposablesIndex()
+  if (!index)
+    return ''
+  const specifier = JSON.stringify(index.replace(/\\/g, '/'))
+  const lines = SERVER_ONLY_COMPOSABLES
+    .filter(name => !taken.has(name))
+    .map(name => `declare const ${name}: typeof import(${specifier})[${JSON.stringify(name)}]`)
+  return lines.length > 0
+    ? ['// Generated — framework composables the client runtime delivers on demand.', ...lines].join('\n')
+    : ''
 }
 
 function findPackageDeclarations(name: string): string | null {
@@ -800,6 +846,7 @@ export async function typecheckStxFiles(
     ambient.push(stxModule)
 
   const globalsDts = `${stateDir()}/typecheck/__stx_globals.d.ts`
+  const appComposables = await listComposableModules()
   const globalDecls = [
     '// Generated — the context serve.ts injects into <script server> blocks.',
     // Names stx.d.ts types are left to it: `declare var x: any` beside its
@@ -825,7 +872,14 @@ export async function typecheckStxFiles(
      */
     ['// Generated — the names stx auto-imports from @stacksjs/browser.',
       ...BROWSER_CORE_IMPORTS.map(name => `declare const ${name}: any`)].join('\n'),
-    composableGlobalDeclarations(await listComposableModules()),
+    // An app composable of the same name is the app's to declare (below).
+    frameworkComposableDeclarations(new Set([
+      ...(runtimeTypes ? declaredGlobalNames(readFileSync(runtimeTypes, 'utf8')) : []),
+      ...STX_RUNTIME_GLOBALS,
+      ...BROWSER_CORE_IMPORTS,
+      ...appComposables.flatMap(module => module.names),
+    ])),
+    composableGlobalDeclarations(appComposables),
     /*
      * A stylesheet import in a client script (`import 'ts-maps/styles.css'`) is
      * taken out before the script ships and put on the page as a `<style>`
