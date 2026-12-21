@@ -129,7 +129,8 @@ describe('the Settings window on the AppKit host', () => {
 
     const sidebar = mac.find(flag('data-settings-sidebar'))!
     expect(sidebar.props.material).toBe('sidebar')
-    expect(sidebar.style).toMatchObject({ width: 226, flexDirection: 'column', backgroundColor: '#f2f1f0' })
+    expect(sidebar.style).toMatchObject({ width: 226, flexDirection: 'column' })
+    expect(sidebar.style.backgroundColor).toBeUndefined()
     expect(search().type).toBe('TextInput')
     expect(search().props).toMatchObject({ type: 'search', placeholder: 'Search' })
     expect(search().style).toMatchObject({ height: 28, fontSize: 13 })
@@ -404,7 +405,7 @@ describe('the Settings window on the AppKit host', () => {
   it('follows the appearance', async () => {
     const mac = await open({ colorScheme: 'dark' })
     const { item, row } = parts(mac)
-    expect(mac.find(flag('data-settings-sidebar'))!.style.backgroundColor).toBe('#2a2a2a')
+    expect(mac.find(flag('data-settings-sidebar'))!.style.backgroundColor).toBeUndefined()
     expect(mac.find(flag('data-settings-detail'))!.style.backgroundColor).toBe('#1e1e1e')
     expect(item('general').style.backgroundColor).toBe('#0a84ff')
     expect(kids(item('appearance'))[1]!.style.color).toBe('#ffffffd9')

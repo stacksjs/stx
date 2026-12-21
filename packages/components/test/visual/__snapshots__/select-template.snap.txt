@@ -182,10 +182,91 @@ const nativeItems = derived(() => {
   return placeholderText && !chosen ? [{ value: '', label: placeholderText }, ...list] : list
 })
 
+function readSelectValue(event) {
+  if (event == null) return ''
+  if (typeof event === 'string' || typeof event === 'number') return String(event)
+  if (event.target && event.target.value !== undefined) return String(event.target.value)
+  if (event.value !== undefined) return String(event.value)
+  if (event.nativeEvent && event.nativeEvent.value !== undefined) return String(event.nativeEvent.value)
+  if (event.text !== undefined) return String(event.text)
+  return ''
+}
+
 function onChange(event) {
   if (isDisabled()) return
-  selectedValue.set(event.target.value)
+  selectedValue.set(readSelectValue(event))
   emit('change', selectedValue())
+}
+
+function hasCraftPopupMenu() {
+  if ({{ $native }} || !{{ mac }}) return false
+  const host = typeof window !== 'undefined' ? window.craft : undefined
+  if (!host || !host.menu || typeof host.menu.popup !== 'function') return false
+  const platform = host.platform || (typeof navigator !== 'undefined' ? (navigator.platform || navigator.userAgent || '') : '')
+  return /mac/i.test(String(platform))
+}
+
+function collectMacPopupItems(selectEl) {
+  const fromProp = optionList()
+  if (fromProp.length > 0) {
+    return fromProp.map(option => ({
+      id: option.value,
+      label: option.label,
+      disabled: option.disabled,
+      checked: option.value === selectedValue(),
+    }))
+  }
+  if (!selectEl || !selectEl.options) return []
+  return Array.from(selectEl.options)
+    .filter(opt => !(opt.disabled && opt.value === ''))
+    .map(opt => ({
+      id: String(opt.value),
+      label: String(opt.textContent ?? opt.label ?? opt.value),
+      disabled: Boolean(opt.disabled),
+      checked: String(opt.value) === selectedValue(),
+    }))
+}
+
+let popupOpen = false
+
+async function openNativePopup(selectEl) {
+  if (popupOpen || isDisabled() || !selectEl) return
+  const items = collectMacPopupItems(selectEl)
+  if (items.length === 0) return
+  popupOpen = true
+  try {
+    const rect = selectEl.getBoundingClientRect()
+    const chosen = await window.craft.menu.popup({
+      positioning: 'popup',
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      selectedId: selectedValue(),
+      items,
+    })
+    if (chosen != null && String(chosen) !== selectedValue()) {
+      selectedValue.set(String(chosen))
+      if (selectEl.value !== String(chosen)) selectEl.value = String(chosen)
+      emit('change', selectedValue())
+    }
+  }
+  finally {
+    popupOpen = false
+  }
+}
+
+function onMacMouseDown(event) {
+  if (!hasCraftPopupMenu() || isDisabled() || event.button !== 0) return
+  event.preventDefault()
+  event.currentTarget?.focus?.()
+  openNativePopup(event.currentTarget)
+}
+
+function onMacKeyDown(event) {
+  if (!hasCraftPopupMenu() || isDisabled()) return
+  if (event.key === ' ' || event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter') {
+    event.preventDefault()
+    openNativePopup(event.currentTarget)
+  }
 }
 
 defineExpose({ value: selectedValue, options: optionList })
@@ -252,6 +333,8 @@ defineExpose({ value: selectedValue, options: optionList })
       @if(disabled)disabled@endif
       :disabled="isDisabled()"
       @if(required)required@endif
+      @mousedown="onMacMouseDown($event)"
+      @keydown="onMacKeyDown($event)"
       @change="onChange($event)"
       aria-invalid="{{ error ? 'true' : 'false' }}"
       :aria-invalid="isError() ? 'true' : 'false'"
@@ -315,6 +398,8 @@ defineExpose({ value: selectedValue, options: optionList })
       @if(disabled)disabled@endif
       :disabled="isDisabled()"
       @if(required)required@endif
+      @mousedown="onMacMouseDown($event)"
+      @keydown="onMacKeyDown($event)"
       @change="onChange($event)"
       aria-invalid="{{ error ? 'true' : 'false' }}"
       :aria-invalid="isError() ? 'true' : 'false'"
@@ -634,6 +719,7 @@ placeholder-fg-soft
 plain
 platform
 pop-up
+popup
 px-4
 px-5
 px-control-x
