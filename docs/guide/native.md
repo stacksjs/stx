@@ -97,6 +97,71 @@ contract tests, not a claim of device-level visual parity. Acceptance on
 Android, physical devices and screen readers is tracked in
 [#2184](https://github.com/stacksjs/stx/issues/2184).
 
+### Desktop windows on macOS
+
+Native screens can use the desktop components directly. Import the theme helper
+from `@stacksjs/stx/native/desktop` in a client script. It accepts a light or dark
+scheme and an app palette. Recompute the theme when the scheme or palette changes.
+
+```stx
+<script client>
+import { createDesktopTheme } from '@stacksjs/stx/native/desktop'
+
+const theme = createDesktopTheme('dark', {
+  terminalBackground: '#141820',
+  surfaceRaised: '#181f28',
+  content: '#c3cdec',
+  contentSecondary: '#c0c3c6',
+  controlHover: '#eeeeee10',
+  controlPressed: '#eeeeee22',
+})
+const pages = [{ title: 'Files', icon: 'folder' }, { title: 'Saved', icon: 'star' }]
+const current = state(pages[0])
+</script>
+
+<DesktopWindow>
+  <DesktopLayout :style="theme.canvas">
+    <DesktopSidebar>
+      <DesktopSidebarHeader><Text :style="theme.caption">Library</Text></DesktopSidebarHeader>
+      <ScrollView class="flex-1 min-h-0">
+        <DesktopSidebarList>
+          <DesktopSidebarItem
+            :for="page in pages"
+            :key="page.title"
+            :accessibilityLabel="page.title"
+            :accessibilityState="{ selected: current().title === page.title }"
+            :style="current().title === page.title ? theme.selection : theme.plain"
+            @click="current.set(page)"
+          >
+            <DesktopSidebarIcon :symbol="page.icon" :style="theme.sidebarText" />
+            <DesktopSidebarLabel :text="page.title" :style="theme.text" />
+          </DesktopSidebarItem>
+        </DesktopSidebarList>
+      </ScrollView>
+      <DesktopSidebarFooter><Text :style="theme.caption">Local collection</Text></DesktopSidebarFooter>
+    </DesktopSidebar>
+    <DesktopPane :style="theme.pane">
+      <DesktopToolbar>
+        <DesktopToolbarIcon :symbol="current().icon" :style="theme.text" />
+        <DesktopToolbarTitle :text="current().title" :style="theme.text" />
+      </DesktopToolbar>
+      <DesktopPage><Text :text="current().title" :style="theme.text" /></DesktopPage>
+    </DesktopPane>
+  </DesktopLayout>
+</DesktopWindow>
+```
+
+`DesktopWindow` supplies the native backdrop. Its layout contains a 240-point
+sidebar and a flexible rounded pane. The sidebar header reserves space for the
+window controls. Hide the sidebar with `:if` and keep the pane mounted while
+switching pages. A `DesktopPage` scrolls by default. Use `scroll="false"` when
+a split view or list manages its own scrolling.
+
+On macOS, a `boxShadow` layer accepts `blendMode` values of `normal`,
+`plusDarker` and `plusLighter`. The first layer paints on top. The latter two
+modes blend the clipped shadow with the window material. The theme helper uses
+`plusDarker` for the dark pane edge so its contrast follows the backdrop.
+
 ### Reactive structure and styles
 
 A screen may put `:if` or `:for` on its root element. Native mounting adds a

@@ -1,0 +1,5 @@
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+const symbol = $props.symbol ?? ''
+</script>
+<span data-native="Icon" symbol="{{ symbol }}" class="h-[16px] w-[16px] {{ classes }}"></span>

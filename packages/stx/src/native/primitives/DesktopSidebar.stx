@@ -1,0 +1,4 @@
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" class="flex-col shrink-0 px-[10px] w-[240px] {{ classes }}"><slot /></div>

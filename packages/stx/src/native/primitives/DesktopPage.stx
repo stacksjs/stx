@@ -1,0 +1,5 @@
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+const kind = String($props.scroll) === 'false' ? 'View' : 'ScrollView'
+</script>
+<div data-native="{{ kind }}" class="flex-1 flex-col min-h-0 {{ classes }}"><slot /></div>
