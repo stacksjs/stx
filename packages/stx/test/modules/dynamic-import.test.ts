@@ -193,7 +193,7 @@ describe('a module imported only with import()', () => {
     expect(g.__evaluations).toEqual(['map'])
   })
 
-  it('stays in the page registry when it shares a source file with the page\'s modules', async () => {
+  it('reads a source file it shares with the page\'s modules from the page registry, one instance', async () => {
     const dir = project({
       'lib/shared.ts': observed('shared'),
       'lib/page.ts': `import { instance as shared } from './shared'\n${observed('page')}export const uses = shared`,
@@ -202,10 +202,43 @@ describe('a module imported only with import()', () => {
       'page.stx': page('<MapView />'),
     })
     const html = await render(dir)
-    expect(lazyLoader(html)).toBeUndefined()
+    // Served apart all the same: one shared helper used to put it back.
+    expect(lazyLoader(html)).toBeDefined()
     const registry = pageRegistries(html).join('\n')
-    expect(registry).toContain('lib/map')
+    expect(registry).not.toContain('concat("map")')
     expect(registry).toContain('lib/page')
+
+    const { loads } = browserDocument()
+    for (const code of pageRegistries(html)) run(code)
+    run(lazyLoader(html)!)
+    expect([...g.__evaluations].sort()).toEqual(['page', 'shared'])
+
+    const map = await g.__stxImport(idOf('lib/map'))
+    expect(loads).toHaveLength(1)
+    // The page's instance, not a second copy evaluated with the map.
+    expect(map.uses).toBe(g.__stxModules[idOf('lib/page')].uses)
+    expect(g.__evaluations.filter((name: string) => name === 'shared')).toHaveLength(1)
+    expect(bundle(loads[0]!)).not.toContain('concat("shared")')
+  })
+
+  it('keeps only the module that cannot be served apart in the page registry', async () => {
+    const dir = project({
+      'lib/page.ts': observed('page'),
+      'lib/map.ts': observed('map'),
+      // A registry that reads import.meta has to be a module script, inline.
+      'lib/meta.ts': `${observed('meta')}export const here = import.meta.url\n`,
+      'components/MapView.stx': lazyComponent('map'),
+      'components/MetaView.stx': lazyComponent('meta'),
+      'page.stx': page('<MapView /><MetaView />'),
+    })
+    const html = await render(dir)
+    const loader = lazyLoader(html)
+    expect(loader).toBeDefined()
+    expect(loader).toContain('lib/map')
+    expect(loader).not.toContain('lib/meta')
+    const registry = pageRegistries(html).join('\n')
+    expect(registry).not.toContain('concat("map")')
+    expect(registry).toContain('concat("meta")')
   })
 
   it('stays in the page registry for a static build', async () => {
@@ -314,7 +347,7 @@ onMount(() => { void mount() })
     expect([...g.__evaluations].sort()).toEqual(['controller', 'map'])
   })
 
-  it('keeps both in the page registry when a local module import() target shares a source file with it', async () => {
+  it('splits a local module import() target that shares a source file with it, reading that file from the page registry', async () => {
     const dir = project({
       'lib/shared.ts': observed('shared'),
       'lib/page.ts': observed('page'),
@@ -328,10 +361,15 @@ onMount(() => { void mount() })
     })
 
     const html = await render(dir)
-    expect(lazyLoader(html)).toBeUndefined()
+    const loader = lazyLoader(html)
+    expect(loader).toBeDefined()
+    expect(pageRegistries(html).join('\n')).not.toContain('concat("heavy")')
+    const { loads } = browserDocument()
+    run(loader!)
     for (const code of pageRegistries(html)) run(code)
     const ctrl = g.__stxModules[idOf('DemoController')]
     const loaded = await ctrl.mount()
+    expect(loads).toHaveLength(1)
     expect(loaded.uses).toBe(ctrl.uses)
     expect(g.__evaluations.filter((e: string) => e === 'shared')).toHaveLength(1)
   })

@@ -807,6 +807,8 @@ function createBundlePlugin(
    * on first call (#2334).
    */
   externalizeDynamicImports = false,
+  /** Files the page registry already bundles: read from it, never bundled again. */
+  pageRegistryFiles?: ReadonlySet<string>,
 ): BunPlugin {
   // Bun can report Windows paths with a different drive-letter case or
   // separator in onResolve and onLoad. Both callbacks must find the source
@@ -831,7 +833,10 @@ function createBundlePlugin(
       return null
     const fromEntry = externalizeUserModules && isEntry(importer)
     const fromLocalDynamic = externalizeDynamicImports && kind === 'dynamic-import' && !isInNodeModules(importer)
-    if ((!fromEntry && !fromLocalDynamic) || !REGISTRY_MODULE_EXTENSION.test(resolved))
+    // Wherever it is imported from: a second copy of the file would be a
+    // second instance of its module state.
+    const fromPageRegistry = pageRegistryFiles?.has(resolved) === true
+    if ((!fromEntry && !fromLocalDynamic && !fromPageRegistry) || !REGISTRY_MODULE_EXTENSION.test(resolved))
       return null
     try {
       if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile())
@@ -1173,6 +1178,14 @@ export async function bundleClientScript(
      */
     externalizeDynamicImports?: boolean
     /**
+     * Files the page's own module registry already bundles. An import that
+     * resolves to one is read from that registry (`globalThis.__stxModules`)
+     * instead of being bundled again, so a registry built apart from the
+     * page's (the lazy one, #2332) shares the page's instance of a helper
+     * rather than carrying a second copy of it.
+     */
+    pageRegistryFiles?: ReadonlySet<string>
+    /**
      * Re-expose only these names outside the bundle's closure. By default every
      * top-level binding of the script comes back, imports included, because a
      * page's template reads whatever its script declared. A composable is
@@ -1199,6 +1212,7 @@ export async function bundleClientScript(
   const minify = options.minify ?? false
   const externalizeUserModules = options.externalizeUserModules ?? true
   const externalizeDynamicImports = options.externalizeDynamicImports ?? false
+  const pageRegistryFiles = options.pageRegistryFiles?.size ? options.pageRegistryFiles : undefined
   const expose = options.expose?.length ? [...new Set(options.expose)].sort() : undefined
   const cacheDir = options.cacheDir || bundleCacheDir(projectRoot)
   // Read now: the build itself may run later, from the queue.
@@ -1221,7 +1235,8 @@ export async function bundleClientScript(
   const hasher = new Bun.CryptoHasher('md5')
   // Minified or not is part of what was built: a readable bundle cached by a
   // development render was served to production renders asking for minified.
-  const registryMode = externalizeUserModules ? 'registry' : externalizeDynamicImports ? 'inline-lazy' : 'inline'
+  // Which files are read from the page registry decides what is inlined.
+  const registryMode = `${externalizeUserModules ? 'registry' : externalizeDynamicImports ? 'inline-lazy' : 'inline'}${pageRegistryFiles ? `+${[...pageRegistryFiles].map(file => withoutProjectRoot(file, projectRoot)).sort().join('\n')}` : ''}`
   hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${registryMode}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
   const hash = hasher.digest('hex').slice(0, 12)
 
@@ -1329,7 +1344,7 @@ export async function bundleClientScript(
 
   assertBundleBuildCanSettle(filePath)
   const build = queueClientBundleBuild(() =>
-    buildBundle(code, filePath, { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, collectInputs: options.collectInputs, collectCss: options.collectCss, externalizeUserModules, externalizeDynamicImports, serverApi, expose, throwOnFailure: options.throwOnFailure, substitutes: substituted?.modules }),
+    buildBundle(code, filePath, { projectRoot, minify, cacheDir, hash, cachePath, depsPath, cssCachePath, collectInputs: options.collectInputs, collectCss: options.collectCss, externalizeUserModules, externalizeDynamicImports, pageRegistryFiles, serverApi, expose, throwOnFailure: options.throwOnFailure, substitutes: substituted?.modules }),
   )
   inFlightBundles.set(hash, build)
   try {
@@ -1443,6 +1458,7 @@ async function buildBundle(
     collectCss?: string[]
     externalizeUserModules: boolean
     externalizeDynamicImports: boolean
+    pageRegistryFiles?: ReadonlySet<string>
     serverApi?: boolean | ServerApiOptions
     expose?: readonly string[]
     throwOnFailure?: boolean
@@ -1579,7 +1595,7 @@ async function buildBundle(
       // matched, the export capture found nothing, and the script shipped
       // unbundled with raw imports in a classic <script>.
       minify: minify ? { whitespace: false, identifiers: true, syntax: true } : false,
-      plugins: [createBundlePlugin(projectRoot, templateDir, tmpEntry, code + exportLine, inputFiles, externalizeUserModules, registrySpecifiers, options.serverApi, options.substitutes, undefined, externalizeDynamicImports)],
+      plugins: [createBundlePlugin(projectRoot, templateDir, tmpEntry, code + exportLine, inputFiles, externalizeUserModules, registrySpecifiers, options.serverApi, options.substitutes, undefined, externalizeDynamicImports, options.pageRegistryFiles)],
       define: {
         'process.env.NODE_ENV': minify ? '"production"' : '"development"',
         ...getPublicEnvDefine(),

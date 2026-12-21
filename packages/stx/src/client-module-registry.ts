@@ -312,6 +312,12 @@ export async function buildModuleRegistryScript(
      * registry (#2334).
      */
     externalizeDynamicImports?: boolean
+    /**
+     * Files the page's own registry bundles. A module here that imports one
+     * reads it from that registry (`bundleClientScript`), for a registry built
+     * apart from the page's: the lazy one (#2332).
+     */
+    pageRegistryFiles?: ReadonlySet<string>
   } = {},
 ): Promise<string | null> {
   if (ids.length === 0)
@@ -335,6 +341,7 @@ export async function buildModuleRegistryScript(
       minify: options.minify,
       externalizeUserModules: false,
       externalizeDynamicImports,
+      pageRegistryFiles: options.pageRegistryFiles,
       collectInputs: options.collectInputs,
       collectCss: attemptCss,
       throwOnFailure: true,
