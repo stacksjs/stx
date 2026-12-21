@@ -161,7 +161,9 @@ describe('island deferred setup script (#1746)', () => {
       expect(document.querySelector('.g').textContent).toBe('hi')
     }
     finally {
-      document.head.appendChild = origAppend
+      // Remove the stub rather than assign a bound copy: an own appendChild
+      // left on the shared <head> hides every later patch of the prototype.
+      delete document.head.appendChild
     }
   })
 
@@ -205,7 +207,9 @@ describe('island deferred setup script (#1746)', () => {
       expect(document.querySelector(`[data-stx-scope="${sid}"] span`).textContent).toBe('x')
     }
     finally {
-      document.head.appendChild = origAppend
+      // Remove the stub rather than assign a bound copy: an own appendChild
+      // left on the shared <head> hides every later patch of the prototype.
+      delete document.head.appendChild
       window.removeEventListener('stx:island-error', onErr)
     }
   })
@@ -235,7 +239,9 @@ describe('island deferred setup script (#1746)', () => {
       expect(capturedIntegrity).toBe('sha384-ABC')
     }
     finally {
-      document.head.appendChild = origAppend
+      // Remove the stub rather than assign a bound copy: an own appendChild
+      // left on the shared <head> hides every later patch of the prototype.
+      delete document.head.appendChild
     }
   })
 
