@@ -979,6 +979,12 @@ catch {
       name: '',
       fullPath: path + suffix,
       hash: '',
+      // The request's origin is not known to a rendered view; a page that
+      // needs an absolute link builds it in the browser.
+      origin: '',
+      protocol: '',
+      href: '',
+      setHash: (_hash: string, _options?: { replace?: boolean }) => {},
       matched: [],
     }
   }

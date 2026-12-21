@@ -19,6 +19,24 @@ export interface RouteInfo {
   query: Record<string, string>
   /** Route params from dynamic segments (requires stxRouter) */
   params: Record<string, string>
+  /** Scheme, host and port (e.g. 'https://example.com'). Empty on the server. */
+  origin: string
+  /** 'https:' or 'http:'. Empty on the server. */
+  protocol: string
+  /** The whole address. Empty on the server. */
+  href: string
+  /** Go to an anchor on this page, pushing a history entry unless `replace` is set. No-op on the server. */
+  setHash: (hash: string, options?: { replace?: boolean }) => void
+}
+
+function setRouteHash(hash: string, options?: { replace?: boolean }): void {
+  if (typeof window === 'undefined')
+    return
+  const id = String(hash ?? '').replace(/^#/, '')
+  if (options?.replace)
+    window.location.replace(id ? `#${id}` : window.location.pathname + window.location.search)
+  else
+    window.location.hash = id
 }
 
 /**
@@ -147,7 +165,7 @@ export function goForward(): void {
  */
 export function useRoute(): RouteInfo {
   if (typeof window === 'undefined') {
-    return { path: '/', fullPath: '/', hash: '', query: {}, params: {} }
+    return { path: '/', fullPath: '/', hash: '', query: {}, params: {}, origin: '', protocol: '', href: '', setHash: setRouteHash }
   }
   // Runtime version in signals.ts uses reactive state for params
   if ((window as any).stx?.useRoute) {
@@ -157,6 +175,10 @@ export function useRoute(): RouteInfo {
     get path() { return window.location.pathname },
     get fullPath() { return window.location.pathname + window.location.search + window.location.hash },
     get hash() { return window.location.hash },
+    get origin() { return window.location.origin },
+    get protocol() { return window.location.protocol },
+    get href() { return window.location.href },
+    setHash: setRouteHash,
     get query() {
       const params: Record<string, string> = {}
       new URLSearchParams(window.location.search).forEach((v, k) => { params[k] = v })

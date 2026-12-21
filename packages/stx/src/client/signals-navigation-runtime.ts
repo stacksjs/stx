@@ -103,11 +103,18 @@ ${needsParamsCore ? `
     _routeParams.set(window.stx?._rp || window.__stx_rp);
   }` : ''}
 ${hasUseRoute ? `
+  // origin, protocol and href so a page can build a shareable link or check
+  // for a secure context without reaching for window.location; setHash moves
+  // to an anchor on the page (pushing a history entry, or replacing it).
   function useRoute() {
     return {
       get path() { return window.location.pathname; },
       get fullPath() { return window.location.pathname + window.location.search + window.location.hash; },
       get hash() { return window.location.hash; },
+      get origin() { return window.location.origin; },
+      get protocol() { return window.location.protocol; },
+      get href() { return window.location.href; },
+      get setHash() { return setRouteHash; },
       get query() {
         var params = {};
         new URLSearchParams(window.location.search).forEach(function(v, k) { params[k] = v; });
@@ -115,6 +122,12 @@ ${hasUseRoute ? `
       },
       get params() { return _routeParams(); }
     };
+  }
+  function setRouteHash(hash, options) {
+    var id = String(hash == null ? '' : hash).replace(/^#/, '');
+    var target = id ? '#' + id : window.location.pathname + window.location.search;
+    if (options && options.replace) window.location.replace(target);
+    else window.location.hash = id;
   }` : ''}
 ${hasRouteParams ? `
   function useRouteParams() {

@@ -200,6 +200,18 @@ declare function useRoute(): {
   params: Record<string, string>
   query: Record<string, string>
   hash: string
+  /** Scheme, host and port, e.g. `https://example.com`. Empty during server rendering. */
+  origin: string
+  /** `https:` or `http:` (with the colon, as `URL` spells it). Empty during server rendering. */
+  protocol: string
+  /** The whole address. Empty during server rendering. */
+  href: string
+  /**
+   * Go to an anchor on this page (`'menu'` or `'#menu'`), scrolling to it and
+   * pushing a history entry, or replacing the current one with `{ replace: true }`.
+   * An empty hash clears it. Does nothing during server rendering.
+   */
+  setHash: (hash: string, options?: { replace?: boolean }) => void
 }
 declare function setRouteParams(_params: Record<string, string>): void
 
