@@ -1,5 +1,31 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1057...v0.2.1058)
+
+## ✨ Features
+
+- **testing**: run a template's client scripts from mount ([9d2adac](https://github.com/stacksjs/stx/commit/9d2adac)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **cli**: check a [slug].stx route named on the command line, and fail a typecheck that matched nothing ([ae45cef](https://github.com/stacksjs/stx/commit/ae45cef)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#1918](https://github.com/stacksjs/stx/issues/1918))
+- **modules**: register an import() target the page registry bundles through another module ([2e10c82](https://github.com/stacksjs/stx/commit/2e10c82)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **typecheck**: resolve layout hosts from configured and neighbouring directories ([967de80](https://github.com/stacksjs/stx/commit/967de80)) _(by Chris <chris@stacksjs.com>)_ ([#2350](https://github.com/stacksjs/stx/issues/2350))
+
+## ✅ Tests
+
+- **islands**: remove the head.appendChild stub instead of leaving a bound copy on <head> ([e2ac4b1](https://github.com/stacksjs/stx/commit/e2ac4b1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **testing**: wait for the lazily imported module instead of a fixed pause ([ef027f6](https://github.com/stacksjs/stx/commit/ef027f6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1058 ([85493dc](https://github.com/stacksjs/stx/commit/85493dc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1056...v0.2.1057)
 
 ## ✨ Features
