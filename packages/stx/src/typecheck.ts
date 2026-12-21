@@ -63,6 +63,8 @@ import { stxImportDiagnostics } from './stx-module-imports'
 import { stxReactivityDiagnostics } from './reactivity-diagnostics'
 import { stxTemplateSafetyDiagnostics } from './template-safety-diagnostics'
 import { findStxPluginEntry } from './stx-plugin-config'
+import type { TemplateHost } from './template-hosts'
+import { collectTemplateHosts, hostChains, hostScopeModule, readTemplateFile, templateDirectories, templateHostCandidates } from './template-hosts'
 import { stripCommentsAndLiterals } from './strip-literals'
 import { isJavaScriptScript } from './utils'
 
@@ -681,6 +683,10 @@ export async function typecheckStxFiles(
     companion?: string
     /** Present for the whole-file template buffer, which needs a line map. */
     virtual?: VirtualFile
+    /** For a template checked inside its hosts: the nearest host of this context. */
+    host?: string
+    /** The host-scope module this buffer imports, by its virtual name. */
+    hostModule?: string
   }
 
   const virtualFiles = new Map<string, VirtualEntry>()
@@ -695,6 +701,36 @@ export async function typecheckStxFiles(
   // Resolved before the buffers are built: when the real declarations are
   // available, the buffers must NOT also emit `any` versions of the same names.
   const runtimeTypes = findRuntimeTypeDeclarations()
+
+  /*
+   * The templates that render each partial and layout (template-hosts.ts).
+   *
+   * Hosts are looked for beyond the files being checked, in the directories
+   * the partials and layouts live beside, so `stx typecheck partials/x.stx`
+   * checks x where it is used rather than as a page of its own.
+   */
+  const templateText = new Map<string, string | undefined>()
+  const readTemplate = (file: string): string | undefined => {
+    const resolved = path.resolve(file)
+    if (!templateText.has(resolved))
+      templateText.set(resolved, sources.get(file) ?? readTemplateFile(resolved))
+    return templateText.get(resolved)
+  }
+  const directoriesFor = (file: string) => templateDirectories(file, partialsDir, layoutsDir)
+  const hostsByTarget = checkTemplates ? collectTemplateHosts(await templateHostCandidates(files, directoriesFor), readTemplate, directoriesFor) : new Map<string, TemplateHost[]>()
+  /** Host-scope modules, by chain, with the virtual name each is written under. */
+  const hostModules = new Map<string, { virtualPath: string, text: string, names: string[] }>()
+  const hostModuleFor = (chain: readonly TemplateHost[]) => {
+    const key = chain.map(edge => `${edge.host}\0${edge.kind}\0${edge.args ?? ''}`).join('\n')
+    let module = hostModules.get(key)
+    if (!module) {
+      module = { virtualPath: `__stx_host_${hostModules.size}.ts`, ...hostScopeModule(chain, readTemplate) }
+      hostModules.set(key, module)
+    }
+    return module
+  }
+  /** How many host contexts each hosted file is checked in. */
+  const contextCounts = new Map<string, number>()
 
   for (const file of files) {
     const source = sources.get(file)!
@@ -756,9 +792,28 @@ export async function typecheckStxFiles(
     // rather than against the temp directory its buffers are written to (#1928).
     const originDir = path.dirname(path.resolve(file))
 
-    const templateBuffer = checkTemplates
-      ? buildVirtualTypeScript(source, { runtimeGlobals: !runtimeTypes, originDir, filePath: path.resolve(file), componentsDir, partialsDir, layoutsDir, inheritedContractsKnown })
-      : null
+    const buildTemplate = (hostScope?: { declarations: string, type: string, names: readonly string[] }) =>
+      buildVirtualTypeScript(source, { runtimeGlobals: !runtimeTypes, originDir, filePath: path.resolve(file), componentsDir, partialsDir, layoutsDir, inheritedContractsKnown, hostScope })
+    // A partial or layout is checked once per chain of templates that render
+    // it, against the names they put in scope, never as a page of its own.
+    const chains = checkTemplates ? hostChains(path.resolve(file), hostsByTarget) : []
+    let scopeAlias = '__StxHostScope'
+    while (source.includes(scopeAlias)) scopeAlias += '_'
+    const hostedBuffers = chains.map((chain) => {
+      const module = hostModuleFor(chain)
+      return {
+        host: chain[0]!.host,
+        hostModule: module.virtualPath,
+        virtual: buildTemplate({
+          declarations: `import type { Scope as ${scopeAlias} } from ${JSON.stringify(`./${module.virtualPath.replace(/\.ts$/, '')}`)}`,
+          type: scopeAlias,
+          names: module.names,
+        }),
+      }
+    })
+    if (hostedBuffers.length > 0)
+      contextCounts.set(file, hostedBuffers.length)
+    const templateBuffer = !checkTemplates ? null : hostedBuffers[0]?.virtual ?? buildTemplate()
     const expressions = templateBuffer
       ? [...templateBuffer.lineMap.values()].filter(m => m.expression).length
       : 0
@@ -788,11 +843,15 @@ export async function typecheckStxFiles(
     })
 
     if (templateBuffer && (expressions > 0 || component?.checks.length)) {
-      virtualFiles.set(virtualPathFor(file, 'template', 0), {
-        source: templateBuffer.text,
-        origin: file,
-        kind: 'template',
-        virtual: templateBuffer,
+      const contexts = hostedBuffers.length > 0 ? hostedBuffers : [{ virtual: templateBuffer, host: undefined, hostModule: undefined }]
+      contexts.forEach(({ virtual, host, hostModule }, index) => {
+        virtualFiles.set(virtualPathFor(file, 'template', index), {
+          source: virtual.text,
+          origin: file,
+          kind: 'template',
+          virtual,
+          ...(host ? { host, hostModule } : {}),
+        })
       })
     }
   }
@@ -917,6 +976,11 @@ export async function typecheckStxFiles(
       : meta.source)
     writtenToOrigin.set(safe, meta)
   }
+  // The host scopes, under the names the hosted buffers import them by. Not in
+  // `files`: tsc follows the import, so a module nothing imports stays out.
+  for (const module of hostModules.values())
+    await Bun.write(`${workDir}/${module.virtualPath}`, module.text)
+  const hostModuleNames = new Set([...hostModules.values()].map(module => module.virtualPath))
 
   const compilerOptions = {
       target: "ESNext",
@@ -973,6 +1037,12 @@ export async function typecheckStxFiles(
   let ambientDiagnostics = 0
   /** Buffers that failed to PARSE — the ones that mute the rest of the run. */
   const unparseable = new Set<string>()
+  /** Host-scope modules that failed to parse. */
+  const unparseableHosts = new Set<string>()
+  /** Which context of a hosted template a diagnostic came from. */
+  const diagnosticHost = new Map<TypecheckDiagnostic, string>()
+  /** The buffer a hosted diagnostic came from, by its written name. */
+  const diagnosticBuffer = new Map<TypecheckDiagnostic, string>()
 
   const parseTscOutput = (text: string): void => {
   // Preserve TypeScript's indented explanation (e.g. the missing prop name).
@@ -985,6 +1055,10 @@ export async function typecheckStxFiles(
       ambientDiagnostics++
     const [, filePart, lineStr, colStr, category, code, message] = m
     const written = filePart.split('/').pop()!
+    // A host scope that does not parse mutes the program like any other
+    // buffer, so it sits out the second pass with every buffer importing it.
+    if (hostModuleNames.has(written) && isSyntactic(Number(code)))
+      unparseableHosts.add(written)
     const entry = writtenToOrigin.get(written)
     if (!entry)
       continue
@@ -1019,7 +1093,7 @@ export async function typecheckStxFiles(
       blockKind = at.diagnosticOrigin ?? blockKind
     }
 
-    diagnostics.push({
+    const diagnostic: TypecheckDiagnostic = {
       file: entry.origin,
       // Already the .stx line number: the virtual source was padded so the
       // block starts on the line it occupies in the original file.
@@ -1030,7 +1104,12 @@ export async function typecheckStxFiles(
       category: category === "error" ? "error" : "warning",
       blockKind,
       expression,
-    })
+    }
+    diagnostics.push(diagnostic)
+    if (entry.host) {
+      diagnosticHost.set(diagnostic, entry.host)
+      diagnosticBuffer.set(diagnostic, written)
+    }
   }
   }
 
@@ -1059,9 +1138,32 @@ export async function typecheckStxFiles(
    * fixing the first. Costs a second tsc run, and only on a run that is already
    * failing.
    */
-  if (unparseable.size > 0 && unparseable.size < writtenToOrigin.size) {
-    const survivors = [...writtenToOrigin.keys()].filter(name => !unparseable.has(name))
+  const brokenHostBuffers = [...writtenToOrigin].filter(([, entry]) => entry.hostModule && unparseableHosts.has(entry.hostModule)).map(([name]) => name)
+  if ((unparseable.size > 0 || brokenHostBuffers.length > 0) && unparseable.size + brokenHostBuffers.length < writtenToOrigin.size) {
+    const survivors = [...writtenToOrigin.keys()].filter(name => !unparseable.has(name) && !brokenHostBuffers.includes(name))
     parseTscOutput((await runTsc(survivors, 2)).output)
+  }
+  // Said rather than skipped silently: these contexts were not checked, and
+  // what the first pass made of them is not a verdict.
+  for (let index = diagnostics.length - 1; index >= 0; index--) {
+    const buffer = diagnosticBuffer.get(diagnostics[index]!)
+    if (buffer && brokenHostBuffers.includes(buffer)) {
+      diagnosticHost.delete(diagnostics[index]!)
+      diagnostics.splice(index, 1)
+    }
+  }
+  for (const name of brokenHostBuffers) {
+    const entry = writtenToOrigin.get(name)!
+    contextCounts.set(entry.origin, (contextCounts.get(entry.origin) ?? 1) - 1)
+    diagnostics.push({
+      file: entry.origin,
+      line: 1,
+      column: 1,
+      code: 0,
+      message: `Not checked inside ${displayPath(entry.host!)}: that template's scripts could not be read as one scope.`,
+      category: 'warning',
+      blockKind: 'template',
+    })
   }
 
   /*
@@ -1108,6 +1210,27 @@ export async function typecheckStxFiles(
       d.message += ` '${name}' is declared inside a function or block of the client script (line ${line}), and a template sees only that script's top-level declarations: move it to the top level.`
   }
 
+  /*
+   * A hosted template is checked once per context, so one fault in it is
+   * reported once per host. Kept once; when only some contexts have it, the
+   * message names them, since the fix may belong to the host.
+   */
+  const hostedKey = (d: TypecheckDiagnostic): string => `${d.file}:${d.line}:${d.column}:${d.code}:${d.message}`
+  const hostedGroups = new Map<string, Set<string>>()
+  for (const [diagnostic, host] of diagnosticHost) {
+    const hosts = hostedGroups.get(hostedKey(diagnostic)) ?? new Set<string>()
+    hosts.add(host)
+    hostedGroups.set(hostedKey(diagnostic), hosts)
+  }
+  for (const [diagnostic] of diagnosticHost) {
+    const hosts = hostedGroups.get(hostedKey(diagnostic))!
+    if (hosts.size >= (contextCounts.get(diagnostic.file) ?? 0))
+      continue
+    const names = [...hosts].map(displayPath).sort()
+    // Every copy gets the same suffix, so the deduplication below keeps one.
+    diagnostic.message += ` (rendered inside ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''})`
+  }
+
   // Deduplicate: an expression that appears twice in a file produces the same
   // diagnostic at the same place once per occurrence only if they really are
   // distinct positions, so the key includes them.
@@ -1150,6 +1273,12 @@ export async function typecheckStxFiles(
     : undefined
 
   return { diagnostics: unique, checkedFiles, blockCount, expressionCount, failure }
+}
+
+/** A file as a message names it: relative to the working directory when inside it. */
+function displayPath(file: string): string {
+  const relative = path.relative(process.cwd(), file)
+  return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file
 }
 
 /** Render diagnostics the way a CLI should: file:line:col, then the message. */

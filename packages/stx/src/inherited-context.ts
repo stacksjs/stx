@@ -2,13 +2,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { componentContract, COMPONENT_CONTRACT_HELPERS } from './component-contract'
-import { STX_ENGINE_BINDING_NAMES } from './engine-bindings'
-import { componentDirectiveExpression } from './component-library'
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
-import { absolutizeRelativeSpecifiers, blankScriptDirectives, collectBlockDeclarations, extractScriptBlocks, extractTypeDeclarations, maskNonTemplateRegions, typeScopeImports } from './stx-virtual-ts'
+import { absolutizeRelativeSpecifiers, blankScriptDirectives, collectBlockDeclarations, extractScriptBlocks, extractTypeDeclarations, typeScopeImports } from './stx-virtual-ts'
+import { staticTemplateEdges, templateDirectories, valueImportNames } from './template-hosts'
 import type { ContractCheck } from './component-contract-checks'
-
-const engineBindings = new Set<string>(STX_ENGINE_BINDING_NAMES)
 
 interface Contract { keys: string[], types: string, unsupported?: string, offset: number }
 export function inheritedContextContract(code: string): Contract | undefined {
@@ -22,23 +19,6 @@ export function inheritedContextContract(code: string): Contract | undefined {
   const masked = stripCommentsAndLiterals(body), depths = bracketDepths(masked).depths
   const keys = [...masked.matchAll(/(?:^|[;,\n])\s*(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*:/g)].filter(match => depths[match.index!] === 0).map(match => match[1]!)
   return { keys: supported ? keys : [], types: types.map(type => type.text).join('\n'), offset: Math.max(0, offset), ...(!supported ? { unsupported: 'InheritedContext requires a local non-generic object interface or object type alias with named properties' } : {}) }
-}
-
-/** The server extractor republishes value-only named/default imports, excluding its own bindings. */
-function inheritedValueImports(code: string): string[] {
-  const result: string[] = [], masked = stripCommentsAndLiterals(code)
-  for (const match of code.matchAll(/\bimport\s+(type\s+)?([\w$*{}\s,]+?)\s+from\s*(['"])([^'"]+)\3/g)) {
-    if (match[1] || masked.slice(match.index!, match.index! + 6) !== 'import') continue
-    const clause = match[2]!.trim(), fromStx = ['stx', '@stacksjs/stx'].includes(match[4]!)
-    if (/^[A-Za-z_$][\w$]*$/.test(clause)) { result.push(clause); continue }
-    if (!clause.startsWith('{') || !clause.endsWith('}')) continue
-    for (const entry of clause.slice(1, -1).split(',')) {
-      if (/^\s*type\s+/.test(entry)) continue
-      const [imported, local = imported] = entry.trim().split(/\s+as\s+/)
-      if (local && !(fromStx && engineBindings.has(imported!))) result.push(local)
-    }
-  }
-  return result
 }
 
 /** These names are already present at runtime; only an explicit contract types them. */
@@ -62,10 +42,8 @@ export function inheritedContextChecks(source: string, options: InheritedContext
   const checks: ContractCheck[] = []
   const dependencies = new Map<string, string>()
   const file = path.resolve(options.filePath)
-  const views = file.split(path.sep).lastIndexOf('views')
-  const inferredRoot = views >= 0 ? file.split(path.sep).slice(0, views).join(path.sep) : path.dirname(file)
-  const partials = path.resolve(options.partialsDir || path.join(inferredRoot, 'partials'))
-  const layouts = path.resolve(options.layoutsDir || path.join(inferredRoot, 'views/layouts'))
+  const directories = templateDirectories(file, options.partialsDir, options.layoutsDir)
+  const { partials, layouts } = directories
   // A layout/partial is checked in the contexts of its leaf pages, not as an
   // imaginary render without the values its real callers supply.
   if ([partials, layouts].some(directory => file === directory || file.startsWith(directory + path.sep))) return { declarations: '', checks, dependencies }
@@ -97,26 +75,17 @@ export function inheritedContextChecks(source: string, options: InheritedContext
       declarations.push(`declare const ${id}Input: ${parentAlias};`)
       check(anchor, contract.unsupported ? `({})[${JSON.stringify(contract.unsupported)}];` : `${id}Input satisfies ${projected.props};`)
     }
-    const own = [...new Set([...collectBlockDeclarations(code), ...inheritedValueImports(code)])]
+    const own = [...new Set([...collectBlockDeclarations(code), ...valueImportNames(code)])]
     const input = [...new Set([...parentKeys, ...(contract?.keys || [])])].filter(key => !own.includes(key))
     const inheritedType = contract ? `${parentAlias} & ${id}Contract.__StxProps` : parentAlias
     const body = blankScriptDirectives(scope.body).replace(/^[ \t]*export[ \t]+(?=(?:const|let|var|function|async|class|interface|type)\b)/gm, '')
     const edges: Array<{ name: string, target: string, kind: string, args: string, offset: number }> = []
-    const masked = maskNonTemplateRegions(text)
-    const directive = /@(include|extends|layout)\s*\(/g
-    let match: RegExpExecArray | null
-    while ((match = directive.exec(masked))) {
-      const parsed = componentDirectiveExpression(masked, directive.lastIndex - 1)
-      if (!parsed) continue
-      directive.lastIndex = parsed.end
-      const literal = /^\s*(['"])(.*?)\1\s*(?:,\s*([\s\S]*))?$/.exec(parsed.expression)
-      if (!literal) { limitations.push({ offset: anchor ?? match.index, message: `Inherited context cannot be checked across dynamic @${match[1]}` }); continue }
-      const name = literal[2]!, kind = match[1]!
-      if (kind !== 'include' && literal[3]) limitations.push({ offset: anchor ?? match.index, message: `Inherited context cannot be checked for unsupported @${kind} data arguments` })
-      const directory = kind === 'include' ? partials : layouts
-      const target = path.resolve(name.startsWith('.') ? path.dirname(currentFile) : directory, name.endsWith('.stx') ? name : name + '.stx')
-      if (read(target) === undefined) { limitations.push({ offset: anchor ?? match.index, message: `Inherited context target cannot be resolved: ${name}` }); continue }
-      edges.push({ name: `edge${edges.length}`, target, kind, args: kind === 'include' ? literal[3] || '{}' : '{}', offset: anchor ?? match.index })
+    for (const edge of staticTemplateEdges(text, currentFile, directories)) {
+      const offset = anchor ?? edge.offset, kind = edge.kind
+      if (!edge.target || edge.name === undefined) { limitations.push({ offset, message: `Inherited context cannot be checked across dynamic @${kind}` }); continue }
+      if (kind !== 'include' && edge.args) limitations.push({ offset, message: `Inherited context cannot be checked for unsupported @${kind} data arguments` })
+      if (read(edge.target) === undefined) { limitations.push({ offset, message: `Inherited context target cannot be resolved: ${edge.name}` }); continue }
+      edges.push({ name: `edge${edges.length}`, target: edge.target, kind, args: kind === 'include' ? edge.args || '{}' : '{}', offset })
     }
     const context = `{ ...${parentValue}${own.length ? ', ' + own.join(', ') : ''} }`
     declarations.push(`namespace ${id} {\n${scope.aliases.join('\n')}\nexport async function read(${parentValue}: ${anchor === undefined ? '{}' : inheritedType}) {\n${input.length ? `const { ${input.join(', ')} } = ${parentValue};` : ''}\n${body}\nreturn { context: ${context}${edges.map(edge => `, ${edge.name}: { ...${context}, ...(${edge.args}) }`).join('')} };\n}\n}`)

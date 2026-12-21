@@ -2450,6 +2450,14 @@ export interface BuildVirtualOptions {
   /** Append `{{ }}` and directive expressions. Default true. */
   templateExpressions?: boolean
   /**
+   * The scope the file's hosts give it, for a partial or layout checked inside
+   * the templates that render it (template-hosts.ts): declarations that bring
+   * a scope type into the buffer, the type's name, and the names it carries.
+   * A name the file binds itself, through a script, an `InheritedContext`
+   * contract or a loop, keeps its own meaning.
+   */
+  hostScope?: { declarations: string, type: string, names: readonly string[] }
+  /**
    * Directory the `.stx` file really lives in.
    *
    * Relative imports in its script blocks are resolved against it, since the
@@ -2591,6 +2599,22 @@ export function buildVirtualTypeScript(
   }
   if (inherited?.declarations) append(inherited.declarations)
   for (const declaration of scriptDeclarations) append(declaration.text, declaration.origin)
+
+  // Names the hosts provide, minus the ones this file binds for itself.
+  let hostNames: string[] = []
+  if (options.hostScope) {
+    const serverCode = blocks.filter(block => block.kind === 'server').map(block => block.code).join('\n')
+    const own = new Set([
+      ...blocks.flatMap(block => collectBlockDeclarations(block.code)),
+      ...blocks.flatMap(block => collectImportedNames(block.code)),
+      ...(inheritedContextContract(serverCode)?.keys ?? []),
+      ...(component ? [] : collectTemplateBindings(source).map(binding => binding.name)),
+    ])
+    hostNames = options.hostScope.names.filter(name => !own.has(name) && /^[A-Z_$][\w$]*$/i.test(name))
+    append(options.hostScope.declarations)
+    for (const name of hostNames)
+      append(`declare const ${name}: ${options.hostScope.type}[${JSON.stringify(name)}]`)
+  }
   if (component) { append(component.declarations); if (options.nativeChecks !== false) for (const check of component.checks) append(check.text, { line: check.line, column: check.column, diagnosticOrigin: check.origin, anchor: true }) }
 
   if (options.globals !== false) {
@@ -2609,6 +2633,7 @@ export function buildVirtualTypeScript(
     const bound = new Set([
       ...blocks.flatMap(block => collectBlockDeclarations(block.code)),
       ...blocks.flatMap(block => collectImportedNames(block.code)),
+      ...hostNames,
     ])
     const declareAny = (name: string): void => {
       if (!bound.has(name) && !options.declaredGlobals?.includes(name))
@@ -2663,7 +2688,7 @@ export function buildVirtualTypeScript(
     // ELEMENT type, so `@foreach(rows as row)` makes `{{ row.total_vists }}` an
     // error against a typed row. A name a block already declares is skipped:
     // redeclaring it would report a collision against the author's own code.
-    const declared = new Set(blocks.flatMap(block => collectBlockDeclarations(block.code)))
+    const declared = new Set([...blocks.flatMap(block => collectBlockDeclarations(block.code)), ...hostNames])
     // `state([])` is a `never[]` to TypeScript: a list nobody gave a row
     // type. Its rows stay unchecked, as they were, rather than `never`, on
     // which every read is an error the author did nothing to earn.
@@ -2730,7 +2755,7 @@ export function buildVirtualTypeScript(
       const attributeGuards = collectAttributeGuards(maskedSource)
       if (component) append('type __StxNativeValue<T> = T extends readonly (infer E)[] ? E : T extends object ? T[keyof T] : never; declare function __stxEach<T>(items: T, callback: (item: __StxNativeValue<T>, key: string) => void): void;')
       const conditionAliases = collectConditionAliases(blocks.map(block => block.code))
-      const declared = [...new Set(blocks.flatMap(block => collectBlockDeclarations(block.code)))]
+      const declared = [...new Set([...blocks.flatMap(block => collectBlockDeclarations(block.code)), ...hostNames])]
       const shadowed = declared.filter(name => /^[A-Z_$][\w$]*$/i.test(name))
 
       let indent = 0
