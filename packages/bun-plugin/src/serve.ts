@@ -2631,19 +2631,30 @@ function __stxOverlay(errs){
    * roots, which the in-memory cache relies on the watcher for, and what is
    * fixed for the life of a process. See `renderCachePersist`.
    */
-  function renderInputs(): RenderInputs {
+  async function renderInputs(): Promise<RenderInputs> {
     const cwd = process.cwd()
-    const configFiles = ['stx', 'css'].flatMap(name => [
+    const configFiles = ['stx', 'css', 'crosswind'].flatMap(name => [
       `${name}.config.ts`,
       `${name}.config.js`,
+      `${name}.config.json`,
       `.config/${name}.ts`,
+      `.config/${name}.js`,
       `config/${name}.ts`,
+      `config/${name}.js`,
+      `config/${name}.json`,
     ])
     let stxEntry: string | undefined
     try {
       stxEntry = Bun.resolveSync('@stacksjs/stx', import.meta.dir)
     }
     catch { /* resolved elsewhere; its version still shows in the lockfile */ }
+    let cssConfig: string | undefined
+    try {
+      const stx = await stxModule as { getCssConfigFingerprint?: (appDir?: string) => Promise<string> }
+      if (typeof stx?.getCssConfigFingerprint === 'function')
+        cssConfig = await stx.getCssConfigFingerprint(cwd)
+    }
+    catch { /* best-effort; config file mtimes still invalidate direct edits */ }
     return {
       roots: [...watchedRoots, ...patterns.filter(pattern => !pattern.includes('*'))],
       files: [
@@ -2655,6 +2666,7 @@ function __stxOverlay(errs){
       extra: {
         bun: Bun.version,
         production,
+        ...(cssConfig !== undefined ? { cssConfig } : {}),
         options: {
           patterns,
           root: cwd,

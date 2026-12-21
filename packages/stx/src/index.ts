@@ -326,7 +326,7 @@ export type { StxPlugin, PluginContext, PluginSetupContext } from './plugin-syst
 
 // These modules are exported first to establish their types
 export * from './render'
-export { extractClassNames, generateCss, getCssServeAsset, injectCss } from './dev-server/ts-css'
+export { extractClassNames, generateCss, getCssConfigFingerprint, getCssServeAsset, injectCss } from './dev-server/ts-css'
 
 // One css merge shared by every render path (#1867)
 export { deepMergeThemes, mergeCssConfig, type MergedCssConfig, renderFontCSS } from './ts-css-config'

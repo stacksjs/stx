@@ -565,6 +565,28 @@ export function fingerprintConfig(config: unknown): string {
   }
 }
 
+async function loadRootCssConfig(resolveRoot: string): Promise<{ config: CssConfig | null, fingerprint: string }> {
+  let rootConfig = configByRoot.get(resolveRoot)
+  if (!rootConfig) {
+    const loaded = await resolveUserCssConfig(resolveRoot)
+    rootConfig = { config: loaded, fingerprint: fingerprintConfig(loaded) }
+    configByRoot.set(resolveRoot, rootConfig)
+    configFingerprint = rootConfig.fingerprint
+  }
+  return rootConfig
+}
+
+/**
+ * Digest of the resolved CSS config for `appDir` (defaults to `process.cwd()`).
+ *
+ * Shares the per-root resolution cache with `generateCssUncached`, so callers
+ * such as the persisted render cache fingerprint the exact resolved config
+ * (including imported preflight/theme modules) without loading it twice (#2223).
+ */
+export async function getCssConfigFingerprint(appDir?: string): Promise<string> {
+  return (await loadRootCssConfig(appDir ? path.resolve(appDir) : process.cwd())).fingerprint
+}
+
 /**
  * Build Css CSS using the build() API
  * This scans content files and generates CSS for all used classes
@@ -999,13 +1021,7 @@ async function generateCssUncached(
 
     // Load the project's css config, once per app root.
     // Priority: 1) stx.config.ts css field, 2) css.config.ts auto-discovery
-    let rootConfig = configByRoot.get(resolveRoot)
-    if (!rootConfig) {
-      const loaded = await resolveUserCssConfig(resolveRoot)
-      rootConfig = { config: loaded, fingerprint: fingerprintConfig(loaded) }
-      configByRoot.set(resolveRoot, rootConfig)
-      configFingerprint = rootConfig.fingerprint
-    }
+    const rootConfig = await loadRootCssConfig(resolveRoot)
 
     // Cache lookup — keyed on the sorted class set + a fingerprint of
     // the loaded css config. Different config (theme tokens,

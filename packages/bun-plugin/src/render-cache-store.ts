@@ -138,14 +138,14 @@ export interface RenderCacheStore {
  */
 export function createRenderCacheStore(options: {
   dir: string
-  inputs: () => RenderInputs
+  inputs: () => RenderInputs | Promise<RenderInputs>
   buildId: () => string
 }): RenderCacheStore {
   let generation = 0
   let writeSeq = 0
   let dirReady: Promise<unknown> | null = null
   let fingerprint: Promise<string> | null = null
-  const current = (): Promise<string> => (fingerprint ??= renderInputsFingerprint(options.inputs()))
+  const current = (): Promise<string> => (fingerprint ??= Promise.resolve(options.inputs()).then(renderInputsFingerprint))
   const fileFor = (key: string): string => nodePath.join(options.dir, `${createHash('sha256').update(key).digest('hex')}.json`)
   const ensureDir = (): Promise<unknown> => (dirReady ??= nodeFs.mkdir(options.dir, { recursive: true }).catch((err) => {
     dirReady = null

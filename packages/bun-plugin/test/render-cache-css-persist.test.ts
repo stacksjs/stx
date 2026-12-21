@@ -122,3 +122,100 @@ serve({ patterns: ['views'], port: ${port}, quiet: true, stxModule: stx, renderC
   }
   finally { await stop(); await rm(root, { recursive: true, force: true }) }
 }, 90_000)
+
+/** #2223: editing CSS config or an imported preflight module must invalidate persisted renders and serve updated CSS after restart. */
+it('invalidates persisted renders and serves updated CSS after CSS config or imported preflight edits (#2223)', async () => {
+  const root = createTempDir('stx-render-css-config-edit-')
+  const state = path.join(root, 'storage/framework/stx')
+  const port = freePort()
+  const base = `http://127.0.0.1:${port}`
+  let child: ReturnType<typeof Bun.spawn> | undefined
+  const stop = async () => {
+    if (child) { child.kill(); await child.exited; child = undefined }
+  }
+  try {
+    await Bun.write(path.join(root, 'stx.config.ts'), 'export default {}')
+    await Bun.write(path.join(root, 'views/index.stx'), `<script server>const marker = crypto.randomUUID()</script>
+<html><head><title>CSS config edit</title></head><body><main class="font-probe p-1">marker:{{ marker }}</main></body></html>`)
+    await Bun.write(path.join(root, 'driver.ts'), `
+import { serve } from ${JSON.stringify(path.join(import.meta.dir, '../src/serve.ts'))}
+import * as stx from ${JSON.stringify(path.join(import.meta.dir, '../../stx/src/index.ts'))}
+serve({ patterns: ['views'], port: ${port}, quiet: true, stxModule: stx, renderCache: true,
+  renderCacheVary: 'source', renderCachePersist: true, imageWarmup: false, watch: false })
+`)
+    const marker = (html: string) => /marker:([\w-]+)/.exec(html)?.[1]
+    const cssUrl = (html: string) => {
+      const url = /href="(\/_stx\/css\.[a-f0-9]{16}\.css)"/.exec(html)?.[1]
+      expect(url).toBeDefined()
+      return url!
+    }
+    const waitForPersisted = async (html: string) => {
+      const cacheDir = path.join(state, 'render-cache')
+      const deadline = Date.now() + 5000
+      let persisted = false
+      while (Date.now() < deadline) {
+        const files = await readdir(cacheDir).catch(() => [])
+        for (const file of files.filter(name => name.endsWith('.json'))) {
+          const entry = await Bun.file(path.join(cacheDir, file)).json().catch(() => null)
+          if (entry?.html?.includes(`marker:${marker(html)}`)) persisted = true
+        }
+        if (persisted) break
+        await Bun.sleep(25)
+      }
+      expect(persisted).toBe(true)
+    }
+    const runProcess = async () => {
+      child = Bun.spawn([process.execPath, 'driver.ts'], { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, NODE_ENV: 'development', STX_DIR: state } })
+      const deadline = Date.now() + 20_000
+      let html = ''
+      while (Date.now() < deadline) {
+        if (child.exitCode !== null) throw new Error(await new Response(child.stderr).text())
+        try {
+          const response = await fetch(base, { signal: AbortSignal.timeout(2000) })
+          if (response.ok) { html = await response.text(); break }
+        }
+        catch { /* Bind/startup is asynchronous. */ }
+        await Bun.sleep(25)
+      }
+      expect(html).toBeTruthy()
+      const url = cssUrl(html)
+      const css = await (await fetch(base + url)).text()
+      await waitForPersisted(html)
+      await stop()
+      return { html, url, css }
+    }
+
+    await Bun.write(path.join(root, 'config/preflight.ts'), `export const preflightCss = ':root { --probe: one; } html, body { --both: one; }'\n`)
+    await Bun.write(path.join(root, 'config/css.ts'), `import { preflightCss } from './preflight'\nexport default { preflights: [{ getCSS: () => preflightCss }], theme: { extend: { fontFamily: { probe: ['ProbeOne'] } } } }\n`)
+
+    const first = await runProcess()
+    expect(first.css).toContain('--probe: one')
+    expect(first.css).toContain('--both: one')
+    expect(first.css).toContain('ProbeOne')
+
+    // Unchanged restart stays a warm persisted render-cache hit.
+    const warm = await runProcess()
+    expect(marker(warm.html)).toBe(marker(first.html))
+    expect(warm.url).toBe(first.url)
+
+    // Editing an imported preflight module (without touching config/css.ts) must bust the persisted render cache and serve the new stylesheet.
+    await Bun.write(path.join(root, 'config/preflight.ts'), `export const preflightCss = ':root { --probe: two; } html, body { --both: two; }'\n`)
+    const afterPreflightEdit = await runProcess()
+    expect(marker(afterPreflightEdit.html)).not.toBe(marker(first.html))
+    expect(afterPreflightEdit.url).not.toBe(first.url)
+    expect(afterPreflightEdit.css).toContain('--probe: two')
+    expect(afterPreflightEdit.css).toContain('--both: two')
+    expect(afterPreflightEdit.css).not.toContain('--probe: one')
+
+    // Editing config/css.ts theme fontFamily must also invalidate and serve the updated stylesheet.
+    await Bun.write(path.join(root, 'config/css.ts'), `import { preflightCss } from './preflight'\nexport default { preflights: [{ getCSS: () => preflightCss }], theme: { extend: { fontFamily: { probe: ['ProbeThree'] } } } }\n`)
+    const afterThemeEdit = await runProcess()
+    expect(marker(afterThemeEdit.html)).not.toBe(marker(afterPreflightEdit.html))
+    expect(afterThemeEdit.url).not.toBe(afterPreflightEdit.url)
+    expect(afterThemeEdit.css).toContain('--probe: two')
+    expect(afterThemeEdit.css).toContain('--both: two')
+    expect(afterThemeEdit.css).toContain('ProbeThree')
+    expect(afterThemeEdit.css).not.toContain('ProbeOne')
+  }
+  finally { await stop(); await rm(root, { recursive: true, force: true }) }
+}, 90_000)
