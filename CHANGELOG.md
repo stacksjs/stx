@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1054...v0.2.1055)
+
+## 🐛 Bug Fixes
+
+- **native**: decode and render stacked box shadows in the reference UIKit renderer ([3f3fad3](https://github.com/stacksjs/stx/commit/3f3fad3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1055 ([e3e0d1b](https://github.com/stacksjs/stx/commit/e3e0d1b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1053...v0.2.1054)
 
 ## ✨ Features
