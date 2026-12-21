@@ -1570,8 +1570,15 @@ export function clientPayloadDeclarations(serverCode: string, clientCode = ''): 
     // a duplicate `var` beside it. Declaring it here anyway turned every such
     // page - CodeBlock's `const code`, Accordion's `allowMultiple` - into
     // "Cannot redeclare block-scoped variable" on code that runs.
+    //
+    // An import binds its name as well. The bridge publishes only names that
+    // are free in the client source (`unboundNames`), so a client block that
+    // imports a helper sharing its name with a server value never receives
+    // that value, and a `declare var` beside the import was "Import
+    // declaration conflicts with local declaration" on a page that runs.
     const ownBindings = clientDeclaredIdentifiers(clientCode)
-    const scraped = collectBlockDeclarations(serverCode).filter(name => !ownBindings.has(name))
+    const imported = new Set(collectImportedNames(clientCode))
+    const scraped = collectBlockDeclarations(serverCode).filter(name => !ownBindings.has(name) && !imported.has(name))
     if (scraped.length === 0 && serverTypes.length === 0)
       return ''
 

@@ -200,6 +200,30 @@ const typo = missingEntirely
 
     expect(diagnostics.map(d => d.message)).toEqual([`Cannot find name 'missingEntirely'.`])
   })
+
+  it('leaves a name the client block imports to that import', async () => {
+    /*
+     * The bridge publishes only names that are free in the client source, and
+     * an imported name is bound. Declaring it as a bridged `any` beside the
+     * import was "Import declaration conflicts with local declaration" on a
+     * page that runs: a client helper sharing its name with a server value.
+     */
+    const file = `${import.meta.dir}/.tmp-payload-import-${crypto.randomUUID()}.ts`
+    await Bun.write(file, 'export const basemap = { style: 1 }\n')
+    try {
+      const diagnostics = await check(`<script server>
+const basemap = 'server'
+</script>
+<script client>
+import { basemap } from './${file.split('/').pop()!.replace(/\.ts$/, '')}'
+const style: number = basemap.style
+</script>`)
+      expect(diagnostics).toEqual([])
+    }
+    finally {
+      await Bun.file(file).delete().catch(() => {})
+    }
+  })
 })
 
 describe('an interpolation inside a script block', () => {
