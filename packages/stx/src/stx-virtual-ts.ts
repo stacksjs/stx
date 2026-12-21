@@ -2023,6 +2023,12 @@ export function collectConditionAliases(codes: readonly string[]): Map<string, s
         // and `kind` and never `row`, and every read of `row` under the
         // guard was "possibly null" (#2227).
         && !/\?(?![.?])/.test(shape)
+        // Nor is a call with type arguments: in `state<Item | null>(null)`
+        // the brackets are a type's, and the `<` and `|` inside them read as
+        // operators. Taken for an alias, `:if="picked()"` was checked as a
+        // call of a brand-new signal, and `@if (picked)` as one that always
+        // holds.
+        && !/^\s*[A-Za-z_$][\w$.]*<[^;]*?>\s*\(/.test(shape)
         && !endsOpen(code, stripped, start, end)
         && bracketDepths(shape).balanced
       found.set(name, found.has(name) || !usable ? null : original)

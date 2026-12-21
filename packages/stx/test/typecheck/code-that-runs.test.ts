@@ -11,6 +11,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { collectConditionAliases } from '../../src/stx-virtual-ts'
 import { typecheckStxFiles } from '../../src/typecheck'
 import { allowForATypeScriptProgram } from '../../test-utils/checker-timeout'
 import { createTempDir } from '../../src/temp-dir'
@@ -141,6 +142,16 @@ const notFound = !event || event.status === 'draft'
   <a href="/events/{{ event.slug }}">go</a>
 @endif`)
     expect(diagnostics.map(d => d.code)).toContain(18047)
+  })
+
+  // `state<Item | null>(null)` holds a `<` and a `|` outside any parentheses,
+  // and was taken for a condition: `@if (picked)` was checked as `@if
+  // (state<Item | null>(null))`, a new signal, which narrows nothing.
+  it('does not take a call with type arguments for a condition', () => {
+    const aliases = collectConditionAliases([
+      'const picked = state<Item | null>(null)\nconst rows = useReactiveProp<Array<() => void>>(\'rows\', [])\nconst ready = count < 3 && open\n',
+    ])
+    expect([...aliases]).toEqual([['ready', 'count < 3 && open']])
   })
 
   it('leaves an alias with a string literal intact', async () => {
