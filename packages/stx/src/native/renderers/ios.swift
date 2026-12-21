@@ -279,6 +279,7 @@ struct STXStyle: Codable {
     var opacity: CGFloat?
 
     // Shadow
+    var boxShadow: [STXBoxShadow]?
     var shadowColor: String?
     var shadowOffset: STXShadowOffset?
     var shadowOpacity: CGFloat?
@@ -310,6 +311,60 @@ struct STXStyle: Codable {
 
     // Clipping
     var overflow: String?
+}
+
+struct STXBoxShadow: Codable {
+    let offsetX: CGFloat
+    let offsetY: CGFloat
+    let blurRadius: CGFloat?
+    let spreadDistance: CGFloat?
+    let inset: Bool?
+    let color: String?
+    let blendMode: String?
+
+    // Clip the caster to the outside (or the inside for inset layers).
+    // This keeps a translucent surface clear even with a positive spread.
+    func layout(_ layer: CAShapeLayer, in bounds: CGRect, radius: CGFloat) {
+        let inner = inset == true
+        let delta = (spreadDistance ?? 0) * (inner ? 1 : -1)
+        let blur = max(0, blurRadius ?? 0) / 2
+        let pad = ceil(3 * blur + abs(delta) + max(abs(offsetX), abs(offsetY))) + 1
+        layer.frame = bounds.insetBy(dx: -pad, dy: -pad)
+        let box = layer.bounds.insetBy(dx: pad, dy: pad)
+        let clip = CGMutablePath()
+        if !inner { clip.addRect(layer.bounds) }
+        clip.addRoundedRect(in: box, cornerWidth: radius, cornerHeight: radius)
+        let mask = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+        mask.contentsScale = layer.contentsScale
+        mask.frame = layer.bounds
+        mask.path = clip
+        mask.fillRule = .evenOdd
+        layer.mask = mask
+
+        let path = CGMutablePath()
+        if inner {
+            // Core Animation uses nonzero winding for shadowPath. The inner
+            // contour needs the opposite direction to leave a transparent hole.
+            path.addRoundedRect(in: layer.bounds, cornerWidth: 0, cornerHeight: 0,
+                                transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: layer.bounds.height))
+        }
+        let caster = box.insetBy(dx: delta, dy: delta)
+        if !caster.isEmpty {
+            let r = radius > 0 ? max(0, min(radius - delta, min(caster.width, caster.height) / 2)) : 0
+            path.addRoundedRect(in: caster, cornerWidth: r, cornerHeight: r)
+        }
+        if blur == 0 {
+            var offset = CGAffineTransform(translationX: offsetX, y: offsetY)
+            layer.fillRule = .evenOdd
+            layer.fillColor = layer.shadowColor
+            layer.path = path.copy(using: &offset)
+        } else {
+            layer.shadowOffset = CGSize(width: offsetX, height: offsetY)
+            layer.shadowRadius = blur
+            layer.shadowOpacity = 1
+            layer.shadowPath = path
+        }
+    }
 }
 
 struct STXShadowOffset: Codable {
@@ -802,7 +857,7 @@ class STXRenderer {
         // Border radius
         if let radius = style.borderRadius {
             view.layer.cornerRadius = radius
-            view.clipsToBounds = true
+            view.clipsToBounds = !(style.boxShadow?.contains { $0.inset != true } ?? false)
         }
 
         // Per-corner radius
@@ -830,6 +885,7 @@ class STXRenderer {
         }
 
         // Shadow
+        STXBoxShadowLayer.apply(style.boxShadow, to: view)
         if let shadowColorHex = style.shadowColor {
             view.layer.shadowColor = UIColor(hex: shadowColorHex)?.cgColor
         }
@@ -1063,6 +1119,49 @@ class STXRenderer {
             if let right = style.right { layout.right = YGValue(right) }
             if let bottom = style.bottom { layout.bottom = YGValue(bottom) }
             if let left = style.left { layout.left = YGValue(left) }
+        }
+    }
+}
+
+// MARK: - Box shadows
+
+final class STXBoxShadowLayer: CAShapeLayer {
+    private var observation: NSKeyValueObservation?
+
+    private static func shadowColor(_ value: String?) -> UIColor? {
+        guard let value else { return .black }
+        if value == "transparent" { return .clear }
+        if value.hasPrefix("color(display-p3 "), value.hasSuffix(")") {
+            let channels = value.dropFirst("color(display-p3 ".count).dropLast()
+                .split { $0 == " " || $0 == "/" }.compactMap { Double($0).map { CGFloat($0) } }
+            guard channels.count == 3 || channels.count == 4 else { return nil }
+            return UIColor(displayP3Red: channels[0], green: channels[1], blue: channels[2],
+                           alpha: channels.count == 4 ? channels[3] : 1)
+        }
+        if value.first == "#", value.count == 4 || value.count == 5 {
+            return UIColor(hex: value.dropFirst().map { String(repeating: String($0), count: 2) }.joined())
+        }
+        return UIColor(hex: value)
+    }
+
+    static func apply(_ shadows: [STXBoxShadow]?, to view: UIView) {
+        for case let previous as STXBoxShadowLayer in view.layer.sublayers ?? [] {
+            previous.removeFromSuperlayer()
+        }
+        guard let shadows, !shadows.isEmpty else { return }
+        let index: UInt32 = view.layer.sublayers?.first is STXGradientLayer ? 1 : 0
+        for shadow in shadows {
+            guard let color = shadowColor(shadow.color) else { continue }
+            let layer = STXBoxShadowLayer()
+            layer.contentsScale = view.traitCollection.displayScale
+            layer.shadowColor = color.cgColor
+            // Insert below earlier shadows but above the background gradient.
+            view.layer.insertSublayer(layer, at: index)
+            shadow.layout(layer, in: view.bounds, radius: view.layer.cornerRadius)
+            layer.observation = view.observe(\.bounds) { [weak layer] view, _ in
+                guard let layer else { return }
+                shadow.layout(layer, in: view.bounds, radius: view.layer.cornerRadius)
+            }
         }
     }
 }
