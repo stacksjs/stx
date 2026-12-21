@@ -27,6 +27,7 @@ import { buildCodeFrame, locateFailureLine } from '@stacksjs/stx/build-message'
 import { clearBundleFailures, getBundleFailures } from '@stacksjs/stx/client-script-bundler'
 import { extractLayoutMetadata, layoutChanges, type LayoutMetadata, layoutTheRouterHas } from 'stx-router/layout-metadata'
 import { FILE_SEGMENT_GUARD, isFileRequestPath } from 'stx-router/file-requests'
+import { compactedPublicCss } from './public-css'
 import { insertBeforeBodyClose, actionRedirectResponse, compressResponse, runPageAction as sharedRunPageAction } from '@stacksjs/stx'
 import { compileDomainRoutes, describeDomainRoutes, isDomainRequestAllowed, requestHost, resolveDomainElsewhere, resolveDomainRoute } from './domain-routes'
 import type { DomainRoutesOption } from './domain-routes'
@@ -5942,6 +5943,18 @@ function __stxOverlay(errs){
                       const stat = await file.stat().catch(() => null)
                       if (stat && !stat.isDirectory()) {
                         servedPublicFile = true
+                        // Comments and indentation stay in the source and off the wire.
+                        if (resolvedPath.endsWith('.css') && isProductionServe()) {
+                          const css = await compactedPublicCss(resolvedPath, { size: stat.size, mtimeMs: stat.mtimeMs }).catch(() => null)
+                          if (css !== null) {
+                            return new Response(css, {
+                              headers: {
+                                'Content-Type': staticContentType(resolvedPath),
+                                'Cache-Control': staticCacheControl(resolvedPath),
+                              },
+                            })
+                          }
+                        }
                         return new Response(file, {
                           headers: {
                             'Content-Type': staticContentType(resolvedPath),
