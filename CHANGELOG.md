@@ -1,5 +1,28 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1055...v0.2.1056)
+
+## ✨ Features
+
+- **native**: float sidebar popovers over desktop layouts with a dismiss layer ([9bbe6b3](https://github.com/stacksjs/stx/commit/9bbe6b3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **typecheck**: declare the framework composables the runtime delivers on demand ([1c42054](https://github.com/stacksjs/stx/commit/1c42054)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **typecheck**: leave a server name to the client import that shares it ([7962045](https://github.com/stacksjs/stx/commit/7962045)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 📝 Documentation
+
+- record the STX 0.2.1055 release notes ([7b9476d](https://github.com/stacksjs/stx/commit/7b9476d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1056 ([e626ddd](https://github.com/stacksjs/stx/commit/e626ddd)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1054...v0.2.1055)
 
 ## 🐛 Bug Fixes
