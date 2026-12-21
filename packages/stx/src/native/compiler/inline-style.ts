@@ -117,15 +117,17 @@ function structuredStyle(property: string, value: unknown): unknown {
     const shadows: STXBoxShadow[] = []
     for (const layer of value) {
       if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return undefined
-      const { offsetX, offsetY, blurRadius, spreadDistance, color, inset } = layer
+      const { offsetX, offsetY, blurRadius, spreadDistance, color, inset, blendMode } = layer
       if (!finite(offsetX) || !finite(offsetY)
         || (blurRadius !== undefined && (!finite(blurRadius) || blurRadius < 0))
         || (spreadDistance !== undefined && !finite(spreadDistance))
         || (color !== undefined && (typeof color !== 'string' || !color.trim()))
+        || (blendMode !== undefined && blendMode !== 'normal' && blendMode !== 'plusDarker' && blendMode !== 'plusLighter')
         || (inset !== undefined && typeof inset !== 'boolean')) return undefined
       const shadow: STXBoxShadow = { offsetX, offsetY }
       if (blurRadius !== undefined) shadow.blurRadius = blurRadius
       if (spreadDistance !== undefined) shadow.spreadDistance = spreadDistance
+      if (blendMode !== undefined) shadow.blendMode = blendMode
       if (color !== undefined) shadow.color = color
       if (inset !== undefined) shadow.inset = inset
       shadows.push(shadow)

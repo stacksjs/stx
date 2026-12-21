@@ -239,6 +239,8 @@ export interface STXBoxShadow {
   offsetY: number
   blurRadius?: number
   spreadDistance?: number
+  /** Native macOS compositing operation, applied after clipping each shadow. */
+  blendMode?: 'normal' | 'plusDarker' | 'plusLighter'
   color?: string
   inset?: boolean
 }

@@ -15,6 +15,19 @@ describe('native box shadows', () => {
     expect(parseNativeStyle({ 'box-shadow': [inner] })).toEqual({ boxShadow: [inner] })
   })
 
+  it('retains independent blend modes across cached appearance changes', () => {
+    const rim = { offsetX: 0, offsetY: 0, spreadDistance: 1, blendMode: 'plusDarker' }
+    const inner = { offsetX: 0, offsetY: 1, inset: true, blendMode: 'plusLighter' }
+    const style = { boxShadow: [rim, inner] }
+    const first = parseNativeStyle(style)
+    expect(first).toEqual(style)
+    rim.blendMode = 'normal'
+    expect(parseNativeStyle(style)).toEqual(style)
+    expect(first.boxShadow?.[0]?.blendMode).toBe('plusDarker')
+    for (const blendMode of ['invalid', null, 0, []])
+      expect(parseNativeStyle({ boxShadow: [inner, { ...rim, blendMode }] })).toEqual({})
+  })
+
   it('rejects malformed layers atomically without dropping unrelated styles', () => {
     const valid = { offsetX: 1, offsetY: 0 }
     for (const bad of [null, {}, { offsetX: Infinity }, { offsetY: NaN }, { blurRadius: -1 }, { spreadDistance: Infinity }, { inset: 1 }, { color: 7 }]) {
