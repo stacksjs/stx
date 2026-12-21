@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1058...v0.2.1059)
+
+## ✨ Features
+
+- **testing**: mount a template from its own file and report what the runtime caught ([217359d](https://github.com/stacksjs/stx/commit/217359d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1059 ([e1bb085](https://github.com/stacksjs/stx/commit/e1bb085)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1057...v0.2.1058)
 
 ## ✨ Features
