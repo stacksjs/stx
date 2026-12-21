@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'bun:test'
+import {
+  createDesktopAppearance,
+  createDesktopSurfaceTheme,
+  createDesktopTheme,
+  DESKTOP_PALETTES,
+  desktopThemeCssVariables,
+  paletteFor,
+  themeOptions,
+} from '../../src/native/desktop'
+
+describe('shared Rex desktop theme catalog', () => {
+  it('ships all 41 Rex presets (14 light, 27 dark) with valid Display P3 channels', () => {
+    const light = themeOptions('light')
+    const dark = themeOptions('dark')
+    expect(DESKTOP_PALETTES).toHaveLength(41)
+    expect(light).toHaveLength(14)
+    expect(dark).toHaveLength(27)
+    expect(new Set([...light, ...dark].map(o => o.value)).size).toBe(41)
+
+    for (const scheme of ['light', 'dark'] as const) {
+      for (const option of themeOptions(scheme)) {
+        const p = paletteFor(scheme, option.value)
+        expect(p.id).toBe(option.value)
+        expect(p.name).toBe(option.label)
+        expect(p.appearance).toBe(scheme)
+        const theme = createDesktopSurfaceTheme(scheme, p)
+        for (const style of [theme.canvas, theme.pane, theme.selection, theme.primary, theme.card]) {
+          expect(style.backgroundColor).toMatch(/^color\(display-p3 [\d.]+ [\d.]+ [\d.]+( \/ [\d.]+)?\)$/)
+        }
+        expect(theme.pane.boxShadow[0]).toMatchObject({ blendMode: scheme === 'dark' ? 'plusDarker' : 'normal' })
+        expect(theme.plain.boxShadow).toEqual([])
+      }
+    }
+  })
+
+  it('supports distinct per-app defaults, persistence, cross-window sync and safe fallback', () => {
+    const store = new Map<string, string>()
+    const sent: Array<{ type: string, scheme: string, id: string }> = []
+    const appearance = createDesktopAppearance({
+      storagePrefix: 'bughq',
+      defaults: { light: 'terracotta-noon', dark: 'oxblood-library' },
+      readStorage: key => store.get(key) ?? null,
+      writeStorage: (key, value) => { store.set(key, value) },
+      notifyOtherWindows: msg => sent.push(msg),
+    })
+
+    expect(appearance.selectedTheme('light')).toBe('terracotta-noon')
+    expect(appearance.selectedTheme('dark')).toBe('oxblood-library')
+
+    // Missing or cross-scheme IDs fall back to the app's own default without throwing
+    expect(appearance.paletteFor('light', 'missing').id).toBe('terracotta-noon')
+    expect(appearance.paletteFor('light', 'oxblood-library').id).toBe('terracotta-noon')
+    expect(appearance.paletteFor('dark', 'terracotta-noon').id).toBe('oxblood-library')
+
+    // Selecting persists and broadcasts
+    expect(appearance.selectTheme('dark', 'cinder-peak')).toBe('cinder-peak')
+    expect(appearance.selectedTheme('dark')).toBe('cinder-peak')
+    expect(sent).toEqual([{ type: 'bughq:theme', scheme: 'dark', id: 'cinder-peak' }])
+
+    // Invalid selection normalizes to default
+    expect(appearance.selectTheme('dark', 'non-existent')).toBe('oxblood-library')
+    expect(appearance.selectedTheme('dark')).toBe('oxblood-library')
+  })
+
+  it('generates CSS variables matching both desktop and macOS Settings tokens', () => {
+    const vars = desktopThemeCssVariables('dark', 'oxblood-library')
+    expect(vars['--stx-desktop-bg-hex']).toBe('#191012')
+    expect(vars['--stx-mac-window']).toMatch(/^color\(display-p3 /)
+    expect(vars['--stx-mac-accent']).toMatch(/^color\(display-p3 /)
+    expect(vars['--stx-desktop-canvas']).toContain('/ 0.44)')
+  })
+
+  it('keeps createDesktopTheme backward compatible with custom 6-color palettes', () => {
+    const theme = createDesktopTheme('dark', {
+      terminalBackground: '#10151c',
+      surfaceRaised: '#1c2430',
+      content: '#c2cedb',
+      contentSecondary: '#7b8a9b',
+      controlHover: '#ffffff14',
+      controlPressed: '#ffffff20',
+    })
+    expect(theme.canvas.backgroundColor).toBe('#10151c70')
+    expect(theme.pane.backgroundColor).toBe('#10151cc6')
+  })
+})
