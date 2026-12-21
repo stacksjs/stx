@@ -159,3 +159,46 @@ describe('finding hosts', () => {
     expect(objectLiteralKeys('props')).toEqual([])
   })
 })
+
+describe('layout hosts in published framework views', () => {
+  it('checks nested dashboard and storefront layouts in their page scopes', async () => {
+    const files = {
+      'views/dashboard/orders/index.stx': "<script server>const total = 7</script>\n@extends('layouts/default')",
+      'views/dashboard/layouts/default.stx': '<h1>{{ total.toFixed(2) }}</h1>',
+      'resources/views/cart.stx': "<script server>const buyer = 'Guest'</script>\n@layout('layouts/storefront.stx')",
+      'resources/layouts/storefront.stx': '<p>{{ buyer.toUpperCase() }}</p>',
+    }
+    const { dir, path } = await project('published', files)
+    expect(await errorsIn(dir, Object.keys(files).map(path))).toEqual([])
+    const single = await typecheckStxFiles([path('views/dashboard/layouts/default.stx')], {
+      partialsDir: path('dashboard/partials'),
+    })
+    expect(single.failure).toBeUndefined()
+    expect(single.diagnostics.filter(d => d.category === 'error')).toEqual([])
+    await Bun.write(path('resources/layouts/storefront.stx'), '<p>{{ buyer.toFixed(2) }}</p>')
+    const errors = await errorsIn(dir, Object.keys(files).map(path))
+    expect(errors).toHaveLength(1)
+    expect(errors[0].message).toContain("Property 'toFixed' does not exist on type")
+  })
+
+  it('prefers a direct layout, then configuration, then the nearest layouts directory', async () => {
+    const { path } = await project('priority', {
+      'views/dashboard/layouts/default.stx': 'local',
+      'custom/default.stx': 'configured',
+      'views/dashboard/layouts/guest.stx': 'guest',
+    })
+    const target = (file: string, name: string) => staticTemplateEdges(`@extends('${name}')`, path(file), templateDirectories(path(file), undefined, path('custom')))[0].target
+    expect(target('views/dashboard/index.stx', 'layouts/default')).toBe(path('views/dashboard/layouts/default.stx'))
+    expect(target('views/dashboard/orders/index.stx', 'layouts/default')).toBe(path('custom/default.stx'))
+    expect(target('views/dashboard/orders/index.stx', 'layouts/guest')).toBe(path('views/dashboard/layouts/guest.stx'))
+  })
+
+  it('keeps the diagnostic for an absent layout', async () => {
+    const { dir, path } = await project('absent', {
+      'views/cart.stx': "@extends('layouts/missing')",
+      'partials/title.stx': '<script server>interface InheritedContext { title: string }</script>',
+    })
+    const errors = await errorsIn(dir, [path('views/cart.stx'), path('partials/title.stx')])
+    expect(errors.some(error => error.message.includes('Inherited context target cannot be resolved: layouts/missing'))).toBe(true)
+  })
+})

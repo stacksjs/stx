@@ -14,6 +14,7 @@
 import type { StxOptions } from './types'
 import { extractExports as scopeExports, scopePropertyDescriptor } from './client-scope-bindings'
 import { packageComponentDirs, pascalToKebab } from './component-resolution'
+import { layoutBase, nearestLayoutsDir } from './layout-paths'
 import { usesSharedImageApi } from './component-image-usage'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -3038,8 +3039,7 @@ async function findLayoutIn(
   dependencies?: Set<string>,
   debug?: boolean,
 ): Promise<string | null> {
-  const stripped = templatePath.startsWith('layouts/') ? templatePath.slice(8) : templatePath
-  const base = path.join(layoutsDir, stripped)
+  const base = layoutBase(layoutsDir, templatePath)
 
   for (const candidate of base.endsWith('.stx') ? [base] : [base, `${base}.stx`]) {
     if (await fileExists(candidate)) {
@@ -3210,20 +3210,9 @@ async function resolveTemplatePathInner(
   }
 
   // Walk up the page's directory tree looking for a `layouts/` directory.
-  let searchDir = path.resolve(dirPath)
-  const rootDir = process.cwd()
-  for (let i = 0; i < 10; i++) {
-    const candidate = path.join(searchDir, 'layouts')
-    let candidateExists = false
-    try { candidateExists = fs.statSync(candidate, { throwIfNoEntry: false })?.isDirectory() ?? false } catch {}
-    if (candidateExists) {
-      layoutSearchDirs.push(candidate)
-      break
-    }
-    const parent = path.dirname(searchDir)
-    if (parent === searchDir || parent.length < rootDir.length) break
-    searchDir = parent
-  }
+  const nearest = nearestLayoutsDir(dirPath)
+  if (nearest)
+    layoutSearchDirs.push(nearest)
 
   for (const dir of layoutSearchDirs) {
     const found = await findLayoutIn(dir, templatePath, dependencies, options.debug)

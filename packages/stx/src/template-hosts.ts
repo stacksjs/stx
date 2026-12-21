@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { componentDirectiveExpression } from './component-library'
 import { STX_ENGINE_BINDING_NAMES } from './engine-bindings'
+import { layoutBase, nearestLayoutsDir } from './layout-paths'
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 import {
   absolutizeRelativeSpecifiers,
@@ -104,6 +105,24 @@ export function templateDirectories(file: string, partialsDir?: string, layoutsD
   }
 }
 
+function layoutTarget(file: string, name: string, layouts: string): string {
+  const directory = path.dirname(file)
+  const literal = name.endsWith('.stx') ? name : `${name}.stx`
+  const direct = path.resolve(directory, literal)
+  if (path.isAbsolute(name) || name.startsWith('.') || (direct !== file && fs.existsSync(direct)))
+    return direct
+
+  const configured = layoutBase(layouts, literal)
+  if (configured !== file && fs.existsSync(configured))
+    return configured
+  const nearest = nearestLayoutsDir(directory)
+  const local = nearest && layoutBase(nearest, literal)
+  if (local && local !== file && fs.existsSync(local))
+    return local
+  // Leave missing targets visible to inherited-context diagnostics.
+  return direct === file ? direct : configured
+}
+
 /**
  * The template directives in `text`, resolved the way inherited contexts are.
  *
@@ -130,8 +149,9 @@ export function staticTemplateEdges(text: string, currentFile: string, directori
       continue
     }
     const name = literal[2]!
-    const directory = kind === 'include' ? directories.partials : directories.layouts
-    const target = path.resolve(name.startsWith('.') ? path.dirname(currentFile) : directory, name.endsWith('.stx') ? name : `${name}.stx`)
+    const target = kind === 'include'
+      ? path.resolve(name.startsWith('.') ? path.dirname(currentFile) : directories.partials, name.endsWith('.stx') ? name : `${name}.stx`)
+      : layoutTarget(currentFile, name, directories.layouts)
     edges.push({ kind, offset: match.index, name, target, ...(literal[3] !== undefined ? { args: literal[3].trim() } : {}) })
   }
   return edges
@@ -316,6 +336,12 @@ export function readTemplateFile(file: string): string | undefined {
 export async function templateHostCandidates(files: readonly string[], directoriesFor: (file: string) => TemplateDirectories): Promise<string[]> {
   const roots = new Set<string>()
   for (const file of files) {
+    // A single framework layout may sit outside the configured app directories.
+    // Its neighbouring pages are still hosts, even without a partials directory.
+    const filePath = path.resolve(file)
+    const marker = filePath.lastIndexOf(`${path.sep}layouts${path.sep}`)
+    if (marker > 0)
+      roots.add(filePath.slice(0, marker))
     const { partials, layouts } = directoriesFor(file)
     for (const directory of [partials, layouts]) {
       if (fs.existsSync(directory))
