@@ -1,5 +1,30 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1053...v0.2.1054)
+
+## ✨ Features
+
+- **native**: provide reusable desktop window, sidebar and pane components ([2f6e02d](https://github.com/stacksjs/stx/commit/2f6e02d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: type and validate per-shadow compositing modes ([8623e69](https://github.com/stacksjs/stx/commit/8623e69)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **router**: useRoute() reads origin, protocol and href, and setHash() goes to an anchor ([5919046](https://github.com/stacksjs/stx/commit/5919046)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: preserve typed box shadow layers through style normalization ([c7fabf2](https://github.com/stacksjs/stx/commit/c7fabf2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **native**: keep binding anchors out of renderer mutations ([fe9d34f](https://github.com/stacksjs/stx/commit/fe9d34f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **serve**: serve publicDir stylesheets without comments and spare whitespace in production ([a4a55de](https://github.com/stacksjs/stx/commit/a4a55de)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1054 ([63dd121](https://github.com/stacksjs/stx/commit/63dd121)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1052...v0.2.1053)
 
 ## ✨ Features
