@@ -1,3 +1,5 @@
+import type { STXBoxShadow } from './compiler/ir'
+
 /** Opaque Display P3 or six-digit hex colors for surfaces and text. */
 export interface DesktopPalette {
   terminalBackground: string
@@ -8,6 +10,24 @@ export interface DesktopPalette {
   controlPressed: string
 }
 
+export interface DesktopTheme {
+  canvas: { backgroundColor: string }
+  pane: { backgroundColor: string, boxShadow: STXBoxShadow[] }
+  popover: { backgroundColor: string, borderColor: string, boxShadow: STXBoxShadow[] }
+  selection: { backgroundColor: string, borderColor: string, borderWidth: number, boxShadow: STXBoxShadow[] }
+  plain: {
+    hoverStyle: { backgroundColor: string }
+    pressStyle: { backgroundColor: string }
+    backgroundColor: string
+    borderColor: string
+    boxShadow: STXBoxShadow[]
+  }
+  text: { color: string }
+  secondary: { color: string }
+  sidebarText: { color: string }
+  caption: { color: string }
+}
+
 // Keep the source gamut when blending the pane and selection over AppKit's backdrop.
 function blend(color: string, opacity: number): string {
   if (/^#[0-9a-f]{6}$/i.test(color))
@@ -16,7 +36,7 @@ function blend(color: string, opacity: number): string {
 }
 
 /** Shared desktop chrome. Apps own their palette storage and navigation state. */
-export function createDesktopTheme(scheme: 'light' | 'dark', p: DesktopPalette) {
+export function createDesktopTheme(scheme: 'light' | 'dark', p: DesktopPalette): DesktopTheme {
   const dark = scheme === 'dark'
   const black = (opacity: number) => blend('color(display-p3 0 0 0)', opacity)
   const white = (opacity: number) => blend('color(display-p3 1 1 1)', opacity)
@@ -34,7 +54,7 @@ export function createDesktopTheme(scheme: 'light' | 'dark', p: DesktopPalette) 
     pane: {
       backgroundColor: blend(p.terminalBackground, dark ? 0.775 : 0.6),
       boxShadow: [
-        { offsetX: 0, offsetY: 0, spreadDistance: 1, color: black(dark ? 0.055 : 0.045), blendMode: dark ? 'plusDarker' as const : 'normal' as const },
+        { offsetX: 0, offsetY: 0, spreadDistance: 1, color: black(dark ? 0.055 : 0.045), blendMode: dark ? 'plusDarker' : 'normal' },
         { offsetX: 0, offsetY: dark ? 4 : 2, blurRadius: dark ? 7 : 20, color: black(dark ? 0.27 : 0.105) },
         { inset: true, offsetX: 0, offsetY: 0, spreadDistance: 1, color: white(dark ? 0.04 : 0.55) },
         ...highlights(0, dark ? 0.04 : 0.88, 1, 0.5),

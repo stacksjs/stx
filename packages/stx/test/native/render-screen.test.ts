@@ -297,9 +297,29 @@ const route = state([47, 11, 47.1, 11.2])
     expect(manifest.entries.some(entry => entry.bindings.some(binding => binding.name === ':geometry'))).toBe(true)
   })
 
-  it('ships one component per native type the IR declares', async () => {
+  const desktopAliases: Record<string, string> = {
+    'DesktopDismissLayer.stx': 'Pressable',
+    'DesktopLayout.stx': 'View',
+    'DesktopPane.stx': 'View',
+    'DesktopSidebar.stx': 'View',
+    'DesktopSidebarFooter.stx': 'View',
+    'DesktopSidebarHeader.stx': 'View',
+    'DesktopSidebarIcon.stx': 'Icon',
+    'DesktopSidebarItem.stx': 'Pressable',
+    'DesktopSidebarLabel.stx': 'Text',
+    'DesktopSidebarList.stx': 'View',
+    'DesktopSidebarPopover.stx': 'View',
+    'DesktopToolbar.stx': 'View',
+    'DesktopToolbarIcon.stx': 'Icon',
+    'DesktopToolbarTitle.stx': 'Text',
+    'DesktopWindow.stx': 'View',
+  }
+
+  it('ships the native primitives and the complete desktop component family', async () => {
     const files = [...new Bun.Glob('*.stx').scanSync(nativePrimitivesDir())].sort()
-    expect(files.filter(file => file !== 'Fragment.stx').length).toBe(54)
+    const desktop = [...Object.keys(desktopAliases), 'DesktopPage.stx'].sort()
+    expect(files.filter(file => file.startsWith('Desktop'))).toEqual(desktop)
+    expect(files.filter(file => file !== 'Fragment.stx' && !desktop.includes(file))).toHaveLength(54)
     expect(files).toContain('Fragment.stx')
     expect(files).toContain('FloatingSearchBar.stx')
     expect(files).toContain('NativeSegmentedControl.stx')
@@ -318,6 +338,7 @@ const route = state([47, 11, 47.1, 11.2])
     const dir = nativePrimitivesDir()
     const svgPrimitives = new Set(['BarChart.stx', 'Sparkline.stx'])
     const aliases: Record<string, string> = {
+      ...desktopAliases,
       'Badge.stx': 'View',
       'Divider.stx': 'View',
       'FloatingActions.stx': 'View',
@@ -345,6 +366,13 @@ const route = state([47, 11, 47.1, 11.2])
       const source = await Bun.file(path.join(dir, file)).text()
       if (svgPrimitives.has(file)) {
         expect(source, file).toContain('<svg')
+        continue
+      }
+      // The page chooses its native container at compile time.
+      if (file === 'DesktopPage.stx') {
+        const template = '<View><DesktopPage /><DesktopPage scroll="false" /></View>'
+        const { document } = await compileScreenSource(template, screen('PageModes.stx', template))
+        expect(types(document.root)).toEqual(['View', 'ScrollView', 'View'])
         continue
       }
       const declared = /data-native="(\w+)"/.exec(source)
