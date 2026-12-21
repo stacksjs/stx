@@ -334,6 +334,13 @@ function hasServerColonBindingCandidate(template: string): boolean {
  * Called after server scripts have executed and before expression processing,
  * so the context contains all server-side variables.
  */
+/** Where the `</textarea>` closing a textarea whose text starts at `from` begins, or -1. */
+function findTextareaClose(html: string, from: number): number {
+  const close = /<\/textarea\s*>/gi
+  close.lastIndex = from
+  return close.exec(html)?.index ?? -1
+}
+
 export function processServerBindings(
   template: string,
   context: Record<string, any>,
@@ -384,9 +391,12 @@ export function processServerBindings(
   // compiles within this render, but retain nothing across renders (#1945).
   const compiledBindings = new Map<string, (...args: unknown[]) => unknown>()
   const maxCompiledBindings = 256
+  // The end of a textarea whose bound value replaced its text: nothing the
+  // scanner reads inside that text is markup, so none of it is resolved.
+  let consumedUntil = 0
 
   for (const tag of tags) {
-    if (tag.closing) continue
+    if (tag.closing || tag.start < consumedUntil) continue
     const rawAttrs = tag.attributes
     if (!rawAttrs || !rawAttrs.includes(':')) continue
     const lowerTag = tag.name.toLowerCase()
@@ -413,6 +423,9 @@ export function processServerBindings(
     let attrMatch: RegExpExecArray | null
     let newAttrs = attrs
     let hadReplacement = false
+    // A textarea's value is its text: browsers ignore a `value` attribute on
+    // one, so `:value` resolved to an attribute rendered an empty field.
+    let textareaText: string | undefined
 
     // eslint-disable-next-line no-cond-assign
     while ((attrMatch = SERVER_BINDING_ATTR_RE.exec(attrs)) !== null) {
@@ -528,6 +541,13 @@ export function processServerBindings(
           continue
         }
 
+        if (attrName === 'value' && lowerTag === 'textarea') {
+          newAttrs = newAttrs.replace(attrMatch[0], '')
+          textareaText = value === null || value === undefined || value === false ? '' : String(value)
+          hadReplacement = true
+          continue
+        }
+
         // Handle regular attributes
         if (value === null || value === undefined || value === false) {
           newAttrs = newAttrs.replace(attrMatch[0], '')
@@ -551,11 +571,26 @@ export function processServerBindings(
       const selfClose = tag.selfClosing ? ' /' : ''
       const tagName = tag.name
       const newTag = `<${tagName}${newAttrs.trimEnd()}${selfClose}>`
-      replacements.push({
-        start: tag.start,
-        end: tag.end,
-        replacement: newTag,
-      })
+      const close = textareaText === undefined ? -1 : findTextareaClose(output, tag.end)
+      if (close !== -1) {
+        // The bound value wins over any text written between the tags, as it
+        // does in the browser. A parser drops one newline that opens a
+        // textarea's text, so a value starting with one is given another.
+        const text = escapeHtmlValue(textareaText!)
+        replacements.push({
+          start: tag.start,
+          end: close,
+          replacement: `${newTag}${text.startsWith('\n') ? '\n' : ''}${text}`,
+        })
+        consumedUntil = close
+      }
+      else {
+        replacements.push({
+          start: tag.start,
+          end: tag.end,
+          replacement: newTag,
+        })
+      }
     }
   }
 
