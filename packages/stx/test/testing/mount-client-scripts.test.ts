@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { cleanup, mount, servedScriptContent } from '../../src/testing'
+import { cleanup, mount, servedScriptContent, waitFor } from '../../src/testing'
 import { createTempDir } from '../../src/temp-dir'
 
 // eslint-disable-next-line ts/no-explicit-any
@@ -95,7 +95,9 @@ async function load() { loaded.set((await import('${dir}/heavy.ts')).heavy) }
     expect(textOf('.greeting')).toBe('hi ann')
 
     ;(document.querySelector('.load') as HTMLElement).click()
-    await tick(100)
+    // The lazy module is bundled on first request, which takes longer than
+    // any fixed pause on a loaded CI runner: wait for its value instead.
+    await waitFor(() => textOf('.loaded') === 'heavy loaded', { timeout: 10_000 })
     expect(textOf('.loaded')).toBe('heavy loaded')
     expect(wrapper.scriptErrors()).toEqual([])
   })
