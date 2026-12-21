@@ -1842,9 +1842,10 @@ catch (error) {
       // one resolver so neither can be (#1918).
       const files = await resolveStxTargets(globs)
 
+      // A check that read nothing verified nothing (#1918), so it cannot pass.
       if (files.length === 0) {
         console.log(`\n  No .stx files matched ${globs.join(', ')}\n`)
-        return
+        process.exit(1)
       }
 
       /*

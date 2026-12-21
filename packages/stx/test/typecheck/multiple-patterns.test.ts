@@ -72,4 +72,20 @@ describe('stx typecheck with several patterns', () => {
 
     expect(output).toContain('0 error(s)')
   })
+
+  it('fails when nothing matched, since it checked nothing', async () => {
+    const result = await Bun.$`bun ${cli} typecheck ${'missing/**/*.stx'}`.cwd(dir).quiet().nothrow()
+
+    expect(result.stdout.toString()).toContain('No .stx files matched')
+    expect(result.exitCode).toBe(1)
+  })
+
+  it('checks a route file named with brackets', async () => {
+    await Bun.write(join(dir, 'routes', '[slug].stx'), BROKEN)
+    const output = await typecheck('routes/[slug].stx')
+
+    expect(output).toContain('[slug].stx')
+    expect(output).not.toContain('No .stx files matched')
+    expect(output).not.toContain('0 error(s)')
+  })
 })

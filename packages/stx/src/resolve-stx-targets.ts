@@ -106,14 +106,15 @@ export async function resolveStxTargets(
     if (!target)
       continue
 
-    if (looksLikeGlob(target)) {
-      await scan(target)
+    // A path that exists is the path, glob characters or not: file-based
+    // routes are named `[slug].stx`, and as a pattern that is a character
+    // class matching `s.stx`, `l.stx`, ... so naming the file matched nothing.
+    const absolute = path.resolve(cwd, target)
+    if (!existsSync(absolute)) {
+      if (looksLikeGlob(target))
+        await scan(target)
       continue
     }
-
-    const absolute = path.resolve(cwd, target)
-    if (!existsSync(absolute))
-      continue
 
     if (statSync(absolute).isDirectory()) {
       // Scanned from the directory itself rather than by joining a pattern onto

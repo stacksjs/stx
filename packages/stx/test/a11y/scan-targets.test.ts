@@ -126,6 +126,20 @@ describe('resolveStxTargets', () => {
     expect((await resolveStxTargets([path.join(dir, '**/*.stx')])).length).toBe(2)
   })
 
+  it('takes a file whose name holds glob characters as that file', async () => {
+    // File-based routes are named `[slug].stx`; read as a pattern that is a
+    // character class, and naming the file matched nothing.
+    const route = path.join(dir, 'routes', '[slug].stx')
+    await Bun.write(route, '<main><p>route</p></main>')
+    try {
+      expect(await resolveStxTargets([route])).toEqual([route])
+      expect(await resolveStxTargets([path.relative(dir, route)], { cwd: dir })).toEqual([route])
+    }
+    finally {
+      await rm(path.join(dir, 'routes'), { recursive: true, force: true })
+    }
+  })
+
   it('returns nothing for a path that is not there', async () => {
     expect(await resolveStxTargets([path.join(dir, 'nope')])).toEqual([])
     expect(await resolveStxTargets([path.join(dir, 'nope/**/*.stx')])).toEqual([])
