@@ -27,6 +27,7 @@
  */
 
 import type { StxOptions } from './types'
+import path from 'node:path'
 import { getServeModuleBundle, servedClientAssetContent } from './caching'
 import { processDirectives } from './process'
 import { extractVariables } from './variable-extractor'
@@ -228,7 +229,7 @@ export interface ClientScriptOptions {
 }
 
 export interface ClientScripts {
-  /** Every script that threw, the way a browser reports them: without stopping anything. */
+  /** Every script that threw, the way a browser reports them: without stopping anything. A throw the runtime caught and logged (in a hook, an effect, a destroy callback) is one too, as `runtime: <its log line>`. */
   errors: string[]
   /** Run one script element now, unless it has run already. */
   run: (script: any) => void
@@ -251,6 +252,24 @@ export function runClientScripts(options: ClientScriptOptions = {}): ClientScrip
   const errors: string[] = []
   const mirrored = new Map<string, PropertyDescriptor | undefined>()
   const restores: Array<() => void> = []
+
+  // The runtime catches what a hook, an effect or a destroy callback throws
+  // and reports it on the console ('[stx] scope destroy error:', '[stx]
+  // onMount error:', ...), so it never reached the list above: a component
+  // whose onDestroy threw left scriptErrors() empty. Each such report is
+  // recorded as it is logged, and still logged.
+  for (const level of ['error', 'warn'] as const) {
+    const original = console[level]
+    console[level] = function (this: unknown, ...args: unknown[]) {
+      const thrown = args.find(arg => arg instanceof Error)
+      if (thrown && typeof args[0] === 'string' && args[0].startsWith('[stx]'))
+        errors.push(`runtime: ${args[0]} ${String(thrown)}`)
+      return original.apply(this, args)
+    }
+    restores.push(() => {
+      console[level] = original
+    })
+  }
 
   let currentScript: any = null
   const currentScriptDescriptor = Object.getOwnPropertyDescriptor(document, 'currentScript')
@@ -286,6 +305,14 @@ export function runClientScripts(options: ClientScriptOptions = {}): ClientScrip
         handler.call(el, new EventType(type))
     }
   }
+
+  // The module registry a page's scripts fill (client-module-registry.ts):
+  // each module once, kept across SPA navigations as a browser keeps them.
+  // A mount is a page load, so dispose takes the registry the scripts made
+  // with it. Kept, the next mount's page got the first one's modules and
+  // whatever state they held: an account lookup a page made while signed
+  // out answered a later page that was signed in.
+  const registries = ['__stxModules', '__stxModuleBundles'].filter(key => !Object.prototype.hasOwnProperty.call(globalThis, key))
 
   const executed = new WeakSet<object>()
   const run = (el: any): void => {
@@ -402,6 +429,8 @@ export function runClientScripts(options: ClientScriptOptions = {}): ClientScrip
         else
           delete (globalThis as any)[key]
       }
+      for (const key of registries)
+        delete (globalThis as any)[key]
     },
   }
 }
@@ -420,6 +449,14 @@ export interface MountOptions {
   context?: Record<string, unknown>
   /** STX options */
   stxOptions?: Partial<StxOptions>
+  /**
+   * Where the template lives: its imports (in `<script server>` and
+   * `<script client>`), `@include`s and relative components resolve from
+   * here, as they do when that file is served. Pass a view's own path to
+   * mount the view as written. Defaults to `test.stx` in the working
+   * directory.
+   */
+  filePath?: string
   /** Whether to attach to document */
   attachTo?: HTMLElement | string
   /** Mock functions/modules */
@@ -496,7 +533,7 @@ export interface ComponentWrapper {
   setValue(value: string | boolean): Promise<void>
   /** Unmount the component */
   unmount(): void
-  /** Client scripts that threw, with `runScripts` (empty without it) */
+  /** Client scripts that threw, and throws the runtime caught in a hook, effect or destroy callback, with `runScripts` (empty without it) */
   scriptErrors(): string[]
   /** Wait for updates */
   vm: {
@@ -548,6 +585,11 @@ export interface FireEventOptions {
 // Render Function
 // =============================================================================
 
+/** The path a template is processed as: its own when the test names one. */
+function templatePath(options: MountOptions): string {
+  return options.filePath ? path.resolve(options.filePath) : 'test.stx'
+}
+
 /**
  * Render an STX template to HTML.
  *
@@ -563,6 +605,7 @@ export async function render(
   template: string,
   options: MountOptions = {},
 ): Promise<string> {
+  const filePath = templatePath(options)
   const context: Record<string, unknown> = {
     ...options.context,
     props: options.props || {},
@@ -584,7 +627,7 @@ export async function render(
   let match: RegExpExecArray | null
   while ((match = serverScriptRe.exec(template)) !== null) {
     const scriptBody = match[1]
-    await extractVariables(scriptBody, context, 'test.stx')
+    await extractVariables(scriptBody, context, filePath)
     processedTemplate = processedTemplate.replace(match[0], '')
   }
 
@@ -604,7 +647,7 @@ export async function render(
   const html = await processDirectives(
     processedTemplate,
     context,
-    'test.stx',
+    filePath,
     stxOptions,
     dependencies,
   )
@@ -635,6 +678,7 @@ export async function mount(
   template: string,
   options: MountOptions = {},
 ): Promise<ComponentWrapper> {
+  const filePath = templatePath(options)
   const emittedEvents: Record<string, unknown[][]> = {}
   let currentProps = { ...options.props }
   let currentData: Record<string, unknown> = {}
@@ -660,7 +704,7 @@ export async function mount(
   let scriptMatch: RegExpExecArray | null
   while ((scriptMatch = serverScriptRe.exec(template)) !== null) {
     const scriptBody = scriptMatch[1]
-    await extractVariables(scriptBody, context, 'test.stx')
+    await extractVariables(scriptBody, context, filePath)
     processedTemplate = processedTemplate.replace(scriptMatch[0], '')
   }
 
@@ -668,7 +712,7 @@ export async function mount(
   const plainScriptRe = /<script\b(?!\s+(?:server|client|src))[^>]*>([\s\S]*?)<\/script>/gi
   while ((scriptMatch = plainScriptRe.exec(processedTemplate)) !== null) {
     const scriptBody = scriptMatch[1]
-    await extractVariables(scriptBody, context, 'test.stx')
+    await extractVariables(scriptBody, context, filePath)
     processedTemplate = processedTemplate.replace(scriptMatch[0], '')
   }
 
@@ -688,7 +732,7 @@ export async function mount(
   let html = await processDirectives(
     processedTemplate,
     context,
-    'test.stx',
+    filePath,
     stxOptions,
     dependencies,
   )
@@ -742,7 +786,7 @@ else {
     html = await processDirectives(
       template,
       context,
-      'test.stx',
+      filePath,
       stxOptions,
       dependencies,
     )

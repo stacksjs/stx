@@ -129,10 +129,24 @@ function add() { count.set(count() + 1) }
 ```
 
 It needs a DOM (happy-dom or very-happy-dom) in the test process. A script
-that throws is reported in `wrapper.scriptErrors()` without stopping the rest.
+that throws is reported in `wrapper.scriptErrors()` without stopping the rest,
+and so is a throw the runtime catches and logs: an `onMount`, an effect or a
+component's `onDestroy` (`runtime: [stx] scope destroy error: ...`).
+
+To mount a view or component as it is written, read the file and pass its
+path as `filePath`: its imports, in `<script server>` and `<script client>`,
+and its `@include`s then resolve from that file, as when it is served.
+
+```ts
+const file = 'resources/views/orders.stx'
+const wrapper = await mount(await Bun.file(file).text(), { filePath: file, runScripts: true })
+```
+
 `runClientScripts()` is the same machinery on its own, for a test that loads a
-whole document itself; its `dispose()` undoes the DOM patches, which
-`cleanup()` does for every `mount`.
+whole document itself; its `dispose()` undoes the DOM patches and drops the
+module registry the page's scripts filled, which `cleanup()` does for every
+`mount`. Each mount is then a page load of its own: a module's state does not
+carry over from the last one.
 
 ## Unit Testing
 

@@ -10,7 +10,7 @@
  * repository, which no app can import.
  */
 import { afterEach, describe, expect, it } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { cleanup, mount, servedScriptContent, waitFor } from '../../src/testing'
 import { createTempDir } from '../../src/temp-dir'
@@ -115,6 +115,41 @@ onMount(() => { globalThis.__mounts++ })
     expect(g.__mounts).toBe(1)
   })
 
+  it('reports a component whose onDestroy throws, though the runtime catches it', async () => {
+    const components = createTempDir('stx-mount-components-')
+    writeFileSync(path.join(components, 'Leaky.stx'), `<script client>
+onDestroy(() => { missingCounter += 1 })
+</script>
+<span class="leaky">leaky</span>`)
+    const wrapper = await mount(`<div><Leaky /></div>`, { runScripts: true, stxOptions: { componentsDir: components } as never })
+
+    expect(wrapper.scriptErrors()).toEqual([])
+    wrapper.unmount()
+    expect(wrapper.scriptErrors()).toHaveLength(1)
+    expect(wrapper.scriptErrors()[0]).toContain('ReferenceError')
+    expect(wrapper.scriptErrors()[0]).toContain('missingCounter')
+  })
+
+  it('starts each mount as a fresh page: a module\'s state does not outlive cleanup', async () => {
+    const dir = createTempDir('stx-mount-page-state-')
+    writeFileSync(path.join(dir, 'visits.ts'), `let visits = 0\nexport function visit() { visits += 1; return visits }\n`)
+    const template = `<script client>
+import { visit } from '${dir}/visits.ts'
+const seen = state(visit())
+</script>
+<div><p class="visits" :text="seen()"></p></div>`
+    const options = { runScripts: true, stxOptions: { buildMode: 'serve' } as never }
+
+    await mount(template, options)
+    expect(textOf('.visits')).toBe('1')
+    cleanup()
+    expect(g.__stxModules).toBeUndefined()
+
+    const second = await mount(template, options)
+    expect(textOf('.visits')).toBe('1')
+    expect(second.scriptErrors()).toEqual([])
+  })
+
   it('undoes its DOM patches on cleanup', async () => {
     const proto = Object.getPrototypeOf(document.body)
     const appendChild = proto.appendChild
@@ -127,6 +162,38 @@ const n = state(1)
     cleanup()
     expect(proto.appendChild).toBe(appendChild)
     expect(document.createElement).toBe(createElement)
+  })
+})
+
+describe('mount with a filePath', () => {
+  it('resolves the template\'s imports, server and client, and its includes from that file', async () => {
+    const dir = createTempDir('stx-mount-file-')
+    const view = path.join(dir, 'views', 'page.stx')
+    mkdirSync(path.join(dir, 'views'))
+    mkdirSync(path.join(dir, 'lib'))
+    mkdirSync(path.join(dir, 'partials'))
+    writeFileSync(path.join(dir, 'lib', 'names.ts'), `export const serverName = 'from the server'\nexport function clientName() { return 'from the client' }\n`)
+    writeFileSync(path.join(dir, 'partials', 'note.stx'), `<p class="note" :text="label()"></p>`)
+    const template = `<script server>
+import { serverName } from '../lib/names'
+const heading = serverName
+</script>
+<div><h1>{{ heading }}</h1>@include('note')</div>
+<script client>
+import { clientName } from '../lib/names'
+const label = state(clientName())
+</script>`
+    writeFileSync(view, template)
+
+    const wrapper = await mount(template, {
+      filePath: view,
+      runScripts: true,
+      stxOptions: { partialsDir: path.join(dir, 'partials') } as never,
+    })
+
+    expect(textOf('h1')).toBe('from the server')
+    expect(textOf('.note')).toBe('from the client')
+    expect(wrapper.scriptErrors()).toEqual([])
   })
 })
 
