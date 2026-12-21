@@ -117,10 +117,11 @@ afterAll(() => {
 const chromeBackend = resolveFlowBackend('chrome').backend as { path?: string }
 const hasChrome = Boolean(chromeBackend.path || process.env.BUN_CHROME_PATH || existsSync('/Applications/Google Chrome.app'))
 
-// WebKit is the system's own on macOS and does not exist anywhere else, where
-// the flow runs on whatever backend the platform's default resolves to.
+// WebKit is the system's own default on macOS and does not exist anywhere else,
+// where the implicit default resolves to Chrome. Always exercise the implicit
+// default backend on every platform, plus explicit Chrome on macOS.
 const backends: Array<'webkit' | 'chrome' | undefined> = process.platform === 'darwin'
-  ? ['webkit', ...(hasChrome ? ['chrome' as const] : [])]
+  ? [undefined, ...(hasChrome ? ['chrome' as const] : [])]
   : [undefined]
 
 /** PNG height lives in bytes 20-23 (big-endian) of the IHDR chunk. */
@@ -231,8 +232,10 @@ describe('screenshot flows (Bun WebView)', () => {
 
   it('resolves a Chrome backend that always spawns its own browser', () => {
     expect(resolveFlowBackend(undefined, {}, 'darwin')).toEqual({ backend: undefined, chrome: false })
-    // Bun's default elsewhere is a Chrome whose views share one profile, so
-    // the flow must know it is Chrome to start each one as a new visitor.
+    // Bun's default elsewhere (Linux and Windows) is a Chrome whose views share
+    // one profile, so the flow must know it is Chrome to start each one as a new visitor.
+    expect(resolveFlowBackend(undefined, {}, 'linux')).toEqual({ backend: { type: 'chrome', url: false }, chrome: true })
+    expect(resolveFlowBackend(undefined, {}, 'win32')).toEqual({ backend: { type: 'chrome', url: false }, chrome: true })
     expect(resolveFlowBackend(undefined, { BUN_CHROME_PATH: '/opt/chrome' }, 'linux')).toEqual({ backend: { type: 'chrome', url: false }, chrome: true })
     expect(resolveFlowBackend('webkit')).toEqual({ backend: 'webkit', chrome: false })
     expect(resolveFlowBackend({ type: 'chrome', path: '/opt/chrome' }, {})).toEqual({ backend: { type: 'chrome', url: false, path: '/opt/chrome' }, chrome: true })

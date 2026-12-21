@@ -241,7 +241,7 @@ export function resolveFlowBackend(backend: FlowBackend | undefined, env: Record
   const given = typeof backend === 'string' ? {} : backend
   // A flow is unattended: never attach to a Chrome somebody is browsing with.
   const spawn: { type: 'chrome', url: false, path?: string, argv?: string[] } = { type: 'chrome', url: false, ...given }
-  if (spawn.path || env.BUN_CHROME_PATH || STANDARD_CHROME_PATHS.some(candidate => existsSync(candidate)))
+  if (platform !== 'darwin' || spawn.path || env.BUN_CHROME_PATH || STANDARD_CHROME_PATHS.some(candidate => existsSync(candidate)))
     return { backend: spawn, chrome: true }
   const found = EXTRA_CHROME_PATHS.find(candidate => existsSync(candidate))
   return { backend: found ? { ...spawn, path: found } : spawn, chrome: true }
