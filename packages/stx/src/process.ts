@@ -560,7 +560,27 @@ interface LazySplit {
 async function buildLazyModules(ids: string[], pageInputs: string[], laterInputs: string[], options: StxOptions): Promise<LazySplit> {
   if (!ids.length || options.buildMode !== 'serve')
     return { lazy: null, inline: [] }
+  // Ids are encoded against the working directory (`registryEntry`).
+  const root = process.cwd()
+  const shared = new Set([...pageInputs, ...laterInputs])
+  /**
+   * A module another registry already bundles - the page's, through some
+   * module's static import of it (a place map's `import('ts-maps')` beside a
+   * checkout pin map that imports it statically). Served apart it would be a
+   * second instance, or, with the page's files read from the page's registry,
+   * a file that reads the very module it is meant to define.
+   */
+  const bundledElsewhere = (id: string): boolean => {
+    try {
+      return shared.has(id.startsWith('npm:') ? Bun.resolveSync(id.slice(4), root) : path.resolve(root, id))
+    }
+    catch {
+      return false
+    }
+  }
   const attempt = async (subset: string[]): Promise<LazyModules | null> => {
+    if (subset.some(bundledElsewhere))
+      return null
     try {
       const { buildModuleRegistryScript, lazyModuleLoaderScript, staticModuleIdsIn } = await importOnce('stx/client-module-registry', () => import('./client-module-registry'))
       const inputs: string[] = []
@@ -575,7 +595,6 @@ async function buildLazyModules(ids: string[], pageInputs: string[], laterInputs
         return null
       // Read from the page's registry, so not here; anything else shared
       // would be a second instance.
-      const shared = new Set([...pageInputs, ...laterInputs])
       if (inputs.some(input => shared.has(input)))
         return null
       const { registerServeModuleBundle } = await import('./caching')
@@ -776,6 +795,15 @@ async function buildPageBundles(
     : [])
   const scanned = withoutLazyReads(result, lazyIds)
   const scannedSetup = sharedSetup === undefined ? undefined : withoutLazyReads(sharedSetup, lazyIds)
+  // A lazily imported module kept with the page has to be registered there
+  // under its id, which the page's scripts alone do not ask for when the
+  // import() is inside one of its modules: the module that reads it with
+  // `__stxImport` is in the registry, and the target is bundled only as some
+  // other module's static import, under no id of its own (a place map's
+  // `import('ts-maps')` beside a checkout pin map importing it statically).
+  const lazyInlineReads = lazyInline.size
+    ? [...lazyInline].map(id => `globalThis.__stxModules[${JSON.stringify(id)}]`).join('\n')
+    : null
   // What deferred fragments alone read stays out of the page's registry (#2296).
   const split = context.__stx_native_screen ? null : splitDeferredText(scanned, options)
   // So does what deferred islands alone read. An island inside a deferred
@@ -874,7 +902,7 @@ async function buildPageBundles(
     // store imports, bundled and evaluated ONCE for the page, so module
     // state is shared instead of duplicated per component bundle.
     const registry: { code?: string, inputs?: string[] } = {}
-    eagerSources = [islands?.outside ?? split?.outside ?? scanned, scannedSetup ?? null, storeScan]
+    eagerSources = [islands?.outside ?? split?.outside ?? scanned, scannedSetup ?? null, storeScan, lazyInlineReads]
     built.modulesTag = await buildModulesTag(eagerSources, options, dependencies, registry, canSplitLazy)
     built.modulesCode = registry.code ?? null
     registryInputs = registry.inputs ?? []
@@ -887,7 +915,7 @@ async function buildPageBundles(
     // False once the registry holds every module again, islands' included.
     let islandsApart = !!islands
     if (split) {
-      const eagerIds = registeredModuleIdsIn(split.outside, scannedSetup, storeScan)
+      const eagerIds = registeredModuleIdsIn(split.outside, scannedSetup, storeScan, lazyInlineReads)
       const deferred = await buildDeferredModules(split.inside, eagerIds, registryInputs, options, canSplitLazy)
       if (deferred) {
         built.deferredModules = deferred.deferred
@@ -899,7 +927,7 @@ async function buildPageBundles(
       else if (registeredModuleIdsIn(...split.inside).some(id => !eagerIds.includes(id))) {
         // Kept with the page: the registry is built for every module again.
         const whole: { code?: string, inputs?: string[] } = {}
-        eagerSources = [scanned, scannedSetup ?? null, storeScan]
+        eagerSources = [scanned, scannedSetup ?? null, storeScan, lazyInlineReads]
         built.modulesTag = await buildModulesTag(eagerSources, options, dependencies, whole, canSplitLazy)
         built.modulesCode = whole.code ?? null
         registryInputs = whole.inputs ?? []
@@ -909,7 +937,7 @@ async function buildPageBundles(
     if (islands && islandsApart) {
       // A module a deferred fragment reads too is left out of that fragment's
       // registry, counted as the islands' page module: it stays in the page.
-      const eagerIds = registeredModuleIdsIn(islands.outside, scannedSetup, storeScan)
+      const eagerIds = registeredModuleIdsIn(islands.outside, scannedSetup, storeScan, lazyInlineReads)
       const islandIds = registeredModuleIdsIn(...islands.inside).filter(id => !eagerIds.includes(id))
       const fragmentIds = split ? registeredModuleIdsIn(...split.inside) : []
       const apart = islandIds.length && !islandIds.some(id => fragmentIds.includes(id))
@@ -927,7 +955,7 @@ async function buildPageBundles(
         // Kept with the page: inline-only code, a source file shared with the
         // page's own modules, or a module a fragment reads as well.
         const whole: { code?: string, inputs?: string[] } = {}
-        eagerSources = [split?.outside ?? scanned, scannedSetup ?? null, storeScan]
+        eagerSources = [split?.outside ?? scanned, scannedSetup ?? null, storeScan, lazyInlineReads]
         built.modulesTag = await buildModulesTag(eagerSources, options, dependencies, whole, canSplitLazy)
         built.modulesCode = whole.code ?? null
         registryInputs = whole.inputs ?? []

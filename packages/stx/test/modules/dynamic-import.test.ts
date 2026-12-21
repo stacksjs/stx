@@ -374,6 +374,76 @@ onMount(() => { void mount() })
     expect(g.__evaluations.filter((e: string) => e === 'shared')).toHaveLength(1)
   })
 
+  it('registers an import() target that the page registry bundles through another module, one instance', async () => {
+    // Tipami's place page: the checkout pin map imports ts-maps statically and
+    // the place map imports it with import(). The target could not be served
+    // apart, so it stayed with the page, but nothing registered it under its
+    // id and the call threw "not registered on this page".
+    const dir = project({
+      'lib/heavy.ts': observed('heavy'),
+      'lib/pin.ts': `import { instance as heavy } from './heavy'\n${observed('pin')}export const uses = heavy\n`,
+      'lib/DemoController.ts': `${observed('controller')}export function mount() { return import('./heavy') }\n`,
+      'components/Demo.stx': `<script client>
+import { mount } from '../lib/DemoController'
+onMount(() => { void mount() })
+</script><div></div>`,
+      'page.stx': page('<Demo />', 'pin'),
+    })
+
+    const html = await render(dir)
+    const { loads } = browserDocument()
+    const loader = lazyLoader(html)
+    if (loader)
+      run(loader)
+    for (const code of pageRegistries(html)) run(code)
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    const loaded = await ctrl.mount()
+    expect(loaded.instance.name).toBe('heavy')
+    expect(loaded.instance).toBe(g.__stxModules[idOf('lib/pin')].uses)
+    expect(g.__evaluations.filter((e: string) => e === 'heavy')).toHaveLength(1)
+    expect(loads).toEqual([])
+  })
+
+  it('registers a package import() target that another page module imports statically', async () => {
+    const dir = project({
+      'node_modules/tiny-geo/package.json': JSON.stringify({ name: 'tiny-geo', version: '1.0.0', type: 'module', main: 'index.js' }),
+      'node_modules/tiny-geo/index.js': `${observed('tiny-geo')}export function join(a, b) { return a + '/' + b }\n`,
+      'lib/pin.ts': `import { join } from 'tiny-geo'\n${observed('pin')}export const joinStatic = join\n`,
+      'lib/DemoController.ts': `${observed('controller')}export async function joinLazy(a: string, b: string) {
+  const { join } = await import('tiny-geo')
+  return join(a, b)
+}
+`,
+      'components/Demo.stx': `<script client>
+import { joinLazy } from '../lib/DemoController'
+const out = state('')
+async function runDemo() { out.set(await joinLazy('maps', 'v1')) }
+</script><button @click="runDemo()" x-text="out"></button>`,
+      'page.stx': page('<Demo />', 'pin'),
+    })
+
+    // A package id resolves from the working directory, the app's root.
+    const cwd = process.cwd()
+    process.chdir(dir)
+    let html: string
+    try {
+      html = await render(dir)
+    }
+    finally {
+      process.chdir(cwd)
+    }
+    const { loads } = browserDocument()
+    const loader = lazyLoader(html)
+    if (loader)
+      run(loader)
+    for (const code of pageRegistries(html)) run(code)
+    const ctrl = g.__stxModules[idOf('DemoController')]
+    expect(await ctrl.joinLazy('maps', 'v1')).toBe('maps/v1')
+    expect(g.__stxModules['npm:tiny-geo'].join).toBe(g.__stxModules[idOf('lib/pin')].joinStatic)
+    expect(g.__evaluations.filter((e: string) => e === 'tiny-geo')).toHaveLength(1)
+    expect(loads).toEqual([])
+  })
+
   it('keeps a local module import() inline in the page registry for a static build', async () => {
     const dir = project({
       'lib/page.ts': observed('page'),
