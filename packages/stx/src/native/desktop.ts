@@ -59,7 +59,7 @@ export interface DesktopSurfaceTheme extends RexDesktopPalette, DesktopTheme {
   selected: { backgroundColor: string, borderColor: string }
   dangerTint: { backgroundColor: string }
   tint: { backgroundColor: string }
-  warningTint: { backgroundColor: string }
+  warningTint: { backgroundColor: string, borderColor: string }
   dotMuted: { backgroundColor: string }
   dotSuccess: { backgroundColor: string }
   dotWarning: { backgroundColor: string }

@@ -222,7 +222,7 @@ export class ContextMenuView {
           const matched = findResolvedItemById(resolved, String(chosen))
           if (matched && !matched.disabled) {
             this.callbacks.onSelect?.({
-              item: matched.source,
+              item: matched,
               id: matched.id,
               path: matched.path,
               target,
