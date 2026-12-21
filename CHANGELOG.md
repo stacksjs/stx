@@ -1,5 +1,25 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1056...v0.2.1057)
+
+## ✨ Features
+
+- **typecheck**: check a partial inside the templates that include it ([090df1e](https://github.com/stacksjs/stx/commit/090df1e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **native**: publish explicit desktop theme types and validate every desktop primitive ([50ec80a](https://github.com/stacksjs/stx/commit/50ec80a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **typecheck**: do not take a call with type arguments for a condition alias ([dd22ea9](https://github.com/stacksjs/stx/commit/dd22ea9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **modules**: serve lazy modules apart when they share a helper with the page ([bfd9c4a](https://github.com/stacksjs/stx/commit/bfd9c4a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1057 ([2f99fb7](https://github.com/stacksjs/stx/commit/2f99fb7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1055...v0.2.1056)
 
 ## ✨ Features
