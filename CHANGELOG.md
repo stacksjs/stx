@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1060...v0.2.1061)
+
+## 🐛 Bug Fixes
+
+- **types**: align DesktopSurfaceTheme.warningTint and ResolvedItem callback types ([b20948d](https://github.com/stacksjs/stx/commit/b20948d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1061 ([4746e8c](https://github.com/stacksjs/stx/commit/4746e8c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1059...v0.2.1060)
 
 ## ✨ Features
