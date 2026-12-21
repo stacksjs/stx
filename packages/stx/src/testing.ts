@@ -27,6 +27,7 @@
  */
 
 import type { StxOptions } from './types'
+import { getServeModuleBundle, servedClientAssetContent } from './caching'
 import { processDirectives } from './process'
 import { extractVariables } from './variable-extractor'
 
@@ -149,6 +150,263 @@ export function flushEffects(ms = 30): Promise<void> {
 }
 
 // =============================================================================
+// Client scripts (what a browser runs, for a test DOM that runs nothing)
+// =============================================================================
+//
+// happy-dom and very-happy-dom parse <script> elements but execute none, so a
+// rendered page's client side never starts: no signals runtime, no module
+// registry, no `<script client>` setup, so no state, handlers or lifecycle.
+// `runClientScripts` does what a browser does with them:
+//
+//   - each script runs once, in document order, with document.currentScript
+//     set, a script that throws reported without stopping the rest
+//   - `src="/_stx/<kind>.<hash>.js"` (the runtime, the router, a module
+//     registry) runs the file this process serves under that name; any other
+//     src is skipped, as there is nothing to fetch it from
+//   - a script made with createElement runs when it is inserted, which is how
+//     the runtime and a lazy module loader run what they add; markup set
+//     through innerHTML stays inert, as in a browser
+//   - what the runtime publishes on `window` is mirrored onto globalThis when
+//     the two differ, since a script here runs against the global object
+//
+// Elements brought in by createElement, cloneNode or innerHTML get the
+// attribute shim. `dispose` undoes every patch.
+
+/** Runners `mount({ runScripts: true })` started, for `cleanup` to dispose. */
+const activeClientScripts = new Set<ClientScripts>()
+
+/** `/_stx/<kind>.<hash>.js`, as serve mode names the files it links. */
+const SERVED_SCRIPT = /^\/_stx\/(runtime|router|modules)\.([0-9a-f]{16})\.js$/
+
+/**
+ * The code a `/_stx/` script src names, as this process would answer for it:
+ * the runtime or router (`servedClientAssetContent`) or a module registry.
+ * Undefined for any other src, or a file this process does not serve.
+ */
+export function servedScriptContent(src: string): string | undefined {
+  let pathname = src
+  try {
+    pathname = new URL(src, 'http://localhost').pathname
+  }
+  catch {
+    // Not a URL at all: matched as written.
+  }
+  const match = SERVED_SCRIPT.exec(pathname)
+  if (!match)
+    return undefined
+  return match[1] === 'modules' ? getServeModuleBundle(match[2]) : servedClientAssetContent(match[1] as 'runtime' | 'router', match[2])
+}
+
+/**
+ * A classic script's top-level function declarations become properties of
+ * window in a browser. Run through `new Function` they stay local, so a page
+ * setup emitted as `function __stx_setup_x() {...}` and named on
+ * `<body data-stx="__stx_setup_x">` was invisible to the runtime's
+ * `window[setupName]` lookup. Declarations start a line in the emitted code;
+ * the typeof guard keeps a nested one that happens to start a line from being
+ * misread as one.
+ */
+function exposeTopLevelFunctions(code: string): string {
+  const names = new Set(Array.from(code.matchAll(/^function\s+([A-Z_$][\w$]*)\s*\(/gim), match => match[1]))
+  return Array.from(names, name => `\n;if (typeof ${name} === 'function') window[${JSON.stringify(name)}] = ${name};`).join('')
+}
+
+/** Inside a <template>'s content, whose scripts a browser never runs at load. */
+function inTemplateContent(node: any): boolean {
+  for (let cursor = node.parentNode; cursor; cursor = cursor.parentNode) {
+    if (cursor.nodeType === 11)
+      return true
+  }
+  return false
+}
+
+export interface ClientScriptOptions {
+  /** The window the scripts run in. Defaults to the global `window`. */
+  window?: any
+  /** Its document. Defaults to `window.document`. */
+  document?: any
+}
+
+export interface ClientScripts {
+  /** Every script that threw, the way a browser reports them: without stopping anything. */
+  errors: string[]
+  /** Run one script element now, unless it has run already. */
+  run: (script: any) => void
+  /** Run every script under `root` (the document by default) in document order. */
+  runAll: (root?: any) => void
+  /** Stop running inserted scripts, undo the DOM patches and the mirrored globals. */
+  dispose: () => void
+}
+
+/**
+ * Make a test DOM run client scripts the way a browser does (see above).
+ * Install it before the markup whose scripts should run is inserted.
+ */
+export function runClientScripts(options: ClientScriptOptions = {}): ClientScripts {
+  const window: any = options.window ?? (globalThis as any).window ?? globalThis
+  const document: any = options.document ?? window.document ?? (globalThis as any).document
+  if (!document)
+    throw new Error('runClientScripts needs a DOM: create a window (happy-dom, very-happy-dom) first')
+  setupStxTestDom()
+  const errors: string[] = []
+  const mirrored = new Map<string, PropertyDescriptor | undefined>()
+  const restores: Array<() => void> = []
+
+  let currentScript: any = null
+  const currentScriptDescriptor = Object.getOwnPropertyDescriptor(document, 'currentScript')
+  Object.defineProperty(document, 'currentScript', { configurable: true, get: () => currentScript })
+  restores.push(() => {
+    if (currentScriptDescriptor)
+      Object.defineProperty(document, 'currentScript', currentScriptDescriptor)
+    else
+      delete document.currentScript
+  })
+
+  const EventType: any = window.Event ?? (globalThis as any).Event
+  /** Fire `type` at a script element, reaching its on<type> property whether or not the DOM routes it there. */
+  const fire = (el: any, type: 'load' | 'error'): void => {
+    const property = `on${type}`
+    const handler = el[property]
+    let reached = false
+    if (typeof handler === 'function') {
+      el[property] = function (this: any, event: unknown) {
+        reached = true
+        return handler.call(this, event)
+      }
+    }
+    try {
+      el.dispatchEvent?.(new EventType(type))
+    }
+    catch {
+      // A DOM without script events: the property below still hears it.
+    }
+    if (typeof handler === 'function') {
+      el[property] = handler
+      if (!reached)
+        handler.call(el, new EventType(type))
+    }
+  }
+
+  const executed = new WeakSet<object>()
+  const run = (el: any): void => {
+    if (!el || executed.has(el))
+      return
+    executed.add(el)
+    const type = (el.getAttribute('type') || '').trim().toLowerCase()
+    if (type && type !== 'text/javascript' && type !== 'application/javascript' && type !== 'module')
+      return
+    const src = el.getAttribute('src')
+    const code = src ? servedScriptContent(src) : (el.textContent || '')
+    // A script with a src tells its loader how it went, as a browser does: a
+    // lazy module loader waits for that load event.
+    if (src)
+      setTimeout(() => fire(el, code === undefined ? 'error' : 'load'), 0)
+    if (!code || !code.trim())
+      return
+    const previous = currentScript
+    currentScript = el
+    // In a browser `window[name] = fn` makes a bare global. A script here runs
+    // against the global object, so what the runtime and the framework
+    // composables publish on a separate window is mirrored onto it: a bundled
+    // composable calls `state` bare.
+    const before = window !== globalThis ? new Set(Object.keys(window)) : null
+    try {
+      // eslint-disable-next-line no-new-func
+      new Function(code + exposeTopLevelFunctions(code))()
+      if (before) {
+        for (const key of Object.keys(window)) {
+          if (before.has(key) || key in globalThis)
+            continue
+          mirrored.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+          Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true, enumerable: true })
+        }
+      }
+    }
+    catch (error) {
+      errors.push(`${(el.getAttribute('data-stx-route-script') || el.getAttribute('data-stx-page') !== null) ? 'injected' : 'parsed'} script: ${String(error)}`)
+    }
+    finally {
+      currentScript = previous
+    }
+  }
+
+  // Scripts a browser runs on insertion: those made by createElement.
+  const created = new WeakSet<object>()
+  const originalCreateElement = document.createElement
+  document.createElement = function (this: any, tag: string, ...rest: unknown[]) {
+    const el = originalCreateElement.call(this, tag, ...rest)
+    if (String(tag).toLowerCase() === 'script')
+      created.add(el)
+    shimAttributes(el)
+    return el
+  }
+  restores.push(() => {
+    document.createElement = originalCreateElement
+  })
+  const runInserted = (node: any): void => {
+    if (node && node.tagName === 'SCRIPT' && created.has(node) && node.isConnected)
+      run(node)
+  }
+
+  // The element prototype is shared by every window in the process, so each
+  // patch is undone by dispose.
+  const proto = Object.getPrototypeOf(document.body ?? document.createElement('div'))
+  const wrap = (name: string, after: (args: any[], result: any) => void): void => {
+    const original = proto[name]
+    if (typeof original !== 'function')
+      return
+    proto[name] = function (this: any, ...args: any[]) {
+      const result = original.apply(this, args)
+      after(args, result)
+      return result
+    }
+    restores.push(() => {
+      proto[name] = original
+    })
+  }
+  wrap('appendChild', args => runInserted(args[0]))
+  wrap('insertBefore', args => runInserted(args[0]))
+  wrap('replaceChild', args => runInserted(args[0]))
+  wrap('cloneNode', (_args, result) => shimAttributes(result))
+  const innerHTML = Object.getOwnPropertyDescriptor(proto, 'innerHTML')
+  if (innerHTML?.set) {
+    Object.defineProperty(proto, 'innerHTML', {
+      ...innerHTML,
+      set(this: any, value: string) {
+        innerHTML.set!.call(this, value)
+        shimAttributes(this)
+      },
+    })
+    restores.push(() => Object.defineProperty(proto, 'innerHTML', innerHTML))
+  }
+
+  let disposed = false
+  return {
+    errors,
+    run,
+    runAll(root: any = document) {
+      for (const script of Array.from(root.querySelectorAll('script'))) {
+        if (!inTemplateContent(script))
+          run(script)
+      }
+    },
+    dispose() {
+      if (disposed)
+        return
+      disposed = true
+      for (const restore of restores.reverse())
+        restore()
+      for (const [key, descriptor] of mirrored) {
+        if (descriptor)
+          Object.defineProperty(globalThis, key, descriptor)
+        else
+          delete (globalThis as any)[key]
+      }
+    },
+  }
+}
+
+// =============================================================================
 // Types
 // =============================================================================
 
@@ -170,6 +428,14 @@ export interface MountOptions {
   stubs?: Record<string, string | boolean>
   /** Global plugins */
   plugins?: unknown[]
+  /**
+   * Run the rendered client side, as a browser would (`runClientScripts`):
+   * the signals runtime, the module registry and each `<script client>`
+   * setup, so state, handlers, effects and lifecycle hooks are live. The
+   * container is attached to the document first, then DOMContentLoaded and
+   * load fire. Needs a DOM (happy-dom, very-happy-dom). Off by default.
+   */
+  runScripts?: boolean
 }
 
 /** Render result */
@@ -230,6 +496,8 @@ export interface ComponentWrapper {
   setValue(value: string | boolean): Promise<void>
   /** Unmount the component */
   unmount(): void
+  /** Client scripts that threw, with `runScripts` (empty without it) */
+  scriptErrors(): string[]
   /** Wait for updates */
   vm: {
     $nextTick(): Promise<void>
@@ -439,6 +707,32 @@ else {
   }
 
   container.innerHTML = html
+
+  let scripts: ClientScripts | null = null
+  if (options.runScripts) {
+    // The runtime finds its scopes through the document.
+    if (!container.isConnected)
+      document.body.appendChild(container)
+    shimAttributes(container)
+    scripts = runClientScripts()
+    activeClientScripts.add(scripts)
+    const readyState = Object.getOwnPropertyDescriptor(document, 'readyState')
+    const setReadyState = (value: string): void => {
+      Object.defineProperty(document, 'readyState', { configurable: true, get: () => value })
+    }
+    setReadyState('loading')
+    scripts.runAll(container)
+    setReadyState('interactive')
+    const EventType: any = (globalThis as any).window?.Event ?? Event
+    document.dispatchEvent(new EventType('DOMContentLoaded', { bubbles: true }))
+    setReadyState('complete')
+    ;((globalThis as any).window ?? globalThis).dispatchEvent(new EventType('load'))
+    if (readyState)
+      Object.defineProperty(document, 'readyState', readyState)
+    else
+      delete document.readyState
+    await flushEffects(60)
+  }
 
   // Helper to re-render
   const rerender = async () => {
@@ -674,11 +968,34 @@ else if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
     },
 
     unmount: () => {
+      // Released the way an SPA navigation releases the page it leaves:
+      // destroy hooks, effects and scopes, before the markup goes.
+      const stx = scripts ? ((globalThis as any).window ?? globalThis).stx : null
+      if (stx) {
+        if (typeof stx._cleanupContainer === 'function')
+          stx._cleanupContainer(container)
+        // The page-level ones: onDestroy in the template's own script.
+        const departing = Array.isArray(stx._destroyCallbacks) ? stx._destroyCallbacks.splice(0) : []
+        for (const fn of departing) {
+          try {
+            fn()
+          }
+          catch (error) {
+            scripts!.errors.push(`destroy callback: ${String(error)}`)
+          }
+        }
+      }
       container.innerHTML = ''
       if (container.parentElement) {
         container.parentElement.removeChild(container)
       }
+      if (scripts) {
+        scripts.dispose()
+        activeClientScripts.delete(scripts)
+      }
     },
+
+    scriptErrors: () => scripts?.errors ?? [],
 
     vm: {
       $nextTick: nextTick,
@@ -1203,4 +1520,7 @@ export function createTestContext(options: {
 export function cleanup(): void {
   // Remove all test containers
   document.querySelectorAll('[id^="stx-test-"]').forEach((el) => el.remove())
+  for (const scripts of activeClientScripts)
+    scripts.dispose()
+  activeClientScripts.clear()
 }

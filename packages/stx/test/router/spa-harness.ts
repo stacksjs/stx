@@ -8,17 +8,13 @@
  * the real signals runtime and router, and navigation goes through the real
  * router against a fake server that answers the way the stx servers do.
  *
- * very-happy-dom executes no scripts at all, so the harness does what a
- * browser does:
- *
- *   - scripts in the parsed document run in document order, with
- *     document.currentScript set, while readyState is loading; then
- *     DOMContentLoaded and load fire
- *   - a script created with createElement runs when it is inserted with
- *     appendChild, insertBefore or replaceChild, which is how the router and
- *     the runtime execute what they inject
- *   - scripts that arrive through innerHTML stay inert, as they do in a
- *     browser; the router relies on that
+ * very-happy-dom executes no scripts at all, so the harness runs them the
+ * way a browser does with `runClientScripts` from stx/testing (what an app's
+ * own tests use through `mount(..., { runScripts: true })`): the parsed
+ * document's scripts in order while readyState is loading, then
+ * DOMContentLoaded and load; a script made with createElement when it is
+ * inserted, which is how the router and the runtime execute what they inject;
+ * and nothing that arrives through innerHTML, which the router relies on.
  *
  * Two more gaps are filled: the attribute shim (very-happy-dom keeps
  * attributes in a Map, the runtime reads a NamedNodeMap) is applied to
@@ -34,7 +30,7 @@ import { defaultConfig } from '../../src/config'
 import { processDirectives } from '../../src/process'
 import { injectRouterScript, pageShipsSignalsRuntime } from '../../src/runtime-injection'
 import { createTempDir } from '../../src/temp-dir'
-import { shimAttributes } from '../../src/testing'
+import { runClientScripts, shimAttributes } from '../../src/testing'
 
 export const BASE = 'http://localhost'
 
@@ -206,22 +202,6 @@ export interface BootOptions {
   history?: boolean
 }
 
-/**
- * A classic script's top-level function declarations become properties of
- * window in a browser. A script run through new Function keeps them local, so
- * the page setup the compiler emits as `function __stx_setup_x() {...}` and
- * names on `<body data-stx="__stx_setup_x">` was invisible to the runtime's
- * `window[setupName]` lookup: on a first load the page's own client script
- * never ran, and every page-level binding and handler came up undefined.
- *
- * Declarations start a line in the emitted code. The typeof guard keeps a
- * nested function that happens to start a line from being misread as one.
- */
-function exposeTopLevelFunctions(code: string): string {
-  const names = new Set(Array.from(code.matchAll(/^function\s+([A-Z_$][\w$]*)\s*\(/gim), match => match[1]))
-  return Array.from(names, name => `\n;if (typeof ${name} === 'function') window[${JSON.stringify(name)}] = ${name};`).join('')
-}
-
 export const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 /** Long enough for the debounced stx:load (5ms) and a deferred :if subtree. */
@@ -256,7 +236,6 @@ export async function boot(app: SpaApp, pathname: string, options: BootOptions =
 
   const window: any = new Window({ url: `${BASE}${pathname}` })
   const document = window.document
-  const errors: string[] = []
   const requests: string[] = []
 
   const saved = new Map<string, PropertyDescriptor | undefined>()
@@ -297,95 +276,12 @@ export async function boot(app: SpaApp, pathname: string, options: BootOptions =
   if (options.history)
     window.history.pushState(null, '', `${BASE}${pathname}`)
 
-  let currentScript: any = null
-  Object.defineProperty(document, 'currentScript', { configurable: true, get: () => currentScript })
-  const executed = new WeakSet<object>()
-  const runScript = (el: any): void => {
-    if (executed.has(el))
-      return
-    executed.add(el)
-    if (el.getAttribute('src'))
-      return
-    const type = (el.getAttribute('type') || '').trim().toLowerCase()
-    if (type && type !== 'text/javascript' && type !== 'application/javascript' && type !== 'module')
-      return
-    const code = el.textContent || ''
-    if (!code.trim())
-      return
-    const previous = currentScript
-    currentScript = el
-    // In a browser `window[name] = fn` makes a bare global. Here `window` is
-    // happy-dom's object and scripts run against Node's global, so the names
-    // the runtime (window.state, ...) and the framework-composables bundle
-    // publish are mirrored onto it: a bundled composable calls `state` bare.
-    const publishes = el.hasAttribute('data-stx-framework-composables') || el.hasAttribute('data-stx-runtime')
-    const before = publishes ? new Set(Object.keys(window)) : null
-    try {
-      // eslint-disable-next-line no-new-func
-      new Function(code + exposeTopLevelFunctions(code))()
-      if (before) {
-        for (const key of Object.keys(window)) {
-          if (before.has(key) || key in globalThis)
-            continue
-          saved.set(key, undefined)
-          setGlobal(key, window[key])
-        }
-      }
-    }
-    catch (error) {
-      errors.push(`${(el.getAttribute('data-stx-route-script') || el.getAttribute('data-stx-page') !== null) ? 'injected' : 'parsed'} script: ${String(error)}`)
-    }
-    finally {
-      currentScript = previous
-    }
-  }
-
-  // Scripts a browser would execute on insertion: made by createElement.
-  const created = new WeakSet<object>()
-  const originalCreateElement = document.createElement
-  document.createElement = function (this: any, tag: string, ...rest: unknown[]) {
-    const el = originalCreateElement.call(this, tag, ...rest)
-    if (String(tag).toLowerCase() === 'script')
-      created.add(el)
-    shimAttributes(el)
-    return el
-  }
-  const maybeRun = (node: any): void => {
-    if (node && node.tagName === 'SCRIPT' && created.has(node) && node.isConnected)
-      runScript(node)
-  }
-
-  // The element prototype is shared by every Window in the process, so each
-  // patch is undone in teardown.
-  const proto = Object.getPrototypeOf(document.body)
-  const restores: Array<() => void> = []
-  const wrap = (name: string, after: (self: any, args: any[], result: any) => void) => {
-    const original = proto[name]
-    proto[name] = function (this: any, ...args: any[]) {
-      const result = original.apply(this, args)
-      after(this, args, result)
-      return result
-    }
-    restores.push(() => { proto[name] = original })
-  }
-  wrap('appendChild', (_self, args) => maybeRun(args[0]))
-  wrap('insertBefore', (_self, args) => maybeRun(args[0]))
-  wrap('replaceChild', (_self, args) => maybeRun(args[0]))
-  wrap('cloneNode', (_self, _args, result) => shimAttributes(result))
-  const innerHTML = Object.getOwnPropertyDescriptor(proto, 'innerHTML')!
-  Object.defineProperty(proto, 'innerHTML', {
-    ...innerHTML,
-    set(this: any, value: string) {
-      innerHTML.set!.call(this, value)
-      shimAttributes(this)
-    },
-  })
-  restores.push(() => Object.defineProperty(proto, 'innerHTML', innerHTML))
+  const scripts = runClientScripts({ window, document })
 
   const browser: Browser = {
     window,
     document,
-    errors,
+    errors: scripts.errors,
     requests,
     async navigate(to: string) {
       const ok = await window.stxRouter.navigate(to)
@@ -396,9 +292,7 @@ export async function boot(app: SpaApp, pathname: string, options: BootOptions =
       await sleep(60)
     },
     teardown() {
-      for (const restore of restores.reverse())
-        restore()
-      document.createElement = originalCreateElement
+      scripts.dispose()
       for (const [key, descriptor] of saved) {
         if (descriptor)
           Object.defineProperty(globalThis, key, descriptor)
@@ -413,23 +307,11 @@ export async function boot(app: SpaApp, pathname: string, options: BootOptions =
   document.write(html)
   shimAttributes(document.documentElement)
   document.readyState = 'loading'
-  // A browser parses a <template>'s content into an inert document and never
-  // runs its scripts at load; a clone of one runs when it is inserted. The
-  // parser here keeps template content in the tree, so skip it explicitly, or
-  // a component's setup inside a <template :if> runs once at load and again on
-  // insertion and every hook it registers is queued twice.
-  const inTemplateContent = (node: any): boolean => {
-    for (let cursor = node.parentNode; cursor; cursor = cursor.parentNode) {
-      if (cursor.nodeType === 11)
-        return true
-    }
-    return false
-  }
-  for (const script of Array.from(document.querySelectorAll('script'))) {
-    if (inTemplateContent(script))
-      continue
-    runScript(script)
-  }
+  // A <template>'s content is inert at load, as a browser parses it into a
+  // document of its own; runAll skips it. Otherwise a component's setup inside
+  // a <template :if> ran once at load and again on insertion, and every hook
+  // it registers was queued twice.
+  scripts.runAll(document)
   document.readyState = 'interactive'
   document.dispatchEvent(new window.Event('DOMContentLoaded', { bubbles: true }))
   document.readyState = 'complete'

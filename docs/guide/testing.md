@@ -95,6 +95,45 @@ Helpers:
 > instances — keep each runtime-driven file focused, or assert the
 > initial-render state, which is always deterministic.
 
+## Running a component's client scripts
+
+`mount(template, { runScripts: true })` runs the rendered client side as a
+browser would, so a test drives a component's state, handlers and lifecycle
+with no hand-written runtime setup: the signals runtime, the page's module
+registry and each `<script client>` setup run in document order, then
+`DOMContentLoaded` and `load` fire. A script src of the form
+`/_stx/<kind>.<hash>.js` (the runtime, the router or a module registry, as
+`buildMode: 'serve'` links them) runs the file this process serves under that
+name, and a module the script imports with `import()` loads on the first call.
+`unmount()` releases the component the way a navigation does, so its
+`onDestroy` hooks run.
+
+```ts
+import { afterEach, expect, it } from 'bun:test'
+import { cleanup, mount } from '@stacksjs/stx/testing'
+
+afterEach(cleanup)
+
+it('counts clicks', async () => {
+  const wrapper = await mount(`<script client>
+const count = state(0)
+function add() { count.set(count() + 1) }
+</script>
+<div><button @click="add()">add</button><p class="count" :text="count()"></p></div>`, { runScripts: true })
+
+  document.querySelector('button')!.click()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  expect(document.querySelector('.count')!.textContent).toBe('1')
+  expect(wrapper.scriptErrors()).toEqual([])
+})
+```
+
+It needs a DOM (happy-dom or very-happy-dom) in the test process. A script
+that throws is reported in `wrapper.scriptErrors()` without stopping the rest.
+`runClientScripts()` is the same machinery on its own, for a test that loads a
+whole document itself; its `dispose()` undoes the DOM patches, which
+`cleanup()` does for every `mount`.
+
 ## Unit Testing
 
 ### Testing Functions and Utilities
