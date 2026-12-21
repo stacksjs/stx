@@ -41,6 +41,14 @@ export function createDesktopTheme(scheme: 'light' | 'dark', p: DesktopPalette) 
         ...highlights(5.5, dark ? 0.215 : 1, dark ? 0 : 2.5),
       ],
     },
+    popover: {
+      backgroundColor: p.surfaceRaised,
+      borderColor: dark ? white(0.12) : black(0.1),
+      boxShadow: [
+        { offsetX: 0, offsetY: 1, blurRadius: 3, color: black(0.12) },
+        { offsetX: 0, offsetY: 6, blurRadius: 18, color: black(dark ? 0.32 : 0.16) },
+      ],
+    },
     selection: {
       borderWidth: 0.5,
       backgroundColor: dark ? blend(p.content, 0.16) : blend(p.surfaceRaised, 0.54),

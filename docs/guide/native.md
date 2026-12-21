@@ -157,6 +157,19 @@ window controls. Hide the sidebar with `:if` and keep the pane mounted while
 switching pages. A `DesktopPage` scrolls by default. Use `scroll="false"` when
 a split view or list manages its own scrolling.
 
+Place the dismiss target and the popover last inside `DesktopLayout` so that
+the panel floats above the sidebar without resizing the list. The default
+position sits below a 46-point header and a 28-point switcher. The panel uses
+the palette’s raised surface. Bind the screen’s Escape command to the same
+close action as the dismiss target.
+
+```stx
+<DesktopDismissLayer :if="open()" @click="open.set(false)" />
+<DesktopSidebarPopover :if="open()" :style="theme.popover">
+  <Text :style="theme.text">Choose a collection</Text>
+</DesktopSidebarPopover>
+```
+
 On macOS, a `boxShadow` layer accepts `blendMode` values of `normal`,
 `plusDarker` and `plusLighter`. The first layer paints on top. The latter two
 modes blend the clipped shadow with the window material. The theme helper uses

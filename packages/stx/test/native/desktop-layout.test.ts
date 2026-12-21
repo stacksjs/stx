@@ -14,6 +14,7 @@ it('renders a desktop layout with an independent palette and interactive sidebar
   const { code } = await compileNativeScreen(`<script client>
 const theme = ${JSON.stringify(theme)}
 const title = state('Library')
+const showing = state(true)
 const links = [{ id: 'files', name: 'Files', symbol: 'folder' }]
 </script>
 <DesktopWindow testID="window">
@@ -36,6 +37,10 @@ const links = [{ id: 'files', name: 'Files', symbol: 'folder' }]
       <DesktopPage testID="fixed" scroll="false"><Text>Details</Text></DesktopPage>
       <DesktopPage testID="page"><Text>Collection</Text></DesktopPage>
     </DesktopPane>
+    <DesktopDismissLayer :if="showing()" testID="outside" @click="showing.set(false)" />
+    <DesktopSidebarPopover :if="showing()" testID="popover" :style="theme.popover">
+      <Text>Switch collection</Text>
+    </DesktopSidebarPopover>
   </DesktopLayout>
 </DesktopWindow>`, { minify: true })
   const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
@@ -54,6 +59,12 @@ const links = [{ id: 'files', name: 'Files', symbol: 'folder' }]
     expect(node('pane').style.boxShadow?.[0]?.blendMode).toBe('plusDarker')
     expect(node('files').style.boxShadow).toEqual([])
     expect(screen.texts()).toContain('Library')
+    expect(node('outside').style).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 10 })
+    expect(node('popover').style).toMatchObject({ position: 'absolute', top: 78, left: 10, width: 220, zIndex: 20, backgroundColor: '#181f28' })
+    expect(screen.texts()).toContain('Switch collection')
+    screen.press(node('outside'))
+    await screen.settle()
+    expect(screen.texts()).not.toContain('Switch collection')
     screen.press(node('files'))
     await screen.settle()
     expect(screen.texts()).not.toContain('Library')
