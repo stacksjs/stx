@@ -264,6 +264,118 @@ describe('the pop-up button', () => {
 
     expect(info).toEqual({ tag: 'SELECT', tab: 0, multiple: false })
   })
+
+  it('delegates to Craft native NSMenu popup on macOS and falls back cleanly when absent (#2353)', async () => {
+    const result = await page.json(on(`
+      return (async () => {
+        const select = within('popup', 'select')
+        const prevCraft = window.craft
+        const calls = []
+        const queue = [
+          () => Promise.resolve('large'),
+          () => Promise.resolve('medium'),
+          () => Promise.resolve(null),
+          () => Promise.reject(new Error('host cancelled')),
+          () => Promise.resolve('small'),
+        ]
+        probe.size.set('small')
+        await later(() => null)
+        const heardStart = probe.heard.size.length
+
+        window.craft = {
+          platform: 'macos',
+          menu: {
+            popup(options) {
+              calls.push(options)
+              const next = queue.shift()
+              return next ? next() : Promise.resolve(null)
+            },
+          },
+        }
+
+        try {
+          // 1. Primary click opens Craft NSMenu popup positioned at the button rect and updates model + @change
+          const md = new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })
+          select.dispatchEvent(md)
+          const afterClick = await later(() => ({
+            prevented: md.defaultPrevented,
+            value: select.value,
+            model: probe.size(),
+            heard: probe.heard.size.slice(heardStart),
+          }))
+
+          // 2. Keyboard Space / ArrowDown opens the native popup too
+          const kd = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+          select.dispatchEvent(kd)
+          const afterKey = await later(() => ({
+            prevented: kd.defaultPrevented,
+            value: select.value,
+            model: probe.size(),
+            heard: probe.heard.size.slice(heardStart),
+          }))
+
+          // 3. Dismiss (null) leaves value unchanged without emitting change
+          select.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+          const afterDismiss = await later(() => ({
+            value: select.value,
+            model: probe.size(),
+            heard: probe.heard.size.slice(heardStart),
+          }))
+
+          // 4. Host rejection does not break subsequent openings or throw unhandled errors
+          select.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }))
+          await later(() => null)
+          select.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }))
+          const afterRecovery = await later(() => ({
+            value: select.value,
+            model: probe.size(),
+            heard: probe.heard.size.slice(heardStart),
+          }))
+
+          const rect = select.getBoundingClientRect()
+          return {
+            calls,
+            rect: { left: Math.round(rect.left), top: Math.round(rect.top) },
+            afterClick,
+            afterKey,
+            afterDismiss,
+            afterRecovery,
+          }
+        }
+        finally {
+          window.craft = prevCraft
+        }
+      })()
+    `))
+
+    expect(await page.errors()).toEqual([])
+    expect(result.calls).toHaveLength(5)
+    expect(result.calls[0]).toMatchObject({
+      positioning: 'popup',
+      x: result.rect.left,
+      y: result.rect.top,
+      selectedId: 'small',
+      items: [
+        { id: 'small', label: 'Small', enabled: true, disabled: false, checked: true },
+        { id: 'medium', label: 'Medium', enabled: true, disabled: false, checked: false },
+        { id: 'large', label: 'Large', enabled: true, disabled: false, checked: false },
+      ],
+    })
+    expect(result.afterClick).toEqual({ prevented: true, value: 'large', model: 'large', heard: ['large'] })
+    expect(result.calls[1].selectedId).toBe('large')
+    expect(result.afterKey).toEqual({ prevented: true, value: 'medium', model: 'medium', heard: ['large', 'medium'] })
+    expect(result.afterDismiss).toEqual({ value: 'medium', model: 'medium', heard: ['large', 'medium'] })
+    expect(result.afterRecovery).toEqual({ value: 'small', model: 'small', heard: ['large', 'medium', 'small'] })
+
+    // Without window.craft, Space/ArrowDown is NOT intercepted (native browser fallback restored)
+    const fallback = await page.json(on(`
+      const select = within('popup', 'select')
+      const kd = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      select.dispatchEvent(kd)
+      return kd.defaultPrevented
+    `))
+    expect(fallback).toBe(false)
+  })
 })
 
 describe('the segmented control', () => {

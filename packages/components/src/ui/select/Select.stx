@@ -201,7 +201,8 @@ function collectMacPopupItems(selectEl) {
     return fromProp.map(option => ({
       id: option.value,
       label: option.label,
-      disabled: option.disabled,
+      enabled: !option.disabled,
+      disabled: Boolean(option.disabled),
       checked: option.value === selectedValue(),
     }))
   }
@@ -211,6 +212,7 @@ function collectMacPopupItems(selectEl) {
     .map(opt => ({
       id: String(opt.value),
       label: String(opt.textContent ?? opt.label ?? opt.value),
+      enabled: !opt.disabled,
       disabled: Boolean(opt.disabled),
       checked: String(opt.value) === selectedValue(),
     }))
@@ -232,11 +234,18 @@ async function openNativePopup(selectEl) {
       selectedId: selectedValue(),
       items,
     })
-    if (chosen != null && String(chosen) !== selectedValue()) {
-      selectedValue.set(String(chosen))
-      if (selectEl.value !== String(chosen)) selectEl.value = String(chosen)
-      emit('change', selectedValue())
+    if (chosen != null) {
+      const next = String(chosen)
+      const matched = items.find(item => item.id === next)
+      if (matched && matched.enabled !== false && next !== selectedValue()) {
+        selectedValue.set(next)
+        if (selectEl.value !== next) selectEl.value = next
+        emit('change', selectedValue())
+      }
     }
+  }
+  catch {
+    // Host dismissed or failed to open the native menu; keep the current value.
   }
   finally {
     popupOpen = false
@@ -376,8 +385,6 @@ defineExpose({ value: selectedValue, options: optionList })
       @if(disabled)disabled@endif
       :disabled="isDisabled()"
       @if(required)required@endif
-      @mousedown="onMacMouseDown($event)"
-      @keydown="onMacKeyDown($event)"
       @change="onChange($event)"
       aria-invalid="{{ error ? 'true' : 'false' }}"
       :aria-invalid="isError() ? 'true' : 'false'"

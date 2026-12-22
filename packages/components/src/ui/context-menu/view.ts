@@ -58,8 +58,11 @@ const SUBMENU_DELAY = 160
 const TYPE_AHEAD_RESET = 600
 
 function detectApple(): boolean {
-  const platform = typeof navigator === 'undefined' ? '' : (navigator.platform || navigator.userAgent || '')
-  return /mac|iphone|ipad/i.test(platform)
+  const craftPlatform = typeof window !== 'undefined'
+    ? (window as unknown as { craft?: { platform?: string } }).craft?.platform
+    : undefined
+  const platform = craftPlatform || (typeof navigator === 'undefined' ? '' : (navigator.platform || navigator.userAgent || ''))
+  return /mac|iphone|ipad/i.test(String(platform))
 }
 
 interface CraftPopupMenuItem {
@@ -71,6 +74,7 @@ interface CraftPopupMenuItem {
   shortcut?: string
   enabled?: boolean
   checked?: boolean
+  danger?: boolean
   submenu?: CraftPopupMenuItem[]
 }
 
@@ -106,6 +110,7 @@ function toCraftPopupItems(items: ResolvedItem[]): CraftPopupMenuItem[] {
       enabled: !item.disabled,
       ...(typeof item.checked === 'boolean' ? { checked: item.checked } : {}),
       ...(item.shortcut ? { shortcut: item.shortcut } : {}),
+      ...(item.danger ? { danger: true } : {}),
     }
     if (hasSubmenu(item) && item.children) {
       out.type = 'submenu'
@@ -140,6 +145,8 @@ export class ContextMenuView {
   private readonly layer: HTMLElement
   private readonly uid = `stx-menu-${++menuCounter}`
   private stack: OpenMenu[] = []
+  private nativeOpen = false
+  private nativePopupToken = 0
   private target: Element | null = null
   private returnFocus: HTMLElement | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | null = null
@@ -174,7 +181,7 @@ export class ContextMenuView {
   }
 
   get isOpen(): boolean {
-    return this.stack.length > 0
+    return this.stack.length > 0 || this.nativeOpen
   }
 
   setItems(items: MenuItemsSource | null | undefined): void {
@@ -216,8 +223,16 @@ export class ContextMenuView {
       const x = Math.round(rect ? rect.left : (at as MenuPoint).x)
       const y = Math.round(rect ? rect.bottom : (at as MenuPoint).y)
       const craftItems = toCraftPopupItems(resolved)
+      const token = ++this.nativePopupToken
+      this.nativeOpen = true
       this.callbacks.onOpen?.({ x, y, target, keyboard: Boolean(options.keyboard) })
       void craftPopup({ positioning: 'context', x, y, items: craftItems }).then((chosen) => {
+        if (token !== this.nativePopupToken)
+          return
+        this.nativeOpen = false
+        const back = this.returnFocus
+        this.returnFocus = null
+        this.target = null
         if (chosen != null) {
           const matched = findResolvedItemById(resolved, String(chosen))
           if (matched && !matched.disabled) {
@@ -227,12 +242,19 @@ export class ContextMenuView {
               path: matched.path,
               target,
             })
+            if (back && back.isConnected)
+              back.focus({ preventScroll: true })
             this.callbacks.onClose?.({ reason: 'select' })
             return
           }
         }
         this.callbacks.onClose?.({ reason: 'outside' })
       }).catch(() => {
+        if (token !== this.nativePopupToken)
+          return
+        this.nativeOpen = false
+        this.returnFocus = null
+        this.target = null
         this.callbacks.onClose?.({ reason: 'outside' })
       })
       return true
@@ -262,6 +284,10 @@ export class ContextMenuView {
   close(reason: MenuCloseReason = 'api', restoreFocus = true): void {
     if (!this.isOpen)
       return
+    if (this.nativeOpen) {
+      this.nativePopupToken++
+      this.nativeOpen = false
+    }
     this.clearHover()
     for (const menu of this.stack) menu.element.remove()
     this.stack = []

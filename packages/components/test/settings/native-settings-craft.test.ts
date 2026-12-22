@@ -71,7 +71,87 @@ describe('native macOS Settings vibrancy and Craft NSMenu delegation', () => {
       expect(calls[0].items).toHaveLength(3)
       expect(calls[0].items[0]).toMatchObject({ id: 'copy', label: 'Copy', enabled: true })
       expect(calls[0].items[1]).toMatchObject({ type: 'separator', separator: true })
+      expect(calls[0].items[2]).toMatchObject({ id: 'delete', label: 'Delete', enabled: true, danger: true })
       expect(events).toEqual(['open', 'select:copy', 'close:select'])
+      expect(view.isOpen).toBe(false)
+      view.destroy()
+    }
+    finally {
+      ;(window as any).craft = prevCraft
+      root.remove()
+    }
+  })
+
+  it('auto-detects Craft macOS platform, supports submenus/checked/disabled items, and cancels stale popups on close', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const calls: any[] = []
+    const events: string[] = []
+    const resolvers: Array<(value: string | null) => void> = []
+    const prevCraft = (window as any).craft
+
+    ;(window as any).craft = {
+      platform: 'macos',
+      menu: {
+        popup(options: any) {
+          calls.push(options)
+          return new Promise<string | null>(resolve => resolvers.push(resolve))
+        },
+      },
+    }
+
+    try {
+      // Notice `apple` is omitted — `window.craft.platform === 'macos'` enables native delegation automatically.
+      const view = new ContextMenuView(root, {
+        items: [
+          { id: 'bold', label: 'Bold', checked: true },
+          { id: 'locked', label: 'Locked', disabled: true },
+          {
+            id: 'share',
+            label: 'Share',
+            children: [
+              { id: 'airdrop', label: 'AirDrop' },
+            ],
+          },
+        ],
+      }, {
+        onOpen: () => events.push('open'),
+        onSelect: detail => events.push(`select:${detail.id}`),
+        onClose: detail => events.push(`close:${detail.reason}`),
+      })
+
+      expect(view.open({ x: 10, y: 20 })).toBe(true)
+      expect(view.isOpen).toBe(true)
+      expect(calls[0].items[0]).toMatchObject({ id: 'bold', checked: true, enabled: true })
+      expect(calls[0].items[1]).toMatchObject({ id: 'locked', enabled: false })
+      expect(calls[0].items[2]).toMatchObject({
+        id: 'share',
+        type: 'submenu',
+        submenu: [{ id: 'airdrop', label: 'AirDrop', enabled: true }],
+      })
+
+      // Closing before the host resolves invalidates the stale callback.
+      view.close('api', false)
+      expect(view.isOpen).toBe(false)
+      resolvers[0]('airdrop')
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(events).toEqual(['open', 'close:api'])
+
+      // Re-opening and receiving a disabled item ID ignores selection and closes as outside.
+      expect(view.open({ x: 30, y: 40 })).toBe(true)
+      resolvers[1]('locked')
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(view.isOpen).toBe(false)
+      expect(events).toEqual(['open', 'close:api', 'open', 'close:outside'])
+
+      // Choosing a nested submenu item fires onSelect with the nested item and path.
+      expect(view.open({ x: 50, y: 60 })).toBe(true)
+      resolvers[2]('airdrop')
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(events).toEqual(['open', 'close:api', 'open', 'close:outside', 'open', 'select:airdrop', 'close:select'])
       view.destroy()
     }
     finally {
