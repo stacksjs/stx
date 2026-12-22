@@ -29,8 +29,8 @@ export interface RexDesktopPalette {
   readonly successContainer: string
   readonly warning: string
   readonly warningContainer: string
-  readonly sidebar: string
-  readonly pane: string
+  readonly sidebarBackground: string
+  readonly paneBackground: string
   readonly selectionBackgroundHex: string
   readonly selectionForegroundHex: string
   readonly ansi: readonly string[]
@@ -112,8 +112,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.06992 0.160681 0.176663)",
     "warning": "color(display-p3 0.819861 0.700595 0.37862)",
     "warningContainer": "color(display-p3 0.130973 0.151594 0.155331)",
-    "sidebar": "color(display-p3 0.05418 0.088096 0.128613)",
-    "pane": "color(display-p3 0.044086 0.07742 0.117215)",
+    "sidebarBackground": "color(display-p3 0.05418 0.088096 0.128613)",
+    "paneBackground": "color(display-p3 0.044086 0.07742 0.117215)",
     "selectionBackgroundHex": "#143349",
     "selectionForegroundHex": "#dcebf3",
     "ansi": [
@@ -155,8 +155,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.926341 0.945006 0.925401)",
     "warning": "color(display-p3 0.551763 0.401788 0)",
     "warningContainer": "color(display-p3 0.949684 0.938644 0.916719)",
-    "sidebar": "color(display-p3 0.941129 0.941129 0.941129)",
-    "pane": "color(display-p3 0.980783 0.985967 0.992549)",
+    "sidebarBackground": "color(display-p3 0.941129 0.941129 0.941129)",
+    "paneBackground": "color(display-p3 0.980783 0.985967 0.992549)",
     "selectionBackgroundHex": "#d6e6f7",
     "selectionForegroundHex": "#333940",
     "ansi": [
@@ -198,8 +198,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.142547 0.184 0.175076)",
     "warning": "color(display-p3 0.809651 0.693191 0.453692)",
     "warningContainer": "color(display-p3 0.179597 0.177219 0.155503)",
-    "sidebar": "color(display-p3 0.108551 0.120771 0.128186)",
-    "pane": "color(display-p3 0.097749 0.109766 0.117057)",
+    "sidebarBackground": "color(display-p3 0.108551 0.120771 0.128186)",
+    "paneBackground": "color(display-p3 0.097749 0.109766 0.117057)",
     "selectionBackgroundHex": "#23393c",
     "selectionForegroundHex": "#e5eded",
     "ansi": [
@@ -241,8 +241,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.925182 0.912267 0.805861)",
     "warning": "color(display-p3 0.536272 0.384871 0)",
     "warningContainer": "color(display-p3 0.950333 0.912461 0.808103)",
-    "sidebar": "color(display-p3 0.939207 0.914928 0.838173)",
-    "pane": "color(display-p3 0.986879 0.965608 0.89813)",
+    "sidebarBackground": "color(display-p3 0.939207 0.914928 0.838173)",
+    "paneBackground": "color(display-p3 0.986879 0.965608 0.89813)",
     "selectionBackgroundHex": "#f2dfae",
     "selectionForegroundHex": "#4d3f33",
     "ansi": [
@@ -284,8 +284,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.162986 0.140437 0.067917)",
     "warning": "color(display-p3 1 0.705961 0.153992)",
     "warningContainer": "color(display-p3 0.197724 0.146504 0.064333)",
-    "sidebar": "color(display-p3 0.101404 0.085704 0.060627)",
-    "pane": "color(display-p3 0.090596 0.07518 0.050544)",
+    "sidebarBackground": "color(display-p3 0.101404 0.085704 0.060627)",
+    "paneBackground": "color(display-p3 0.090596 0.07518 0.050544)",
     "selectionBackgroundHex": "#4a3212",
     "selectionForegroundHex": "#ffe8c2",
     "ansi": [
@@ -327,8 +327,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.15935 0.166492 0.148427)",
     "warning": "color(display-p3 0.797062 0.685497 0.488742)",
     "warningContainer": "color(display-p3 0.182486 0.168768 0.14471)",
-    "sidebar": "color(display-p3 0.113217 0.113217 0.113217)",
-    "pane": "color(display-p3 0.102328 0.102328 0.102328)",
+    "sidebarBackground": "color(display-p3 0.113217 0.113217 0.113217)",
+    "paneBackground": "color(display-p3 0.102328 0.102328 0.102328)",
     "selectionBackgroundHex": "#3a3835",
     "selectionForegroundHex": "#efece7",
     "ansi": [
@@ -370,8 +370,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.152341 0.146819 0.122518)",
     "warning": "color(display-p3 0.91708 0.630282 0.313722)",
     "warningContainer": "color(display-p3 0.190894 0.141575 0.109279)",
-    "sidebar": "color(display-p3 0.105068 0.090006 0.093037)",
-    "pane": "color(display-p3 0.094224 0.079454 0.082437)",
+    "sidebarBackground": "color(display-p3 0.105068 0.090006 0.093037)",
+    "paneBackground": "color(display-p3 0.094224 0.079454 0.082437)",
     "selectionBackgroundHex": "#45262a",
     "selectionForegroundHex": "#f2e7e3",
     "ansi": [
@@ -413,8 +413,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.927936 0.928813 0.881076)",
     "warning": "color(display-p3 0.534618 0.39197 0.004955)",
     "warningContainer": "color(display-p3 0.946761 0.923566 0.87289)",
-    "sidebar": "color(display-p3 0.937732 0.926125 0.899206)",
-    "pane": "color(display-p3 0.984104 0.97387 0.950118)",
+    "sidebarBackground": "color(display-p3 0.937732 0.926125 0.899206)",
+    "paneBackground": "color(display-p3 0.984104 0.97387 0.950118)",
     "selectionBackgroundHex": "#cbe5e8",
     "selectionForegroundHex": "#3d4652",
     "ansi": [
@@ -456,8 +456,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.129996 0.167813 0.157593)",
     "warning": "color(display-p3 0.815743 0.665769 0.38236)",
     "warningContainer": "color(display-p3 0.166587 0.164038 0.156155)",
-    "sidebar": "color(display-p3 0.093288 0.108634 0.134363)",
-    "pane": "color(display-p3 0.082708 0.097769 0.123048)",
+    "sidebarBackground": "color(display-p3 0.093288 0.108634 0.134363)",
+    "paneBackground": "color(display-p3 0.082708 0.097769 0.123048)",
     "selectionBackgroundHex": "#1f3a5c",
     "selectionForegroundHex": "#e2eaf2",
     "ansi": [
@@ -499,8 +499,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.164687 0.155494 0.115895)",
     "warning": "color(display-p3 0.887267 0.658651 0.362406)",
     "warningContainer": "color(display-p3 0.194493 0.151707 0.110065)",
-    "sidebar": "color(display-p3 0.1132 0.098041 0.090855)",
-    "pane": "color(display-p3 0.102241 0.087366 0.080315)",
+    "sidebarBackground": "color(display-p3 0.1132 0.098041 0.090855)",
+    "paneBackground": "color(display-p3 0.102241 0.087366 0.080315)",
     "selectionBackgroundHex": "#47302a",
     "selectionForegroundHex": "#f3e8e0",
     "ansi": [
@@ -542,8 +542,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.892691 0.940092 0.914)",
     "warning": "color(display-p3 0.517601 0.403558 0.012615)",
     "warningContainer": "color(display-p3 0.915828 0.934241 0.902446)",
-    "sidebar": "color(display-p3 0.910634 0.935153 0.926172)",
-    "pane": "color(display-p3 0.960121 0.98175 0.973815)",
+    "sidebarBackground": "color(display-p3 0.910634 0.935153 0.926172)",
+    "paneBackground": "color(display-p3 0.960121 0.98175 0.973815)",
     "selectionBackgroundHex": "#c6ebdd",
     "selectionForegroundHex": "#2f4640",
     "ansi": [
@@ -585,8 +585,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.138311 0.175398 0.196544)",
     "warning": "color(display-p3 0.990689 0.789974 0.367633)",
     "warningContainer": "color(display-p3 0.195284 0.164233 0.169854)",
-    "sidebar": "color(display-p3 0.102084 0.090857 0.142284)",
-    "pane": "color(display-p3 0.09137 0.080209 0.130748)",
+    "sidebarBackground": "color(display-p3 0.102084 0.090857 0.142284)",
+    "paneBackground": "color(display-p3 0.09137 0.080209 0.130748)",
     "selectionBackgroundHex": "#3a2b5c",
     "selectionForegroundHex": "#f0eaf9",
     "ansi": [
@@ -628,8 +628,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.128923 0.178187 0.196314)",
     "warning": "color(display-p3 0.834689 0.693518 0.441913)",
     "warningContainer": "color(display-p3 0.170557 0.171866 0.185567)",
-    "sidebar": "color(display-p3 0.095498 0.113055 0.157938)",
-    "pane": "color(display-p3 0.084903 0.102089 0.146226)",
+    "sidebarBackground": "color(display-p3 0.095498 0.113055 0.157938)",
+    "paneBackground": "color(display-p3 0.084903 0.102089 0.146226)",
     "selectionBackgroundHex": "#26365a",
     "selectionForegroundHex": "#e6ecf7",
     "ansi": [
@@ -671,8 +671,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.935112 0.959772 0.932969)",
     "warning": "color(display-p3 0.576871 0.404019 0)",
     "warningContainer": "color(display-p3 0.970012 0.957056 0.935158)",
-    "sidebar": "color(display-p3 0.960587 0.960587 0.960587)",
-    "pane": "color(display-p3 0.980783 0.985967 0.992549)",
+    "sidebarBackground": "color(display-p3 0.960587 0.960587 0.960587)",
+    "paneBackground": "color(display-p3 0.980783 0.985967 0.992549)",
     "selectionBackgroundHex": "#b6d5f5",
     "selectionForegroundHex": "#1f2328",
     "ansi": [
@@ -714,8 +714,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.165929 0.193149 0.166373)",
     "warning": "color(display-p3 0.816035 0.73593 0.55561)",
     "warningContainer": "color(display-p3 0.191138 0.192782 0.160075)",
-    "sidebar": "color(display-p3 0.120593 0.13288 0.122373)",
-    "pane": "color(display-p3 0.109629 0.121718 0.111386)",
+    "sidebarBackground": "color(display-p3 0.120593 0.13288 0.122373)",
+    "paneBackground": "color(display-p3 0.109629 0.121718 0.111386)",
     "selectionBackgroundHex": "#303a32",
     "selectionForegroundHex": "#e8ede8",
     "ansi": [
@@ -757,8 +757,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.905581 0.916964 0.919925)",
     "warning": "color(display-p3 0.522989 0.389996 0.047028)",
     "warningContainer": "color(display-p3 0.930104 0.910083 0.91078)",
-    "sidebar": "color(display-p3 0.927051 0.918617 0.941162)",
-    "pane": "color(display-p3 0.975093 0.967663 0.987546)",
+    "sidebarBackground": "color(display-p3 0.927051 0.918617 0.941162)",
+    "paneBackground": "color(display-p3 0.975093 0.967663 0.987546)",
     "selectionBackgroundHex": "#e2d6f5",
     "selectionForegroundHex": "#40374f",
     "ansi": [
@@ -800,8 +800,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.091882 0.159898 0.124999)",
     "warning": "color(display-p3 0.809409 0.600994 0.137924)",
     "warningContainer": "color(display-p3 0.154519 0.142624 0.119102)",
-    "sidebar": "color(display-p3 0.07595 0.082103 0.096615)",
-    "pane": "color(display-p3 0.061199 0.074037 0.097118)",
+    "sidebarBackground": "color(display-p3 0.07595 0.082103 0.096615)",
+    "paneBackground": "color(display-p3 0.061199 0.074037 0.097118)",
     "selectionBackgroundHex": "#e6edf3",
     "selectionForegroundHex": "#0d1117",
     "ansi": [
@@ -843,8 +843,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.898261 0.932301 0.897127)",
     "warning": "color(display-p3 0.600426 0.360515 0)",
     "warningContainer": "color(display-p3 0.957272 0.927902 0.897272)",
-    "sidebar": "color(display-p3 0.926745 0.93308 0.947853)",
-    "pane": "color(display-p3 0.973142 0.976345 0.983807)",
+    "sidebarBackground": "color(display-p3 0.926745 0.93308 0.947853)",
+    "paneBackground": "color(display-p3 0.973142 0.976345 0.983807)",
     "selectionBackgroundHex": "#1f2328",
     "selectionForegroundHex": "#ffffff",
     "ansi": [
@@ -886,8 +886,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.121752 0.166425 0.168944)",
     "warning": "color(display-p3 0.830859 0.697484 0.465539)",
     "warningContainer": "color(display-p3 0.161515 0.164046 0.162278)",
-    "sidebar": "color(display-p3 0.085875 0.104482 0.130732)",
-    "pane": "color(display-p3 0.075398 0.093664 0.11945)",
+    "sidebarBackground": "color(display-p3 0.085875 0.104482 0.130732)",
+    "paneBackground": "color(display-p3 0.075398 0.093664 0.11945)",
     "selectionBackgroundHex": "#24384a",
     "selectionForegroundHex": "#e6eef5",
     "ansi": [
@@ -929,8 +929,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.148749 0.190742 0.15328)",
     "warning": "color(display-p3 0.776522 0.6811 0.457421)",
     "warningContainer": "color(display-p3 0.173797 0.182657 0.140803)",
-    "sidebar": "color(display-p3 0.106618 0.128734 0.114213)",
-    "pane": "color(display-p3 0.095837 0.117601 0.103335)",
+    "sidebarBackground": "color(display-p3 0.106618 0.128734 0.114213)",
+    "paneBackground": "color(display-p3 0.095837 0.117601 0.103335)",
     "selectionBackgroundHex": "#2c3f33",
     "selectionForegroundHex": "#e2ece2",
     "ansi": [
@@ -972,8 +972,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.123329 0.17956 0.117836)",
     "warning": "color(display-p3 0.795556 0.704245 0.37867)",
     "warningContainer": "color(display-p3 0.162086 0.17513 0.110264)",
-    "sidebar": "color(display-p3 0.091037 0.116709 0.090674)",
-    "pane": "color(display-p3 0.080467 0.105704 0.080139)",
+    "sidebarBackground": "color(display-p3 0.091037 0.116709 0.090674)",
+    "paneBackground": "color(display-p3 0.080467 0.105704 0.080139)",
     "selectionBackgroundHex": "#27402a",
     "selectionForegroundHex": "#e4eee1",
     "ansi": [
@@ -1015,8 +1015,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.097243 0.162017 0.150604)",
     "warning": "color(display-p3 1 0.818056 0.3458)",
     "warningContainer": "color(display-p3 0.173075 0.154469 0.132861)",
-    "sidebar": "color(display-p3 0.076813 0.077072 0.104358)",
-    "pane": "color(display-p3 0.066483 0.066687 0.093434)",
+    "sidebarBackground": "color(display-p3 0.076813 0.077072 0.104358)",
+    "paneBackground": "color(display-p3 0.066483 0.066687 0.093434)",
     "selectionBackgroundHex": "#2c2c4a",
     "selectionForegroundHex": "#f0f2ff",
     "ansi": [
@@ -1058,8 +1058,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.902939 0.911486 0.892108)",
     "warning": "color(display-p3 0.500622 0.394846 0.041693)",
     "warningContainer": "color(display-p3 0.916292 0.908812 0.881122)",
-    "sidebar": "color(display-p3 0.909902 0.909903 0.903788)",
-    "pane": "color(display-p3 0.961996 0.961995 0.953904)",
+    "sidebarBackground": "color(display-p3 0.909902 0.909903 0.903788)",
+    "paneBackground": "color(display-p3 0.961996 0.961995 0.953904)",
     "selectionBackgroundHex": "#ddddd6",
     "selectionForegroundHex": "#333331",
     "ansi": [
@@ -1101,8 +1101,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.162866 0.161285 0.153843)",
     "warning": "color(display-p3 0.853373 0.686654 0.484995)",
     "warningContainer": "color(display-p3 0.196175 0.155421 0.144384)",
-    "sidebar": "color(display-p3 0.119993 0.098735 0.111943)",
-    "pane": "color(display-p3 0.108926 0.088057 0.101045)",
+    "sidebarBackground": "color(display-p3 0.119993 0.098735 0.111943)",
+    "paneBackground": "color(display-p3 0.108926 0.088057 0.101045)",
     "selectionBackgroundHex": "#442c38",
     "selectionForegroundHex": "#f5e9ee",
     "ansi": [
@@ -1144,8 +1144,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.901538 0.934538 0.875665)",
     "warning": "color(display-p3 0.520193 0.400123 0.000009)",
     "warningContainer": "color(display-p3 0.923864 0.928233 0.87)",
-    "sidebar": "color(display-p3 0.922201 0.93564 0.904931)",
-    "pane": "color(display-p3 0.970136 0.982014 0.954902)",
+    "sidebarBackground": "color(display-p3 0.922201 0.93564 0.904931)",
+    "paneBackground": "color(display-p3 0.970136 0.982014 0.954902)",
     "selectionBackgroundHex": "#d4ecc4",
     "selectionForegroundHex": "#3a4a35",
     "ansi": [
@@ -1187,8 +1187,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.164385 0.147697 0.125941)",
     "warning": "color(display-p3 0.828692 0.650379 0.370339)",
     "warningContainer": "color(display-p3 0.192273 0.143921 0.11744)",
-    "sidebar": "color(display-p3 0.118738 0.091076 0.097165)",
-    "pane": "color(display-p3 0.107635 0.080503 0.08651)",
+    "sidebarBackground": "color(display-p3 0.118738 0.091076 0.097165)",
+    "paneBackground": "color(display-p3 0.107635 0.080503 0.08651)",
     "selectionBackgroundHex": "#45272c",
     "selectionForegroundHex": "#f1e4dd",
     "ansi": [
@@ -1230,8 +1230,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.931854 0.912043 0.860173)",
     "warning": "color(display-p3 0.536294 0.383525 0)",
     "warningContainer": "color(display-p3 0.953238 0.905603 0.853008)",
-    "sidebar": "color(display-p3 0.947254 0.914884 0.888235)",
-    "pane": "color(display-p3 0.993168 0.964624 0.94113)",
+    "sidebarBackground": "color(display-p3 0.947254 0.914884 0.888235)",
+    "paneBackground": "color(display-p3 0.993168 0.964624 0.94113)",
     "selectionBackgroundHex": "#f7d7c2",
     "selectionForegroundHex": "#4d3a33",
     "ansi": [
@@ -1273,8 +1273,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.107491 0.18023 0.159968)",
     "warning": "color(display-p3 0.80883 0.704517 0.410417)",
     "warningContainer": "color(display-p3 0.153931 0.172318 0.145907)",
-    "sidebar": "color(display-p3 0.080385 0.112513 0.120867)",
-    "pane": "color(display-p3 0.069925 0.101572 0.109796)",
+    "sidebarBackground": "color(display-p3 0.080385 0.112513 0.120867)",
+    "paneBackground": "color(display-p3 0.069925 0.101572 0.109796)",
     "selectionBackgroundHex": "#17393d",
     "selectionForegroundHex": "#dfeeee",
     "ansi": [
@@ -1316,8 +1316,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.095111 0.172474 0.088529)",
     "warning": "color(display-p3 0.680223 0.8643 0.383809)",
     "warningContainer": "color(display-p3 0.12721 0.17633 0.097987)",
-    "sidebar": "color(display-p3 0.070667 0.09647 0.073881)",
-    "pane": "color(display-p3 0.060397 0.085741 0.063602)",
+    "sidebarBackground": "color(display-p3 0.070667 0.09647 0.073881)",
+    "paneBackground": "color(display-p3 0.060397 0.085741 0.063602)",
     "selectionBackgroundHex": "#1e4020",
     "selectionForegroundHex": "#d2f5d2",
     "ansi": [
@@ -1359,8 +1359,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.096726 0.172628 0.161742)",
     "warning": "color(display-p3 0.887507 0.775163 0.418804)",
     "warningContainer": "color(display-p3 0.155814 0.159279 0.141749)",
-    "sidebar": "color(display-p3 0.072858 0.088278 0.110593)",
-    "pane": "color(display-p3 0.062586 0.077701 0.099592)",
+    "sidebarBackground": "color(display-p3 0.072858 0.088278 0.110593)",
+    "paneBackground": "color(display-p3 0.062586 0.077701 0.099592)",
     "selectionBackgroundHex": "#1d3547",
     "selectionForegroundHex": "#e8f1f7",
     "ansi": [
@@ -1402,8 +1402,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.923182 0.946482 0.932425)",
     "warning": "color(display-p3 0.562778 0.388321 0.008811)",
     "warningContainer": "color(display-p3 0.941237 0.933879 0.916402)",
-    "sidebar": "color(display-p3 0.93145 0.93681 0.940015)",
-    "pane": "color(display-p3 0.97537 0.982749 0.98716)",
+    "sidebarBackground": "color(display-p3 0.93145 0.93681 0.940015)",
+    "paneBackground": "color(display-p3 0.97537 0.982749 0.98716)",
     "selectionBackgroundHex": "#cde3f5",
     "selectionForegroundHex": "#2e3a42",
     "ansi": [
@@ -1445,8 +1445,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.155427 0.147724 0.104687)",
     "warning": "color(display-p3 0.809534 0.64258 0.382189)",
     "warningContainer": "color(display-p3 0.181254 0.1456 0.100368)",
-    "sidebar": "color(display-p3 0.109273 0.093904 0.079787)",
-    "pane": "color(display-p3 0.098362 0.083279 0.069421)",
+    "sidebarBackground": "color(display-p3 0.109273 0.093904 0.079787)",
+    "paneBackground": "color(display-p3 0.098362 0.083279 0.069421)",
     "selectionBackgroundHex": "#3e3225",
     "selectionForegroundHex": "#efe3d5",
     "ansi": [
@@ -1488,8 +1488,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.14914 0.163116 0.172814)",
     "warning": "color(display-p3 1 0.756064 0.187624)",
     "warningContainer": "color(display-p3 0.196204 0.171274 0.160867)",
-    "sidebar": "color(display-p3 0.101422 0.101934 0.146583)",
-    "pane": "color(display-p3 0.090741 0.091146 0.135026)",
+    "sidebarBackground": "color(display-p3 0.101422 0.101934 0.146583)",
+    "paneBackground": "color(display-p3 0.090741 0.091146 0.135026)",
     "selectionBackgroundHex": "#33324e",
     "selectionForegroundHex": "#f1ecdf",
     "ansi": [
@@ -1531,8 +1531,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.134739 0.134739 0.134739)",
     "warning": "color(display-p3 0.705882 0.705882 0.705882)",
     "warningContainer": "color(display-p3 0.159932 0.159932 0.159932)",
-    "sidebar": "color(display-p3 0.10102 0.10102 0.10102)",
-    "pane": "color(display-p3 0.090298 0.090298 0.090298)",
+    "sidebarBackground": "color(display-p3 0.10102 0.10102 0.10102)",
+    "paneBackground": "color(display-p3 0.090298 0.090298 0.090298)",
     "selectionBackgroundHex": "#b4b4b4",
     "selectionForegroundHex": "#1a1a1a",
     "ansi": [
@@ -1574,8 +1574,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.922199 0.922199 0.922199)",
     "warning": "color(display-p3 0.360784 0.360784 0.360784)",
     "warningContainer": "color(display-p3 0.886535 0.886535 0.886535)",
-    "sidebar": "color(display-p3 0.917783 0.917783 0.917783)",
-    "pane": "color(display-p3 0.963226 0.968392 0.974952)",
+    "sidebarBackground": "color(display-p3 0.917783 0.917783 0.917783)",
+    "paneBackground": "color(display-p3 0.963226 0.968392 0.974952)",
     "selectionBackgroundHex": "#1a1a1a",
     "selectionForegroundHex": "#f4f4f4",
     "ansi": [
@@ -1617,8 +1617,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.164255 0.162477 0.123031)",
     "warning": "color(display-p3 0.856947 0.646885 0.370306)",
     "warningContainer": "color(display-p3 0.192007 0.157321 0.117709)",
-    "sidebar": "color(display-p3 0.114709 0.10569 0.098664)",
-    "pane": "color(display-p3 0.103763 0.094906 0.088006)",
+    "sidebarBackground": "color(display-p3 0.114709 0.10569 0.098664)",
+    "paneBackground": "color(display-p3 0.103763 0.094906 0.088006)",
     "selectionBackgroundHex": "#423528",
     "selectionForegroundHex": "#f2e9dc",
     "ansi": [
@@ -1660,8 +1660,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.121004 0.140102 0.109252)",
     "warning": "color(display-p3 0.890562 0.759389 0.37087)",
     "warningContainer": "color(display-p3 0.148803 0.134008 0.091209)",
-    "sidebar": "color(display-p3 0.064232 0.064232 0.064232)",
-    "pane": "color(display-p3 0.054089 0.054089 0.054089)",
+    "sidebarBackground": "color(display-p3 0.064232 0.064232 0.064232)",
+    "paneBackground": "color(display-p3 0.054089 0.054089 0.054089)",
     "selectionBackgroundHex": "#333333",
     "selectionForegroundHex": "#ffffff",
     "ansi": [
@@ -1703,8 +1703,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.914915 0.908045 0.830479)",
     "warning": "color(display-p3 0.519192 0.39084 0.000004)",
     "warningContainer": "color(display-p3 0.942206 0.914894 0.841052)",
-    "sidebar": "color(display-p3 0.928311 0.910795 0.860245)",
-    "pane": "color(display-p3 0.977725 0.962364 0.917939)",
+    "sidebarBackground": "color(display-p3 0.928311 0.910795 0.860245)",
+    "paneBackground": "color(display-p3 0.977725 0.962364 0.917939)",
     "selectionBackgroundHex": "#ecd9a8",
     "selectionForegroundHex": "#4a3f2e",
     "ansi": [
@@ -1746,8 +1746,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.917088 0.896972 0.837938)",
     "warning": "color(display-p3 0.527636 0.378123 0.000013)",
     "warningContainer": "color(display-p3 0.94132 0.897037 0.841353)",
-    "sidebar": "color(display-p3 0.930391 0.899667 0.867352)",
-    "pane": "color(display-p3 0.980229 0.953245 0.924869)",
+    "sidebarBackground": "color(display-p3 0.930391 0.899667 0.867352)",
+    "paneBackground": "color(display-p3 0.980229 0.953245 0.924869)",
     "selectionBackgroundHex": "#f0d4b8",
     "selectionForegroundHex": "#4a382c",
     "ansi": [
@@ -1789,8 +1789,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.151106 0.160363 0.193063)",
     "warning": "color(display-p3 0.843223 0.686312 0.473244)",
     "warningContainer": "color(display-p3 0.187415 0.154159 0.185846)",
-    "sidebar": "color(display-p3 0.112805 0.095558 0.153949)",
-    "pane": "color(display-p3 0.101928 0.084825 0.142251)",
+    "sidebarBackground": "color(display-p3 0.112805 0.095558 0.153949)",
+    "paneBackground": "color(display-p3 0.101928 0.084825 0.142251)",
     "selectionBackgroundHex": "#372a52",
     "selectionForegroundHex": "#ede6f7",
     "ansi": [
@@ -1832,8 +1832,8 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "successContainer": "color(display-p3 0.196823 0.279547 0.264903)",
     "warning": "color(display-p3 0.962574 0.950947 0.555018)",
     "warningContainer": "color(display-p3 0.265685 0.276201 0.274506)",
-    "sidebar": "color(display-p3 0.184845 0.194001 0.243102)",
-    "pane": "color(display-p3 0.17319 0.182175 0.230617)",
+    "sidebarBackground": "color(display-p3 0.184845 0.194001 0.243102)",
+    "paneBackground": "color(display-p3 0.17319 0.182175 0.230617)",
     "selectionBackgroundHex": "#434861",
     "selectionForegroundHex": "#fdfdfa",
     "ansi": [

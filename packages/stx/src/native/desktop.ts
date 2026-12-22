@@ -25,8 +25,8 @@ export interface DesktopPalette {
   contentSecondary: string
   controlHover: string
   controlPressed: string
-  sidebar?: string
-  pane?: string
+  sidebarBackground?: string
+  paneBackground?: string
 }
 
 export interface DesktopTheme {
@@ -271,8 +271,8 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
   const dark = scheme === 'dark'
   const black = (opacity: number) => blend('color(display-p3 0 0 0)', opacity)
   const white = (opacity: number) => blend('color(display-p3 1 1 1)', opacity)
-  const sidebarBase = p.sidebar ?? p.terminalBackground
-  const paneBase = p.pane ?? p.terminalBackground
+  const sidebarBase = p.sidebarBackground ?? p.terminalBackground
+  const paneBase = p.paneBackground ?? p.terminalBackground
   // Horizontal highlights extend farther into the pane than the side rim.
   const highlights = (blurRadius: number, opacity: number, depth = 0, side = 0) => [-1, 1].map(direction => ({
     inset: true,
@@ -543,8 +543,8 @@ export function desktopThemeCssVariables(
     '--stx-desktop-success-container': p.successContainer,
     '--stx-desktop-warning': p.warning,
     '--stx-desktop-warning-container': p.warningContainer,
-    '--stx-mac-window': p.pane,
-    '--stx-mac-sidebar': p.sidebar,
+    '--stx-mac-window': p.paneBackground,
+    '--stx-mac-sidebar': p.sidebarBackground,
     '--stx-mac-card': p.surfaceRaised,
     '--stx-mac-ink': p.content,
     '--stx-mac-ink-secondary': p.contentSecondary,
