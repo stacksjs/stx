@@ -80,6 +80,13 @@ describe('shared Rex desktop theme catalog', () => {
 
     const themeObj = appearance.desktopTheme('light', 'terracotta-noon')
     expect(themeObj.sidebarIcon.backgroundColor).toBe('transparent')
+    expect(themeObj.hairline).toBe(themeObj.strokeSubtle)
+    expect(themeObj.successTint.backgroundColor).toBe(themeObj.successContainer)
+    const lightTileSvg = atob(bugLightIcon.replace('data:image/svg+xml;base64,', ''))
+    expect(lightTileSvg).toContain('stop-opacity="0.86"')
+    expect(lightTileSvg).toContain('stroke="#fff" stroke-opacity="0.6"')
+    const darkTileSvg = atob(greenA.replace('data:image/svg+xml;base64,', ''))
+    expect(darkTileSvg).toContain('stop-opacity="0.74"')
   })
 
   it('generates CSS variables matching both desktop and macOS Settings tokens', () => {

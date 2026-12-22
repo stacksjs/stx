@@ -108,6 +108,8 @@ export const glyphInk = settingsNativeGlyph(tone)
   -webkit-font-smoothing: antialiased;
 }
 .stx-settings-item[hidden] { display: none; }
+.stx-settings-item:not([aria-selected="true"]):hover { background: color-mix(in srgb, var(--stx-mac-ink) 5%, transparent); }
+.stx-settings-item:not([aria-selected="true"]):active { background: color-mix(in srgb, var(--stx-mac-ink) 9%, transparent); }
 .stx-settings-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stx-settings-item:focus-visible { box-shadow: var(--stx-mac-focus-ring); }
 

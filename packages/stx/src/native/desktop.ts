@@ -58,8 +58,10 @@ export interface DesktopSurfaceTheme extends RexDesktopPalette, DesktopTheme {
   link: { color: string }
   selected: { backgroundColor: string, borderColor: string }
   dangerTint: { backgroundColor: string }
+  successTint: { backgroundColor: string, borderColor: string }
   tint: { backgroundColor: string }
   warningTint: { backgroundColor: string, borderColor: string }
+  hairline: string
   dotMuted: { backgroundColor: string }
   dotSuccess: { backgroundColor: string }
   dotWarning: { backgroundColor: string }
@@ -186,13 +188,13 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
     pane: {
       backgroundColor: blend(p.terminalBackground, dark ? 0.775 : 0.68),
       boxShadow: [
-        // Crisp 0.5px outer hairline + delicate Rex-matched ambient elevation
-        { offsetX: 0, offsetY: 0, spreadDistance: dark ? 1 : 0.5, color: black(dark ? 0.12 : 0.055), blendMode: dark ? 'plusDarker' : 'normal' },
-        { offsetX: 0, offsetY: dark ? 3.5 : 1.5, blurRadius: dark ? 9 : 11, color: black(dark ? 0.28 : 0.052) },
-        // Inner specular rim highlight matching Rex.app's floating rounded pane
-        { inset: true, offsetX: 0, offsetY: 0, spreadDistance: dark ? 1 : 0.5, color: white(dark ? 0.05 : 0.65) },
-        ...highlights(0, dark ? 0.045 : 0.72, dark ? 1 : 0.5, 0.5),
-        ...highlights(dark ? 5.5 : 4, dark ? 0.18 : 0.52, dark ? 0 : 1),
+        // Crisp outer hairline + delicate Rex-matched ambient elevation
+        { offsetX: 0, offsetY: 0, spreadDistance: dark ? 0.75 : 0.5, color: black(dark ? 0.24 : 0.055), blendMode: dark ? 'plusDarker' : 'normal' },
+        { offsetX: 0, offsetY: dark ? 4 : 1.5, blurRadius: dark ? 12 : 11, color: black(dark ? 0.3 : 0.052) },
+        // Cool glass specular inner rim highlight matching Rex.app's floating rounded pane
+        { inset: true, offsetX: 0, offsetY: 0, spreadDistance: dark ? 0.75 : 0.5, color: white(dark ? 0.11 : 0.78) },
+        ...highlights(0, dark ? 0.095 : 0.76, dark ? 0.5 : 0.5, 0.5),
+        ...highlights(dark ? 6 : 4, dark ? 0.16 : 0.54, dark ? 0 : 1),
       ],
     },
     popover: {
@@ -206,12 +208,12 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
     selection: {
       borderWidth: 0.5,
       // Rex.app active sidebar pill: quiet frosted capsule over translucent vibrancy (not opaque white plastic)
-      backgroundColor: dark ? blend(p.content, 0.15) : blend(p.content, 0.055),
-      borderColor: dark ? white(0.14) : black(0.055),
+      backgroundColor: dark ? blend(p.content, 0.14) : blend(p.content, 0.048),
+      borderColor: dark ? white(0.16) : black(0.06),
       boxShadow: [
-        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.04 : 0.025) },
-        { offsetX: 0, offsetY: 0.5, blurRadius: 2.5, color: black(dark ? 0.08 : 0.03) },
-        ...highlights(0, dark ? 0.1 : 0.58, 0.5),
+        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.05 : 0.025) },
+        { offsetX: 0, offsetY: 0.5, blurRadius: 2.5, color: black(dark ? 0.09 : 0.03) },
+        ...highlights(0, dark ? 0.12 : 0.65, 0.5),
       ],
     },
     plain: { hoverStyle: { backgroundColor: p.controlHover }, pressStyle: { backgroundColor: p.controlPressed }, backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: [] },
@@ -305,25 +307,34 @@ export function sidebarIconDataUri(
   const dark = scheme === 'dark'
   const stroke = sidebarIconColor(p, mode)
   const bgRgb = parseHexRgb(p.backgroundHex) ?? (dark ? [22, 24, 28] : [245, 245, 247])
-  // Subtle theme-tinted glass backing (soft slate-graphite in light mode matching Rex.app, deep charcoal in dark mode)
+  // Semi-transparent theme-tinted beveled glass backing matching real Rex.app sidebar tiles:
+  // soft cool slate-gray glass with crisp outer white halo in light mode,
+  // deep translucent charcoal with crisp silver inner bevel in dark mode.
   const top = dark
-    ? toHex(...mixRgb([97, 101, 106], bgRgb, 0.18))
-    : toHex(...mixRgb([130, 134, 140], bgRgb, 0.1))
+    ? toHex(...mixRgb([72, 76, 82], bgRgb, 0.18))
+    : toHex(...mixRgb([152, 156, 162], bgRgb, 0.1))
   const mid = dark
-    ? toHex(...mixRgb([46, 49, 53], bgRgb, 0.24))
-    : toHex(...mixRgb([94, 98, 104], bgRgb, 0.12))
+    ? toHex(...mixRgb([40, 43, 48], bgRgb, 0.22))
+    : toHex(...mixRgb([128, 132, 138], bgRgb, 0.12))
   const bot = dark
-    ? toHex(...mixRgb([32, 34, 38], bgRgb, 0.28))
-    : toHex(...mixRgb([76, 80, 86], bgRgb, 0.12))
-  const outerStrokeOpacity = dark ? '0.32' : '0.2'
-  const bevelTop = dark ? '0.26' : '0.4'
-  const bevelBot = dark ? '0.07' : '0.12'
-  const glyphOpacity = active ? '1' : (dark ? '0.88' : '0.93')
+    ? toHex(...mixRgb([24, 26, 30], bgRgb, 0.26))
+    : toHex(...mixRgb([114, 118, 124], bgRgb, 0.14))
+  const opTop = dark ? '0.74' : '0.86'
+  const opMid = dark ? '0.78' : '0.88'
+  const opBot = dark ? '0.86' : '0.92'
+  const outerStrokeOpacity = dark ? '0.42' : '0.24'
+  const bevelTop = dark ? '0.34' : '0.52'
+  const bevelBot = dark ? '0.09' : '0.18'
+  const glyphOpacity = active ? '1' : (dark ? '0.9' : '0.95')
+  const haloRect = dark
+    ? ''
+    : `<rect x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#fff" stroke-opacity="0.6" stroke-width="0.9"/>`
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 34" width="40" height="34">`
-    + `<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".48" stop-color="${mid}"/><stop offset="1" stop-color="${bot}"/></linearGradient>`
-    + `<linearGradient id="b" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="${bevelTop}"/><stop offset=".7" stop-color="#fff" stop-opacity="${bevelBot}"/></linearGradient></defs>`
-    + `<rect x="2" y="2" width="36" height="30" rx="8.5" fill="url(#g)" stroke="#000" stroke-opacity="${outerStrokeOpacity}"/>`
-    + `<rect x="2.6" y="2.6" width="34.8" height="28.8" rx="8" fill="none" stroke="url(#b)"/>`
+    + `<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${top}" stop-opacity="${opTop}"/><stop offset=".48" stop-color="${mid}" stop-opacity="${opMid}"/><stop offset="1" stop-color="${bot}" stop-opacity="${opBot}"/></linearGradient>`
+    + `<linearGradient id="b" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="${bevelTop}"/><stop offset=".68" stop-color="#fff" stop-opacity="${bevelBot}"/></linearGradient></defs>`
+    + haloRect
+    + `<rect x="2" y="2" width="36" height="30" rx="8.5" fill="url(#g)" stroke="#000" stroke-opacity="${outerStrokeOpacity}" stroke-width="0.85"/>`
+    + `<rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="url(#b)" stroke-width="0.85"/>`
     + `<path d="${pathData}" fill="none" stroke="${stroke}" stroke-opacity="${glyphOpacity}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
     + `</svg>`
   return `data:image/svg+xml;base64,${encodeBase64Ascii(svg)}`
@@ -345,8 +356,10 @@ export function createDesktopSurfaceTheme(scheme: DesktopScheme, p: RexDesktopPa
     link: { color: p.accent },
     selected: { backgroundColor: p.accentContainer, borderColor: p.accent },
     dangerTint: { backgroundColor: p.dangerContainer },
+    successTint: { backgroundColor: p.successContainer, borderColor: p.strokeSubtle },
     tint: { backgroundColor: p.accentContainer },
     warningTint: { backgroundColor: p.warningContainer, borderColor: p.strokeSubtle },
+    hairline: p.strokeSubtle,
     dotMuted: { backgroundColor: p.contentSecondary },
     dotSuccess: { backgroundColor: p.success },
     dotWarning: { backgroundColor: p.warning },

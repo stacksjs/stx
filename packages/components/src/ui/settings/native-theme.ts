@@ -46,14 +46,14 @@ const SELECTED_INK = 'aria-selected:text-[#ffffff] dark:aria-selected:text-[#fff
 /** The hairline between rows and under the toolbar. */
 const SEPARATOR = 'bg-[#000000]/10 dark:bg-[#ffffff]/10'
 /** The slightly raised card a group of rows sits on. */
-const CARD = 'bg-[#000000]/4 dark:bg-[#ffffff]/5'
+const CARD = 'bg-[#000000]/4 dark:bg-[#ffffff]/5 border border-[#000000]/6 dark:border-[#ffffff]/8'
 
 export const SETTINGS_NATIVE = {
   // ---------- The window: two columns ----------
   /** The root. Not named `window`: a template's evaluator refuses that word. */
   shell: 'flex-1 flex-row',
   /** The sidebar column. Transparent over the host's `.sidebar` NSVisualEffectView material so macOS vibrancy shows through natively. */
-  sidebar: 'flex-col border-r-[0.5px] border-[#000000]/12 dark:border-[#ffffff]/12',
+  sidebar: 'flex-col border-r-[0.5px] border-[#000000]/10 dark:border-[#ffffff]/10',
   sidebarWidth: 226,
   /** The AppKit material drawn behind the sidebar (`material` on the host's box). */
   sidebarMaterial: 'sidebar',
@@ -67,7 +67,7 @@ export const SETTINGS_NATIVE = {
   list: 'flex-col pt-[7px]',
   /** A setting a search found: its label over the name of its pane. */
   results: 'flex-col gap-[2px] pt-[7px]',
-  result: 'flex-col justify-center min-h-[38px] px-[8px] py-[4px] rounded-[8px] hover:bg-[#000000]/5 dark:hover:bg-[#ffffff]/6',
+  result: 'flex-col justify-center min-h-[38px] px-[8px] py-[4px] rounded-[8px] hover:bg-[#000000]/5 dark:hover:bg-[#ffffff]/6 active:bg-[#000000]/8 dark:active:bg-[#ffffff]/10',
   resultLabel: `text-[13px] ${INK}`,
   resultPane: `text-[11px] ${INK_SECONDARY}`,
   empty: `py-[24px] px-[8px] text-[13px] text-center ${INK_SECONDARY}`,
@@ -78,7 +78,7 @@ export const SETTINGS_NATIVE = {
   groupGap: 'h-[11px]',
   groupLabel: `px-[8px] pb-[3px] text-[11px] font-semibold ${INK_SECONDARY}`,
   /** One row: 30pt tall, the selected one a blue pill with 8pt corners. */
-  item: `flex-row items-center gap-[8px] h-[30px] px-[8px] rounded-[8px] ${SELECTED_FILL}`,
+  item: `flex-row items-center gap-[8px] h-[30px] px-[8px] rounded-[8px] hover:bg-[#000000]/5 dark:hover:bg-[#ffffff]/6 active:bg-[#000000]/8 dark:active:bg-[#ffffff]/10 ${SELECTED_FILL}`,
   itemTile: 'h-[20px] w-[20px] rounded-[5.5px] items-center justify-center',
   itemGlyph: 'h-[13px] w-[13px]',
   itemLabel: `flex-1 text-[13px] ${INK} ${SELECTED_INK}`,
@@ -88,8 +88,8 @@ export const SETTINGS_NATIVE = {
   detail: 'flex-1 flex-col bg-[#ffffff] dark:bg-[#1e1e1e]',
   /** Back, forward and the open pane's name. */
   toolbar: 'flex-row items-center gap-[12px] h-[52px] pl-[8px] pr-[16px]',
-  history: 'flex-row items-center',
-  historyButton: `text-[15px] ${INK_SECONDARY}`,
+  history: 'flex-row items-center gap-[2px]',
+  historyButton: `rounded-[6px] hover:bg-[#000000]/5 dark:hover:bg-[#ffffff]/7 text-[15px] ${INK_SECONDARY}`,
   /** The pane's name, large, as System Settings titles a pane. */
   title: `flex-1 text-[20px] font-semibold ${INK}`,
   body: 'flex-1 flex-col',
