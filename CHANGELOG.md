@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1066...v0.2.1067)
+
+## 🐛 Bug Fixes
+
+- **bindings**: render a bound textarea value as its text ([f7f4972](https://github.com/stacksjs/stx/commit/f7f4972)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1067 ([3cf12d6](https://github.com/stacksjs/stx/commit/3cf12d6)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1063...v0.2.1064)
 
 ## 🐛 Bug Fixes
