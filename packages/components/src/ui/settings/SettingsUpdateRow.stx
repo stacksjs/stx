@@ -123,6 +123,9 @@ defineExpose({ view })
   background: var(--stx-mac-accent, #0a84ff);
   transition: width 0.2s ease;
 }
+@media (prefers-reduced-motion: reduce) {
+  .stx-settings-update-fill { transition: none; }
+}
 .stx-settings-update-checked {
   margin: 0;
   font-size: 11px;
@@ -144,6 +147,11 @@ defineExpose({ view })
   font-weight: 500;
   color: var(--stx-mac-ink);
   cursor: pointer;
+}
+.stx-settings-update-notes-toggle:focus-visible {
+  outline: none;
+  border-radius: 3px;
+  box-shadow: var(--stx-mac-focus-ring);
 }
 .stx-settings-update-notes-body {
   margin: 6px 0 0;
