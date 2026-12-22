@@ -86,7 +86,7 @@ beforeAll(async () => {
     name: 'settings-window-browser',
     width: 1000,
     height: 800,
-    ready: `document.querySelectorAll('[data-settings-ready]').length === 4`,
+    ready: `document.querySelectorAll('[data-settings-ready]').length === 5`,
     body: `
 <style>
   .card { margin-bottom: 10px; border-radius: 12px; background: var(--stx-mac-card); }
@@ -112,6 +112,9 @@ window.probe = { events, open }
 </div>
 <div class="dark" style="padding: 20px">
   <SettingsWindow id="dark" presentation="sheet" :searchable="false" pane="appearance" height="300px">${sidebar}${panes}</SettingsWindow>
+</div>
+<div id="vibrant-host" style="padding: 20px">
+  <SettingsWindow id="vibrant" vibrantSidebar presentation="sheet" :searchable="false" pane="appearance" height="240px">${sidebar}${panes}</SettingsWindow>
 </div>`,
   })
 }, 60_000)
@@ -781,5 +784,111 @@ describe('as a sheet', () => {
     `))
 
     expect(result).toEqual({ sheet: 'general', win: 'appearance' })
+  })
+})
+
+describe('native macOS sidebar vibrancy (#2354)', () => {
+  it('stays opaque in browsers and turns translucent in Light, Dark, and inactive states when vibrant', async () => {
+    const result = await page.json(on(`
+      return (async () => {
+        const alpha = colour => {
+          const m = colour.match(/rgba?\\([^,]+,[^,]+,[^,]+(?:,\\s*([0-9.]+))?\\)/)
+          if (m) return m[1] === undefined ? 1 : Number(m[1])
+          const slash = colour.match(/\\/\\s*([0-9.]+)\\s*\\)/)
+          return slash ? Number(slash[1]) : 1
+        }
+        const winSidebar = q('win', '.stx-settings-sidebar')
+        const sheetSidebar = q('sheet', '.stx-settings-sidebar')
+        const vibrantRoot = root('vibrant')
+        const vibrantSidebar = q('vibrant', '.stx-settings-sidebar')
+        const vibrantHost = document.getElementById('vibrant-host')
+
+        const read = el => ({
+          bg: css(el, 'backgroundColor'),
+          alpha: alpha(css(el, 'backgroundColor')),
+          shadow: css(el, 'boxShadow'),
+        })
+
+        window.dispatchEvent(new Event('focus'))
+        const browserLight = read(winSidebar)
+        const propAttr = vibrantRoot.getAttribute('data-vibrant-sidebar')
+        const propLightActive = read(vibrantSidebar)
+
+        document.documentElement.setAttribute('data-craft-native-sidebar', '')
+        const craftLightActive = await later(220, () => read(winSidebar))
+        const sheetUnderCraft = read(sheetSidebar)
+
+        // Window blur while Craft native sidebar is active (cross-combination)
+        window.dispatchEvent(new Event('blur'))
+        const craftBlurInactive = await later(220, () => read(winSidebar))
+        const propBlurInactive = read(vibrantSidebar)
+        window.dispatchEvent(new Event('focus'))
+        await later(220, () => null)
+
+        // Craft root inactive attribute while vibrantSidebar prop is set (cross-combination)
+        document.documentElement.setAttribute('data-craft-window-active', 'false')
+        const craftAttrInactive = await later(220, () => read(winSidebar))
+        const propCraftAttrInactive = read(vibrantSidebar)
+        document.documentElement.removeAttribute('data-craft-window-active')
+
+        // Dark mode vibrancy for both Craft native sidebar and explicit vibrantSidebar prop
+        document.documentElement.classList.add('dark')
+        vibrantHost.classList.add('dark')
+        const craftDarkActive = await later(220, () => read(winSidebar))
+        const propDarkActive = read(vibrantSidebar)
+
+        document.documentElement.classList.remove('dark')
+        vibrantHost.classList.remove('dark')
+        document.documentElement.removeAttribute('data-craft-native-sidebar')
+        const restored = await later(220, () => read(winSidebar))
+
+        return {
+          browserLight,
+          propAttr,
+          propLightActive,
+          craftLightActive,
+          sheetUnderCraft,
+          craftBlurInactive,
+          propBlurInactive,
+          craftAttrInactive,
+          propCraftAttrInactive,
+          craftDarkActive,
+          propDarkActive,
+          restored,
+        }
+      })()
+    `))
+
+    // Standard browser fallback remains opaque
+    expect(result.browserLight.alpha).toBe(1)
+    expect(result.sheetUnderCraft.alpha).toBe(1)
+    expect(result.restored.bg).toBe(result.browserLight.bg)
+
+    // Both Craft auto-detection and explicit vibrantSidebar prop become translucent (~62%)
+    expect(result.propAttr).toBe('true')
+    expect(result.propLightActive.alpha).toBeGreaterThan(0.5)
+    expect(result.propLightActive.alpha).toBeLessThan(0.75)
+    expect(result.craftLightActive.alpha).toBeGreaterThan(0.5)
+    expect(result.craftLightActive.alpha).toBeLessThan(0.75)
+
+    // Inactive window state raises tint opacity (~84%) and softens the divider cleanly across both triggers
+    expect(result.craftBlurInactive.alpha).toBeGreaterThan(result.craftLightActive.alpha)
+    expect(result.craftBlurInactive.alpha).toBeLessThan(1)
+    expect(result.craftBlurInactive.shadow).not.toBe(result.craftLightActive.shadow)
+
+    expect(result.propBlurInactive.alpha).toBeGreaterThan(result.propLightActive.alpha)
+    expect(result.propBlurInactive.alpha).toBeLessThan(1)
+
+    expect(result.craftAttrInactive.alpha).toBeGreaterThan(result.craftLightActive.alpha)
+    expect(result.propCraftAttrInactive.alpha).toBeGreaterThan(result.propLightActive.alpha)
+    expect(result.propCraftAttrInactive.shadow).not.toBe(result.propLightActive.shadow)
+
+    // Dark mode remains translucent with dark palette tint
+    expect(result.craftDarkActive.alpha).toBeGreaterThan(0.5)
+    expect(result.craftDarkActive.alpha).toBeLessThan(0.75)
+    expect(result.craftDarkActive.bg).not.toBe(result.craftLightActive.bg)
+    expect(result.propDarkActive.alpha).toBeGreaterThan(0.5)
+    expect(result.propDarkActive.alpha).toBeLessThan(0.75)
+    expect(result.propDarkActive.bg).not.toBe(result.propLightActive.bg)
   })
 })

@@ -494,7 +494,15 @@ defineExpose(api)
   background: color-mix(in srgb, var(--stx-mac-sidebar) var(--stx-settings-material-opacity), transparent);
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-craft-native-sidebar] [data-stx-settings][data-presentation="window"] .stx-settings-sidebar,
+  [data-stx-settings][data-vibrant-sidebar="true"] .stx-settings-sidebar {
+    transition: none;
+  }
+}
 :root[data-craft-native-sidebar][data-craft-window-active='false'] [data-stx-settings][data-presentation="window"] .stx-settings-sidebar,
+:root[data-craft-native-sidebar] [data-stx-settings][data-presentation="window"][data-stx-window-active="false"] .stx-settings-sidebar,
+:root[data-craft-window-active='false'] [data-stx-settings][data-vibrant-sidebar="true"] .stx-settings-sidebar,
 [data-stx-settings][data-vibrant-sidebar="true"][data-stx-window-active="false"] .stx-settings-sidebar {
   background: color-mix(in srgb, var(--stx-mac-sidebar) calc(var(--stx-settings-material-opacity) + 22%), transparent);
   box-shadow: inset calc(-1 * var(--stx-mac-hairline)) 0 0 color-mix(in srgb, var(--stx-mac-separator) 42%, transparent);

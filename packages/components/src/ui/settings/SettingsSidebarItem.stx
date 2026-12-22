@@ -106,10 +106,12 @@ export const glyphInk = settingsNativeGlyph(tone)
   user-select: none;
   -webkit-user-select: none;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 120ms ease, color 120ms ease;
+}
+.stx-settings-item:not([aria-selected="true"]) {
+  transition: background-color 120ms ease;
 }
 @media (prefers-reduced-motion: reduce) {
-  .stx-settings-item { transition: none; }
+  .stx-settings-item:not([aria-selected="true"]) { transition: none; }
 }
 .stx-settings-item[hidden] { display: none; }
 .stx-settings-item:not([aria-selected="true"]):hover { background: color-mix(in srgb, var(--stx-mac-ink) 5%, transparent); }
