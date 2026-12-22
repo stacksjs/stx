@@ -111,6 +111,29 @@ describe('the model', () => {
     ])
   })
 
+  it('links an error to its named schema instead of repeating its fields and a made-up example', () => {
+    const problem = { schema: { $ref: '#/components/schemas/Problem' } }
+    const model = buildApiReference({
+      openapi: '3.1.0',
+      info: { title: 'Errors', version: '1' },
+      paths: { '/a': { get: { responses: {
+        200: { description: 'OK', content: { 'application/json': problem } },
+        400: { description: 'Bad', content: { 'application/problem+json': problem } },
+        404: { description: 'Gone', content: { 'application/problem+json': { ...problem, example: { code: 'not_found' } } } },
+        409: { description: 'Inline', content: { 'application/json': { schema: { type: 'object', properties: { why: { type: 'string' } } } } } },
+        default: { description: 'Other', content: { 'application/problem+json': problem } },
+      } } } },
+      components: { schemas: { Problem: { type: 'object', properties: { code: { type: 'string' } } } } },
+    })
+    const byStatus = Object.fromEntries(model.tags[0]!.operations[0]!.responses.map(r => [r.status, r]))
+    expect(byStatus['200']!.rows.map(r => r.name)).toEqual(['code'])
+    expect(byStatus['400']).toMatchObject({ ref: 'schema-problem', schema: 'Problem', rows: [], example: '' })
+    expect(byStatus.default).toMatchObject({ ref: 'schema-problem', rows: [], example: '' })
+    expect(byStatus['404']).toMatchObject({ rows: [], example: JSON.stringify({ code: 'not_found' }, null, 2) })
+    expect(byStatus['409']!.rows.map(r => r.name)).toEqual(['why'])
+    expect(model.schemas.find(s => s.name === 'Problem')!.rows.map(r => r.name)).toEqual(['code'])
+  })
+
   it('knows which operations need which scheme', async () => {
     const model = buildApiReference(await loadOpenApi(FIXTURE))
     expect(model.securitySchemes).toEqual([{ name: 'ApiKeyHeader', anchor: 'security-apikeyheader', type: 'apiKey', summary: 'Header X-Api-Key', description: 'Your secret key.', in: 'header', paramName: 'X-Api-Key', scheme: undefined }])

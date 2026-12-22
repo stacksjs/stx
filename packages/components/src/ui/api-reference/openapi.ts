@@ -731,14 +731,19 @@ export function buildApiReference(doc: JsonObject, options: { baseUrl?: string }
         const r = resolveRef(doc, rawResponse)
         const media = pickMedia(r.content)
         const name = media ? schemaName(media[1].schema) : undefined
+        // An API answers every error in one shape. Its link to that schema's
+        // section says so; the fields and a made-up example on each response
+        // would be most of the page. An example the document wrote is kept.
+        const linked = name !== undefined && /^(?:[45]|default$)/i.test(status)
+        const ownExample = media !== null && (media[1].example !== undefined || media[1].examples !== undefined)
         return {
           status,
           description: r.description || '',
           mediaType: media ? media[0] : '',
-          rows: media ? schemaRows(doc, media[1].schema) : [],
+          rows: media && !linked ? schemaRows(doc, media[1].schema) : [],
           ref: name ? `schema-${slugify(name)}` : undefined,
           schema: name,
-          example: media ? JSON.stringify(mediaExample(doc, media[1]), null, 2) : '',
+          example: media && (!linked || ownExample) ? JSON.stringify(mediaExample(doc, media[1]), null, 2) : '',
           headers: Object.entries<JsonObject>(r.headers || {}).map(([headerName, rawHeader]) => {
             const h = resolveRef(doc, rawHeader) || {}
             return { name: headerName, type: typeOf(doc, h.schema), description: h.description || '', required: h.required === true }

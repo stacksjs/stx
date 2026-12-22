@@ -13,6 +13,7 @@ Render a navigable API reference from an OpenAPI 3.0 or 3.1 document, entirely o
 - one section per **tag**, in the document's order, with each **operation**: method and path, summary, description, a deprecation badge, which schemes it requires (or "No authentication."), path, query, header and cookie parameters, the request body and every response with its fields;
 - request examples in **curl, JavaScript and Python**, generated from the operation with its required parameters and auth header, in a `CodeGroup` so the reader's language follows every example on the site;
 - each response's **headers**, and an **example payload** for the request body and each response;
+- an **error response** (4xx, 5xx, `default`) whose schema is named as a link to that schema, not its fields again, with an example only when the document has one;
 - 3.1 **webhooks**, as operations the API sends;
 - every named **schema**, with `$ref` resolved, `allOf` merged, `oneOf`/`anyOf` listed as options, and a field whose type is a named schema linking to it instead of expanding it again (so recursive schemas are safe).
 
