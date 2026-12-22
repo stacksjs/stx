@@ -56,11 +56,30 @@ describe('shared Rex desktop theme catalog', () => {
     // Selecting persists and broadcasts
     expect(appearance.selectTheme('dark', 'cinder-peak')).toBe('cinder-peak')
     expect(appearance.selectedTheme('dark')).toBe('cinder-peak')
-    expect(sent).toEqual([{ type: 'bughq:theme', scheme: 'dark', id: 'cinder-peak' }])
+    expect(sent).toEqual([{ type: 'bughq:theme', scheme: 'dark', id: 'cinder-peak', iconMode: 'theme' }])
 
     // Invalid selection normalizes to default
     expect(appearance.selectTheme('dark', 'non-existent')).toBe('oxblood-library')
     expect(appearance.selectedTheme('dark')).toBe('oxblood-library')
+
+    // Sidebar icons match the active theme by default, share colors when themes match,
+    // and support explicit rex-green and monochrome modes
+    const path = 'M12 10h16v14H12z'
+    const bugLightIcon = appearance.sidebarIconUri(path, 'light', 'terracotta-noon')
+    const analyticsLightIcon = appearance.sidebarIconUri(path, 'light', 'porcelain-morning')
+    const sameThemeIcon = appearance.sidebarIconUri(path, 'light', 'terracotta-noon')
+    expect(bugLightIcon.startsWith('data:image/svg+xml;base64,')).toBe(true)
+    expect(bugLightIcon).toBe(sameThemeIcon)
+    expect(bugLightIcon).not.toBe(analyticsLightIcon)
+
+    expect(appearance.selectSidebarIconMode('rex-green')).toBe('rex-green')
+    expect(appearance.selectedSidebarIconMode()).toBe('rex-green')
+    const greenA = appearance.sidebarIconUri(path, 'dark', 'oxblood-library')
+    const greenSvg = atob(greenA.replace('data:image/svg+xml;base64,', ''))
+    expect(greenSvg).toContain('#7bea84')
+
+    const themeObj = appearance.desktopTheme('light', 'terracotta-noon')
+    expect(themeObj.sidebarIcon.backgroundColor).toBe('transparent')
   })
 
   it('generates CSS variables matching both desktop and macOS Settings tokens', () => {

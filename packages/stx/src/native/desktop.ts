@@ -79,6 +79,19 @@ export interface DesktopThemeOption {
   value: string
 }
 
+export type DesktopSidebarIconMode = 'theme' | 'rex-green' | 'monochrome'
+
+export interface DesktopSidebarIconOption {
+  label: string
+  value: DesktopSidebarIconMode
+}
+
+export const SIDEBAR_ICON_MODE_OPTIONS: ReadonlyArray<DesktopSidebarIconOption> = [
+  { label: 'Match Active Theme', value: 'theme' },
+  { label: 'Classic Rex Green', value: 'rex-green' },
+  { label: 'Monochrome', value: 'monochrome' },
+]
+
 export interface DesktopAppearanceOptions {
   /** Storage key prefix, e.g. `'bughq'` -> `'bughq.desktop.theme.light'`. */
   storagePrefix: string
@@ -86,22 +99,33 @@ export interface DesktopAppearanceOptions {
   defaults: DesktopPaletteDefaults
   /** Broadcast message type sent when a window changes theme. Default: `${storagePrefix}:theme`. */
   messageType?: string
+  /** Default sidebar icon color mode. Default: `'theme'` (distinct per theme, shared when themes match). */
+  defaultIconMode?: DesktopSidebarIconMode
   /** Storage reader (Craft storage or localStorage). */
   readStorage?: (key: string) => string | null
   /** Storage writer (Craft storage or localStorage). */
   writeStorage?: (key: string, value: string) => void
   /** Cross-window notifier (e.g. desktop-sync `notifyOtherWindows`). */
-  notifyOtherWindows?: (message: { type: string, scheme: DesktopScheme, id: string }) => void
+  notifyOtherWindows?: (message: { type: string, scheme: DesktopScheme, id: string, iconMode?: DesktopSidebarIconMode }) => void
 }
 
 export interface DesktopAppearance {
   readonly defaults: Readonly<DesktopPaletteDefaults>
   readonly messageType: string
+  readonly sidebarIconModeOptions: ReadonlyArray<DesktopSidebarIconOption>
   storageKey: (scheme: DesktopScheme) => string
   paletteFor: (scheme: DesktopScheme, id: string | null | undefined) => RexDesktopPalette
   themeOptions: (scheme: DesktopScheme) => DesktopThemeOption[]
   selectedTheme: (scheme: DesktopScheme) => string
   selectTheme: (scheme: DesktopScheme, value: string) => string
+  selectedSidebarIconMode: () => DesktopSidebarIconMode
+  selectSidebarIconMode: (mode: DesktopSidebarIconMode | string) => DesktopSidebarIconMode
+  sidebarIconUri: (
+    pathData: string,
+    scheme: DesktopScheme,
+    id: string | null | undefined,
+    opts?: { mode?: DesktopSidebarIconMode, active?: boolean },
+  ) => string
   desktopTheme: (scheme: DesktopScheme, id: string | null | undefined) => DesktopSurfaceTheme
   cssVariables: (scheme: DesktopScheme, id: string | null | undefined) => Record<string, string>
 }
@@ -160,13 +184,15 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
   return {
     canvas: { backgroundColor: blend(p.terminalBackground, dark ? 0.44 : 0.14) },
     pane: {
-      backgroundColor: blend(p.terminalBackground, dark ? 0.775 : 0.6),
+      backgroundColor: blend(p.terminalBackground, dark ? 0.775 : 0.68),
       boxShadow: [
-        { offsetX: 0, offsetY: 0, spreadDistance: 1, color: black(dark ? 0.055 : 0.045), blendMode: dark ? 'plusDarker' : 'normal' },
-        { offsetX: 0, offsetY: dark ? 4 : 2, blurRadius: dark ? 7 : 20, color: black(dark ? 0.27 : 0.105) },
-        { inset: true, offsetX: 0, offsetY: 0, spreadDistance: 1, color: white(dark ? 0.04 : 0.55) },
-        ...highlights(0, dark ? 0.04 : 0.88, 1, 0.5),
-        ...highlights(5.5, dark ? 0.215 : 1, dark ? 0 : 2.5),
+        // Crisp 0.5px outer hairline + delicate Rex-matched ambient elevation
+        { offsetX: 0, offsetY: 0, spreadDistance: dark ? 1 : 0.5, color: black(dark ? 0.12 : 0.055), blendMode: dark ? 'plusDarker' : 'normal' },
+        { offsetX: 0, offsetY: dark ? 3.5 : 1.5, blurRadius: dark ? 9 : 11, color: black(dark ? 0.28 : 0.052) },
+        // Inner specular rim highlight matching Rex.app's floating rounded pane
+        { inset: true, offsetX: 0, offsetY: 0, spreadDistance: dark ? 1 : 0.5, color: white(dark ? 0.05 : 0.65) },
+        ...highlights(0, dark ? 0.045 : 0.72, dark ? 1 : 0.5, 0.5),
+        ...highlights(dark ? 5.5 : 4, dark ? 0.18 : 0.52, dark ? 0 : 1),
       ],
     },
     popover: {
@@ -179,21 +205,128 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
     },
     selection: {
       borderWidth: 0.5,
-      backgroundColor: dark ? blend(p.content, 0.16) : blend(p.surfaceRaised, 0.54),
-      borderColor: white(dark ? 0.16 : 0.96),
+      // Rex.app active sidebar pill: quiet frosted capsule over translucent vibrancy (not opaque white plastic)
+      backgroundColor: dark ? blend(p.content, 0.15) : blend(p.content, 0.055),
+      borderColor: dark ? white(0.14) : black(0.055),
       boxShadow: [
-        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.01 : 0.06) },
-        { offsetX: 0, offsetY: 1, blurRadius: 9, color: black(dark ? 0.015 : 0.085) },
-        ...highlights(0, dark ? 0.12 : 0.96, 1),
-        ...highlights(5.5, dark ? 0.2 : 1, dark ? 0 : 1.5),
+        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.04 : 0.025) },
+        { offsetX: 0, offsetY: 0.5, blurRadius: 2.5, color: black(dark ? 0.08 : 0.03) },
+        ...highlights(0, dark ? 0.1 : 0.58, 0.5),
       ],
     },
     plain: { hoverStyle: { backgroundColor: p.controlHover }, pressStyle: { backgroundColor: p.controlPressed }, backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: [] },
     text: { color: p.content },
     secondary: { color: p.contentSecondary },
-    sidebarText: { color: blend(p.content, 0.72) },
-    caption: { color: blend(p.content, 0.54) },
+    sidebarText: { color: blend(p.content, dark ? 0.74 : 0.68) },
+    caption: { color: blend(p.content, dark ? 0.54 : 0.5) },
   }
+}
+
+function encodeBase64Ascii(input: string): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  let out = ''
+  for (let i = 0; i < input.length; i += 3) {
+    const a = input.charCodeAt(i)
+    const b = i + 1 < input.length ? input.charCodeAt(i + 1) : 0
+    const c = i + 2 < input.length ? input.charCodeAt(i + 2) : 0
+    const triplet = (a << 16) | (b << 8) | c
+    out += chars[(triplet >> 18) & 63]
+    out += chars[(triplet >> 12) & 63]
+    out += i + 1 < input.length ? chars[(triplet >> 6) & 63] : '='
+    out += i + 2 < input.length ? chars[triplet & 63] : '='
+  }
+  return out
+}
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m)
+    return null
+  const n = Number.parseInt(m[1]!, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+function toHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')
+  return `#${c(r)}${c(g)}${c(b)}`
+}
+
+function mixRgb(rgb: [number, number, number], target: [number, number, number], amount: number): [number, number, number] {
+  return [
+    rgb[0] + (target[0] - rgb[0]) * amount,
+    rgb[1] + (target[1] - rgb[1]) * amount,
+    rgb[2] + (target[2] - rgb[2]) * amount,
+  ]
+}
+
+/** Pick a crisp, legible glyph color for a Rex beveled sidebar mini-screen tile. */
+export function sidebarIconColor(
+  p: RexDesktopPalette,
+  mode: DesktopSidebarIconMode = 'theme',
+): string {
+  if (mode === 'rex-green')
+    return p.appearance === 'dark' ? '#7bea84' : '#8ef096'
+  if (mode === 'monochrome')
+    return p.appearance === 'dark' ? '#e5e7eb' : '#f4f4f5'
+  const base = parseHexRgb(p.cursorHex) ?? [123, 234, 132]
+  const luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) / 255
+  const dark = p.appearance === 'dark'
+  // Lift hue-preservingly so each theme stays distinct and vibrant on the glass tile
+  if (luma < 0.25)
+    return toHex(...mixRgb(base, [238, 240, 244], dark ? 0.52 : 0.72))
+  const maxC = Math.max(base[0], base[1], base[2])
+  if (maxC > 0 && luma < 0.58) {
+    const target = dark ? 236 : 248
+    const boost = Math.min(target / maxC, dark ? 1.38 : 1.55)
+    const lifted: [number, number, number] = [
+      Math.min(255, base[0] * boost),
+      Math.min(255, base[1] * boost),
+      Math.min(255, base[2] * boost),
+    ]
+    const liftMix = luma < 0.35 ? (dark ? 0.24 : 0.34) : (dark ? 0.08 : 0.14)
+    return toHex(...mixRgb(lifted, [255, 255, 255], liftMix))
+  }
+  return toHex(...base)
+}
+
+/**
+ * Generate a Rex.app-style beveled mini-screen SVG data URI tinted to match
+ * the active Rex theme (or `'rex-green'` / `'monochrome'`).
+ * Light mode uses Rex's soft slate-graphite frosted tile rather than harsh black.
+ */
+export function sidebarIconDataUri(
+  pathData: string,
+  scheme: DesktopScheme,
+  p: RexDesktopPalette,
+  opts: { mode?: DesktopSidebarIconMode, active?: boolean } = {},
+): string {
+  const mode = opts.mode ?? 'theme'
+  const active = opts.active ?? false
+  const dark = scheme === 'dark'
+  const stroke = sidebarIconColor(p, mode)
+  const bgRgb = parseHexRgb(p.backgroundHex) ?? (dark ? [22, 24, 28] : [245, 245, 247])
+  // Subtle theme-tinted glass backing (soft slate-graphite in light mode matching Rex.app, deep charcoal in dark mode)
+  const top = dark
+    ? toHex(...mixRgb([97, 101, 106], bgRgb, 0.18))
+    : toHex(...mixRgb([130, 134, 140], bgRgb, 0.1))
+  const mid = dark
+    ? toHex(...mixRgb([46, 49, 53], bgRgb, 0.24))
+    : toHex(...mixRgb([94, 98, 104], bgRgb, 0.12))
+  const bot = dark
+    ? toHex(...mixRgb([32, 34, 38], bgRgb, 0.28))
+    : toHex(...mixRgb([76, 80, 86], bgRgb, 0.12))
+  const outerStrokeOpacity = dark ? '0.32' : '0.2'
+  const bevelTop = dark ? '0.26' : '0.4'
+  const bevelBot = dark ? '0.07' : '0.12'
+  const glyphOpacity = active ? '1' : (dark ? '0.88' : '0.93')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 34" width="40" height="34">`
+    + `<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".48" stop-color="${mid}"/><stop offset="1" stop-color="${bot}"/></linearGradient>`
+    + `<linearGradient id="b" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="${bevelTop}"/><stop offset=".7" stop-color="#fff" stop-opacity="${bevelBot}"/></linearGradient></defs>`
+    + `<rect x="2" y="2" width="36" height="30" rx="8.5" fill="url(#g)" stroke="#000" stroke-opacity="${outerStrokeOpacity}"/>`
+    + `<rect x="2.6" y="2.6" width="34.8" height="28.8" rx="8" fill="none" stroke="url(#b)"/>`
+    + `<path d="${pathData}" fill="none" stroke="${stroke}" stroke-opacity="${glyphOpacity}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `</svg>`
+  return `data:image/svg+xml;base64,${encodeBase64Ascii(svg)}`
 }
 
 /** Build the complete Rex desktop surface theme (chrome + semantic cards, controls and status tones). */
@@ -201,7 +334,7 @@ export function createDesktopSurfaceTheme(scheme: DesktopScheme, p: RexDesktopPa
   return {
     ...p,
     ...createDesktopTheme(scheme, p),
-    sidebarIcon: { backgroundColor: scheme === 'dark' ? '#101214' : '#ffffff' },
+    sidebarIcon: { backgroundColor: 'transparent' },
     card: { backgroundColor: p.controlHover, borderColor: p.strokeSubtle },
     field: { backgroundColor: p.surfaceRaised, borderColor: p.stroke, color: p.content },
     button: { backgroundColor: p.controlPressed, borderColor: p.strokeSubtle },
@@ -294,12 +427,17 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     storagePrefix,
     defaults,
     messageType = `${storagePrefix}:theme`,
+    defaultIconMode = 'theme',
     readStorage = defaultReadStorage,
     writeStorage = defaultWriteStorage,
     notifyOtherWindows,
   } = options
 
   const storageKey = (scheme: DesktopScheme) => `${storagePrefix}.desktop.theme.${scheme}`
+  const iconModeKey = `${storagePrefix}.desktop.sidebarIconMode`
+
+  const normalizeIconMode = (value: string | null | undefined): DesktopSidebarIconMode =>
+    value === 'rex-green' || value === 'monochrome' || value === 'theme' ? value : defaultIconMode
 
   const resolvePalette = (scheme: DesktopScheme, id: string | null | undefined) =>
     paletteFor(scheme, id, defaults)
@@ -307,6 +445,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
   return {
     defaults: { light: defaults.light, dark: defaults.dark },
     messageType,
+    sidebarIconModeOptions: SIDEBAR_ICON_MODE_OPTIONS,
     storageKey,
     paletteFor: resolvePalette,
     themeOptions,
@@ -316,8 +455,28 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     selectTheme(scheme: DesktopScheme, value: string): string {
       const id = resolvePalette(scheme, value).id
       writeStorage(storageKey(scheme), id)
-      notifyOtherWindows?.({ type: messageType, scheme, id })
+      notifyOtherWindows?.({ type: messageType, scheme, id, iconMode: normalizeIconMode(readStorage(iconModeKey)) })
       return id
+    },
+    selectedSidebarIconMode(): DesktopSidebarIconMode {
+      return normalizeIconMode(readStorage(iconModeKey))
+    },
+    selectSidebarIconMode(mode: DesktopSidebarIconMode | string): DesktopSidebarIconMode {
+      const next = normalizeIconMode(mode)
+      writeStorage(iconModeKey, next)
+      const light = resolvePalette('light', readStorage(storageKey('light'))).id
+      notifyOtherWindows?.({ type: messageType, scheme: 'light', id: light, iconMode: next })
+      return next
+    },
+    sidebarIconUri(
+      pathData: string,
+      scheme: DesktopScheme,
+      id: string | null | undefined,
+      opts: { mode?: DesktopSidebarIconMode, active?: boolean } = {},
+    ): string {
+      const p = resolvePalette(scheme, id)
+      const mode = opts.mode ?? normalizeIconMode(readStorage(iconModeKey))
+      return sidebarIconDataUri(pathData, scheme, p, { mode, active: opts.active })
     },
     desktopTheme(scheme: DesktopScheme, id: string | null | undefined): DesktopSurfaceTheme {
       return createDesktopSurfaceTheme(scheme, resolvePalette(scheme, id))
