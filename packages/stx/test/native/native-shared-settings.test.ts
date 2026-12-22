@@ -177,7 +177,7 @@ describe('the Settings window on the AppKit host', () => {
     const { row } = parts(mac)
 
     const card = mac.all().filter(flag('data-settings-card'))[0]!
-    expect(card.style).toMatchObject({ borderRadius: 12, backgroundColor: '#0000000a', flexDirection: 'column' })
+    expect(card.style).toMatchObject({ borderRadius: 12, backgroundColor: '#ffffffcc', borderColor: '#00000014', borderWidth: 1, flexDirection: 'column' })
     const rules = mac.all().filter(flag('data-settings-row-rule')).slice(0, 4)
     expect(rules.map(shownNode)).toEqual([false, true, true, true])
     expect(rules[1]!.style).toMatchObject({ height: 0.5, marginHorizontal: 10, backgroundColor: '#0000001a' })
@@ -412,7 +412,7 @@ describe('the Settings window on the AppKit host', () => {
     // The ink tile is light in a dark window, and its glyph dark.
     expect(kids(item('appearance'))[0]!.style.backgroundColor).toBe('#dcdce0')
     expect(kids(kids(item('appearance'))[0]!)[0]!.style.color).toBe('#1d1d1f')
-    expect(mac.all().filter(flag('data-settings-card'))[0]!.style.backgroundColor).toBe('#ffffff0d')
+    expect(mac.all().filter(flag('data-settings-card'))[0]!.style.backgroundColor).toBe('#ffffff0f')
     expect(kids(kids(row('open-at-login'))[0]!)[0]!.style.color).toBe('#ffffffd9')
 
     mac.appearance('light')
