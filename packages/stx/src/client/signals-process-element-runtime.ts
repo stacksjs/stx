@@ -788,6 +788,7 @@ catch (e) {
         // the substring-detector bug (auto-unwrap missing .set( inside helper
         // calls) for ~30min of bisecting in the field.
         console.warn('[STX] Handler error:', value, e);
+        reportHandlerError(e);
       }
     }, {
       capture: modifiers.includes('capture'),

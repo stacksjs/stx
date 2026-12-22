@@ -84,6 +84,13 @@ export const SIGNALS_HANDLER_RUNTIME = `  // Each answer depends only on the exp
     return createExpressionUnwrapProxy(scope, expression);
   }
 
+  // A caught handler error is still an uncaught error of the page's. Handing it
+  // to the window is what the browser does for a plain onclick, and what an
+  // error reporter listens for; the warning beside it names the expression.
+  function reportHandlerError(error) {
+    if (typeof window.reportError === 'function') window.reportError(error);
+  }
+
   function executeHandler(expr, event, el) {
     try {
       // Skip placeholder expressions like __TITLE__ (build-time placeholders)
@@ -120,6 +127,7 @@ catch (e) {
       // async-hydration race to silence. Surfacing TypeError/ReferenceError is what
       // turns "@click does nothing, no warning" into a 5-second debug. See #1694.
       console.warn('[STX] Handler error:', expr, e);
+      reportHandlerError(e);
     }
   }
 `
