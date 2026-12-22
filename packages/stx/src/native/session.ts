@@ -14,6 +14,8 @@
  *  - `nativeApi()`: `get/post/put/patch/delete` against your API, with the
  *    bearer token attached, JSON both ways, typed errors, `AbortSignal`, and
  *    an optional token refresh tried once on a 401 before `onUnauthorized`.
+ *    A request with the token carries no cookies, and one without it can meet
+ *    a server's CSRF check (`csrf`).
  *
  * ```ts
  * import { keychainSession, nativeApi } from '@stacksjs/stx/native/session'
@@ -268,6 +270,14 @@ export interface NativeApiOptions<S extends NativeSession = NativeSession> {
   onUnauthorized?: (error: NativeApiError) => void | Promise<void>
   /** Sent with every request. */
   headers?: Record<string, string>
+  /**
+   * Where the server hands out its double-submit CSRF token (`{ token }`, and
+   * the same value as a cookie), such as `/csrf-token` for Stacks'
+   * `Actions/Auth/CsrfTokenAction`. A write with no bearer token, which is
+   * what signing in is, first fetches one and sends it back. A write with the
+   * bearer token needs none: it is sent without cookies.
+   */
+  csrf?: string | { path: string, header?: string, cookie?: string }
   /** The fetch to use. Default `globalThis.fetch`. */
   fetch?: typeof fetch
 }
@@ -361,6 +371,32 @@ export function nativeApi<S extends NativeSession = NativeSession>(options: Nati
     return refreshing
   }
 
+  const csrf = typeof options.csrf === 'string' ? { path: options.csrf } : options.csrf
+
+  /** The headers that answer the server's double-submit check, for one write. */
+  async function csrfHeaders(signal: AbortSignal | undefined): Promise<Record<string, string>> {
+    const url = joinUrl(options.baseUrl, csrf!.path)
+    const answer = await exchange(url, { method: 'GET', headers: { Accept: 'application/json', ...options.headers }, signal })
+    const body = await parseBody(answer)
+    const token = body && typeof body === 'object' ? (body as { token?: unknown }).token : undefined
+    // It goes into two headers, so it has to be a plain token.
+    if (!answer.ok || typeof token !== 'string' || !/^[\w.~+/=-]+$/.test(token))
+      throw new NativeApiError({ status: answer.status, method: 'GET', url, body, message: `GET ${url} answered no CSRF token` })
+    // Named here too: Android keeps no cookies, so the one just set would not come back.
+    return { [csrf!.header || 'X-CSRF-Token']: token, Cookie: `${csrf!.cookie || 'X-CSRF-Token'}=${token}` }
+  }
+
+  async function exchange(url: string, init: RequestInit & { method: string }): Promise<Response> {
+    try {
+      return await fetcher()(url, init)
+    }
+    catch (error) {
+      if (isAbort(error) || init.signal?.aborted)
+        throw error
+      throw new NativeApiError({ status: 0, method: init.method, url, kind: 'network', cause: error })
+    }
+  }
+
   async function send(method: string, url: string, body: unknown, request: NativeRequestOptions, token: string | null): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json', ...options.headers, ...request.headers }
     let payload: BodyInit | undefined
@@ -374,16 +410,16 @@ export function nativeApi<S extends NativeSession = NativeSession>(options: Nati
           headers['Content-Type'] = 'application/json'
       }
     }
-    if (token && !request.anonymous)
+    // The token is the whole sign-in: the host's cookie store (which keeps what
+    // signing in set) stays out of it, or a server that checks cookie-bearing
+    // writes for CSRF would refuse this one.
+    if (token && !request.anonymous) {
       headers.Authorization = `Bearer ${token}`
-    try {
-      return await fetcher()(url, { method, headers, body: payload, signal: request.signal })
+      return await exchange(url, { method, headers, body: payload, signal: request.signal, credentials: 'omit' })
     }
-    catch (error) {
-      if (isAbort(error) || request.signal?.aborted)
-        throw error
-      throw new NativeApiError({ status: 0, method, url, kind: 'network', cause: error })
-    }
+    if (csrf && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS')
+      Object.assign(headers, await csrfHeaders(request.signal))
+    return await exchange(url, { method, headers, body: payload, signal: request.signal })
   }
 
   async function request<T>(method: string, path: string, body?: unknown, requestOptions: NativeRequestOptions = {}): Promise<T> {

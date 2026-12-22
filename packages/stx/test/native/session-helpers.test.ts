@@ -18,13 +18,13 @@ function phone(keychain: Record<string, string> = {}) {
   return fake
 }
 
-interface Call { method: string, url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal | null }
+interface Call { method: string, url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal | null, credentials?: string }
 
 /** A fetch that answers from a table and records what it was asked. */
 function server(answer: (call: Call, index: number) => Response | Promise<Response>) {
   const calls: Call[] = []
   const fetch = (async (url: string, init: RequestInit = {}) => {
-    const call: Call = { method: String(init.method), url, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(String(init.body)) : undefined, signal: init.signal }
+    const call: Call = { method: String(init.method), url, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(String(init.body)) : undefined, signal: init.signal, credentials: init.credentials }
     calls.push(call)
     if (init.signal?.aborted)
       throw Object.assign(new Error('aborted'), { name: 'AbortError' })
@@ -116,6 +116,47 @@ describe('nativeApi', () => {
     await nativeApi({ baseUrl: 'https://api.test', fetch }).get('/health')
     await nativeApi({ baseUrl: 'https://api.test', session: keychainSession({ namespace: 'app' }), fetch }).post('/auth/login', { email: 'a' }, { anonymous: true })
     expect(calls.map(c => c.headers.Authorization)).toEqual([undefined, undefined])
+  })
+
+  it('sends no cookies with the bearer token, whatever the host keeps', async () => {
+    phone({ 'app.session': JSON.stringify({ token: 'tok' }) })
+    const { calls, fetch } = server(() => json({ token: 'csrf' }))
+    const api = nativeApi({ baseUrl: 'https://api.test', session: keychainSession({ namespace: 'app' }), csrf: '/csrf-token', fetch })
+    await api.get('/me')
+    await api.post('/keys', {})
+    await api.post('/auth/login', {}, { anonymous: true })
+    expect(calls.map(c => [c.method, c.url, c.credentials])).toEqual([
+      ['GET', 'https://api.test/me', 'omit'],
+      ['POST', 'https://api.test/keys', 'omit'],
+      ['GET', 'https://api.test/csrf-token', undefined],
+      ['POST', 'https://api.test/auth/login', undefined],
+    ])
+    expect(calls[1]!.headers['X-CSRF-Token']).toBeUndefined()
+  })
+
+  it('answers the server\'s CSRF check on a write without a token, and only there', async () => {
+    phone()
+    const { calls, fetch } = server(call => call.url.endsWith('/csrf') ? json({ token: 'a'.repeat(64) }) : json({ ok: true }))
+    const api = nativeApi({ baseUrl: 'https://api.test', csrf: '/csrf', fetch })
+    await api.get('/health')
+    await api.post('/auth/login', { email: 'a' })
+    expect(calls.map(c => `${c.method} ${c.url}`)).toEqual(['GET https://api.test/health', 'GET https://api.test/csrf', 'POST https://api.test/auth/login'])
+    expect(calls[2]!.headers).toMatchObject({ 'X-CSRF-Token': 'a'.repeat(64), 'Cookie': `X-CSRF-Token=${'a'.repeat(64)}` })
+
+    const named = server(call => call.method === 'GET' ? json({ token: 'tok' }) : json({ ok: true }))
+    await nativeApi({ baseUrl: 'https://api.test', csrf: { path: '/csrf', header: 'X-XSRF', cookie: 'xsrf' }, fetch: named.fetch }).post('/auth/login', {})
+    expect(named.calls[1]!.headers).toMatchObject({ 'X-XSRF': 'tok', 'Cookie': 'xsrf=tok' })
+  })
+
+  it('sends nothing when the server hands out no usable CSRF token', async () => {
+    phone()
+    for (const answer of [() => json({ message: 'Not found' }, 404), () => json({}), () => json({ token: 'a; admin=1' })]) {
+      const { calls, fetch } = server(answer)
+      const error = await nativeApi({ baseUrl: 'https://api.test', csrf: '/csrf', fetch }).post('/auth/login', { password: 'p' }).catch(e => e)
+      expect(error).toBeInstanceOf(NativeApiError)
+      expect(error.message).toBe('GET https://api.test/csrf answered no CSRF token')
+      expect(calls).toHaveLength(1)
+    }
   })
 
   it('throws a typed error with the parsed body', async () => {
