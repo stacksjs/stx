@@ -25,6 +25,8 @@ export interface DesktopPalette {
   contentSecondary: string
   controlHover: string
   controlPressed: string
+  sidebar?: string
+  pane?: string
 }
 
 export interface DesktopTheme {
@@ -48,27 +50,30 @@ export interface DesktopTheme {
 /** Full Rex-aligned desktop surface theme combining chrome, controls and semantic roles. */
 export interface DesktopSurfaceTheme extends RexDesktopPalette, DesktopTheme {
   sidebarIcon: { backgroundColor: string }
-  card: { backgroundColor: string, borderColor: string }
+  card: { backgroundColor: string, borderColor: string, boxShadow: STXBoxShadow[] }
   field: { backgroundColor: string, borderColor: string, color: string }
-  button: { backgroundColor: string, borderColor: string }
+  button: { backgroundColor: string, borderColor: string, boxShadow: STXBoxShadow[] }
   primary: { backgroundColor: string, borderColor: string }
   onPrimary: { color: string }
   line: { borderColor: string }
   track: { backgroundColor: string }
   link: { color: string }
   selected: { backgroundColor: string, borderColor: string }
-  dangerTint: { backgroundColor: string }
+  dangerTint: { backgroundColor: string, borderColor: string }
   successTint: { backgroundColor: string, borderColor: string }
   tint: { backgroundColor: string }
   warningTint: { backgroundColor: string, borderColor: string }
+  infoTint: { backgroundColor: string, borderColor: string }
   hairline: string
   dotMuted: { backgroundColor: string }
   dotSuccess: { backgroundColor: string }
   dotWarning: { backgroundColor: string }
   dotDanger: { backgroundColor: string }
+  dotInfo: { backgroundColor: string }
   good: { color: string }
   alert: { color: string }
   caution: { color: string }
+  infoText: { color: string }
 }
 
 export interface DesktopPaletteDefaults {
@@ -82,6 +87,24 @@ export interface DesktopThemeOption {
 }
 
 export type DesktopSidebarIconMode = 'theme' | 'rex-green' | 'monochrome'
+export type DesktopAppearanceMode = 'system' | 'light' | 'dark'
+export type DesktopShortcutHintMode = 'command' | 'always' | 'never'
+export type DesktopSidebarPosition = 'left' | 'right'
+
+export interface DesktopThemeSwatch {
+  id: string
+  name: string
+  appearance: DesktopScheme
+  isDefault: boolean
+  backgroundHex: string
+  foregroundHex: string
+  cursorHex: string
+  selectionHex: string
+  selectionTextHex: string
+  accentSolid: string
+  accentRing: string
+  ansi: readonly string[]
+}
 
 export interface DesktopSidebarIconOption {
   label: string
@@ -93,6 +116,30 @@ export const SIDEBAR_ICON_MODE_OPTIONS: ReadonlyArray<DesktopSidebarIconOption> 
   { label: 'Classic Rex Green', value: 'rex-green' },
   { label: 'Monochrome', value: 'monochrome' },
 ]
+
+export const APPEARANCE_MODE_OPTIONS: ReadonlyArray<{ label: string, value: DesktopAppearanceMode }> = [
+  { label: 'System', value: 'system' },
+  { label: 'Light', value: 'light' },
+  { label: 'Dark', value: 'dark' },
+]
+
+export const SHORTCUT_HINT_MODE_OPTIONS: ReadonlyArray<{ label: string, value: DesktopShortcutHintMode }> = [
+  { label: 'When holding ⌘', value: 'command' },
+  { label: 'Always', value: 'always' },
+  { label: 'Never', value: 'never' },
+]
+
+export const SIDEBAR_POSITION_OPTIONS: ReadonlyArray<{ label: string, value: DesktopSidebarPosition }> = [
+  { label: 'Left', value: 'left' },
+  { label: 'Right', value: 'right' },
+]
+
+export const DESKTOP_INTERFACE_OPTIONS = {
+  appearanceModes: APPEARANCE_MODE_OPTIONS,
+  sidebarIconModes: SIDEBAR_ICON_MODE_OPTIONS,
+  shortcutHintModes: SHORTCUT_HINT_MODE_OPTIONS,
+  sidebarPositions: SIDEBAR_POSITION_OPTIONS,
+} as const
 
 export interface DesktopAppearanceOptions {
   /** Storage key prefix, e.g. `'bughq'` -> `'bughq.desktop.theme.light'`. */
@@ -108,20 +155,45 @@ export interface DesktopAppearanceOptions {
   /** Storage writer (Craft storage or localStorage). */
   writeStorage?: (key: string, value: string) => void
   /** Cross-window notifier (e.g. desktop-sync `notifyOtherWindows`). */
-  notifyOtherWindows?: (message: { type: string, scheme: DesktopScheme, id: string, iconMode?: DesktopSidebarIconMode }) => void
+  notifyOtherWindows?: (message: {
+    type: string
+    scheme: DesktopScheme
+    id: string
+    iconMode?: DesktopSidebarIconMode
+    appearanceMode?: DesktopAppearanceMode
+    extendedPalette?: boolean
+    shortcutHintMode?: DesktopShortcutHintMode
+    tintWindow?: boolean
+    compactSidebar?: boolean
+    sidebarPosition?: DesktopSidebarPosition
+  }) => void
 }
 
 export interface DesktopAppearance {
   readonly defaults: Readonly<DesktopPaletteDefaults>
   readonly messageType: string
   readonly sidebarIconModeOptions: ReadonlyArray<DesktopSidebarIconOption>
+  readonly interfaceOptions: typeof DESKTOP_INTERFACE_OPTIONS
   storageKey: (scheme: DesktopScheme) => string
   paletteFor: (scheme: DesktopScheme, id: string | null | undefined) => RexDesktopPalette
   themeOptions: (scheme: DesktopScheme) => DesktopThemeOption[]
+  themeSwatches: (scheme: DesktopScheme) => DesktopThemeSwatch[]
   selectedTheme: (scheme: DesktopScheme) => string
   selectTheme: (scheme: DesktopScheme, value: string) => string
   selectedSidebarIconMode: () => DesktopSidebarIconMode
   selectSidebarIconMode: (mode: DesktopSidebarIconMode | string) => DesktopSidebarIconMode
+  selectedAppearanceMode: () => DesktopAppearanceMode
+  selectAppearanceMode: (mode: DesktopAppearanceMode | string) => DesktopAppearanceMode
+  selectedExtendedPalette: () => boolean
+  selectExtendedPalette: (enabled: boolean) => boolean
+  selectedShortcutHintMode: () => DesktopShortcutHintMode
+  selectShortcutHintMode: (mode: DesktopShortcutHintMode | string) => DesktopShortcutHintMode
+  selectedTintWindow: () => boolean
+  selectTintWindow: (enabled: boolean) => boolean
+  selectedCompactSidebar: () => boolean
+  selectCompactSidebar: (enabled: boolean) => boolean
+  selectedSidebarPosition: () => DesktopSidebarPosition
+  selectSidebarPosition: (pos: DesktopSidebarPosition | string) => DesktopSidebarPosition
   sidebarIconUri: (
     pathData: string,
     scheme: DesktopScheme,
@@ -169,11 +241,38 @@ export function themeOptions(scheme: DesktopScheme): DesktopThemeOption[] {
     .map(item => ({ label: item.name, value: item.id }))
 }
 
+/** List all Rex visual swatch cards for `light` (14) or `dark` (27), placing the default first. */
+export function themeSwatches(
+  scheme: DesktopScheme,
+  defaults: DesktopPaletteDefaults = DEFAULT_DESKTOP_PALETTES,
+): DesktopThemeSwatch[] {
+  const defaultId = defaults[scheme]
+  return DESKTOP_PALETTES
+    .filter(item => item.appearance === scheme)
+    .map(item => ({
+      id: item.id,
+      name: item.name,
+      appearance: item.appearance,
+      isDefault: item.id === defaultId,
+      backgroundHex: item.backgroundHex,
+      foregroundHex: item.foregroundHex,
+      cursorHex: item.cursorHex,
+      selectionHex: item.selectionBackgroundHex,
+      selectionTextHex: item.selectionForegroundHex,
+      accentSolid: item.accentSolid,
+      accentRing: item.accentRing,
+      ansi: item.ansi,
+    }))
+    .sort((a, b) => (a.isDefault === b.isDefault ? a.name.localeCompare(b.name) : a.isDefault ? -1 : 1))
+}
+
 /** Shared desktop chrome. Apps own their palette storage and navigation state. */
 export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): DesktopTheme {
   const dark = scheme === 'dark'
   const black = (opacity: number) => blend('color(display-p3 0 0 0)', opacity)
   const white = (opacity: number) => blend('color(display-p3 1 1 1)', opacity)
+  const sidebarBase = p.sidebar ?? p.terminalBackground
+  const paneBase = p.pane ?? p.terminalBackground
   // Horizontal highlights extend farther into the pane than the side rim.
   const highlights = (blurRadius: number, opacity: number, depth = 0, side = 0) => [-1, 1].map(direction => ({
     inset: true,
@@ -184,43 +283,44 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
     color: white(opacity),
   }))
   return {
-    canvas: { backgroundColor: blend(p.terminalBackground, dark ? 0.44 : 0.14) },
+    // Harmonized Rex sidebar canvas: keeps the window in one cohesive palette instead of cold white vs warm pane.
+    canvas: { backgroundColor: blend(sidebarBase, dark ? 0.72 : 0.78) },
     pane: {
-      backgroundColor: blend(p.terminalBackground, dark ? 0.775 : 0.68),
+      backgroundColor: blend(paneBase, dark ? 0.88 : 0.96),
       boxShadow: [
         // Crisp outer hairline + delicate Rex-matched ambient elevation
-        { offsetX: 0, offsetY: 0, spreadDistance: dark ? 0.75 : 0.5, color: black(dark ? 0.24 : 0.055), blendMode: dark ? 'plusDarker' : 'normal' },
-        { offsetX: 0, offsetY: dark ? 4 : 1.5, blurRadius: dark ? 12 : 11, color: black(dark ? 0.3 : 0.052) },
+        { offsetX: 0, offsetY: 0, spreadDistance: dark ? 0.75 : 0.5, color: black(dark ? 0.28 : 0.08), blendMode: dark ? 'plusDarker' : 'normal' },
+        { offsetX: 0, offsetY: dark ? 4 : 1.5, blurRadius: dark ? 14 : 10, color: black(dark ? 0.34 : 0.06) },
         // Cool glass specular inner rim highlight matching Rex.app's floating rounded pane
-        { inset: true, offsetX: 0, offsetY: 0, spreadDistance: dark ? 0.75 : 0.5, color: white(dark ? 0.11 : 0.78) },
-        ...highlights(0, dark ? 0.095 : 0.76, dark ? 0.5 : 0.5, 0.5),
-        ...highlights(dark ? 6 : 4, dark ? 0.16 : 0.54, dark ? 0 : 1),
+        { inset: true, offsetX: 0, offsetY: 0, spreadDistance: dark ? 0.75 : 0.5, color: white(dark ? 0.12 : 0.86) },
+        ...highlights(0, dark ? 0.1 : 0.8, 0.5, 0.5),
+        ...highlights(dark ? 6 : 4, dark ? 0.16 : 0.55, dark ? 0 : 1),
       ],
     },
     popover: {
       backgroundColor: p.surfaceRaised,
-      borderColor: dark ? white(0.12) : black(0.1),
+      borderColor: dark ? white(0.14) : black(0.1),
       boxShadow: [
         { offsetX: 0, offsetY: 1, blurRadius: 3, color: black(0.12) },
-        { offsetX: 0, offsetY: 6, blurRadius: 18, color: black(dark ? 0.32 : 0.16) },
+        { offsetX: 0, offsetY: 6, blurRadius: 18, color: black(dark ? 0.34 : 0.16) },
       ],
     },
     selection: {
       borderWidth: 0.5,
-      // Rex.app active sidebar pill: quiet frosted capsule over translucent vibrancy (not opaque white plastic)
-      backgroundColor: dark ? blend(p.content, 0.14) : blend(p.content, 0.048),
-      borderColor: dark ? white(0.16) : black(0.06),
+      // Rex.app active sidebar pill: crisp luminous frosted capsule in light mode, sleek dark glass rim in dark mode.
+      backgroundColor: dark ? blend(p.content, 0.14) : white(0.84),
+      borderColor: dark ? white(0.18) : black(0.09),
       boxShadow: [
-        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.05 : 0.025) },
-        { offsetX: 0, offsetY: 0.5, blurRadius: 2.5, color: black(dark ? 0.09 : 0.03) },
-        ...highlights(0, dark ? 0.12 : 0.65, 0.5),
+        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.06 : 0.04) },
+        { offsetX: 0, offsetY: 1, blurRadius: dark ? 3 : 3.5, color: black(dark ? 0.12 : 0.065) },
+        ...highlights(0, dark ? 0.14 : 0.9, 0.5),
       ],
     },
     plain: { hoverStyle: { backgroundColor: p.controlHover }, pressStyle: { backgroundColor: p.controlPressed }, backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: [] },
     text: { color: p.content },
     secondary: { color: p.contentSecondary },
-    sidebarText: { color: blend(p.content, dark ? 0.74 : 0.68) },
-    caption: { color: blend(p.content, dark ? 0.54 : 0.5) },
+    sidebarText: { color: blend(p.content, dark ? 0.78 : 0.74) },
+    caption: { color: blend(p.content, dark ? 0.56 : 0.54) },
   }
 }
 
@@ -261,19 +361,28 @@ function mixRgb(rgb: [number, number, number], target: [number, number, number],
   ]
 }
 
+/** Crisp beveled glass tile backing for Rex-style sidebar mini-screen icons. */
+export function sidebarIconTile(scheme: DesktopScheme, p?: RexDesktopPalette): string {
+  const dark = scheme === 'dark'
+  const base: [number, number, number] = dark ? [36, 39, 45] : [50, 54, 62]
+  if (!p)
+    return toHex(...base)
+  const bg = parseHexRgb(p.backgroundHex) ?? base
+  return toHex(...mixRgb(base, bg, dark ? 0.18 : 0.05))
+}
+
 /** Pick a crisp, luminous, WCAG-legible glyph color for a Rex beveled sidebar mini-screen tile. */
 export function sidebarIconColor(
   p: RexDesktopPalette,
   mode: DesktopSidebarIconMode = 'theme',
 ): string {
   if (mode === 'rex-green')
-    return p.appearance === 'dark' ? '#7bea84' : '#96f79d'
+    return p.appearance === 'dark' ? '#7bea84' : '#8ef796'
   if (mode === 'monochrome')
-    return p.appearance === 'dark' ? '#e5e7eb' : '#f8fafc'
+    return p.appearance === 'dark' ? '#f1f5f9' : '#f8fafc'
   const base = parseHexRgb(p.cursorHex) ?? [123, 234, 132]
   const dark = p.appearance === 'dark'
-  const luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) / 255
-  const tileMid: [number, number, number] = dark ? [40, 43, 48] : [95, 99, 105]
+  const tileMid: [number, number, number] = dark ? [36, 39, 45] : [50, 54, 62]
   const relLum = (rgb: [number, number, number]) => {
     const ch = (v: number) => {
       const s = v / 255
@@ -286,22 +395,21 @@ export function sidebarIconColor(
     const lb = relLum(tileMid)
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
   }
-  // Preserve each theme's hue by boosting chroma first, then gently tinting toward
-  // crisp luminous white until the glyph hits >= 3.2:1 (light) / >= 4.2:1 (dark).
+  // Keep strong saturation (never chalky pastel): boost max channel cleanly first, then lift gently toward white.
   let rgb: [number, number, number] = [...base]
   const maxC = Math.max(rgb[0], rgb[1], rgb[2])
-  if (maxC > 0 && luma < (dark ? 0.58 : 0.72)) {
-    const boost = Math.min(255 / maxC, dark ? 1.45 : 1.75)
+  if (maxC > 0 && maxC < 245) {
+    const boost = Math.min(255 / maxC, dark ? 1.55 : 1.85)
     rgb = [
       Math.min(255, rgb[0] * boost),
       Math.min(255, rgb[1] * boost),
       Math.min(255, rgb[2] * boost),
     ]
   }
-  const minRatio = dark ? 4.2 : 3.05
+  const minRatio = dark ? 4.4 : 4.2
   let step = 0
   while (contrastAgainstTile(rgb) < minRatio && step < 18) {
-    rgb = mixRgb(rgb, [255, 255, 255], dark ? 0.14 : 0.1)
+    rgb = mixRgb(rgb, [255, 255, 255], dark ? 0.11 : 0.09)
     step++
   }
   return toHex(...rgb)
@@ -323,18 +431,18 @@ export function sidebarIconDataUri(
   const dark = scheme === 'dark'
   const stroke = sidebarIconColor(p, mode)
   const bgRgb = parseHexRgb(p.backgroundHex) ?? (dark ? [22, 24, 28] : [245, 245, 247])
-  // Semi-transparent theme-tinted beveled glass backing matching real Rex.app sidebar tiles:
-  // soft cool slate-gray glass with crisp outer white halo in light mode,
-  // deep translucent charcoal with crisp silver inner bevel in dark mode.
+  // Rich beveled glass backing matching crisp Rex.app sidebar tiles:
+  // deep neutral-slate glass with crisp white outer halo in light mode,
+  // deep translucent obsidian with crisp silver inner bevel in dark mode.
   const top = dark
-    ? toHex(...mixRgb([72, 76, 82], bgRgb, 0.18))
-    : toHex(...mixRgb([125, 129, 135], bgRgb, 0.08))
+    ? toHex(...mixRgb([62, 66, 74], bgRgb, 0.16))
+    : toHex(...mixRgb([78, 84, 94], bgRgb, 0.05))
   const mid = dark
-    ? toHex(...mixRgb([40, 43, 48], bgRgb, 0.22))
-    : toHex(...mixRgb([95, 99, 105], bgRgb, 0.1))
+    ? toHex(...mixRgb([36, 39, 45], bgRgb, 0.18))
+    : toHex(...mixRgb([50, 54, 62], bgRgb, 0.05))
   const bot = dark
-    ? toHex(...mixRgb([24, 26, 30], bgRgb, 0.26))
-    : toHex(...mixRgb([80, 84, 90], bgRgb, 0.12))
+    ? toHex(...mixRgb([22, 24, 29], bgRgb, 0.22))
+    : toHex(...mixRgb([36, 40, 46], bgRgb, 0.06))
   const opTop = dark ? '0.74' : '0.88'
   const opMid = dark ? '0.78' : '0.9'
   const opBot = dark ? '0.86' : '0.94'
@@ -358,31 +466,49 @@ export function sidebarIconDataUri(
 
 /** Build the complete Rex desktop surface theme (chrome + semantic cards, controls and status tones). */
 export function createDesktopSurfaceTheme(scheme: DesktopScheme, p: RexDesktopPalette): DesktopSurfaceTheme {
+  const dark = scheme === 'dark'
+  const black = (opacity: number) => blend('color(display-p3 0 0 0)', opacity)
   return {
     ...p,
     ...createDesktopTheme(scheme, p),
     sidebarIcon: { backgroundColor: 'transparent' },
-    card: { backgroundColor: p.controlHover, borderColor: p.strokeSubtle },
+    // Elevated crisp cards & tactile buttons (no muddy translucent brown/grey controlHover smudges).
+    card: {
+      backgroundColor: p.surfaceRaised,
+      borderColor: p.strokeSubtle,
+      boxShadow: dark
+        ? [{ offsetX: 0, offsetY: 1, blurRadius: 3, color: black(0.24) }]
+        : [{ offsetX: 0, offsetY: 0.5, blurRadius: 2, color: black(0.04) }],
+    },
     field: { backgroundColor: p.surfaceRaised, borderColor: p.stroke, color: p.content },
-    button: { backgroundColor: p.controlPressed, borderColor: p.strokeSubtle },
+    button: {
+      backgroundColor: p.surfaceRaised,
+      borderColor: p.stroke,
+      boxShadow: dark
+        ? [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: black(0.2) }]
+        : [{ offsetX: 0, offsetY: 0.5, blurRadius: 1.5, color: black(0.05) }],
+    },
     primary: { backgroundColor: p.accentSolid, borderColor: p.accentSolid },
     onPrimary: { color: p.accentOnSolid },
     line: { borderColor: p.strokeSubtle },
-    track: { backgroundColor: p.controlPressed },
+    track: { backgroundColor: p.surfaceSubtle },
     link: { color: p.accent },
     selected: { backgroundColor: p.accentContainer, borderColor: p.accent },
-    dangerTint: { backgroundColor: p.dangerContainer },
-    successTint: { backgroundColor: p.successContainer, borderColor: p.strokeSubtle },
+    dangerTint: { backgroundColor: p.dangerContainer, borderColor: blend(p.danger, dark ? 0.34 : 0.22) },
+    successTint: { backgroundColor: p.successContainer, borderColor: blend(p.success, dark ? 0.32 : 0.22) },
     tint: { backgroundColor: p.accentContainer },
-    warningTint: { backgroundColor: p.warningContainer, borderColor: p.strokeSubtle },
+    warningTint: { backgroundColor: p.warningContainer, borderColor: blend(p.warning, dark ? 0.34 : 0.24) },
+    infoTint: { backgroundColor: blend(p.info, dark ? 0.16 : 0.1), borderColor: blend(p.info, dark ? 0.34 : 0.22) },
     hairline: p.strokeSubtle,
     dotMuted: { backgroundColor: p.contentSecondary },
     dotSuccess: { backgroundColor: p.success },
     dotWarning: { backgroundColor: p.warning },
     dotDanger: { backgroundColor: p.danger },
+    dotInfo: { backgroundColor: p.info },
     good: { color: p.success },
     alert: { color: p.danger },
     caution: { color: p.warning },
+    infoText: { color: p.info },
   }
 }
 
@@ -417,9 +543,9 @@ export function desktopThemeCssVariables(
     '--stx-desktop-success-container': p.successContainer,
     '--stx-desktop-warning': p.warning,
     '--stx-desktop-warning-container': p.warningContainer,
-    '--stx-mac-window': p.terminalBackground,
-    '--stx-mac-sidebar': p.surfaceSubtle,
-    '--stx-mac-card': p.controlHover,
+    '--stx-mac-window': p.pane,
+    '--stx-mac-sidebar': p.sidebar,
+    '--stx-mac-card': p.surfaceRaised,
     '--stx-mac-ink': p.content,
     '--stx-mac-ink-secondary': p.contentSecondary,
     '--stx-mac-accent': p.accentSolid,
@@ -464,27 +590,61 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
 
   const storageKey = (scheme: DesktopScheme) => `${storagePrefix}.desktop.theme.${scheme}`
   const iconModeKey = `${storagePrefix}.desktop.sidebarIconMode`
+  const appearanceModeKey = `${storagePrefix}.desktop.appearanceMode`
+  const extendedPaletteKey = `${storagePrefix}.desktop.extendedPalette`
+  const shortcutHintModeKey = `${storagePrefix}.desktop.shortcutHintMode`
+  const tintWindowKey = `${storagePrefix}.desktop.tintWindow`
+  const compactSidebarKey = `${storagePrefix}.desktop.compactSidebar`
+  const sidebarPositionKey = `${storagePrefix}.desktop.sidebarPosition`
 
   const normalizeIconMode = (value: string | null | undefined): DesktopSidebarIconMode =>
     value === 'rex-green' || value === 'monochrome' || value === 'theme' ? value : defaultIconMode
+  const normalizeAppearanceMode = (value: string | null | undefined): DesktopAppearanceMode =>
+    value === 'light' || value === 'dark' || value === 'system' ? value : 'system'
+  const normalizeShortcutHintMode = (value: string | null | undefined): DesktopShortcutHintMode =>
+    value === 'always' || value === 'never' || value === 'command' ? value : 'command'
+  const normalizeSidebarPosition = (value: string | null | undefined): DesktopSidebarPosition =>
+    value === 'right' || value === 'left' ? value : 'left'
+  const readBool = (key: string, fallback: boolean): boolean => {
+    const raw = readStorage(key)
+    return raw === '1' || raw === 'true' ? true : raw === '0' || raw === 'false' ? false : fallback
+  }
 
   const resolvePalette = (scheme: DesktopScheme, id: string | null | undefined) =>
     paletteFor(scheme, id, defaults)
+
+  const broadcast = (scheme: DesktopScheme, id: string, extra: Partial<Parameters<NonNullable<DesktopAppearanceOptions['notifyOtherWindows']>>[0]> = {}) => {
+    notifyOtherWindows?.({
+      type: messageType,
+      scheme,
+      id,
+      iconMode: normalizeIconMode(readStorage(iconModeKey)),
+      appearanceMode: normalizeAppearanceMode(readStorage(appearanceModeKey)),
+      extendedPalette: readBool(extendedPaletteKey, false),
+      shortcutHintMode: normalizeShortcutHintMode(readStorage(shortcutHintModeKey)),
+      tintWindow: readBool(tintWindowKey, true),
+      compactSidebar: readBool(compactSidebarKey, false),
+      sidebarPosition: normalizeSidebarPosition(readStorage(sidebarPositionKey)),
+      ...extra,
+    })
+  }
 
   return {
     defaults: { light: defaults.light, dark: defaults.dark },
     messageType,
     sidebarIconModeOptions: SIDEBAR_ICON_MODE_OPTIONS,
+    interfaceOptions: DESKTOP_INTERFACE_OPTIONS,
     storageKey,
     paletteFor: resolvePalette,
     themeOptions,
+    themeSwatches: (scheme: DesktopScheme) => themeSwatches(scheme, defaults),
     selectedTheme(scheme: DesktopScheme): string {
       return resolvePalette(scheme, readStorage(storageKey(scheme))).id
     },
     selectTheme(scheme: DesktopScheme, value: string): string {
       const id = resolvePalette(scheme, value).id
       writeStorage(storageKey(scheme), id)
-      notifyOtherWindows?.({ type: messageType, scheme, id, iconMode: normalizeIconMode(readStorage(iconModeKey)) })
+      broadcast(scheme, id)
       return id
     },
     selectedSidebarIconMode(): DesktopSidebarIconMode {
@@ -494,7 +654,64 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       const next = normalizeIconMode(mode)
       writeStorage(iconModeKey, next)
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
-      notifyOtherWindows?.({ type: messageType, scheme: 'light', id: light, iconMode: next })
+      broadcast('light', light, { iconMode: next })
+      return next
+    },
+    selectedAppearanceMode(): DesktopAppearanceMode {
+      return normalizeAppearanceMode(readStorage(appearanceModeKey))
+    },
+    selectAppearanceMode(mode: DesktopAppearanceMode | string): DesktopAppearanceMode {
+      const next = normalizeAppearanceMode(mode)
+      writeStorage(appearanceModeKey, next)
+      const activeScheme: DesktopScheme = next === 'dark' ? 'dark' : 'light'
+      broadcast(activeScheme, resolvePalette(activeScheme, readStorage(storageKey(activeScheme))).id, { appearanceMode: next })
+      return next
+    },
+    selectedExtendedPalette(): boolean {
+      return readBool(extendedPaletteKey, false)
+    },
+    selectExtendedPalette(enabled: boolean): boolean {
+      writeStorage(extendedPaletteKey, enabled ? '1' : '0')
+      const light = resolvePalette('light', readStorage(storageKey('light'))).id
+      broadcast('light', light, { extendedPalette: enabled })
+      return enabled
+    },
+    selectedShortcutHintMode(): DesktopShortcutHintMode {
+      return normalizeShortcutHintMode(readStorage(shortcutHintModeKey))
+    },
+    selectShortcutHintMode(mode: DesktopShortcutHintMode | string): DesktopShortcutHintMode {
+      const next = normalizeShortcutHintMode(mode)
+      writeStorage(shortcutHintModeKey, next)
+      const light = resolvePalette('light', readStorage(storageKey('light'))).id
+      broadcast('light', light, { shortcutHintMode: next })
+      return next
+    },
+    selectedTintWindow(): boolean {
+      return readBool(tintWindowKey, true)
+    },
+    selectTintWindow(enabled: boolean): boolean {
+      writeStorage(tintWindowKey, enabled ? '1' : '0')
+      const light = resolvePalette('light', readStorage(storageKey('light'))).id
+      broadcast('light', light, { tintWindow: enabled })
+      return enabled
+    },
+    selectedCompactSidebar(): boolean {
+      return readBool(compactSidebarKey, false)
+    },
+    selectCompactSidebar(enabled: boolean): boolean {
+      writeStorage(compactSidebarKey, enabled ? '1' : '0')
+      const light = resolvePalette('light', readStorage(storageKey('light'))).id
+      broadcast('light', light, { compactSidebar: enabled })
+      return enabled
+    },
+    selectedSidebarPosition(): DesktopSidebarPosition {
+      return normalizeSidebarPosition(readStorage(sidebarPositionKey))
+    },
+    selectSidebarPosition(pos: DesktopSidebarPosition | string): DesktopSidebarPosition {
+      const next = normalizeSidebarPosition(pos)
+      writeStorage(sidebarPositionKey, next)
+      const light = resolvePalette('light', readStorage(storageKey('light'))).id
+      broadcast('light', light, { sidebarPosition: next })
       return next
     },
     sidebarIconUri(

@@ -29,6 +29,13 @@ export interface RexDesktopPalette {
   readonly successContainer: string
   readonly warning: string
   readonly warningContainer: string
+  readonly sidebar: string
+  readonly pane: string
+  readonly selectionBackgroundHex: string
+  readonly selectionForegroundHex: string
+  readonly ansi: readonly string[]
+  readonly accentRing: string
+  readonly info: string
 }
 
 export type DesktopLightPaletteId =
@@ -104,7 +111,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.350713 0.79308 0.595173)",
     "successContainer": "color(display-p3 0.06992 0.160681 0.176663)",
     "warning": "color(display-p3 0.819861 0.700595 0.37862)",
-    "warningContainer": "color(display-p3 0.130973 0.151594 0.155331)"
+    "warningContainer": "color(display-p3 0.130973 0.151594 0.155331)",
+    "sidebar": "color(display-p3 0.05418 0.088096 0.128613)",
+    "pane": "color(display-p3 0.044086 0.07742 0.117215)",
+    "selectionBackgroundHex": "#143349",
+    "selectionForegroundHex": "#dcebf3",
+    "ansi": [
+      "#0e1c29",
+      "#e26a6a",
+      "#52c79a",
+      "#d4b25e",
+      "#4a90c9",
+      "#9179c9",
+      "#3fbdc9",
+      "#9db4c2"
+    ],
+    "accentRing": "color(display-p3 0.339323 0.905046 0.757475 / 0.13)",
+    "info": "color(display-p3 0.310861 0.558187 0.81568)"
   },
   {
     "id": "alpine-milk",
@@ -131,7 +154,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.235085 0.484898 0.241236)",
     "successContainer": "color(display-p3 0.926341 0.945006 0.925401)",
     "warning": "color(display-p3 0.551763 0.401788 0)",
-    "warningContainer": "color(display-p3 0.949684 0.938644 0.916719)"
+    "warningContainer": "color(display-p3 0.949684 0.938644 0.916719)",
+    "sidebar": "color(display-p3 0.941129 0.941129 0.941129)",
+    "pane": "color(display-p3 0.980783 0.985967 0.992549)",
+    "selectionBackgroundHex": "#d6e6f7",
+    "selectionForegroundHex": "#333940",
+    "ansi": [
+      "#333940",
+      "#c94f46",
+      "#4a9256",
+      "#b28422",
+      "#3d7cc9",
+      "#8a5fb0",
+      "#2e8fa0",
+      "#d7dade"
+    ],
+    "accentRing": "color(display-p3 0.226847 0.427253 0.696101 / 0.189)",
+    "info": "color(display-p3 0.211033 0.419229 0.750936)"
   },
   {
     "id": "basalt-shore",
@@ -158,7 +197,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.514741 0.752557 0.626048)",
     "successContainer": "color(display-p3 0.142547 0.184 0.175076)",
     "warning": "color(display-p3 0.809651 0.693191 0.453692)",
-    "warningContainer": "color(display-p3 0.179597 0.177219 0.155503)"
+    "warningContainer": "color(display-p3 0.179597 0.177219 0.155503)",
+    "sidebar": "color(display-p3 0.108551 0.120771 0.128186)",
+    "pane": "color(display-p3 0.097749 0.109766 0.117057)",
+    "selectionBackgroundHex": "#23393c",
+    "selectionForegroundHex": "#e5eded",
+    "ansi": [
+      "#1f2527",
+      "#dd7a72",
+      "#7cbfa0",
+      "#d2b071",
+      "#729fc0",
+      "#a68fc0",
+      "#66c2b5",
+      "#a9b7b7"
+    ],
+    "accentRing": "color(display-p3 0.530789 0.851983 0.771513 / 0.118)",
+    "info": "color(display-p3 0.469849 0.62022 0.756406)"
   },
   {
     "id": "buttercream-diner",
@@ -185,7 +240,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.310371 0.450525 0.169275)",
     "successContainer": "color(display-p3 0.925182 0.912267 0.805861)",
     "warning": "color(display-p3 0.536272 0.384871 0)",
-    "warningContainer": "color(display-p3 0.950333 0.912461 0.808103)"
+    "warningContainer": "color(display-p3 0.950333 0.912461 0.808103)",
+    "sidebar": "color(display-p3 0.939207 0.914928 0.838173)",
+    "pane": "color(display-p3 0.986879 0.965608 0.89813)",
+    "selectionBackgroundHex": "#f2dfae",
+    "selectionForegroundHex": "#4d3f33",
+    "ansi": [
+      "#4d3f33",
+      "#c8432f",
+      "#5c8a3c",
+      "#ac7c14",
+      "#3f74a8",
+      "#a2538c",
+      "#38857a",
+      "#ecdfc2"
+    ],
+    "accentRing": "color(display-p3 0.659506 0.289976 0.160145 / 0.181)",
+    "info": "color(display-p3 0.237242 0.416929 0.641369)"
   },
   {
     "id": "cathode-amber",
@@ -212,7 +283,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.719061 0.66057 0.254679)",
     "successContainer": "color(display-p3 0.162986 0.140437 0.067917)",
     "warning": "color(display-p3 1 0.705961 0.153992)",
-    "warningContainer": "color(display-p3 0.197724 0.146504 0.064333)"
+    "warningContainer": "color(display-p3 0.197724 0.146504 0.064333)",
+    "sidebar": "color(display-p3 0.101404 0.085704 0.060627)",
+    "pane": "color(display-p3 0.090596 0.07518 0.050544)",
+    "selectionBackgroundHex": "#4a3212",
+    "selectionForegroundHex": "#ffe8c2",
+    "ansi": [
+      "#241a0e",
+      "#e8763f",
+      "#b8a83f",
+      "#ffb642",
+      "#c98d4f",
+      "#cf8a62",
+      "#d4a852",
+      "#cfa972"
+    ],
+    "accentRing": "color(display-p3 1 0.705961 0.153992 / 0.133)",
+    "info": "color(display-p3 0.766909 0.556612 0.318128)"
   },
   {
     "id": "charcoal-atelier",
@@ -239,7 +326,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.615115 0.669802 0.526198)",
     "successContainer": "color(display-p3 0.15935 0.166492 0.148427)",
     "warning": "color(display-p3 0.797062 0.685497 0.488742)",
-    "warningContainer": "color(display-p3 0.182486 0.168768 0.14471)"
+    "warningContainer": "color(display-p3 0.182486 0.168768 0.14471)",
+    "sidebar": "color(display-p3 0.113217 0.113217 0.113217)",
+    "pane": "color(display-p3 0.102328 0.102328 0.102328)",
+    "selectionBackgroundHex": "#3a3835",
+    "selectionForegroundHex": "#efece7",
+    "ansi": [
+      "#222222",
+      "#d96a4d",
+      "#9aab84",
+      "#cfae7a",
+      "#8aa0b4",
+      "#b193a8",
+      "#8fafa8",
+      "#b5b1ab"
+    ],
+    "accentRing": "color(display-p3 0.863364 0.406507 0.268851 / 0.194)",
+    "info": "color(display-p3 0.556674 0.624975 0.699634)"
   },
   {
     "id": "cinder-peak",
@@ -266,7 +369,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.60623 0.678237 0.457226)",
     "successContainer": "color(display-p3 0.152341 0.146819 0.122518)",
     "warning": "color(display-p3 0.91708 0.630282 0.313722)",
-    "warningContainer": "color(display-p3 0.190894 0.141575 0.109279)"
+    "warningContainer": "color(display-p3 0.190894 0.141575 0.109279)",
+    "sidebar": "color(display-p3 0.105068 0.090006 0.093037)",
+    "pane": "color(display-p3 0.094224 0.079454 0.082437)",
+    "selectionBackgroundHex": "#45262a",
+    "selectionForegroundHex": "#f2e7e3",
+    "ansi": [
+      "#231a1b",
+      "#f25c4a",
+      "#97ad72",
+      "#f0a04f",
+      "#9188c4",
+      "#d47a94",
+      "#8fb2a8",
+      "#c0b0ab"
+    ],
+    "accentRing": "color(display-p3 1 0.378272 0.220963 / 0.186)",
+    "info": "color(display-p3 0.562418 0.532898 0.75835)"
   },
   {
     "id": "coastal-linen",
@@ -293,7 +412,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.293439 0.462741 0.228304)",
     "successContainer": "color(display-p3 0.927936 0.928813 0.881076)",
     "warning": "color(display-p3 0.534618 0.39197 0.004955)",
-    "warningContainer": "color(display-p3 0.946761 0.923566 0.87289)"
+    "warningContainer": "color(display-p3 0.946761 0.923566 0.87289)",
+    "sidebar": "color(display-p3 0.937732 0.926125 0.899206)",
+    "pane": "color(display-p3 0.984104 0.97387 0.950118)",
+    "selectionBackgroundHex": "#cbe5e8",
+    "selectionForegroundHex": "#3d4652",
+    "ansi": [
+      "#3d4652",
+      "#c25547",
+      "#57904d",
+      "#ac8125",
+      "#3a74ad",
+      "#91589a",
+      "#2f8fa6",
+      "#e3dccb"
+    ],
+    "accentRing": "color(display-p3 0.092563 0.452998 0.557867 / 0.174)",
+    "info": "color(display-p3 0.222813 0.421842 0.672934)"
   },
   {
     "id": "cobalt-foundry",
@@ -320,7 +455,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.538147 0.701635 0.410688)",
     "successContainer": "color(display-p3 0.129996 0.167813 0.157593)",
     "warning": "color(display-p3 0.815743 0.665769 0.38236)",
-    "warningContainer": "color(display-p3 0.166587 0.164038 0.156155)"
+    "warningContainer": "color(display-p3 0.166587 0.164038 0.156155)",
+    "sidebar": "color(display-p3 0.093288 0.108634 0.134363)",
+    "pane": "color(display-p3 0.082708 0.097769 0.123048)",
+    "selectionBackgroundHex": "#1f3a5c",
+    "selectionForegroundHex": "#e2eaf2",
+    "ansi": [
+      "#1a2129",
+      "#e57373",
+      "#81b366",
+      "#d4a95f",
+      "#4f95e0",
+      "#9d85cf",
+      "#56b3c4",
+      "#a2b0be"
+    ],
+    "accentRing": "color(display-p3 0.376656 0.649336 1 / 0.154)",
+    "info": "color(display-p3 0.364785 0.576882 0.870703)"
   },
   {
     "id": "ember-hollow",
@@ -347,7 +498,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.648042 0.690849 0.426153)",
     "successContainer": "color(display-p3 0.164687 0.155494 0.115895)",
     "warning": "color(display-p3 0.887267 0.658651 0.362406)",
-    "warningContainer": "color(display-p3 0.194493 0.151707 0.110065)"
+    "warningContainer": "color(display-p3 0.194493 0.151707 0.110065)",
+    "sidebar": "color(display-p3 0.1132 0.098041 0.090855)",
+    "pane": "color(display-p3 0.102241 0.087366 0.080315)",
+    "selectionBackgroundHex": "#47302a",
+    "selectionForegroundHex": "#f3e8e0",
+    "ansi": [
+      "#241b17",
+      "#e06c4f",
+      "#a3b06a",
+      "#e8a75a",
+      "#8e9fb3",
+      "#c98a8e",
+      "#8fb0a2",
+      "#c3b3a8"
+    ],
+    "accentRing": "color(display-p3 0.930366 0.576961 0.327664 / 0.15)",
+    "info": "color(display-p3 0.56861 0.621541 0.695837)"
   },
   {
     "id": "glacier-mint",
@@ -374,7 +541,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.182067 0.479945 0.283348)",
     "successContainer": "color(display-p3 0.892691 0.940092 0.914)",
     "warning": "color(display-p3 0.517601 0.403558 0.012615)",
-    "warningContainer": "color(display-p3 0.915828 0.934241 0.902446)"
+    "warningContainer": "color(display-p3 0.915828 0.934241 0.902446)",
+    "sidebar": "color(display-p3 0.910634 0.935153 0.926172)",
+    "pane": "color(display-p3 0.960121 0.98175 0.973815)",
+    "selectionBackgroundHex": "#c6ebdd",
+    "selectionForegroundHex": "#2f4640",
+    "ansi": [
+      "#2f4640",
+      "#c05045",
+      "#3d9060",
+      "#a48224",
+      "#3f7ab8",
+      "#8858ab",
+      "#26948e",
+      "#d2e8e0"
+    ],
+    "accentRing": "color(display-p3 0.000003 0.485784 0.377923 / 0.176)",
+    "info": "color(display-p3 0.225414 0.42345 0.69038)"
   },
   {
     "id": "heliotrope-haze",
@@ -401,7 +584,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.481993 0.889345 0.656183)",
     "successContainer": "color(display-p3 0.138311 0.175398 0.196544)",
     "warning": "color(display-p3 0.990689 0.789974 0.367633)",
-    "warningContainer": "color(display-p3 0.195284 0.164233 0.169854)"
+    "warningContainer": "color(display-p3 0.195284 0.164233 0.169854)",
+    "sidebar": "color(display-p3 0.102084 0.090857 0.142284)",
+    "pane": "color(display-p3 0.09137 0.080209 0.130748)",
+    "selectionBackgroundHex": "#3a2b5c",
+    "selectionForegroundHex": "#f0eaf9",
+    "ansi": [
+      "#211a33",
+      "#f66e93",
+      "#72e0aa",
+      "#fdca6a",
+      "#7a9bf5",
+      "#c980f2",
+      "#5fd0e5",
+      "#b6abd0"
+    ],
+    "accentRing": "color(display-p3 1 0.435751 0.884324 / 0.157)",
+    "info": "color(display-p3 0.495463 0.600669 0.957534)"
   },
   {
     "id": "ink-meridian",
@@ -428,7 +627,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.515334 0.753603 0.551043)",
     "successContainer": "color(display-p3 0.128923 0.178187 0.196314)",
     "warning": "color(display-p3 0.834689 0.693518 0.441913)",
-    "warningContainer": "color(display-p3 0.170557 0.171866 0.185567)"
+    "warningContainer": "color(display-p3 0.170557 0.171866 0.185567)",
+    "sidebar": "color(display-p3 0.095498 0.113055 0.157938)",
+    "pane": "color(display-p3 0.084903 0.102089 0.146226)",
+    "selectionBackgroundHex": "#26365a",
+    "selectionForegroundHex": "#e6ecf7",
+    "ansi": [
+      "#1a2233",
+      "#de6e7c",
+      "#7cbf8e",
+      "#d9b06e",
+      "#6f96e8",
+      "#a687e0",
+      "#67b7cf",
+      "#aab8d0"
+    ],
+    "accentRing": "color(display-p3 0.534249 0.652952 0.945001 / 0.145)",
+    "info": "color(display-p3 0.458698 0.58178 0.903409)"
   },
   {
     "id": "ivory-gallery",
@@ -455,7 +670,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.204025 0.501013 0.202248)",
     "successContainer": "color(display-p3 0.935112 0.959772 0.932969)",
     "warning": "color(display-p3 0.576871 0.404019 0)",
-    "warningContainer": "color(display-p3 0.970012 0.957056 0.935158)"
+    "warningContainer": "color(display-p3 0.970012 0.957056 0.935158)",
+    "sidebar": "color(display-p3 0.960587 0.960587 0.960587)",
+    "pane": "color(display-p3 0.980783 0.985967 0.992549)",
+    "selectionBackgroundHex": "#b6d5f5",
+    "selectionForegroundHex": "#1f2328",
+    "ansi": [
+      "#1f2328",
+      "#c13a24",
+      "#2f7d3c",
+      "#9a6a00",
+      "#1a6fd4",
+      "#7d4bb5",
+      "#1b7c8c",
+      "#d0d7de"
+    ],
+    "accentRing": "color(display-p3 0.11288 0.408422 0.89328 / 0.171)",
+    "info": "color(display-p3 0.11288 0.408422 0.89328)"
   },
   {
     "id": "juniper-smoke",
@@ -482,7 +713,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.62022 0.741122 0.60991)",
     "successContainer": "color(display-p3 0.165929 0.193149 0.166373)",
     "warning": "color(display-p3 0.816035 0.73593 0.55561)",
-    "warningContainer": "color(display-p3 0.191138 0.192782 0.160075)"
+    "warningContainer": "color(display-p3 0.191138 0.192782 0.160075)",
+    "sidebar": "color(display-p3 0.120593 0.13288 0.122373)",
+    "pane": "color(display-p3 0.109629 0.121718 0.111386)",
+    "selectionBackgroundHex": "#303a32",
+    "selectionForegroundHex": "#e8ede8",
+    "ansi": [
+      "#232823",
+      "#d59090",
+      "#99bd9b",
+      "#d3bb8b",
+      "#8ea8c0",
+      "#b39cbb",
+      "#92bab2",
+      "#b4bfb5"
+    ],
+    "accentRing": "color(display-p3 0.680405 0.779572 0.681244 / 0.12)",
+    "info": "color(display-p3 0.574961 0.655972 0.746148)"
   },
   {
     "id": "lavender-postcard",
@@ -509,7 +756,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.229989 0.467214 0.238454)",
     "successContainer": "color(display-p3 0.905581 0.916964 0.919925)",
     "warning": "color(display-p3 0.522989 0.389996 0.047028)",
-    "warningContainer": "color(display-p3 0.930104 0.910083 0.91078)"
+    "warningContainer": "color(display-p3 0.930104 0.910083 0.91078)",
+    "sidebar": "color(display-p3 0.927051 0.918617 0.941162)",
+    "pane": "color(display-p3 0.975093 0.967663 0.987546)",
+    "selectionBackgroundHex": "#e2d6f5",
+    "selectionForegroundHex": "#40374f",
+    "ansi": [
+      "#40374f",
+      "#c04e56",
+      "#4a8f56",
+      "#a67e28",
+      "#4a6fc0",
+      "#8557b8",
+      "#3e8496",
+      "#ded7ec"
+    ],
+    "accentRing": "color(display-p3 0.448141 0.344614 0.720356 / 0.194)",
+    "info": "color(display-p3 0.289066 0.397883 0.70082)"
   },
   {
     "id": "merino-dark",
@@ -536,7 +799,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.274063 0.743064 0.246304)",
     "successContainer": "color(display-p3 0.091882 0.159898 0.124999)",
     "warning": "color(display-p3 0.809409 0.600994 0.137924)",
-    "warningContainer": "color(display-p3 0.154519 0.142624 0.119102)"
+    "warningContainer": "color(display-p3 0.154519 0.142624 0.119102)",
+    "sidebar": "color(display-p3 0.07595 0.082103 0.096615)",
+    "pane": "color(display-p3 0.061199 0.074037 0.097118)",
+    "selectionBackgroundHex": "#e6edf3",
+    "selectionForegroundHex": "#0d1117",
+    "ansi": [
+      "#484f58",
+      "#ff7b72",
+      "#3fb950",
+      "#d29922",
+      "#58a6ff",
+      "#bc8cff",
+      "#39c5cf",
+      "#b1bac4"
+    ],
+    "accentRing": "color(display-p3 0.271796 0.508495 0.97707 / 0.208)",
+    "info": "color(display-p3 0.399202 0.641636 1)"
   },
   {
     "id": "merino-light",
@@ -563,7 +842,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.078025 0.40003 0.119558)",
     "successContainer": "color(display-p3 0.898261 0.932301 0.897127)",
     "warning": "color(display-p3 0.600426 0.360515 0)",
-    "warningContainer": "color(display-p3 0.957272 0.927902 0.897272)"
+    "warningContainer": "color(display-p3 0.957272 0.927902 0.897272)",
+    "sidebar": "color(display-p3 0.926745 0.93308 0.947853)",
+    "pane": "color(display-p3 0.973142 0.976345 0.983807)",
+    "selectionBackgroundHex": "#1f2328",
+    "selectionForegroundHex": "#ffffff",
+    "ansi": [
+      "#24292f",
+      "#cf222e",
+      "#116329",
+      "#9d5c00",
+      "#0969da",
+      "#8250df",
+      "#1b7c83",
+      "#6e7781"
+    ],
+    "accentRing": "color(display-p3 0.041541 0.374826 0.928203 / 0.168)",
+    "info": "color(display-p3 0.041541 0.374826 0.928203)"
   },
   {
     "id": "midnight-tundra",
@@ -590,7 +885,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.524718 0.724671 0.537555)",
     "successContainer": "color(display-p3 0.121752 0.166425 0.168944)",
     "warning": "color(display-p3 0.830859 0.697484 0.465539)",
-    "warningContainer": "color(display-p3 0.161515 0.164046 0.162278)"
+    "warningContainer": "color(display-p3 0.161515 0.164046 0.162278)",
+    "sidebar": "color(display-p3 0.085875 0.104482 0.130732)",
+    "pane": "color(display-p3 0.075398 0.093664 0.11945)",
+    "selectionBackgroundHex": "#24384a",
+    "selectionForegroundHex": "#e6eef5",
+    "ansi": [
+      "#17202a",
+      "#d9707c",
+      "#7fb88a",
+      "#d8b174",
+      "#6da3cf",
+      "#a58cc7",
+      "#6fb5b8",
+      "#aebccb"
+    ],
+    "accentRing": "color(display-p3 0.588902 0.717527 0.840303 / 0.138)",
+    "info": "color(display-p3 0.466995 0.634068 0.804063)"
   },
   {
     "id": "misty-forest",
@@ -617,7 +928,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.588324 0.74938 0.563125)",
     "successContainer": "color(display-p3 0.148749 0.190742 0.15328)",
     "warning": "color(display-p3 0.776522 0.6811 0.457421)",
-    "warningContainer": "color(display-p3 0.173797 0.182657 0.140803)"
+    "warningContainer": "color(display-p3 0.173797 0.182657 0.140803)",
+    "sidebar": "color(display-p3 0.106618 0.128734 0.114213)",
+    "pane": "color(display-p3 0.095837 0.117601 0.103335)",
+    "selectionBackgroundHex": "#2c3f33",
+    "selectionForegroundHex": "#e2ece2",
+    "ansi": [
+      "#1c2620",
+      "#cf7a70",
+      "#8fbf8f",
+      "#c9ad72",
+      "#77a3b5",
+      "#a793bb",
+      "#7cb5a3",
+      "#aebbaf"
+    ],
+    "accentRing": "color(display-p3 0.636427 0.760711 0.629506 / 0.127)",
+    "info": "color(display-p3 0.487283 0.637411 0.713893)"
   },
   {
     "id": "moss-cathedral",
@@ -644,7 +971,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.495747 0.744046 0.452388)",
     "successContainer": "color(display-p3 0.123329 0.17956 0.117836)",
     "warning": "color(display-p3 0.795556 0.704245 0.37867)",
-    "warningContainer": "color(display-p3 0.162086 0.17513 0.110264)"
+    "warningContainer": "color(display-p3 0.162086 0.17513 0.110264)",
+    "sidebar": "color(display-p3 0.091037 0.116709 0.090674)",
+    "pane": "color(display-p3 0.080467 0.105704 0.080139)",
+    "selectionBackgroundHex": "#27402a",
+    "selectionForegroundHex": "#e4eee1",
+    "ansi": [
+      "#1a261b",
+      "#d4756b",
+      "#74bd74",
+      "#cdb35e",
+      "#6d9cba",
+      "#a488bd",
+      "#6bb8a0",
+      "#aabca6"
+    ],
+    "accentRing": "color(display-p3 0.599407 0.833357 0.560576 / 0.123)",
+    "info": "color(display-p3 0.44814 0.609058 0.736354)"
   },
   {
     "id": "neon-arcade",
@@ -671,7 +1014,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.26501 0.882893 0.566969)",
     "successContainer": "color(display-p3 0.097243 0.162017 0.150604)",
     "warning": "color(display-p3 1 0.818056 0.3458)",
-    "warningContainer": "color(display-p3 0.173075 0.154469 0.132861)"
+    "warningContainer": "color(display-p3 0.173075 0.154469 0.132861)",
+    "sidebar": "color(display-p3 0.076813 0.077072 0.104358)",
+    "pane": "color(display-p3 0.066483 0.066687 0.093434)",
+    "selectionBackgroundHex": "#2c2c4a",
+    "selectionForegroundHex": "#f0f2ff",
+    "ansi": [
+      "#1a1a28",
+      "#ff5370",
+      "#3ddc97",
+      "#ffd166",
+      "#4f9cff",
+      "#c774ff",
+      "#2fd6e0",
+      "#b8bcd8"
+    ],
+    "accentRing": "color(display-p3 1 0.151172 0.881375 / 0.24)",
+    "info": "color(display-p3 0.364274 0.60131 1)"
   },
   {
     "id": "newsprint-fog",
@@ -698,7 +1057,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.334078 0.437851 0.278677)",
     "successContainer": "color(display-p3 0.902939 0.911486 0.892108)",
     "warning": "color(display-p3 0.500622 0.394846 0.041693)",
-    "warningContainer": "color(display-p3 0.916292 0.908812 0.881122)"
+    "warningContainer": "color(display-p3 0.916292 0.908812 0.881122)",
+    "sidebar": "color(display-p3 0.909902 0.909903 0.903788)",
+    "pane": "color(display-p3 0.961996 0.961995 0.953904)",
+    "selectionBackgroundHex": "#ddddd6",
+    "selectionForegroundHex": "#333331",
+    "ansi": [
+      "#333331",
+      "#b3402e",
+      "#5d7f52",
+      "#987921",
+      "#4f6d94",
+      "#85607f",
+      "#4d7f7c",
+      "#d5d5d0"
+    ],
+    "accentRing": "color(display-p3 0.667637 0.261609 0.185642 / 0.174)",
+    "info": "color(display-p3 0.313208 0.411775 0.570009)"
   },
   {
     "id": "nocturne-rose",
@@ -725,7 +1100,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.572812 0.730658 0.572277)",
     "successContainer": "color(display-p3 0.162866 0.161285 0.153843)",
     "warning": "color(display-p3 0.853373 0.686654 0.484995)",
-    "warningContainer": "color(display-p3 0.196175 0.155421 0.144384)"
+    "warningContainer": "color(display-p3 0.196175 0.155421 0.144384)",
+    "sidebar": "color(display-p3 0.119993 0.098735 0.111943)",
+    "pane": "color(display-p3 0.108926 0.088057 0.101045)",
+    "selectionBackgroundHex": "#442c38",
+    "selectionForegroundHex": "#f5e9ee",
+    "ansi": [
+      "#271c22",
+      "#ec6d8b",
+      "#8cba92",
+      "#dfae79",
+      "#8f95d6",
+      "#cd85c0",
+      "#83b7b2",
+      "#c3aeb8"
+    ],
+    "accentRing": "color(display-p3 0.938096 0.476444 0.640007 / 0.159)",
+    "info": "color(display-p3 0.563089 0.581793 0.830251)"
   },
   {
     "id": "orchard-breeze",
@@ -752,7 +1143,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.264855 0.469983 0.170612)",
     "successContainer": "color(display-p3 0.901538 0.934538 0.875665)",
     "warning": "color(display-p3 0.520193 0.400123 0.000009)",
-    "warningContainer": "color(display-p3 0.923864 0.928233 0.87)"
+    "warningContainer": "color(display-p3 0.923864 0.928233 0.87)",
+    "sidebar": "color(display-p3 0.922201 0.93564 0.904931)",
+    "pane": "color(display-p3 0.970136 0.982014 0.954902)",
+    "selectionBackgroundHex": "#d4ecc4",
+    "selectionForegroundHex": "#3a4a35",
+    "ansi": [
+      "#3a4a35",
+      "#c65043",
+      "#4f9440",
+      "#a8831f",
+      "#4478b0",
+      "#90569c",
+      "#37897a",
+      "#d9e5cf"
+    ],
+    "accentRing": "color(display-p3 0.276948 0.475277 0.1907 / 0.194)",
+    "info": "color(display-p3 0.250857 0.424491 0.662463)"
   },
   {
     "id": "oxblood-library",
@@ -779,7 +1186,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.596363 0.678085 0.457218)",
     "successContainer": "color(display-p3 0.164385 0.147697 0.125941)",
     "warning": "color(display-p3 0.828692 0.650379 0.370339)",
-    "warningContainer": "color(display-p3 0.192273 0.143921 0.11744)"
+    "warningContainer": "color(display-p3 0.192273 0.143921 0.11744)",
+    "sidebar": "color(display-p3 0.118738 0.091076 0.097165)",
+    "pane": "color(display-p3 0.107635 0.080503 0.08651)",
+    "selectionBackgroundHex": "#45272c",
+    "selectionForegroundHex": "#f1e4dd",
+    "ansi": [
+      "#281a1d",
+      "#cf5a52",
+      "#94ad72",
+      "#d8a55c",
+      "#8f97b8",
+      "#c07e93",
+      "#8fb0a0",
+      "#c0aca4"
+    ],
+    "accentRing": "color(display-p3 0.83055 0.402474 0.350193 / 0.194)",
+    "info": "color(display-p3 0.565754 0.590911 0.71349)"
   },
   {
     "id": "peach-veranda",
@@ -806,7 +1229,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.296952 0.457127 0.19296)",
     "successContainer": "color(display-p3 0.931854 0.912043 0.860173)",
     "warning": "color(display-p3 0.536294 0.383525 0)",
-    "warningContainer": "color(display-p3 0.953238 0.905603 0.853008)"
+    "warningContainer": "color(display-p3 0.953238 0.905603 0.853008)",
+    "sidebar": "color(display-p3 0.947254 0.914884 0.888235)",
+    "pane": "color(display-p3 0.993168 0.964624 0.94113)",
+    "selectionBackgroundHex": "#f7d7c2",
+    "selectionForegroundHex": "#4d3a33",
+    "ansi": [
+      "#4d3a33",
+      "#c44f36",
+      "#578c42",
+      "#ab7c1c",
+      "#4472ac",
+      "#9c5589",
+      "#3a8878",
+      "#f0ddd0"
+    ],
+    "accentRing": "color(display-p3 0.632029 0.318852 0.167391 / 0.186)",
+    "info": "color(display-p3 0.261924 0.414734 0.660178)"
   },
   {
     "id": "petrol-lagoon",
@@ -833,7 +1272,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.454805 0.777034 0.545909)",
     "successContainer": "color(display-p3 0.107491 0.18023 0.159968)",
     "warning": "color(display-p3 0.80883 0.704517 0.410417)",
-    "warningContainer": "color(display-p3 0.153931 0.172318 0.145907)"
+    "warningContainer": "color(display-p3 0.153931 0.172318 0.145907)",
+    "sidebar": "color(display-p3 0.080385 0.112513 0.120867)",
+    "pane": "color(display-p3 0.069925 0.101572 0.109796)",
+    "selectionBackgroundHex": "#17393d",
+    "selectionForegroundHex": "#dfeeee",
+    "ansi": [
+      "#152325",
+      "#e0736e",
+      "#6cc48e",
+      "#d1b366",
+      "#5b9fc4",
+      "#9d8ccc",
+      "#3fc4b7",
+      "#a0b8b8"
+    ],
+    "accentRing": "color(display-p3 0.229989 0.829352 0.764771 / 0.134)",
+    "info": "color(display-p3 0.380037 0.620859 0.786605)"
   },
   {
     "id": "phosphor-archive",
@@ -860,7 +1315,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.399372 0.829608 0.298369)",
     "successContainer": "color(display-p3 0.095111 0.172474 0.088529)",
     "warning": "color(display-p3 0.680223 0.8643 0.383809)",
-    "warningContainer": "color(display-p3 0.12721 0.17633 0.097987)"
+    "warningContainer": "color(display-p3 0.12721 0.17633 0.097987)",
+    "sidebar": "color(display-p3 0.070667 0.09647 0.073881)",
+    "pane": "color(display-p3 0.060397 0.085741 0.063602)",
+    "selectionBackgroundHex": "#1e4020",
+    "selectionForegroundHex": "#d2f5d2",
+    "ansi": [
+      "#142314",
+      "#cf9a5f",
+      "#4fd24f",
+      "#a5dc5f",
+      "#55b884",
+      "#8fce74",
+      "#5fdcb0",
+      "#8fc48f"
+    ],
+    "accentRing": "color(display-p3 0.452281 0.952076 0.331818 / 0.122)",
+    "info": "color(display-p3 0.362025 0.732531 0.504398)"
   },
   {
     "id": "polar-aurora",
@@ -887,7 +1358,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.364705 0.890863 0.618213)",
     "successContainer": "color(display-p3 0.096726 0.172628 0.161742)",
     "warning": "color(display-p3 0.887507 0.775163 0.418804)",
-    "warningContainer": "color(display-p3 0.155814 0.159279 0.141749)"
+    "warningContainer": "color(display-p3 0.155814 0.159279 0.141749)",
+    "sidebar": "color(display-p3 0.072858 0.088278 0.110593)",
+    "pane": "color(display-p3 0.062586 0.077701 0.099592)",
+    "selectionBackgroundHex": "#1d3547",
+    "selectionForegroundHex": "#e8f1f7",
+    "ansi": [
+      "#151d26",
+      "#ee7189",
+      "#55dfa2",
+      "#e5c568",
+      "#5fa5e8",
+      "#a888ef",
+      "#47d3d6",
+      "#a9bac6"
+    ],
+    "accentRing": "color(display-p3 0.492254 0.957722 0.715429 / 0.119)",
+    "info": "color(display-p3 0.424342 0.64008 0.903674)"
   },
   {
     "id": "porcelain-morning",
@@ -914,7 +1401,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.209447 0.48758 0.232638)",
     "successContainer": "color(display-p3 0.923182 0.946482 0.932425)",
     "warning": "color(display-p3 0.562778 0.388321 0.008811)",
-    "warningContainer": "color(display-p3 0.941237 0.933879 0.916402)"
+    "warningContainer": "color(display-p3 0.941237 0.933879 0.916402)",
+    "sidebar": "color(display-p3 0.93145 0.93681 0.940015)",
+    "pane": "color(display-p3 0.97537 0.982749 0.98716)",
+    "selectionBackgroundHex": "#cde3f5",
+    "selectionForegroundHex": "#2e3a42",
+    "ansi": [
+      "#2e3a42",
+      "#c74e42",
+      "#3d8a4e",
+      "#b07c22",
+      "#2c6fbe",
+      "#8455a8",
+      "#22808a",
+      "#cfd8dd"
+    ],
+    "accentRing": "color(display-p3 0.114485 0.414946 0.809652 / 0.174)",
+    "info": "color(display-p3 0.182035 0.413855 0.777478)"
   },
   {
     "id": "roasted-umber",
@@ -941,7 +1444,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.599816 0.659008 0.4257)",
     "successContainer": "color(display-p3 0.155427 0.147724 0.104687)",
     "warning": "color(display-p3 0.809534 0.64258 0.382189)",
-    "warningContainer": "color(display-p3 0.181254 0.1456 0.100368)"
+    "warningContainer": "color(display-p3 0.181254 0.1456 0.100368)",
+    "sidebar": "color(display-p3 0.109273 0.093904 0.079787)",
+    "pane": "color(display-p3 0.098362 0.083279 0.069421)",
+    "selectionBackgroundHex": "#3e3225",
+    "selectionForegroundHex": "#efe3d5",
+    "ansi": [
+      "#241c15",
+      "#cf6f52",
+      "#96a86a",
+      "#d3a35f",
+      "#8c95a8",
+      "#b58a92",
+      "#8fac93",
+      "#bfae9d"
+    ],
+    "accentRing": "color(display-p3 0.766403 0.544803 0.302155 / 0.171)",
+    "info": "color(display-p3 0.555109 0.583172 0.653037)"
   },
   {
     "id": "saffron-nightfall",
@@ -968,7 +1487,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.627515 0.710097 0.430357)",
     "successContainer": "color(display-p3 0.14914 0.163116 0.172814)",
     "warning": "color(display-p3 1 0.756064 0.187624)",
-    "warningContainer": "color(display-p3 0.196204 0.171274 0.160867)"
+    "warningContainer": "color(display-p3 0.196204 0.171274 0.160867)",
+    "sidebar": "color(display-p3 0.101422 0.101934 0.146583)",
+    "pane": "color(display-p3 0.090741 0.091146 0.135026)",
+    "selectionBackgroundHex": "#33324e",
+    "selectionForegroundHex": "#f1ecdf",
+    "ansi": [
+      "#1e1e30",
+      "#e0705f",
+      "#9cb56b",
+      "#ffc247",
+      "#7d8fd0",
+      "#bb87c0",
+      "#76b7ad",
+      "#b7b2a5"
+    ],
+    "accentRing": "color(display-p3 1 0.756064 0.187624 / 0.127)",
+    "info": "color(display-p3 0.500508 0.557321 0.806034)"
   },
   {
     "id": "silver-point-dark",
@@ -995,7 +1530,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.539011 0.53901 0.53901)",
     "successContainer": "color(display-p3 0.134739 0.134739 0.134739)",
     "warning": "color(display-p3 0.705882 0.705882 0.705882)",
-    "warningContainer": "color(display-p3 0.159932 0.159932 0.159932)"
+    "warningContainer": "color(display-p3 0.159932 0.159932 0.159932)",
+    "sidebar": "color(display-p3 0.10102 0.10102 0.10102)",
+    "pane": "color(display-p3 0.090298 0.090298 0.090298)",
+    "selectionBackgroundHex": "#b4b4b4",
+    "selectionForegroundHex": "#1a1a1a",
+    "ansi": [
+      "#1a1a1a",
+      "#b4b4b4",
+      "#707070",
+      "#b4b4b4",
+      "#707070",
+      "#b4b4b4",
+      "#707070",
+      "#b4b4b4"
+    ],
+    "accentRing": "color(display-p3 0.538274 0.538274 0.538274 / 0.187)",
+    "info": "color(display-p3 0.539011 0.53901 0.53901)"
   },
   {
     "id": "silver-point-light",
@@ -1022,7 +1573,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.415176 0.415176 0.415176)",
     "successContainer": "color(display-p3 0.922199 0.922199 0.922199)",
     "warning": "color(display-p3 0.360784 0.360784 0.360784)",
-    "warningContainer": "color(display-p3 0.886535 0.886535 0.886535)"
+    "warningContainer": "color(display-p3 0.886535 0.886535 0.886535)",
+    "sidebar": "color(display-p3 0.917783 0.917783 0.917783)",
+    "pane": "color(display-p3 0.963226 0.968392 0.974952)",
+    "selectionBackgroundHex": "#1a1a1a",
+    "selectionForegroundHex": "#f4f4f4",
+    "ansi": [
+      "#1a1a1a",
+      "#5c5c5c",
+      "#8e8e8e",
+      "#5c5c5c",
+      "#8e8e8e",
+      "#5c5c5c",
+      "#8e8e8e",
+      "#8e8e8e"
+    ],
+    "accentRing": "color(display-p3 0.410371 0.410371 0.410371 / 0.2)",
+    "info": "color(display-p3 0.415176 0.415176 0.415176)"
   },
   {
     "id": "sonoran-dusk",
@@ -1049,7 +1616,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.637947 0.690723 0.426158)",
     "successContainer": "color(display-p3 0.164255 0.162477 0.123031)",
     "warning": "color(display-p3 0.856947 0.646885 0.370306)",
-    "warningContainer": "color(display-p3 0.192007 0.157321 0.117709)"
+    "warningContainer": "color(display-p3 0.192007 0.157321 0.117709)",
+    "sidebar": "color(display-p3 0.114709 0.10569 0.098664)",
+    "pane": "color(display-p3 0.103763 0.094906 0.088006)",
+    "selectionBackgroundHex": "#423528",
+    "selectionForegroundHex": "#f2e9dc",
+    "ansi": [
+      "#26201c",
+      "#d96e56",
+      "#a0b06a",
+      "#e0a45c",
+      "#8598b0",
+      "#bd8aa2",
+      "#92b39c",
+      "#c2b4a3"
+    ],
+    "accentRing": "color(display-p3 0.886706 0.66288 0.386287 / 0.137)",
+    "info": "color(display-p3 0.534751 0.593863 0.683193)"
   },
   {
     "id": "static-noir",
@@ -1076,7 +1659,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.65586 0.814344 0.553195)",
     "successContainer": "color(display-p3 0.121004 0.140102 0.109252)",
     "warning": "color(display-p3 0.890562 0.759389 0.37087)",
-    "warningContainer": "color(display-p3 0.148803 0.134008 0.091209)"
+    "warningContainer": "color(display-p3 0.148803 0.134008 0.091209)",
+    "sidebar": "color(display-p3 0.064232 0.064232 0.064232)",
+    "pane": "color(display-p3 0.054089 0.054089 0.054089)",
+    "selectionBackgroundHex": "#333333",
+    "selectionForegroundHex": "#ffffff",
+    "ansi": [
+      "#1a1a1a",
+      "#ff4d42",
+      "#9fd08a",
+      "#e6c15c",
+      "#7fb2e8",
+      "#d093d0",
+      "#74cfd1",
+      "#c9c9c9"
+    ],
+    "accentRing": "color(display-p3 1 0.099545 0.07795 / 0.285)",
+    "info": "color(display-p3 0.531475 0.692737 0.903908)"
   },
   {
     "id": "sunlit-parchment",
@@ -1103,7 +1702,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.32297 0.44624 0.172399)",
     "successContainer": "color(display-p3 0.914915 0.908045 0.830479)",
     "warning": "color(display-p3 0.519192 0.39084 0.000004)",
-    "warningContainer": "color(display-p3 0.942206 0.914894 0.841052)"
+    "warningContainer": "color(display-p3 0.942206 0.914894 0.841052)",
+    "sidebar": "color(display-p3 0.928311 0.910795 0.860245)",
+    "pane": "color(display-p3 0.977725 0.962364 0.917939)",
+    "selectionBackgroundHex": "#ecd9a8",
+    "selectionForegroundHex": "#4a3f2e",
+    "ansi": [
+      "#4a3f2e",
+      "#b8442f",
+      "#587f35",
+      "#9a7410",
+      "#3a6ea5",
+      "#96568e",
+      "#337a70",
+      "#e2d7bd"
+    ],
+    "accentRing": "color(display-p3 0.576437 0.353877 0.072256 / 0.188)",
+    "info": "color(display-p3 0.233395 0.411971 0.654176)"
   },
   {
     "id": "terracotta-noon",
@@ -1130,7 +1745,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.313096 0.443571 0.155024)",
     "successContainer": "color(display-p3 0.917088 0.896972 0.837938)",
     "warning": "color(display-p3 0.527636 0.378123 0.000013)",
-    "warningContainer": "color(display-p3 0.94132 0.897037 0.841353)"
+    "warningContainer": "color(display-p3 0.94132 0.897037 0.841353)",
+    "sidebar": "color(display-p3 0.930391 0.899667 0.867352)",
+    "pane": "color(display-p3 0.980229 0.953245 0.924869)",
+    "selectionBackgroundHex": "#f0d4b8",
+    "selectionForegroundHex": "#4a382c",
+    "ansi": [
+      "#4a382c",
+      "#bd4a2d",
+      "#5f8a3a",
+      "#a97a16",
+      "#47709f",
+      "#9d5680",
+      "#3e8570",
+      "#ead9c8"
+    ],
+    "accentRing": "color(display-p3 0.638633 0.29629 0.15654 / 0.183)",
+    "info": "color(display-p3 0.273255 0.409528 0.60593)"
   },
   {
     "id": "velvet-dusk",
@@ -1157,7 +1788,23 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.540387 0.736166 0.549816)",
     "successContainer": "color(display-p3 0.151106 0.160363 0.193063)",
     "warning": "color(display-p3 0.843223 0.686312 0.473244)",
-    "warningContainer": "color(display-p3 0.187415 0.154159 0.185846)"
+    "warningContainer": "color(display-p3 0.187415 0.154159 0.185846)",
+    "sidebar": "color(display-p3 0.112805 0.095558 0.153949)",
+    "pane": "color(display-p3 0.101928 0.084825 0.142251)",
+    "selectionBackgroundHex": "#372a52",
+    "selectionForegroundHex": "#ede6f7",
+    "ansi": [
+      "#241a35",
+      "#e07396",
+      "#83bb8d",
+      "#dcae76",
+      "#7f95dc",
+      "#b98ae0",
+      "#7fb8c4",
+      "#b5aacb"
+    ],
+    "accentRing": "color(display-p3 0.767509 0.630692 0.936363 / 0.139)",
+    "info": "color(display-p3 0.510288 0.580016 0.854377)"
   },
   {
     "id": "whitby-bay",
@@ -1184,6 +1831,22 @@ export const DESKTOP_PALETTES: readonly RexDesktopPalette[] = [
     "success": "color(display-p3 0.333111 0.963604 0.491235)",
     "successContainer": "color(display-p3 0.196823 0.279547 0.264903)",
     "warning": "color(display-p3 0.962574 0.950947 0.555018)",
-    "warningContainer": "color(display-p3 0.265685 0.276201 0.274506)"
+    "warningContainer": "color(display-p3 0.265685 0.276201 0.274506)",
+    "sidebar": "color(display-p3 0.184845 0.194001 0.243102)",
+    "pane": "color(display-p3 0.17319 0.182175 0.230617)",
+    "selectionBackgroundHex": "#434861",
+    "selectionForegroundHex": "#fdfdfa",
+    "ansi": [
+      "#20222e",
+      "#ff5d57",
+      "#4df08a",
+      "#f5f28a",
+      "#b696f7",
+      "#ff7ed1",
+      "#90ecf6",
+      "#f2f2ea"
+    ],
+    "accentRing": "color(display-p3 0.696026 0.584611 0.965803 / 0.151)",
+    "info": "color(display-p3 0.696026 0.584611 0.965803)"
   }
 ] as const

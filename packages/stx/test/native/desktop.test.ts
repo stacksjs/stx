@@ -7,7 +7,9 @@ import {
   desktopThemeCssVariables,
   paletteFor,
   sidebarIconColor,
+  sidebarIconTile,
   themeOptions,
+  themeSwatches,
 } from '../../src/native/desktop'
 
 describe('shared Rex desktop theme catalog', () => {
@@ -54,10 +56,23 @@ describe('shared Rex desktop theme catalog', () => {
     expect(appearance.paletteFor('light', 'oxblood-library').id).toBe('terracotta-noon')
     expect(appearance.paletteFor('dark', 'terracotta-noon').id).toBe('oxblood-library')
 
-    // Selecting persists and broadcasts
+    // Selecting persists and broadcasts full interface state
     expect(appearance.selectTheme('dark', 'cinder-peak')).toBe('cinder-peak')
     expect(appearance.selectedTheme('dark')).toBe('cinder-peak')
-    expect(sent).toEqual([{ type: 'bughq:theme', scheme: 'dark', id: 'cinder-peak', iconMode: 'theme' }])
+    expect(sent[0]).toMatchObject({ type: 'bughq:theme', scheme: 'dark', id: 'cinder-peak', iconMode: 'theme', appearanceMode: 'system', shortcutHintMode: 'command', sidebarPosition: 'left', tintWindow: true, compactSidebar: false, extendedPalette: false })
+    expect(appearance.selectExtendedPalette(true)).toBe(true)
+    expect(appearance.selectedExtendedPalette()).toBe(true)
+    expect(appearance.selectShortcutHintMode('always')).toBe('always')
+    expect(appearance.selectedShortcutHintMode()).toBe('always')
+    expect(appearance.selectSidebarPosition('right')).toBe('right')
+    expect(appearance.selectedSidebarPosition()).toBe('right')
+    expect(appearance.selectCompactSidebar(true)).toBe(true)
+    expect(appearance.selectedCompactSidebar()).toBe(true)
+    expect(appearance.selectTintWindow(false)).toBe(false)
+    expect(appearance.selectedTintWindow()).toBe(false)
+    expect(appearance.themeSwatches('light')[0]?.id).toBe('terracotta-noon')
+    expect(appearance.themeSwatches('light')[0]?.ansi).toHaveLength(8)
+    expect(themeSwatches('dark')).toHaveLength(27)
 
     // Invalid selection normalizes to default
     expect(appearance.selectTheme('dark', 'non-existent')).toBe('oxblood-library')
@@ -105,11 +120,11 @@ describe('shared Rex desktop theme catalog', () => {
       const key = `${p.appearance}:${color.toLowerCase()}`
       expect(seen.has(key)).toBe(false)
       seen.add(key)
-      const tileMid = p.appearance === 'dark' ? '#282b30' : '#5f6369'
+      const tileMid = sidebarIconTile(p.appearance, p)
       const la = relLum(color)
       const lb = relLum(tileMid)
       const ratio = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
-      expect(ratio).toBeGreaterThanOrEqual(3.0)
+      expect(ratio).toBeGreaterThanOrEqual(3.5)
     }
   })
 
@@ -118,7 +133,7 @@ describe('shared Rex desktop theme catalog', () => {
     expect(vars['--stx-desktop-bg-hex']).toBe('#191012')
     expect(vars['--stx-mac-window']).toMatch(/^color\(display-p3 /)
     expect(vars['--stx-mac-accent']).toMatch(/^color\(display-p3 /)
-    expect(vars['--stx-desktop-canvas']).toContain('/ 0.44)')
+    expect(vars['--stx-desktop-canvas']).toContain('/ 0.72)')
   })
 
   it('keeps createDesktopTheme backward compatible with custom 6-color palettes', () => {
@@ -130,7 +145,7 @@ describe('shared Rex desktop theme catalog', () => {
       controlHover: '#ffffff14',
       controlPressed: '#ffffff20',
     })
-    expect(theme.canvas.backgroundColor).toBe('#10151c70')
-    expect(theme.pane.backgroundColor).toBe('#10151cc6')
+    expect(theme.canvas.backgroundColor).toBe('#10151cb8')
+    expect(theme.pane.backgroundColor).toBe('#10151ce0')
   })
 })

@@ -46,7 +46,7 @@ const SELECTED_INK = 'aria-selected:text-[#ffffff] dark:aria-selected:text-[#fff
 /** The hairline between rows and under the toolbar. */
 const SEPARATOR = 'bg-[#000000]/10 dark:bg-[#ffffff]/10'
 /** The slightly raised card a group of rows sits on. */
-const CARD = 'bg-[#000000]/4 dark:bg-[#ffffff]/5 border border-[#000000]/6 dark:border-[#ffffff]/8'
+const CARD = 'bg-[#ffffff]/80 dark:bg-[#ffffff]/6 border border-[#000000]/8 dark:border-[#ffffff]/10'
 
 export const SETTINGS_NATIVE = {
   // ---------- The window: two columns ----------
@@ -88,8 +88,8 @@ export const SETTINGS_NATIVE = {
   detail: 'flex-1 flex-col bg-[#ffffff] dark:bg-[#1e1e1e]',
   /** Back, forward and the open pane's name. */
   toolbar: 'flex-row items-center gap-[12px] h-[52px] pl-[8px] pr-[16px]',
-  history: 'flex-row items-center gap-[2px]',
-  historyButton: `rounded-[6px] hover:bg-[#000000]/5 dark:hover:bg-[#ffffff]/7 text-[15px] ${INK_SECONDARY}`,
+  history: 'flex-row items-center gap-[1px] px-[2px] h-[30px] rounded-full bg-[#000000]/5 dark:bg-[#ffffff]/8 border border-[#000000]/8 dark:border-[#ffffff]/10',
+  historyButton: `h-[26px] w-[28px] rounded-full hover:bg-[#000000]/6 dark:hover:bg-[#ffffff]/10 text-[13px] ${INK_SECONDARY}`,
   /** The pane's name, large, as System Settings titles a pane. */
   title: `flex-1 text-[20px] font-semibold ${INK}`,
   body: 'flex-1 flex-col',

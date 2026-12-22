@@ -89,6 +89,10 @@ const historyStyle = derived(() => {
   const t = liveTheme()
   return t && typeof t === 'object' && t.sidebarText ? t.sidebarText : undefined
 })
+const sidebarStyle = derived(() => {
+  const t = liveTheme()
+  return t && typeof t === 'object' && t.canvas ? t.canvas : undefined
+})
 const paneTitle = state('')
 const canGoBack = state(false)
 const canGoForward = state(false)
@@ -283,7 +287,7 @@ defineExpose(api)
   class="{{ T.shell }} {{ className }}"
   :style="shellStyle()"
 >
-  <div class="{{ T.sidebar }}" style="width: {{ nativeSidebarWidth }}px" material="{{ T.sidebarMaterial }}" data-settings-sidebar>
+  <div class="{{ T.sidebar }}" style="width: {{ nativeSidebarWidth }}px" :style="sidebarStyle()" material="{{ T.sidebarMaterial }}" data-settings-sidebar>
     <div class="{{ T.sidebarTop }}">
       @if(searchable)
         <input
