@@ -1,5 +1,31 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1062...v0.2.1063)
+
+## ✨ Features
+
+- **native**: refine Rex glass tiles, pane rim, Settings hover, and add hairline/successTint tokens ([500a07c](https://github.com/stacksjs/stx/commit/500a07c)) _(by Chris Breuer)_
+- **native**: refine Rex chrome shadows and add theme-matched sidebar icon generator ([9e25736](https://github.com/stacksjs/stx/commit/9e25736)) _(by Chris Breuer)_
+
+## 🐛 Bug Fixes
+
+- **native**: guarantee unique WCAG-legible sidebar icon colors on all 41 Rex themes ([107a60b](https://github.com/stacksjs/stx/commit/107a60b)) _(by Chris Breuer)_
+- **deps**: update vulnerable dependencies (updated) (#2054) ([08ddfc9](https://github.com/stacksjs/stx/commit/08ddfc9)) _(by [github-actions[bot]](https://github.com/github-actions[bot]))_ ([#2054](https://github.com/stacksjs/stx/issues/2054))
+- **components**: harden Craft NSMenu popup delegation in Select and ContextMenu (#2353) ([79df803](https://github.com/stacksjs/stx/commit/79df803)) _(by glennmichael123)_ ([#2353](https://github.com/stacksjs/stx/issues/2353))
+- **components**: snap selected Settings sidebar states and cover vibrant inactive combinations (#2354) ([53ca413](https://github.com/stacksjs/stx/commit/53ca413)) _(by glennmichael123)_ ([#2354](https://github.com/stacksjs/stx/issues/2354))
+- **native**: meet WCAG AA contrast on all 41 Rex palettes and polish Settings states ([c4f13a0](https://github.com/stacksjs/stx/commit/c4f13a0)) _(by Chris Breuer)_
+
+## 🔧 Chores
+
+- **deps**: update @capacitor/* packages to v9 in examples/buddy-mobile ([406b70a](https://github.com/stacksjs/stx/commit/406b70a)) _(by glennmichael123)_
+- **deps**: update dependency entities to 9.0.0 (#2225) ([0beebf3](https://github.com/stacksjs/stx/commit/0beebf3)) _(by [github-actions[bot]](https://github.com/github-actions[bot]))_ ([#2225](https://github.com/stacksjs/stx/issues/2225))
+- **deps**: update dependency jsdom to 31.3.0 (updated) (#2162) ([a07275e](https://github.com/stacksjs/stx/commit/a07275e)) _(by [github-actions[bot]](https://github.com/github-actions[bot]))_ ([#2162](https://github.com/stacksjs/stx/issues/2162))
+
+## Contributors
+
+- _Chris Breuer_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1061...v0.2.1062)
 
 ## ✅ Tests
