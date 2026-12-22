@@ -6,6 +6,7 @@ import {
   DESKTOP_PALETTES,
   desktopThemeCssVariables,
   paletteFor,
+  sidebarIconColor,
   themeOptions,
 } from '../../src/native/desktop'
 
@@ -83,10 +84,33 @@ describe('shared Rex desktop theme catalog', () => {
     expect(themeObj.hairline).toBe(themeObj.strokeSubtle)
     expect(themeObj.successTint.backgroundColor).toBe(themeObj.successContainer)
     const lightTileSvg = atob(bugLightIcon.replace('data:image/svg+xml;base64,', ''))
-    expect(lightTileSvg).toContain('stop-opacity="0.86"')
+    expect(lightTileSvg).toContain('stop-opacity="0.88"')
     expect(lightTileSvg).toContain('stroke="#fff" stroke-opacity="0.6"')
     const darkTileSvg = atob(greenA.replace('data:image/svg+xml;base64,', ''))
     expect(darkTileSvg).toContain('stop-opacity="0.74"')
+  })
+
+  it('keeps every Rex theme sidebar icon color unique and >= 3.0:1 legible on its tile', () => {
+    const relLum = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16)
+      const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+        const s = v / 255
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!
+    }
+    const seen = new Set<string>()
+    for (const p of DESKTOP_PALETTES) {
+      const color = sidebarIconColor(p, 'theme')
+      const key = `${p.appearance}:${color.toLowerCase()}`
+      expect(seen.has(key)).toBe(false)
+      seen.add(key)
+      const tileMid = p.appearance === 'dark' ? '#282b30' : '#5f6369'
+      const la = relLum(color)
+      const lb = relLum(tileMid)
+      const ratio = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+      expect(ratio).toBeGreaterThanOrEqual(3.0)
+    }
   })
 
   it('generates CSS variables matching both desktop and macOS Settings tokens', () => {

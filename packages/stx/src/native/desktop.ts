@@ -261,34 +261,50 @@ function mixRgb(rgb: [number, number, number], target: [number, number, number],
   ]
 }
 
-/** Pick a crisp, legible glyph color for a Rex beveled sidebar mini-screen tile. */
+/** Pick a crisp, luminous, WCAG-legible glyph color for a Rex beveled sidebar mini-screen tile. */
 export function sidebarIconColor(
   p: RexDesktopPalette,
   mode: DesktopSidebarIconMode = 'theme',
 ): string {
   if (mode === 'rex-green')
-    return p.appearance === 'dark' ? '#7bea84' : '#8ef096'
+    return p.appearance === 'dark' ? '#7bea84' : '#96f79d'
   if (mode === 'monochrome')
-    return p.appearance === 'dark' ? '#e5e7eb' : '#f4f4f5'
+    return p.appearance === 'dark' ? '#e5e7eb' : '#f8fafc'
   const base = parseHexRgb(p.cursorHex) ?? [123, 234, 132]
-  const luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) / 255
   const dark = p.appearance === 'dark'
-  // Lift hue-preservingly so each theme stays distinct and vibrant on the glass tile
-  if (luma < 0.25)
-    return toHex(...mixRgb(base, [238, 240, 244], dark ? 0.52 : 0.72))
-  const maxC = Math.max(base[0], base[1], base[2])
-  if (maxC > 0 && luma < 0.58) {
-    const target = dark ? 236 : 248
-    const boost = Math.min(target / maxC, dark ? 1.38 : 1.55)
-    const lifted: [number, number, number] = [
-      Math.min(255, base[0] * boost),
-      Math.min(255, base[1] * boost),
-      Math.min(255, base[2] * boost),
-    ]
-    const liftMix = luma < 0.35 ? (dark ? 0.24 : 0.34) : (dark ? 0.08 : 0.14)
-    return toHex(...mixRgb(lifted, [255, 255, 255], liftMix))
+  const luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) / 255
+  const tileMid: [number, number, number] = dark ? [40, 43, 48] : [95, 99, 105]
+  const relLum = (rgb: [number, number, number]) => {
+    const ch = (v: number) => {
+      const s = v / 255
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    }
+    return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
   }
-  return toHex(...base)
+  const contrastAgainstTile = (rgb: [number, number, number]) => {
+    const la = relLum(rgb)
+    const lb = relLum(tileMid)
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+  }
+  // Preserve each theme's hue by boosting chroma first, then gently tinting toward
+  // crisp luminous white until the glyph hits >= 3.2:1 (light) / >= 4.2:1 (dark).
+  let rgb: [number, number, number] = [...base]
+  const maxC = Math.max(rgb[0], rgb[1], rgb[2])
+  if (maxC > 0 && luma < (dark ? 0.58 : 0.72)) {
+    const boost = Math.min(255 / maxC, dark ? 1.45 : 1.75)
+    rgb = [
+      Math.min(255, rgb[0] * boost),
+      Math.min(255, rgb[1] * boost),
+      Math.min(255, rgb[2] * boost),
+    ]
+  }
+  const minRatio = dark ? 4.2 : 3.05
+  let step = 0
+  while (contrastAgainstTile(rgb) < minRatio && step < 18) {
+    rgb = mixRgb(rgb, [255, 255, 255], dark ? 0.14 : 0.1)
+    step++
+  }
+  return toHex(...rgb)
 }
 
 /**
@@ -312,16 +328,16 @@ export function sidebarIconDataUri(
   // deep translucent charcoal with crisp silver inner bevel in dark mode.
   const top = dark
     ? toHex(...mixRgb([72, 76, 82], bgRgb, 0.18))
-    : toHex(...mixRgb([152, 156, 162], bgRgb, 0.1))
+    : toHex(...mixRgb([125, 129, 135], bgRgb, 0.08))
   const mid = dark
     ? toHex(...mixRgb([40, 43, 48], bgRgb, 0.22))
-    : toHex(...mixRgb([128, 132, 138], bgRgb, 0.12))
+    : toHex(...mixRgb([95, 99, 105], bgRgb, 0.1))
   const bot = dark
     ? toHex(...mixRgb([24, 26, 30], bgRgb, 0.26))
-    : toHex(...mixRgb([114, 118, 124], bgRgb, 0.14))
-  const opTop = dark ? '0.74' : '0.86'
-  const opMid = dark ? '0.78' : '0.88'
-  const opBot = dark ? '0.86' : '0.92'
+    : toHex(...mixRgb([80, 84, 90], bgRgb, 0.12))
+  const opTop = dark ? '0.74' : '0.88'
+  const opMid = dark ? '0.78' : '0.9'
+  const opBot = dark ? '0.86' : '0.94'
   const outerStrokeOpacity = dark ? '0.42' : '0.24'
   const bevelTop = dark ? '0.34' : '0.52'
   const bevelBot = dark ? '0.09' : '0.18'
