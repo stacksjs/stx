@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1063...v0.2.1064)
+
+## 🐛 Bug Fixes
+
+- **vscode**: sync extension version to 0.2.1063 ([7b41e35](https://github.com/stacksjs/stx/commit/7b41e35)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1062...v0.2.1063)
 
 ## ✨ Features
