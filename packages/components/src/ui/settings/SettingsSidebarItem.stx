@@ -44,9 +44,9 @@ export const glyphInk = settingsNativeGlyph(tone)
   @if(symbol)
     <div class="{{ T.itemTile }} {{ tileFill }}" data-settings-tile="{{ tone }}"><span data-native="Icon" symbol="{{ symbol }}" class="{{ T.itemGlyph }} {{ glyphInk }}"></span></div>
   @endif
-  <span class="{{ T.itemLabel }}" numberOfLines="1">{{ label }}</span>
+  <span class="{{ T.itemLabel }}" numberOfLines="1" data-settings-item-label>{{ label }}</span>
   @if(badge)
-    <span class="{{ T.itemBadge }}">{{ badge }}</span>
+    <span class="{{ T.itemBadge }}" data-settings-item-badge>{{ badge }}</span>
   @endif
 </div>
 @else

@@ -91,8 +91,18 @@ const historyStyle = derived(() => {
 })
 const sidebarStyle = derived(() => {
   const t = liveTheme()
-  return t && typeof t === 'object' && t.canvas ? t.canvas : undefined
+  if (t && typeof t === 'object' && t.canvas && typeof t.canvas === 'object')
+    return { ...t.canvas, width: {{ nativeSidebarWidth }} }
+  return { width: {{ nativeSidebarWidth }} }
 })
+const selectedItemStyle = () => {
+  const t = liveTheme()
+  if (!t || typeof t !== 'object')
+    return null
+  const row = t.primary && typeof t.primary === 'object' ? t.primary : null
+  const onPrimary = t.onPrimary && typeof t.onPrimary === 'object' ? t.onPrimary : null
+  return row ? { row, label: onPrimary ?? undefined, badge: onPrimary ?? undefined } : null
+}
 const paneTitle = state('')
 const canGoBack = state(false)
 const canGoForward = state(false)
@@ -169,6 +179,7 @@ onMount(() => {
       storageKey,
       storage: paneStorage,
       wash: () => (craftHost && craftHost.appearance && craftHost.appearance.colorScheme() === 'dark' ? wash.dark : wash.light),
+      selectedItemStyle,
     }, {
       ...callbacks,
       onState(next) {
@@ -249,6 +260,11 @@ onMount(() => {
     const next = asText(openPane())
     if (next && next !== settings.getPane()) settings.showPane(next)
   })
+  effect(() => {
+    liveTheme()
+    if (native && settings && typeof settings.refreshTheme === 'function')
+      settings.refreshTheme()
+  })
 })
 
 onDestroy(() => {
@@ -287,7 +303,7 @@ defineExpose(api)
   class="{{ T.shell }} {{ className }}"
   :style="shellStyle()"
 >
-  <div class="{{ T.sidebar }}" style="width: {{ nativeSidebarWidth }}px" :style="sidebarStyle()" material="{{ T.sidebarMaterial }}" data-settings-sidebar>
+  <div class="{{ T.sidebar }}" :style="sidebarStyle()" material="{{ T.sidebarMaterial }}" data-settings-sidebar>
     <div class="{{ T.sidebarTop }}">
       @if(searchable)
         <input
@@ -328,6 +344,7 @@ defineExpose(api)
     <div class="{{ T.toolbar }}" data-settings-toolbar>
       <div class="{{ T.history }}" role="group" aria-label="History">
         <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.back }}" iconOnly="true" class="{{ T.historyButton }}" :style="historyStyle()" aria-label="Back" :disabled="!canGoBack()" @click="back()" data-settings-back></button>
+        <div class="h-[14px] w-[0.5px] bg-[#000000]/12 dark:bg-[#ffffff]/14"></div>
         <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.forward }}" iconOnly="true" class="{{ T.historyButton }}" :style="historyStyle()" aria-label="Forward" :disabled="!canGoForward()" @click="forward()" data-settings-forward></button>
       </div>
       <span class="{{ T.title }}" :style="titleStyle()" role="heading" numberOfLines="1" :text="paneTitle()" data-settings-title></span>

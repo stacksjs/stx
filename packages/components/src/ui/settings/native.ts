@@ -50,6 +50,8 @@ export interface SettingsTreeOptions {
   storage?: SettingsTreeStorage
   /** The fill a found row wears for a moment, or nothing to leave it undrawn. */
   wash?: () => string
+  /** Optional theme override for the active sidebar item pill (defaults to macOS blue). */
+  selectedItemStyle?: () => { row?: Record<string, unknown>, label?: Record<string, unknown>, badge?: Record<string, unknown> } | null
 }
 
 /** What the shell draws from signals. */
@@ -87,6 +89,7 @@ export class SettingsWindowTree<N = unknown> {
   private highlightTimer: ReturnType<typeof setTimeout> | null = null
   private readonly pressed = new Map<N, () => void>()
   private readonly visible = new Map<N, boolean>()
+  private readonly styledItems = new Set<N>()
   private readonly disposers: Array<() => void> = []
   private destroyed = false
 
@@ -331,6 +334,43 @@ export class SettingsWindowTree<N = unknown> {
     this.show(true)
   }
 
+  /** Re-apply active sidebar item theme styles after a live theme change. */
+  refreshTheme(): void {
+    const panes = this.panes()
+    const selected = settingsSidebarPane(panes, this.current)
+    this.applySelectedItemStyles(selected)
+  }
+
+  private applySelectedItemStyles(selected: string): void {
+    const activeStyle = this.options.selectedItemStyle?.() ?? null
+    for (const item of this.itemNodes()) {
+      const on = this.attribute(item, ITEM) === selected
+      const labelNodes = this.tree.descendants(item).filter(node => this.has(node, 'data-settings-item-label'))
+      const badgeNodes = this.tree.descendants(item).filter(node => this.has(node, 'data-settings-item-badge'))
+      if (on && activeStyle) {
+        if (activeStyle.row)
+          this.tree.setStyle(item, activeStyle.row)
+        if (activeStyle.label) {
+          for (const node of labelNodes)
+            this.tree.setStyle(node, activeStyle.label)
+        }
+        if (activeStyle.badge) {
+          for (const node of badgeNodes)
+            this.tree.setStyle(node, activeStyle.badge)
+        }
+        this.styledItems.add(item)
+      }
+      else if (this.styledItems.has(item)) {
+        this.tree.setStyle(item, {})
+        for (const node of labelNodes)
+          this.tree.setStyle(node, {})
+        for (const node of badgeNodes)
+          this.tree.setStyle(node, {})
+        this.styledItems.delete(item)
+      }
+    }
+  }
+
   /** Draw the pane the history points at. */
   private show(report: boolean): void {
     const panes = this.panes()
@@ -351,6 +391,7 @@ export class SettingsWindowTree<N = unknown> {
       for (const node of [item, ...this.tree.descendants(item)])
         this.tree.setAttribute(node, 'aria-selected', on ? 'true' : 'false')
     }
+    this.applySelectedItemStyles(selected)
 
     const changed = this.current !== id
     this.current = id
