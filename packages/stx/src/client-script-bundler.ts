@@ -18,7 +18,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { BunPlugin } from 'bun'
 import type { BuildFailureDetail } from './build-message'
-import { getPublicEnvDefine } from './public-env'
+import { getPublicEnvDefine, publicEnvFingerprint } from './public-env'
 import { stateDir } from './state-dir'
 import { cacheEngineFingerprint } from './engine-fingerprint'
 import { describeBuildFailure, formatBuildFailure } from './build-message'
@@ -1232,12 +1232,16 @@ export async function bundleClientScript(
   // while the bundler that read them is not: a registry bundle built by a
   // release with a resolution bug kept being served after the fix shipped,
   // because nothing it recorded had moved.
+  //
+  // And on the public env, which the build writes into the output of imported
+  // modules too: a value changed in `.env` left every script that reads it
+  // through a helper with the old one.
   const hasher = new Bun.CryptoHasher('md5')
   // Minified or not is part of what was built: a readable bundle cached by a
   // development render was served to production renders asking for minified.
   // Which files are read from the page registry decides what is inlined.
   const registryMode = `${externalizeUserModules ? 'registry' : externalizeDynamicImports ? 'inline-lazy' : 'inline'}${pageRegistryFiles ? `+${[...pageRegistryFiles].map(file => withoutProjectRoot(file, projectRoot)).sort().join('\n')}` : ''}`
-  hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${registryMode}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
+  hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${publicEnvFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${registryMode}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
   const hash = hasher.digest('hex').slice(0, 12)
 
   // Check cache. A cache hit requires both the bundled JS to exist AND

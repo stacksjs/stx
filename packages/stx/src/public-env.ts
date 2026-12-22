@@ -54,3 +54,9 @@ export function getPublicEnv(envPrefix: string = 'STX_PUBLIC_'): Record<string, 
   }
   return out
 }
+
+/** The public env as a cache key: the same for the same values, whatever order they were set in. */
+export function publicEnvFingerprint(envPrefix: string = 'STX_PUBLIC_'): string {
+  const entries = Object.entries(getPublicEnv(envPrefix)).sort(([a], [b]) => a < b ? -1 : 1)
+  return entries.length ? new Bun.CryptoHasher('md5').update(JSON.stringify(entries)).digest('hex').slice(0, 12) : ''
+}

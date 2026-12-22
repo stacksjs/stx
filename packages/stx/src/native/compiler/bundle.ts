@@ -36,6 +36,7 @@ import { compactDocument, compactManifest } from '../runtime/compact-document'
 import { buildSharedModuleRegistries, registeredModuleIdsIn, registeredModuleNamesIn, type SharedRegistries } from '../../client-module-registry'
 import type { BrowserScreenOptions } from '../runtime/browser-screen'
 import { STX_RUNTIME_GLOBALS } from '../../runtime-globals'
+import { getPublicEnvDefine } from '../../public-env'
 
 export interface CompileNativeBundleOptions {
   /** Screen name to `.stx` path, relative to `root`. */
@@ -259,7 +260,8 @@ async function build(entry: string, plugins: BunPlugin[], minify: boolean, depen
     format: 'iife',
     minify,
     plugins: [track, nativeAuthoringRuntime(), ...plugins],
-    define: { 'process.env.NODE_ENV': JSON.stringify(minify ? 'production' : 'development') },
+    // The app script and its imports get the public env here; a screen's own script was bundled with it.
+    define: { 'process.env.NODE_ENV': JSON.stringify(minify ? 'production' : 'development'), ...getPublicEnvDefine() },
   })
   if (!result.success) {
     const messages = result.logs.map(log => String(log.message ?? log)).join('\n')

@@ -27,7 +27,9 @@ Server-only env vars (anything without the prefix) remain accessible via `proces
 
 ## Client-Side: `import.meta.env.STX_PUBLIC_*`
 
-Any env var matching the prefix is also inlined as `import.meta.env.<KEY>` at build time across every client-bundling path. This mirrors stx's server-side `$env` story onto the client and is Vite-compatible — projects migrating from Vite work without changes.
+Any env var matching the prefix is also inlined as `import.meta.env.<KEY>` at build time across every client-bundling path. This mirrors stx's server-side `$env` story onto the client and is Vite-compatible — projects migrating from Vite work without changes. Native screens and the native app script (`@stacksjs/stx/native`) are inlined the same way.
+
+The value is part of every bundle and page cache key: change it in `.env` and the next build rebuilds what reads it.
 
 ```bash
 # .env

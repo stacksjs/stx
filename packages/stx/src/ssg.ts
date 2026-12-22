@@ -60,6 +60,7 @@ import { finalizeStaticCsp } from './csp-build'
 import { clientBundleDependencies } from './client-script-bundler'
 import { externalizeRepeatedAssets } from './build-externalize-repeated'
 import { fingerprintBuiltPages } from './public-asset-fingerprints'
+import { publicEnvFingerprint } from './public-env'
 import { createRouter, type Route } from './router'
 import { processDirectives, injectRouterScript } from './process'
 import { extractIslandChunks, injectIslandChunkPrefetch } from './island-chunking'
@@ -1271,7 +1272,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
     }
 
     // These render options affect the cached markup even when no page changed.
-    const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp, chunkIslands: cfg.chunkIslands || undefined })).toString(16)
+    const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp, chunkIslands: cfg.chunkIslands || undefined, publicEnv: publicEnvFingerprint() || undefined })).toString(16)
     const buildCache = new BuildCache(cfg.cacheDir, [cacheSalt, markupSalt].filter(Boolean).join(':'))
     if (cfg.cache) {
       await buildCache.load()
