@@ -1,5 +1,22 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1077...v0.2.1078)
+
+## ✨ Features
+
+- **native**: expose Craft window vibrancy and capabilities in native builds ([e36cbee](https://github.com/stacksjs/stx/commit/e36cbee)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ssg**: support target: 'chrome74' and relative ./_stx offline builds (#2355) ([6fc8c95](https://github.com/stacksjs/stx/commit/6fc8c95)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2355](https://github.com/stacksjs/stx/issues/2355))
+- **stx**: add Chrome 74 / ES2019 downlevel target for signals runtime and JS output (#2355) ([b7c1b72](https://github.com/stacksjs/stx/commit/b7c1b72)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2355](https://github.com/stacksjs/stx/issues/2355))
+
+## 🔧 Chores
+
+- release v0.2.1078 ([645fca2](https://github.com/stacksjs/stx/commit/645fca2)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1076...HEAD)
 
 ## 🐛 Bug Fixes
