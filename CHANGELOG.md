@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1072...v0.2.1073)
+
+## 🐛 Bug Fixes
+
+- **settings**: preserve unthemed macOS defaults and keep vscode package version synced ([7276d09](https://github.com/stacksjs/stx/commit/7276d09)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1071...v0.2.1072)
 
 ## 🐛 Bug Fixes
