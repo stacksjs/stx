@@ -32,6 +32,32 @@ export type { PlistValue } from './info-plist'
 export type NativeTarget = 'macos' | 'windows' | 'linux' | 'ios' | 'android'
 export type NativeFormat = 'app' | 'dmg' | 'pkg' | 'msi' | 'zip' | 'deb' | 'rpm' | 'appimage' | 'ipa' | 'apk'
 
+export type NativeWindowVibrancy =
+  | 'glass'
+  | 'appearance-based'
+  | 'light'
+  | 'dark'
+  | 'titlebar'
+  | 'selection'
+  | 'menu'
+  | 'popover'
+  | 'sidebar'
+  | 'header'
+  | 'sheet'
+  | 'window'
+  | 'hud'
+  | 'fullscreen-ui'
+  | 'tooltip'
+  | 'content'
+  | 'under-window'
+  | 'under-page'
+
+const NATIVE_WINDOW_VIBRANCY_VALUES = new Set<string>([
+  'glass', 'appearance-based', 'light', 'dark', 'titlebar', 'selection', 'menu', 'popover',
+  'sidebar', 'header', 'sheet', 'window', 'hud', 'fullscreen-ui', 'tooltip', 'content',
+  'under-window', 'under-page',
+])
+
 export interface NativeBuildConfig {
   /** Input stx file */
   input: string
@@ -76,6 +102,10 @@ export interface NativeBuildConfig {
     transparent?: boolean
     /** Native macOS window clipping using public layer APIs. */
     cornerRadius?: number
+    /** Draw a full-window native macOS material backdrop behind transparent web content. */
+    webWindowMaterial?: boolean
+    /** Native macOS window backdrop material (`'glass'` for Liquid Glass on macOS 26+ with HUD fallback). */
+    vibrancy?: NativeWindowVibrancy
     alwaysOnTop?: boolean
     fullscreen?: boolean
     /** Create the window without showing or activating it until requested. */
@@ -170,6 +200,12 @@ export interface NativeBuildConfig {
   /** macOS webview and native bridge without Craft's separate scripting engine. */
   runtimeProfile?: 'full' | 'webview'
 
+  /** Privileged Craft desktop capabilities allowed for packaged apps (e.g. `['clipboard', 'fs', 'shortcuts']`). */
+  capabilities?: string[]
+
+  /** Canonical filesystem root directories allowed for Craft `fs` operations. */
+  fsRoots?: string[]
+
   /** Additional environment variables */
   env?: Record<string, string>
 
@@ -201,6 +237,12 @@ export interface NativeBuildResult {
 export async function buildNative(config: NativeBuildConfig): Promise<NativeBuildResult> {
   if (config.window?.cornerRadius !== undefined && (!Number.isFinite(config.window.cornerRadius) || config.window.cornerRadius < 0 || config.window.cornerRadius > 128))
     throw new Error('Native window cornerRadius must be between 0 and 128')
+  if (config.window?.vibrancy !== undefined && !NATIVE_WINDOW_VIBRANCY_VALUES.has(config.window.vibrancy))
+    throw new Error(`Unsupported native window vibrancy: ${String(config.window.vibrancy)}`)
+  if (config.capabilities !== undefined && (!Array.isArray(config.capabilities) || config.capabilities.some(cap => typeof cap !== 'string' || !cap.trim())))
+    throw new Error('Native capabilities must be an array of non-empty strings')
+  if (config.fsRoots !== undefined && (!Array.isArray(config.fsRoots) || config.fsRoots.some(root => typeof root !== 'string' || !root || root.includes('\0'))))
+    throw new Error('Native fsRoots must be an array of valid paths')
   const startTime = Date.now()
 
   try {
@@ -411,10 +453,14 @@ await runNativeBackend({ html: ${JSON.stringify(html)}, fetch: backend.default, 
       frameless: Boolean(config.window?.frameless),
       transparent: Boolean(config.window?.transparent),
       cornerRadius: config.window?.cornerRadius ?? 0,
+      ...(config.window?.webWindowMaterial ? { webWindowMaterial: true } : {}),
+      ...(config.window?.vibrancy ? { vibrancy: config.window.vibrancy } : {}),
       alwaysOnTop: Boolean(config.window?.alwaysOnTop),
       resizable: config.window?.resizable !== false,
       hideDockIcon: Boolean(config.hideDockIcon),
       headless: Boolean(config.window?.startHidden),
+      ...(config.capabilities?.length ? { capabilities: config.capabilities } : {}),
+      ...(config.fsRoots?.length ? { fsRoots: config.fsRoots } : {}),
       ...(config.trayPopover ? { trayPopover: true } : menubarOnly ? { menubarOnly: true } : config.systemTray ? { systemTray: true } : {}),
     }, null, 2)}\n`)
   }
@@ -444,10 +490,14 @@ await runNativeBackend({ html: ${JSON.stringify(html)}, fetch: backend.default, 
     if (config.window?.frameless) manifest.frameless = true
     if (config.window?.transparent) manifest.transparent = true
     if (config.window?.cornerRadius) manifest.cornerRadius = config.window.cornerRadius
+    if (config.window?.webWindowMaterial) manifest.webWindowMaterial = true
+    if (config.window?.vibrancy) manifest.vibrancy = config.window.vibrancy
     if (config.window?.alwaysOnTop) manifest.alwaysOnTop = true
     if (config.window?.resizable === false) manifest.resizable = false
     if (config.hideDockIcon) manifest.hideDockIcon = true
     if (config.window?.startHidden) manifest.headless = true
+    if (config.capabilities?.length) manifest.capabilities = config.capabilities
+    if (config.fsRoots?.length) manifest.fsRoots = config.fsRoots
 
     await Bun.write(join(resourcesDir, 'craft.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   }
@@ -470,10 +520,13 @@ await runNativeBackend({ html: ${JSON.stringify(html)}, fetch: backend.default, 
       config.window?.frameless ? '--frameless' : '',
       config.window?.transparent ? '--transparent' : '',
       config.window?.cornerRadius ? `--corner-radius ${config.window.cornerRadius}` : '',
+      config.window?.vibrancy ? `--vibrancy ${config.window.vibrancy}` : (config.window?.webWindowMaterial ? '--web-window-material' : ''),
       config.window?.alwaysOnTop ? '--always-on-top' : '',
       config.window?.resizable === false ? '--no-resize' : '',
       config.hideDockIcon ? '--hide-dock-icon' : '',
       config.window?.startHidden ? '--headless' : '',
+      config.capabilities?.length ? `--capabilities "${config.capabilities.join(',')}"` : '',
+      ...(config.fsRoots?.length ? config.fsRoots.map(root => `--fs-root "${root}"`) : []),
       sidebarFlags,
     ].filter(Boolean)
 

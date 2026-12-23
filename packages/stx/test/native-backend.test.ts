@@ -18,10 +18,10 @@ test.skipIf(process.platform !== 'darwin')('compiled backend works outside the s
   await Bun.write(fixture, `if (process.argv.includes('--capabilities')) console.log('{"bundleBackend":true}'); else if (process.argv.includes('--version')) console.log('0.0.279')`)
   const compiled = Bun.spawnSync([process.execPath, 'build', fixture, '--compile', '--outfile', craftPath])
   expect(compiled.exitCode).toBe(0)
-  const result = await buildNative({ input: template, output: root, target: 'macos', name: 'Local', systemTray: true, menubarOnly: false, hideDockIcon: true, window: { frameless: true, transparent: false, cornerRadius: 12, startHidden: true }, craftPath, backend: { entry: handler } })
+  const result = await buildNative({ input: template, output: root, target: 'macos', name: 'Local', systemTray: true, menubarOnly: false, hideDockIcon: true, capabilities: ['clipboard', 'shortcuts'], fsRoots: ['/tmp'], window: { frameless: true, transparent: false, cornerRadius: 12, vibrancy: 'glass', startHidden: true }, craftPath, backend: { entry: handler } })
   expect(result.success, result.error).toBe(true)
   const manifest = await Bun.file(join(result.outputPath!, 'Contents/Resources/craft.json')).json()
-  expect(manifest).toMatchObject({ backend: { executable: 'stx-backend' }, cornerRadius: 12, transparent: false, frameless: true, systemTray: true, hideDockIcon: true, headless: true })
+  expect(manifest).toMatchObject({ backend: { executable: 'stx-backend' }, cornerRadius: 12, vibrancy: 'glass', transparent: false, frameless: true, systemTray: true, hideDockIcon: true, headless: true, capabilities: ['clipboard', 'shortcuts'], fsRoots: ['/tmp'] })
   expect(manifest.menubarOnly).toBeUndefined()
   await Bun.file(template).delete()
   await Bun.file(handler).delete()
@@ -70,6 +70,15 @@ test('refuses unsupported backend targets and missing source', async () => {
 test('rejects invalid native corner radii before building', async () => {
   for (const cornerRadius of [-1, 129, Number.NaN, Number.POSITIVE_INFINITY])
     await expect(buildNative({ input: 'missing.stx', window: { cornerRadius } })).rejects.toThrow('cornerRadius')
+})
+
+test('rejects unsupported native window vibrancy before building', async () => {
+  await expect(buildNative({ input: 'missing.stx', window: { vibrancy: 'invalid' as any } })).rejects.toThrow('vibrancy')
+})
+
+test('rejects invalid native capabilities and fsRoots before building', async () => {
+  await expect(buildNative({ input: 'missing.stx', capabilities: [''] })).rejects.toThrow('capabilities')
+  await expect(buildNative({ input: 'missing.stx', fsRoots: ['/tmp/\0bad'] })).rejects.toThrow('fsRoots')
 })
 
 test('backend shutdown is optional, bounded, and reports failures', async () => {
