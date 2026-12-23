@@ -1,5 +1,25 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1073...v0.2.1074)
+
+## 🐛 Bug Fixes
+
+- **native**: match Rex liquid-glass sidebar pill and badge contrast ([20b7760](https://github.com/stacksjs/stx/commit/20b7760)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **serve**: keep a runtime that waits for an island waiting when it is split ([31c4cbf](https://github.com/stacksjs/stx/commit/31c4cbf)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1074 ([b42b2a6](https://github.com/stacksjs/stx/commit/b42b2a6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🎉 Miscellaneous
+
+- Merge pull request #2357 from stacksjs/fix/lazy-runtime-split ([7714286](https://github.com/stacksjs/stx/commit/7714286)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2357](https://github.com/stacksjs/stx/issues/2357))
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1072...v0.2.1073)
 
 ## 🐛 Bug Fixes
