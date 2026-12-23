@@ -1,5 +1,16 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1074...v0.2.1075)
+
+## ✨ Features
+
+- **native**: add reusable NativeLaunchSplash component and Polymarket sweep helpers ([a90a02b](https://github.com/stacksjs/stx/commit/a90a02b)) _(by Chris Breuer)_
+- **components**: let ApiReference sit under a page's own title ([28c4154](https://github.com/stacksjs/stx/commit/28c4154)) _(by Chris Breuer)_ ([hqorgs/mapshq#229](https://github.com/hqorgs/mapshq/issues/229))
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1073...v0.2.1074)
 
 ## 🐛 Bug Fixes
