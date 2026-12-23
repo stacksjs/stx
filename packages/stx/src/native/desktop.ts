@@ -75,6 +75,8 @@ export interface DesktopSurfaceTheme extends RexDesktopPalette, DesktopTheme {
   alert: { color: string }
   caution: { color: string }
   infoText: { color: string }
+  ring: { backgroundColor: string, borderColor: string }
+  ringGood: { backgroundColor: string, borderColor: string }
 }
 
 export interface DesktopPaletteDefaults {
@@ -589,6 +591,8 @@ export function createDesktopSurfaceTheme(scheme: DesktopScheme, p: RexDesktopPa
     alert: { color: p.danger },
     caution: { color: p.warning },
     infoText: { color: p.info },
+    ring: { backgroundColor: p.surfaceRaised, borderColor: p.accentSolid },
+    ringGood: { backgroundColor: p.surfaceRaised, borderColor: p.success },
   }
 }
 

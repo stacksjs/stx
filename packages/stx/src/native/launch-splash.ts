@@ -409,12 +409,46 @@ export function computeLaunchSplashVisuals(input: LaunchSplashVisualInput): Laun
     glyphChar(index: number) {
       return input.glyphs[index]?.char ?? ''
     },
-    dashboardStyle(baseStyle: Record<string, unknown>) {
+    dashboardStyle(baseStyle: Record<string, unknown> | string) {
       const hidden = input.phase === 'full' || input.phase === 'collapse'
+      if (typeof baseStyle === 'string') {
+        const bgMatch = /background-color\s*:\s*([^;]+)/i.exec(baseStyle)
+        return {
+          ...(bgMatch ? { backgroundColor: bgMatch[1]!.trim() } : {}),
+          opacity: hidden ? 0 : 1,
+        }
+      }
       return {
         ...baseStyle,
         opacity: hidden ? 0 : 1,
       }
     },
   }
+}
+
+/**
+ * Timezone-safe relative sync timestamp for Craft AppKit / zig-js runtimes,
+ * avoiding raw `GMT+0000 (Coordinated Universal Time)` output from `toLocaleTimeString()`.
+ */
+export function formatRelativeSyncTime(input?: Date | number | string | null): string {
+  if (input == null || input === '')
+    return 'Just now'
+  const ts = input instanceof Date
+    ? input.getTime()
+    : typeof input === 'number'
+      ? input
+      : Date.parse(String(input))
+  if (!Number.isFinite(ts))
+    return 'Just now'
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 45)
+    return 'Just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60)
+    return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24)
+    return `${diffHr}h ago`
+  const diffDays = Math.floor(diffHr / 24)
+  return `${diffDays}d ago`
 }
