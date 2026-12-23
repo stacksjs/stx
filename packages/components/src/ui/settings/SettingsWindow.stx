@@ -110,7 +110,9 @@ const selectedItemStyle = () => {
 }
 const unselectedItemStyle = () => {
   const t = liveTheme()
-  const basePlain = t && typeof t === 'object' && t.plain && typeof t.plain === 'object' ? t.plain : {}
+  if (!t || typeof t !== 'object')
+    return null
+  const basePlain = t.plain && typeof t.plain === 'object' ? t.plain : {}
   const row = {
     ...basePlain,
     backgroundColor: 'transparent',
@@ -118,10 +120,10 @@ const unselectedItemStyle = () => {
     borderWidth: 0,
     boxShadow: [],
   }
-  const label = t && typeof t === 'object' && t.sidebarText && typeof t.sidebarText === 'object'
+  const label = t.sidebarText && typeof t.sidebarText === 'object'
     ? t.sidebarText
-    : (t && typeof t === 'object' && t.text && typeof t.text === 'object' ? t.text : undefined)
-  const badge = t && typeof t === 'object' && t.secondary && typeof t.secondary === 'object' ? t.secondary : undefined
+    : (t.text && typeof t.text === 'object' ? t.text : undefined)
+  const badge = t.secondary && typeof t.secondary === 'object' ? t.secondary : undefined
   return { row, label, badge }
 }
 const paneTitle = state('')

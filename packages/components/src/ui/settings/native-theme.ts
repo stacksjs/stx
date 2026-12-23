@@ -40,13 +40,13 @@ const INK_SECONDARY = 'text-[#000000]/50 dark:text-[#ffffff]/55'
 const INK_TERTIARY = 'text-[#000000]/26 dark:text-[#ffffff]/25'
 const DANGER = 'text-[#ff3b30] dark:text-[#ff453a]'
 const ACCENT_TEXT = 'text-[#007aff] dark:text-[#0a84ff]'
-/** The selection: Rex-style subtle frosted glass pill with crisp ink. */
-const SELECTED_FILL = 'aria-selected:bg-[#000000]/8 dark:aria-selected:bg-[#ffffff]/12'
-const SELECTED_INK = 'aria-selected:text-[#000000]/92 dark:aria-selected:text-[#ffffff]'
+/** The selection: the system blue (for unthemed Apple System Settings), and the ink on it. */
+const SELECTED_FILL = 'aria-selected:bg-[#007aff] dark:aria-selected:bg-[#0a84ff]'
+const SELECTED_INK = 'aria-selected:text-[#ffffff] dark:aria-selected:text-[#ffffff]'
 /** The hairline between rows and under the toolbar. */
 const SEPARATOR = 'bg-[#000000]/10 dark:bg-[#ffffff]/10'
 /** The slightly raised card a group of rows sits on. */
-const CARD = 'bg-[#ffffff]/80 dark:bg-[#ffffff]/5 border border-[#000000]/8 dark:border-[#ffffff]/9'
+const CARD = 'bg-[#ffffff]/80 dark:bg-[#ffffff]/6 border border-[#000000]/8 dark:border-[#ffffff]/10'
 
 export const SETTINGS_NATIVE = {
   // ---------- The window: two columns ----------
@@ -90,8 +90,8 @@ export const SETTINGS_NATIVE = {
   toolbar: 'flex-row items-center gap-[12px] h-[52px] pl-[10px] pr-[16px]',
   history: 'flex-row items-center gap-[1px] px-[3px] h-[34px] rounded-full bg-[#000000]/5 dark:bg-[#ffffff]/8 border border-[#000000]/8 dark:border-[#ffffff]/10',
   historyButton: `h-[28px] w-[30px] rounded-full hover:bg-[#000000]/6 dark:hover:bg-[#ffffff]/10 text-[13px] ${INK_SECONDARY}`,
-  /** The pane's name, matching Rex.app & macOS Settings toolbar rhythm. */
-  title: `flex-1 text-[16px] font-semibold ${INK}`,
+  /** The pane's name, large, as System Settings titles a pane. */
+  title: `flex-1 text-[20px] font-semibold ${INK}`,
   body: 'flex-1 flex-col',
   /** One pane: it scrolls on its own, and its content is inset by this padding. */
   pane: 'flex-1',
@@ -107,18 +107,18 @@ export const SETTINGS_NATIVE = {
 
   // ---------- A group of rows ----------
   section: 'flex-col mb-[10px]',
-  sectionHeader: `pt-[18px] px-[12px] pb-[7px] text-[13px] font-semibold ${INK}`,
+  sectionHeader: `pt-[18px] px-[10px] pb-[8px] text-[13px] font-bold ${INK}`,
   card: `flex-col rounded-[12px] ${CARD}`,
-  sectionFooter: `pt-[6px] px-[12px] text-[11px] ${INK_SECONDARY}`,
+  sectionFooter: `pt-[6px] px-[10px] text-[11px] ${INK_SECONDARY}`,
 
   // ---------- One row ----------
   /** The hairline above every row but the first, inset on both sides. */
-  rowRule: `mx-[12px] h-[0.5px] ${SEPARATOR}`,
-  row: 'flex-row items-center gap-[10px] min-h-[40px] px-[12px]',
+  rowRule: `mx-[10px] h-[0.5px] ${SEPARATOR}`,
+  row: 'flex-row items-center gap-[10px] min-h-[38px] px-[10px]',
   /** A navigation row with a tile is a little taller, as System Settings draws it. */
   rowTall: 'min-h-[44px]',
   rowMultiline: 'items-start',
-  rowStacked: 'flex-col items-stretch gap-[4px] min-h-[40px] px-[12px]',
+  rowStacked: 'flex-col items-stretch gap-[4px] min-h-[38px] px-[10px]',
   rowPressed: 'active:bg-[#000000]/5 dark:active:bg-[#ffffff]/6',
   /** The wash a found row wears for a moment: 20% of the accent. */
   rowWash: { light: '#007aff33', dark: '#0a84ff33' },

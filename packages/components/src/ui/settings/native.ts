@@ -369,7 +369,7 @@ export class SettingsWindowTree<N = unknown> {
         }
         this.styledItems.add(item)
       }
-      else if (this.styledItems.has(item) || inactiveStyle) {
+      else if (this.styledItems.has(item) || (activeStyle && inactiveStyle)) {
         // Craft merges style patches instead of clearing omitted keys, so reset every
         // property explicitly rather than passing `{}`.
         this.tree.setStyle(item, clearRow)
