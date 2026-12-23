@@ -204,6 +204,26 @@ afterEach(() => {
   closeBrowser()
 })
 
+describe('the title', () => {
+  it('is the page heading, or an h2 on a page that has one', async () => {
+    const model = buildApiReference(await loadOpenApi(FIXTURE))
+    const levels = (html: string) => [...html.matchAll(/<h([1-6])\b[^>]*>/g)].map(match => Number(match[1]))
+    const alone = levels(await renderApiReferenceHtml(model))
+    expect(alone[0]).toBe(1)
+    expect(alone.filter(level => level === 1)).toHaveLength(1)
+    const html = await renderApiReferenceHtml(model, { headingLevel: 2 })
+    expect(html).toMatch(/<h2 class="stx-api-h1">Maps API.*?<\/h2>/)
+    expect(levels(html)).toEqual([2, ...alone.slice(1)])
+  })
+
+  it('takes its level from the component', async () => {
+    const template = `<ApiReference spec="${FIXTURE}" headingLevel="2" />`
+    const html = await processDirectives(template, {}, '/tmp/page.stx', { ...defaultConfig, componentsDir: path.join(SRC, 'ui') }, new Set())
+    expect(html).toContain('<h2 class="stx-api-h1">')
+    expect(html).not.toContain('<h1')
+  })
+})
+
 describe('<ApiReference>', () => {
   it('renders the whole reference on the server', async () => {
     const html = await render(`spec="${FIXTURE}"`)

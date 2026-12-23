@@ -16,6 +16,9 @@ import { renderApiReferenceHtml } from './render'
  * so ~100-operation specifications render well under a second without
  * multiplying per-operation scripts or stylesheets.
  *
+ * The title is the page's `<h1>`. On a page with a title of its own, pass
+ * `headingLevel="2"` so the page keeps one.
+ *
  * A document that does not validate throws an OpenApiError naming the
  * offending path. It is a declared build failure (`stxBuildFailure`), so a
  * static build or `build-views` stops with that message instead of writing
@@ -26,9 +29,10 @@ export const reference = buildApiReference(await loadOpenApi($props.spec), { bas
 export const syncKey = $props.syncKey || 'code-language'
 export const showToc = $bool($props.toc, true)
 export const className = $props.className || ''
+export const headingLevel = Number($props.headingLevel) === 2 ? 2 : 1
 /* The search index entries, for a docs site's search to read off the page (escaped as an attribute). */
 export const searchJson = JSON.stringify(reference.search)
-export const referenceHtml = await renderApiReferenceHtml(reference, { syncKey, showToc, className })
+export const referenceHtml = await renderApiReferenceHtml(reference, { syncKey, showToc, className, headingLevel })
 </script>
 
 <script client>

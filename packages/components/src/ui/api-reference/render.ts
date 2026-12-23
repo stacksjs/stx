@@ -314,6 +314,8 @@ export interface RenderApiReferenceOptions {
   syncKey?: string
   showToc?: boolean
   className?: string
+  /** The title's heading level: 1 (default), or 2 on a page that has a title of its own. */
+  headingLevel?: 1 | 2
 }
 
 /**
@@ -355,7 +357,10 @@ export async function renderApiReferenceHtml(
   const version = reference.version
     ? ` <span class="stx-api-ver">v${escapeHtml(reference.version)}</span>`
     : ''
-  parts.push(`<h1 class="stx-api-h1">${escapeHtml(reference.title)}${version}</h1>`)
+  // The sections below are h2 either way: beside the title at level 2, a
+  // page's outline skips no level.
+  const title = options.headingLevel === 2 ? 'h2' : 'h1'
+  parts.push(`<${title} class="stx-api-h1">${escapeHtml(reference.title)}${version}</${title}>`)
   if (reference.description)
     parts.push(`<p class="stx-api-lead">${escapeHtml(reference.description)}</p>`)
   parts.push(`<p class="stx-api-base">Base URL <code>${escapeHtml(reference.baseUrl)}</code></p></header>`)

@@ -27,6 +27,7 @@ Every operation, schema, tag and scheme has a stable anchor: `op-<operationId>`,
 | `baseUrl` | `string` | the first `servers` URL | Base URL used in examples |
 | `syncKey` | `string` | `'code-language'` | CodeGroup key for the examples' tabs |
 | `toc` | `boolean` | `true` | Show the table of contents |
+| `headingLevel` | `1 \| 2` | `1` | The title's heading level. Use `2` on a page that has its own `<h1>` |
 | `className` | `string` | `''` | Additional classes |
 
 `<ApiOperation :operation>` and `<ApiSchema :schema>` (or `:rows`) render one operation or one schema from the model, for a page laid out by hand.

@@ -32,4 +32,6 @@ export interface ApiReferenceProps {
   /** Show the table of contents. Default true. */
   toc?: boolean
   className?: string
+  /** The title's heading level: 1 (default), or 2 on a page that has a title of its own. */
+  headingLevel?: 1 | 2 | '1' | '2'
 }
