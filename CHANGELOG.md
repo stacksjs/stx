@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1071...v0.2.1072)
+
+## 🐛 Bug Fixes
+
+- **settings**: clear deselected native sidebar pill and match Rex/System Settings chrome ([04b1ec0](https://github.com/stacksjs/stx/commit/04b1ec0)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1070...v0.2.1071)
 
 ## ✨ Features
