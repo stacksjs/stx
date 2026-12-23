@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1070...v0.2.1071)
+
+## ✨ Features
+
+- **native**: add exact Rex 22x18 beveled mini-screen sidebar icon style helpers ([ac0b971](https://github.com/stacksjs/stx/commit/ac0b971)) _(by Chris Breuer)_
+- **settings**: follow active theme accent on selected sidebar item and add history divider ([5f3be1a](https://github.com/stacksjs/stx/commit/5f3be1a)) _(by Chris Breuer)_
+
+## 🐛 Bug Fixes
+
+- **components**: keep API reference tables in their own scroll box on a phone ([81f9060](https://github.com/stacksjs/stx/commit/81f9060)) _(by Chris Breuer)_
+- **signals**: report an event handler's error to the window ([63bde96](https://github.com/stacksjs/stx/commit/63bde96)) _(by Chris Breuer)_
+
+## ⚡ Performance Improvements
+
+- **components**: link an API error to its schema instead of repeating it on every response ([387d6dd](https://github.com/stacksjs/stx/commit/387d6dd)) _(by Chris Breuer)_
+
+## ✅ Tests
+
+- **native**: update SettingsGroup card color expectations for raised Rex cards ([472062d](https://github.com/stacksjs/stx/commit/472062d)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1066...v0.2.1067)
 
 ## 🐛 Bug Fixes
