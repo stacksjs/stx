@@ -99,9 +99,30 @@ const selectedItemStyle = () => {
   const t = liveTheme()
   if (!t || typeof t !== 'object')
     return null
-  const row = t.primary && typeof t.primary === 'object' ? t.primary : null
-  const onPrimary = t.onPrimary && typeof t.onPrimary === 'object' ? t.onPrimary : null
-  return row ? { row, label: onPrimary ?? undefined, badge: onPrimary ?? undefined } : null
+  // Match Rex.app / macOS Settings: frosted glass selection pill with crisp theme text
+  // (never a harsh neon slab with inverted dark ink).
+  const row = t.selection && typeof t.selection === 'object'
+    ? t.selection
+    : (t.selected && typeof t.selected === 'object' ? t.selected : null)
+  const label = t.text && typeof t.text === 'object' ? t.text : undefined
+  const badge = t.secondary && typeof t.secondary === 'object' ? t.secondary : undefined
+  return row ? { row, label, badge } : null
+}
+const unselectedItemStyle = () => {
+  const t = liveTheme()
+  const basePlain = t && typeof t === 'object' && t.plain && typeof t.plain === 'object' ? t.plain : {}
+  const row = {
+    ...basePlain,
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
+    borderWidth: 0,
+    boxShadow: [],
+  }
+  const label = t && typeof t === 'object' && t.sidebarText && typeof t.sidebarText === 'object'
+    ? t.sidebarText
+    : (t && typeof t === 'object' && t.text && typeof t.text === 'object' ? t.text : undefined)
+  const badge = t && typeof t === 'object' && t.secondary && typeof t.secondary === 'object' ? t.secondary : undefined
+  return { row, label, badge }
 }
 const paneTitle = state('')
 const canGoBack = state(false)
@@ -180,6 +201,7 @@ onMount(() => {
       storage: paneStorage,
       wash: () => (craftHost && craftHost.appearance && craftHost.appearance.colorScheme() === 'dark' ? wash.dark : wash.light),
       selectedItemStyle,
+      unselectedItemStyle,
     }, {
       ...callbacks,
       onState(next) {
@@ -344,7 +366,7 @@ defineExpose(api)
     <div class="{{ T.toolbar }}" data-settings-toolbar>
       <div class="{{ T.history }}" role="group" aria-label="History">
         <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.back }}" iconOnly="true" class="{{ T.historyButton }}" :style="historyStyle()" aria-label="Back" :disabled="!canGoBack()" @click="back()" data-settings-back></button>
-        <div class="h-[14px] w-[0.5px] bg-[#000000]/12 dark:bg-[#ffffff]/14"></div>
+        <div class="h-[16px] w-[0.5px] bg-[#000000]/12 dark:bg-[#ffffff]/14"></div>
         <button data-native="Button" variant="toolbar" symbol="{{ SYMBOLS.forward }}" iconOnly="true" class="{{ T.historyButton }}" :style="historyStyle()" aria-label="Forward" :disabled="!canGoForward()" @click="forward()" data-settings-forward></button>
       </div>
       <span class="{{ T.title }}" :style="titleStyle()" role="heading" numberOfLines="1" :text="paneTitle()" data-settings-title></span>

@@ -50,8 +50,10 @@ export interface SettingsTreeOptions {
   storage?: SettingsTreeStorage
   /** The fill a found row wears for a moment, or nothing to leave it undrawn. */
   wash?: () => string
-  /** Optional theme override for the active sidebar item pill (defaults to macOS blue). */
+  /** Optional theme override for the active sidebar item pill (defaults to Rex frosted glass). */
   selectedItemStyle?: () => { row?: Record<string, unknown>, label?: Record<string, unknown>, badge?: Record<string, unknown> } | null
+  /** Optional explicit reset style for unselected sidebar items (native hosts ignore empty `{}`). */
+  unselectedItemStyle?: () => { row?: Record<string, unknown>, label?: Record<string, unknown>, badge?: Record<string, unknown> } | null
 }
 
 /** What the shell draws from signals. */
@@ -343,6 +345,13 @@ export class SettingsWindowTree<N = unknown> {
 
   private applySelectedItemStyles(selected: string): void {
     const activeStyle = this.options.selectedItemStyle?.() ?? null
+    const inactiveStyle = this.options.unselectedItemStyle?.() ?? null
+    const clearRow = inactiveStyle?.row ?? {
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
+      borderWidth: 0,
+      boxShadow: [],
+    }
     for (const item of this.itemNodes()) {
       const on = this.attribute(item, ITEM) === selected
       const labelNodes = this.tree.descendants(item).filter(node => this.has(node, 'data-settings-item-label'))
@@ -360,12 +369,18 @@ export class SettingsWindowTree<N = unknown> {
         }
         this.styledItems.add(item)
       }
-      else if (this.styledItems.has(item)) {
-        this.tree.setStyle(item, {})
-        for (const node of labelNodes)
-          this.tree.setStyle(node, {})
-        for (const node of badgeNodes)
-          this.tree.setStyle(node, {})
+      else if (this.styledItems.has(item) || inactiveStyle) {
+        // Craft merges style patches instead of clearing omitted keys, so reset every
+        // property explicitly rather than passing `{}`.
+        this.tree.setStyle(item, clearRow)
+        if (inactiveStyle?.label) {
+          for (const node of labelNodes)
+            this.tree.setStyle(node, inactiveStyle.label)
+        }
+        if (inactiveStyle?.badge) {
+          for (const node of badgeNodes)
+            this.tree.setStyle(node, inactiveStyle.badge)
+        }
         this.styledItems.delete(item)
       }
     }

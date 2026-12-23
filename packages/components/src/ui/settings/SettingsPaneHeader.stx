@@ -20,6 +20,7 @@ export const title = $props.title || ''
 export const description = $props.description || ''
 export const className = $props.className || ''
 export const symbol = $props.symbol || ''
+export const appIcon = $props.appIcon || ''
 export const T = SETTINGS_NATIVE
 export const tileFill = SETTINGS_NATIVE_TONES[tone]
 export const glyphInk = settingsNativeGlyph(tone)
@@ -34,7 +35,9 @@ const detail = useReactiveProp('description', {{ description }})
 @if($native)
 {{-- A div: a native build reads <header> as the safe-area view. --}}
 <div data-settings-pane-header class="{{ T.hero }} {{ className }}">
-  @if(symbol)
+  @if(appIcon)
+    <img data-native="Image" source="{{ appIcon }}" class="h-[52px] w-[52px] rounded-[12px]" />
+  @elseif(symbol)
     <div class="{{ T.heroTile }} {{ tileFill }}" data-settings-tile="{{ tone }}"><span data-native="Icon" symbol="{{ symbol }}" class="{{ T.heroGlyph }} {{ glyphInk }}"></span></div>
   @endif
   <h2 :text="heading()" class="{{ T.heroTitle }}">{{ title }}</h2>
