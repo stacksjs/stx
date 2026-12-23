@@ -53,6 +53,13 @@ import path from 'node:path'
 import { CONVENTIONAL_ASSET_OUTPUT, CONVENTIONAL_ASSET_ROOT, resolveConventionalAssetRoot } from './asset-roots'
 import { externalizeSharedAssets } from './build-externalize'
 import { externalizeStaticFragmentScripts } from './build-externalize-fragments'
+import {
+  downlevelBuiltOutputToEs2019,
+  isLegacyEs2019Target,
+  normalizeBrowserJsTarget,
+  rewriteBuiltOutputToRelativePaths,
+  type BrowserJsTarget,
+} from './legacy-js-target'
 import { formatNamedCssGroupFallback, type NamedCssGroupFallback, shareGeneratedCss } from './build-share-css'
 import { bundleNamedCssGroups, type NamedCssGroupPlan } from './build-css-bundles'
 import { writeServeCssGroups } from './serve-css-groups'
@@ -147,8 +154,10 @@ export interface SSGConfig {
   failOnServerScriptError?: boolean
   /** Output directory for generated files (default: 'dist') */
   outputDir?: string
-  /** Base URL for the site (default: '/') */
+  /** Base URL for the site (default: '/'). Use `'./'` for offline relative-path static output. */
   baseUrl?: string
+  /** Browser JavaScript syntax target (`'esnext'`, `'es2019'`, or `'chrome74'`). */
+  target?: BrowserJsTarget
   /** Site domain for absolute URLs */
   domain?: string
   /** Enable ISR with revalidation time in seconds */
@@ -1164,6 +1173,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
     pagesDir: options.pagesDir || buildConfig.pagesDir || 'pages',
     outputDir: options.outputDir || buildConfig.outputDir || 'dist',
     baseUrl: options.baseUrl || buildConfig.baseUrl || '/',
+    target: normalizeBrowserJsTarget(options.target ?? buildConfig.target),
     domain: siteUrl.url,
     revalidate: options.revalidate ?? buildConfig.revalidate ?? false,
     sitemap: options.sitemap ?? buildConfig.sitemap ?? true,
@@ -1762,7 +1772,8 @@ else {
       deferScripts: cfg.deferScripts,
       publicDir: cfg.publicDir,
       projectRoot: process.cwd(),
-      routerConfig: stxConfig.router,
+      routerConfig: cfg.router,
+      target: cfg.target,
     })
     if (externalized.assets > 0) {
       console.log(
@@ -1801,6 +1812,12 @@ else {
 
     if (cfg.fingerprintAssets)
       await fingerprintBuiltPages(cfg.outputDir, result.pages.map(page => page.outputPath))
+
+    if (isLegacyEs2019Target(cfg.target))
+      downlevelBuiltOutputToEs2019(cfg.outputDir)
+
+    if (cfg.baseUrl === './' || cfg.baseUrl.startsWith('./'))
+      rewriteBuiltOutputToRelativePaths(cfg.outputDir)
 
     finalizeStaticCsp(cfg.outputDir, stxConfig.csp)
     if (serveCssArtifact && serveGroups && result.failedCount === 0)

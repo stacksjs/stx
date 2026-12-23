@@ -32,6 +32,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { analyzeBuiltSiteFeatures } from './build-features'
 import { deferScripts } from './build-defer-scripts'
+import { isLegacyEs2019Target, type BrowserJsTarget } from './legacy-js-target'
 import {
   generateSignalsRuntime,
   generateSignalsRuntimeExtension,
@@ -150,6 +151,8 @@ export interface ExternalizeSharedAssetsOptions {
   publicDir?: string
   /** Resolved router config from `stx.config.ts` / build options. */
   routerConfig?: Record<string, any>
+  /** Browser JavaScript syntax target (`'esnext'`, `'es2019'`, or `'chrome74'`). */
+  target?: BrowserJsTarget
 }
 
 export interface RuntimeExtensionTag {
@@ -164,6 +167,8 @@ export interface ExternalizeHtmlOptions {
   routerOverride?: string
   /** Optional split runtime extension scripts to inject right after the base runtime tag (#2316). */
   runtimeExtensions?: readonly RuntimeExtensionTag[]
+  /** Replace inline runtime even when the override is not shorter (e.g., ES2019 downleveling). */
+  forceRuntimeOverride?: boolean
 }
 
 function isRealProdSignalsRuntime(body: string): boolean {
@@ -181,7 +186,7 @@ function isRealProdRouterScript(body: string): boolean {
 export function externalizeHtml(
   html: string,
   basePath: string = `/${EXTERNALIZED_ASSET_DIR}`,
-  { scriptIntegrity = false, runtimeOverride, routerOverride, runtimeExtensions }: ExternalizeHtmlOptions = {},
+  { scriptIntegrity = false, runtimeOverride, routerOverride, runtimeExtensions, forceRuntimeOverride = false }: ExternalizeHtmlOptions = {},
 ): ExternalizeHtmlResult {
   const assets: ExternalizedAsset[] = []
   const seen = new Set<string>()
@@ -195,7 +200,7 @@ export function externalizeHtml(
         return whole
 
       let finalBody = body
-      if (kind.prefix === 'runtime' && runtimeOverride && isRealProdSignalsRuntime(body) && runtimeOverride.length < body.length)
+      if (kind.prefix === 'runtime' && runtimeOverride && isRealProdSignalsRuntime(body) && (forceRuntimeOverride || runtimeOverride.length < body.length))
         finalBody = runtimeOverride
       else if (kind.prefix === 'router' && routerOverride && isRealProdRouterScript(body) && routerOverride.length < body.length)
         finalBody = routerOverride
@@ -320,7 +325,7 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
 
           if (splitKinds.length > 0) {
             for (const kind of splitKinds) {
-              const extCode = generateSignalsRuntimeExtension(kind, { features: analyzed.signals })
+              const extCode = generateSignalsRuntimeExtension(kind, { features: analyzed.signals, target: options.target })
               if (!extCode) continue
               const filename = `runtime-${kind}.${contentHash(extCode)}.js`
               const integrityAttrs = options.deferScripts
@@ -343,7 +348,7 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
         const baseSignals = splitKinds.length > 0
           ? withoutOptionalRuntimeExtensions(analyzed.signals, splitKinds)
           : analyzed.signals
-        runtimeOverride = generateSignalsRuntime({ features: baseSignals })
+        runtimeOverride = generateSignalsRuntime({ features: baseSignals, target: options.target })
       }
       if (hasProdRouter)
         routerOverride = getRouterScript({ features: analyzed.router })
@@ -360,6 +365,7 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
       runtimeOverride,
       routerOverride,
       runtimeExtensions: pageExts.length > 0 ? pageExts : undefined,
+      forceRuntimeOverride: isLegacyEs2019Target(options.target),
     })
     const deferred = options.deferScripts ? deferScripts(shared.html) : undefined
     const html = deferred?.html ?? shared.html
