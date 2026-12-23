@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1076...HEAD)
+
+## 🐛 Bug Fixes
+
+- **components**: read splash prop via useReactiveProp in NativeLaunchSplash ([1e008bc](https://github.com/stacksjs/stx/commit/1e008bc)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1075...HEAD)
 
 ## Contributors
