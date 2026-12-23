@@ -38,6 +38,7 @@ export * from './hot-reload/server'
 export * from './live-activity'
 export * from './floating-actions'
 export * from './floating-search-bar-web'
+export * from './launch-splash'
 export * from './session'
 export * from './pull-refresh'
 

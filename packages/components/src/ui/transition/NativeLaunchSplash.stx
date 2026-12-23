@@ -1,0 +1,103 @@
+<script server>
+/**
+ * NativeLaunchSplash — Polymarket-style native macOS/iOS launch transition.
+ *
+ * Verified at 60 Hz with ScreenCaptureKit (`besting/native-frames`):
+ *   1. Frame 0 renders ONLY an atomic `@2x` Retina `bundle://launch-lockup.png`
+ *      (single GPU draw call — physically impossible for icon to appear without text).
+ *   2. Sweep and exit layers are statically `hidden opacity-0` in compiled native IR
+ *      so raw un-hydrated frames can never render duplicate/overlapping AppIcons.
+ *   3. Exact CoreText glyph offsets live inside `<View>` wrappers (since Craft ignores
+ *      `position: absolute` on bare `<Text>`), eliminating letterspacing shift on handoff.
+ *   4. Exit zoom-dissolve runs inside a full-viewport centered flex layer so the icon
+ *      expands symmetrically on all 4 sides while the background darkens into the app theme.
+ */
+const lockupSource = $props.lockupSource ?? 'bundle://launch-lockup.png'
+const iconSource = $props.iconSource ?? 'bundle://AppIcon'
+const baseBgClass = $props.baseBgClass ?? 'bg-[#1a1014]'
+const stageWidth = $props.stageWidth ?? 248
+const wordmarkWidth = $props.wordmarkWidth ?? 162
+const fontSize = $props.fontSize ?? 40
+</script>
+
+<View
+  :if="splash().visible"
+  testID="launch-intro"
+  :accessibilityHidden="true"
+  class="absolute inset-0 items-center justify-center {{ baseBgClass }}"
+  :style="splash().overlayStyle"
+>
+  <Image
+    source="{{ lockupSource }}"
+    class="w-[{{ stageWidth }}px] h-[84px]"
+    :style="splash().lockupStyle"
+  />
+  <View
+    class="hidden opacity-0 relative w-[{{ stageWidth }}px] h-[84px]"
+    :style="splash().sweepStyle"
+  >
+    <View
+      class="absolute left-[86px] top-0 w-[{{ wordmarkWidth }}px] h-[84px]"
+      :style="{ left: splash().wordmarkLeft, top: 0, zIndex: 1 }"
+    >
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(0)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[0] || {}" :text="splash().glyphChar(0)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(1)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[1] || {}" :text="splash().glyphChar(1)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(2)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[2] || {}" :text="splash().glyphChar(2)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(3)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[3] || {}" :text="splash().glyphChar(3)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(4)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[4] || {}" :text="splash().glyphChar(4)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(5)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[5] || {}" :text="splash().glyphChar(5)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(6)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[6] || {}" :text="splash().glyphChar(6)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(7)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[7] || {}" :text="splash().glyphChar(7)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(8)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[8] || {}" :text="splash().glyphChar(8)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(9)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[9] || {}" :text="splash().glyphChar(9)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(10)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[10] || {}" :text="splash().glyphChar(10)" />
+      </View>
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(11)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[11] || {}" :text="splash().glyphChar(11)" />
+      </View>
+    </View>
+    <View
+      class="absolute -left-[4px] top-[2px] items-center justify-center h-[80px] w-[80px] rounded-[20px] {{ baseBgClass }}"
+      :style="splash().shieldStyle"
+    >
+      <Image
+        source="{{ iconSource }}"
+        class="h-[72px] w-[72px] rounded-[16px]"
+      />
+    </View>
+  </View>
+  <View
+    class="hidden opacity-0 absolute inset-0 items-center justify-center"
+    :style="splash().exitLayerStyle"
+  >
+    <Image
+      source="{{ iconSource }}"
+      :style="{
+        width: splash().iconExitSize,
+        height: splash().iconExitSize,
+        borderRadius: splash().iconExitRadius,
+      }"
+    />
+  </View>
+</View>

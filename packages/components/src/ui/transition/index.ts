@@ -1,4 +1,5 @@
 export { default as Transition } from './Transition.stx'
+export { default as NativeLaunchSplash } from './NativeLaunchSplash.stx'
 
 export interface TransitionProps {
   show?: boolean
