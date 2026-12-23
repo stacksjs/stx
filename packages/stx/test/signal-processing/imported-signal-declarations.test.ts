@@ -26,6 +26,7 @@ import path from 'node:path'
 import { importsSignalDeclarations } from '../../src/imported-signals'
 import { processDirectives } from '../../src/process'
 import { usesSignalsInScript } from '../../src/expressions'
+import { callsAliasedSignalApi } from '../../src/signal-processing'
 
 const DIR = path.join(import.meta.dir, 'temp-imported-signals')
 
@@ -93,5 +94,33 @@ describe('signals declared in an imported module', () => {
 
     // The binding must survive to the client rather than being evaluated to ''.
     expect(html).toContain('{{ signal() }}')
+  })
+
+  // Two modules that both import `state` cannot keep the name in one bundle:
+  // the bundler calls one of them `state2`.
+  it('recognises signals the bundler had to rename', async () => {
+    await Bun.write(path.join(DIR, 'other-signals.ts'), `import { state } from 'stx'\n\nexport function busy() {\n  return state(false)\n}\nexport function send(): string {\n  return 'sent'\n}\n`)
+    await Bun.write(path.join(DIR, 'form-factory.ts'), `import { state } from 'stx'\nimport { send } from './other-signals'\n\nexport function makeForm() {\n  const email = state('')\n  return { email, submit: () => email.set(send()) }\n}\n`)
+    const template = `<script client>\n  import { makeForm } from './form-factory'\n  const { email } = makeForm()\n</script>\n`
+      + `<!DOCTYPE html>\n<html><body>\n<p id="v">{{ email() }}</p>\n</body></html>\n`
+
+    const html = await processDirectives(template, {}, pageFile, { debug: false } as any, new Set())
+
+    const setupName = html.match(/function (__stx_setup_\w+)\(/)?.[1]
+    expect(setupName).toBeTruthy()
+    expect(html).toContain(`data-stx="${setupName}"`)
+    expect(callsAliasedSignalApi(`import { state as state2 } from "stx";\nconst a = state2("");`)).toBe(true)
+    expect(callsAliasedSignalApi(`import { state as state2 } from "stx";\nconst a = estate2("");`)).toBe(false)
+  })
+
+  it('resolves a page script\'s imports from the page when it is composed into a layout', async () => {
+    const pages = path.join(DIR, 'views')
+    await Bun.write(path.join(pages, 'layouts', 'base.stx'), `<!DOCTYPE html>\n<html><body>@yield('content')</body></html>\n`)
+    const template = `<script client>\n  import { shout } from '../plain-helpers'\n  window.loud = shout('hi')\n</script>\n@extends('base')\n@section('content')\n<p>Hello</p>\n@endsection\n`
+
+    const html = await processDirectives(template, {}, path.join(pages, 'page.stx'), { debug: false, layoutsDir: path.join(pages, 'layouts') } as any, new Set())
+
+    expect(html).toContain('<p>Hello</p>')
+    expect(html).not.toContain('../plain-helpers')
   })
 })

@@ -3973,7 +3973,8 @@ async function processOtherDirectives(
       for (const { start, end, attrs, content } of clientScriptMatches) {
         clientScriptsTransformed = true
         validateClientScript(content, filePath, options.strict, context.__originalFilePath as string | undefined)
-        const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
+        // The page's own path: a page in a layout is composed under the layout's, and its imports are relative to the page.
+        const scriptResult = await processClientScript(content, { eventBindings, attrs, hasColonDirectives, templateContent: template, filePath: pageFilePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData })
         pendingEndEdits.push({ start, end, text: scriptResult })
       }
     }

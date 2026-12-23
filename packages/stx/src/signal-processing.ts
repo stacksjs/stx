@@ -1838,6 +1838,30 @@ interface PlannedScriptSetup {
   sharedSource?: string
 }
 
+/** Calls that make a script a signal script: a name, an optional type argument, then the call. */
+const SIGNAL_API_RE = /\b(?:state|derived|effect|ref|reactive|computed|watch|watchEffect|useStore|useLocalStorage|useSessionStorage|usePreferences|keptState|useCookie|useId|useModel|useReactiveProp|useFetch|useStream|useEventSource|useRef|useEventListener|useDebounce|useDebouncedValue|useThrottle|useInterval|useTimeout|useToggle|useCounter|useClickOutside|useFocus|useAsync|useAsyncData|useColorMode|useDark|useMediaQuery|useScrollLock|usePreferredDark|usePreferredLight|usePreferredReducedMotion|usePreferredContrast|useWebSocket|useRoute|useSearchParams|onMount|onDestroy|defineProps|withDefaults|defineEmits|defineExpose|defineSlots|useOptimistic)\s*(?:<[^>]*>)?\s*\(/
+const signalNamesEnd = SIGNAL_API_RE.source.indexOf(')') + 1
+const SIGNAL_CALL = SIGNAL_API_RE.source.slice(signalNamesEnd)
+const ALIASED_SIGNAL_API_RE = new RegExp(`${SIGNAL_API_RE.source.slice(0, signalNamesEnd)}\\s+as\\s+([A-Za-z_$][\\w$]*)`, 'g')
+
+/**
+ * Whether a bundle calls a signal API under another name.
+ *
+ * Two modules that each import `state` cannot both keep the name once they are
+ * inlined into one scope, so the bundler writes `import { state as state2 }`
+ * and calls `state2(…)`. Looking for `state(` alone took such a page for a
+ * static one.
+ */
+export function callsAliasedSignalApi(code: string): boolean {
+  for (const [, specifiers] of code.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"][^'"]+['"]/g)) {
+    for (const [, alias] of specifiers!.matchAll(ALIASED_SIGNAL_API_RE)) {
+      if (new RegExp(`(?<![\\w$.])${alias!.replace(/\$/g, '\\$')}${SIGNAL_CALL}`).test(code))
+        return true
+    }
+  }
+  return false
+}
+
 async function planScriptSetup(
   template: string,
   filePath?: string,
@@ -1857,7 +1881,6 @@ async function planScriptSetup(
   // APIs without bare state/derived calls, and we still want those merged
   // into the single setup function so their reactivity wires into the same
   // componentScope as the page's bindings.
-  const SIGNAL_API_RE = /\b(?:state|derived|effect|ref|reactive|computed|watch|watchEffect|useStore|useLocalStorage|useSessionStorage|usePreferences|keptState|useCookie|useId|useModel|useReactiveProp|useFetch|useStream|useEventSource|useRef|useEventListener|useDebounce|useDebouncedValue|useThrottle|useInterval|useTimeout|useToggle|useCounter|useClickOutside|useFocus|useAsync|useAsyncData|useColorMode|useDark|useMediaQuery|useScrollLock|usePreferredDark|usePreferredLight|usePreferredReducedMotion|usePreferredContrast|useWebSocket|useRoute|useSearchParams|onMount|onDestroy|defineProps|withDefaults|defineEmits|defineExpose|defineSlots|useOptimistic)\s*(?:<[^>]*>)?\s*\(/
   // (useSessionStorage was already in SIGNAL_API_RE before the runtime
   // shipped — strict-mode hinted at it; the runtime implementation just
   // landed alongside this.)
@@ -1904,7 +1927,7 @@ async function planScriptSetup(
         projectRoot: process.cwd(),
         externalizeUserModules: false,
       })
-      if (SIGNAL_API_RE.test(inlined))
+      if (SIGNAL_API_RE.test(inlined) || callsAliasedSignalApi(inlined))
         signalScripts.push({ content, authoredBody: s.body, start: s.start, end: s.end })
     }
     catch {
