@@ -306,20 +306,20 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
       ],
     },
     selection: {
-      borderWidth: 0.5,
-      // Rex.app active sidebar pill: crisp luminous frosted capsule in light mode, sleek dark glass rim in dark mode.
-      backgroundColor: dark ? blend(p.content, 0.14) : white(0.84),
-      borderColor: dark ? white(0.18) : black(0.09),
+      borderWidth: 0.75,
+      // Rex.app liquid-glass active sidebar pill: crisp elevated contrast against recessed inactive rows.
+      backgroundColor: dark ? white(0.16) : white(0.92),
+      borderColor: dark ? white(0.24) : black(0.1),
       boxShadow: [
-        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.06 : 0.04) },
-        { offsetX: 0, offsetY: 1, blurRadius: dark ? 3 : 3.5, color: black(dark ? 0.12 : 0.065) },
-        ...highlights(0, dark ? 0.14 : 0.9, 0.5),
+        { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.14 : 0.05) },
+        { offsetX: 0, offsetY: 2, blurRadius: dark ? 6 : 4, color: black(dark ? 0.28 : 0.08) },
+        ...highlights(0, dark ? 0.24 : 0.94, 0.5),
       ],
     },
     plain: { hoverStyle: { backgroundColor: p.controlHover }, pressStyle: { backgroundColor: p.controlPressed }, backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: [] },
     text: { color: p.content },
     secondary: { color: p.contentSecondary },
-    sidebarText: { color: blend(p.content, dark ? 0.78 : 0.74) },
+    sidebarText: { color: blend(p.content, dark ? 0.62 : 0.68) },
     caption: { color: blend(p.content, dark ? 0.56 : 0.54) },
   }
 }
@@ -371,23 +371,27 @@ export function sidebarIconFrameStyle(
 ): Record<string, unknown> {
   if (scheme === 'dark') {
     return {
-      backgroundColor: '#1b1c20',
-      borderColor: active ? '#ffffff42' : '#ffffff2c',
+      backgroundColor: '#282c32',
+      borderColor: active ? '#ffffff66' : '#ffffff48',
       borderWidth: 0.75,
-      boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000059' }],
+      boxShadow: [
+        { offsetX: 0, offsetY: 1, blurRadius: 2.5, color: '#00000080' },
+        { inset: true, offsetX: 0, offsetY: 0.75, blurRadius: 0.5, color: '#ffffff24' },
+      ],
     }
   }
   return {
     backgroundColor: '#ffffff',
-    borderColor: active ? '#d0d2d6' : '#d8dadd',
+    borderColor: active ? '#c4c7cd' : '#d2d5da',
     borderWidth: 0.75,
-    boxShadow: [{ offsetX: 0, offsetY: 0.75, blurRadius: 1.5, color: '#00000018' }],
+    boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000022' }],
   }
 }
 
 /**
  * Exact Rex.app inner 18×14 pt glossy mini-screen style (1.286 aspect ratio).
- * Renders via native AppKit CAGradientLayer + inset specular rim + deep bottom cavity.
+ * Deep obsidian-slate recessed glass cavity so luminous glyphs pop sharply,
+ * matching Rex.app's dark mini-display contrast.
  */
 export function sidebarIconScreenStyle(
   scheme: DesktopScheme,
@@ -400,38 +404,38 @@ export function sidebarIconScreenStyle(
   if (mode === 'rex-green' || mode === 'monochrome' || !opts.tintHex) {
     const bgRgb = p ? parseHexRgb(p.backgroundHex) : null
     const top = bgRgb && mode === 'theme'
-      ? toHex(...mixRgb(dark ? [91, 95, 104] : [107, 110, 117], bgRgb, dark ? 0.16 : 0.04))
-      : (dark ? '#5b5f68' : '#6b6e75')
+      ? toHex(...mixRgb(dark ? [68, 73, 81] : [96, 100, 108], bgRgb, dark ? 0.14 : 0.04))
+      : (dark ? '#454a52' : '#60646c')
     const mid = bgRgb && mode === 'theme'
-      ? toHex(...mixRgb(dark ? [55, 58, 65] : [65, 68, 75], bgRgb, dark ? 0.18 : 0.04))
-      : (dark ? '#373a41' : '#41444b')
+      ? toHex(...mixRgb(dark ? [39, 43, 48] : [58, 62, 70], bgRgb, dark ? 0.16 : 0.04))
+      : (dark ? '#272b30' : '#3a3e46')
     const bot = bgRgb && mode === 'theme'
-      ? toHex(...mixRgb(dark ? [35, 38, 43] : [44, 47, 53], bgRgb, dark ? 0.2 : 0.05))
-      : (dark ? '#23262b' : '#2c2f35')
+      ? toHex(...mixRgb(dark ? [23, 26, 30] : [38, 41, 48], bgRgb, dark ? 0.18 : 0.05))
+      : (dark ? '#171a1e' : '#262930')
     return {
       gradientDirection: 'to-b',
       gradientFrom: top,
       gradientVia: mid,
       gradientTo: bot,
-      borderColor: dark ? '#181a1f' : '#35383e',
+      borderColor: dark ? '#0d0f12' : '#2c2f36',
       borderWidth: 0.5,
       boxShadow: [
-        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff48' : '#ffffff34' },
-        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
+        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff5c' : '#ffffff46' },
+        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
       ],
     }
   }
   const base = parseHexRgb(opts.tintHex) ?? [190, 30, 30]
   return {
     gradientDirection: 'to-b',
-    gradientFrom: toHex(...mixRgb(base, [255, 255, 255], dark ? 0.22 : 0.2)),
-    gradientVia: toHex(...base),
-    gradientTo: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.38 : 0.3)),
-    borderColor: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.5 : 0.4)),
+    gradientFrom: toHex(...mixRgb(base, [255, 255, 255], dark ? 0.24 : 0.22)),
+    gradientVia: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.08 : 0.0)),
+    gradientTo: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.44 : 0.34)),
+    borderColor: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.58 : 0.44)),
     borderWidth: 0.5,
     boxShadow: [
-      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff48' },
-      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000048' },
+      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff56' },
+      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000066' },
     ],
   }
 }
@@ -481,7 +485,7 @@ export function sidebarIconColor(
       Math.min(255, rgb[2] * boost),
     ]
   }
-  const minRatio = dark ? 4.4 : 4.2
+  const minRatio = dark ? 5.8 : 4.8
   let step = 0
   while (contrastAgainstTile(rgb) < minRatio && step < 18) {
     rgb = mixRgb(rgb, [255, 255, 255], dark ? 0.11 : 0.09)
