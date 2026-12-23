@@ -10,6 +10,7 @@
 
 import { state, derived, effect, batch, onMount, onDestroy, isSignal, isDerived, untrack, peek } from './signals-api'
 import { escapeScriptBody } from './script-emit'
+import { downlevelJsToEs2019, isLegacyEs2019Target, type BrowserJsTarget } from './legacy-js-target'
 import { runtimeDirectiveNamesLiteral, runtimeEventRegexLiteral, runtimeHandledXAttrsLiteral } from './runtime-globals'
 import { createModelSignal } from './component-model'
 import { createAsyncData, readHydratedData, clearServerData } from './composables/use-fetch'
@@ -150,6 +151,8 @@ export interface SignalsRuntimeOptions {
   native?: boolean
   /** Production feature flags used to tree-shake unused modules and composables. */
   features?: SignalsRuntimeFeatures
+  /** Browser JavaScript syntax target (`'esnext'`, `'es2019'`, or `'chrome74'`). */
+  target?: BrowserJsTarget
 }
 
 export function generateSignalsRuntime(options: SignalsRuntimeOptions = {}): string {
@@ -165,7 +168,9 @@ export function generateSignalsRuntime(options: SignalsRuntimeOptions = {}): str
   // to production, and the only symptom was a console full of `[stx] signal.set:`
   // in a consumer's DevTools with nothing to explain it. Minification is the
   // optional part; removing the logs is not. See #1873.
-  const stripped = stripConsoleLog(buildSignalsRuntime(options, false))
+  const legacy = isLegacyEs2019Target(options.target)
+  const raw = stripConsoleLog(buildSignalsRuntime(options, false))
+  const stripped = legacy ? downlevelJsToEs2019(raw, { sourceType: 'script' }) : raw
 
   // Use Bun.Transpiler for minification, then fix ASI edge cases. Bun.Transpiler
   // strips newlines but doesn't always insert semicolons at statement boundaries
@@ -176,7 +181,7 @@ export function generateSignalsRuntime(options: SignalsRuntimeOptions = {}): str
     // TranspilerOptions declaration only lists whitespace.
     const transpiler = new Bun.Transpiler(options.native
       ? { loader: 'js', minifyWhitespace: true }
-      : { loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0])
+      : { loader: 'js', minify: { whitespace: true, identifiers: true, syntax: !legacy } } as ConstructorParameters<typeof Bun.Transpiler>[0])
     let minified = transpiler.transformSync(stripped)
     // Insert semicolons at `}keyword` boundaries where ASI would have applied
     // with a newline but doesn't on a single line
@@ -239,7 +244,8 @@ function stripConsoleLog(src: string): string {
  * @returns Human-readable JavaScript runtime code
  */
 export function generateSignalsRuntimeDev(options: SignalsRuntimeOptions = {}): string {
-  return buildSignalsRuntime(options, true)
+  const dev = buildSignalsRuntime(options, true)
+  return isLegacyEs2019Target(options.target) ? downlevelJsToEs2019(dev, { sourceType: 'script' }) : dev
 }
 
 function toFeatureSet(value: boolean | readonly string[] | undefined, allNames: readonly string[]): Set<string> | undefined {
@@ -562,12 +568,14 @@ export function withoutOptionalRuntimeExtensions(
   return next
 }
 
-function minifyRuntimeScript(source: string, native = false): string {
-  const stripped = stripConsoleLog(source)
+function minifyRuntimeScript(source: string, native = false, target?: BrowserJsTarget): string {
+  const legacy = isLegacyEs2019Target(target)
+  const raw = stripConsoleLog(source)
+  const stripped = legacy ? downlevelJsToEs2019(raw, { sourceType: 'script' }) : raw
   try {
     const transpiler = new Bun.Transpiler(native
       ? { loader: 'js', minifyWhitespace: true }
-      : { loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0])
+      : { loader: 'js', minify: { whitespace: true, identifiers: true, syntax: !legacy } } as ConstructorParameters<typeof Bun.Transpiler>[0])
     let minified = transpiler.transformSync(stripped)
     minified = minified.replace(/\}(var |let |const |function )/g, '};$1')
     return escapeScriptBody(minified)
@@ -651,7 +659,7 @@ ${attachStx.length ? `  Object.assign(stx, { ${attachStx.join(', ')} });` : ''}
 ${attachWin.map(l => `  ${l}`).join('\n')}
 })();
 `
-    return minifyRuntimeScript(raw, Boolean(options.native))
+    return minifyRuntimeScript(raw, Boolean(options.native), options.target)
   }
 
   const hasQuery = f?.query ?? true
@@ -731,7 +739,7 @@ ${attachStx.length ? `  Object.assign(stx, { ${attachStx.join(', ')} });` : ''}
 ${attachWin.map(l => `  ${l}`).join('\n')}
 })();
 `
-  return minifyRuntimeScript(raw, Boolean(options.native))
+  return minifyRuntimeScript(raw, Boolean(options.native), options.target)
 }
 
 // =============================================================================

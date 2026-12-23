@@ -1312,6 +1312,12 @@ export interface BuildConfig {
   cleanOutput: boolean
   /** ISR revalidation time in seconds */
   revalidate?: number | false
+  /**
+   * JavaScript syntax target for emitted static/runtime scripts.
+   * Use `'chrome74'` or `'es2019'` for legacy embedded WebViews (e.g., Android 10 head units).
+   * Defaults to `'esnext'`.
+   */
+  target?: 'esnext' | 'es2019' | 'chrome74'
 }
 
 export type StxOptions = Partial<StxConfig>

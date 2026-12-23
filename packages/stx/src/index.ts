@@ -37,6 +37,15 @@ export { prepareRequestFragments, staticFragmentRanges, type PrepareRequestFragm
 export { createRequestFragmentStore } from './request-fragment-store'
 export { createPublicAssetFingerprinter } from './public-asset-fingerprints'
 export { EXTERNALIZED_ASSET_DIR, externalizeHtml, externalizeSharedAssets, type ExternalizedAsset, type ExternalizeHtmlOptions, type ExternalizeHtmlResult, type ExternalizeResult, type ExternalizeSharedAssetsOptions } from './build-externalize'
+export {
+  assertEs2019Compatible,
+  downlevelBuiltOutputToEs2019,
+  downlevelJsToEs2019,
+  isLegacyEs2019Target,
+  normalizeBrowserJsTarget,
+  rewriteBuiltOutputToRelativePaths,
+  type BrowserJsTarget,
+} from './legacy-js-target'
 export { analyzeBuiltSiteFeatures, routerFeaturesFromConfig, stripDestructuredRuntimeHeaders, type AnalyzeBuiltSiteOptions, type AnalyzedSiteFeatures } from './build-features'
 export { externalizeRepeatedAssets } from './build-externalize-repeated'
 export { type ComponentInstance } from './reactivity'
