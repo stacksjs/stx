@@ -361,6 +361,81 @@ function mixRgb(rgb: [number, number, number], target: [number, number, number],
   ]
 }
 
+/**
+ * Exact Rex.app outer metallic bezel + white cushion frame style
+ * (22×18 pt outer, 0.75pt silver rim, pure white inner cushion mat, subtle floating shadow).
+ */
+export function sidebarIconFrameStyle(
+  scheme: DesktopScheme,
+  active = false,
+): Record<string, unknown> {
+  if (scheme === 'dark') {
+    return {
+      backgroundColor: '#1b1c20',
+      borderColor: active ? '#ffffff42' : '#ffffff2c',
+      borderWidth: 0.75,
+      boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000059' }],
+    }
+  }
+  return {
+    backgroundColor: '#ffffff',
+    borderColor: active ? '#d0d2d6' : '#d8dadd',
+    borderWidth: 0.75,
+    boxShadow: [{ offsetX: 0, offsetY: 0.75, blurRadius: 1.5, color: '#00000018' }],
+  }
+}
+
+/**
+ * Exact Rex.app inner 18×14 pt glossy mini-screen style (1.286 aspect ratio).
+ * Renders via native AppKit CAGradientLayer + inset specular rim + deep bottom cavity.
+ */
+export function sidebarIconScreenStyle(
+  scheme: DesktopScheme,
+  p?: RexDesktopPalette,
+  opts: { mode?: DesktopSidebarIconMode, active?: boolean, tintHex?: string } = {},
+): Record<string, unknown> {
+  const mode = opts.mode ?? 'theme'
+  const active = opts.active ?? false
+  const dark = scheme === 'dark'
+  if (mode === 'rex-green' || mode === 'monochrome' || !opts.tintHex) {
+    const bgRgb = p ? parseHexRgb(p.backgroundHex) : null
+    const top = bgRgb && mode === 'theme'
+      ? toHex(...mixRgb(dark ? [91, 95, 104] : [107, 110, 117], bgRgb, dark ? 0.16 : 0.04))
+      : (dark ? '#5b5f68' : '#6b6e75')
+    const mid = bgRgb && mode === 'theme'
+      ? toHex(...mixRgb(dark ? [55, 58, 65] : [65, 68, 75], bgRgb, dark ? 0.18 : 0.04))
+      : (dark ? '#373a41' : '#41444b')
+    const bot = bgRgb && mode === 'theme'
+      ? toHex(...mixRgb(dark ? [35, 38, 43] : [44, 47, 53], bgRgb, dark ? 0.2 : 0.05))
+      : (dark ? '#23262b' : '#2c2f35')
+    return {
+      gradientDirection: 'to-b',
+      gradientFrom: top,
+      gradientVia: mid,
+      gradientTo: bot,
+      borderColor: dark ? '#181a1f' : '#35383e',
+      borderWidth: 0.5,
+      boxShadow: [
+        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff48' : '#ffffff34' },
+        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
+      ],
+    }
+  }
+  const base = parseHexRgb(opts.tintHex) ?? [190, 30, 30]
+  return {
+    gradientDirection: 'to-b',
+    gradientFrom: toHex(...mixRgb(base, [255, 255, 255], dark ? 0.22 : 0.2)),
+    gradientVia: toHex(...base),
+    gradientTo: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.38 : 0.3)),
+    borderColor: toHex(...mixRgb(base, [0, 0, 0], dark ? 0.5 : 0.4)),
+    borderWidth: 0.5,
+    boxShadow: [
+      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff48' },
+      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000048' },
+    ],
+  }
+}
+
 /** Crisp beveled glass tile backing for Rex-style sidebar mini-screen icons. */
 export function sidebarIconTile(scheme: DesktopScheme, p?: RexDesktopPalette): string {
   const dark = scheme === 'dark'
