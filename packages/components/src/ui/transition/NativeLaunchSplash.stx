@@ -11,75 +11,108 @@
  *      `position: absolute` on bare `<Text>`), eliminating letterspacing shift on handoff.
  *   4. Exit zoom-dissolve runs inside a full-viewport centered flex layer so the icon
  *      expands symmetrically on all 4 sides while the background darkens into the app theme.
+ *
+ * Usage:
+ * ```html
+ * <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#3e0e14]" :stageWidth="248" :wordmarkWidth="162" />
+ * ```
  */
-const lockupSource = $props.lockupSource ?? 'bundle://launch-lockup.png'
-const iconSource = $props.iconSource ?? 'bundle://AppIcon'
-const baseBgClass = $props.baseBgClass ?? 'bg-[#1a1014]'
-const stageWidth = $props.stageWidth ?? 248
-const wordmarkWidth = $props.wordmarkWidth ?? 162
-const fontSize = $props.fontSize ?? 40
+export const lockupSource = $props.lockupSource || 'bundle://launch-lockup.png'
+export const iconSource = $props.iconSource || 'bundle://AppIcon'
+export const baseBgClass = $props.baseBgClass || 'bg-[#1a1014]'
+export const stageWidth = $num($props.stageWidth, 248)
+export const wordmarkWidth = $num($props.wordmarkWidth, 162)
+export const fontSize = $num($props.fontSize, 40)
+</script>
+
+<script client>
+const liveSplash = useReactiveProp('splash', null)
+const s = derived(() => liveSplash())
+const isVisible = derived(() => Boolean(s()?.visible))
+const overlayStyle = derived(() => s()?.overlayStyle || {})
+const lockupStyle = derived(() => s()?.lockupStyle || { display: 'flex', opacity: 1 })
+const sweepStyle = derived(() => s()?.sweepStyle || { display: 'none', opacity: 0 })
+const exitLayerStyle = derived(() => s()?.exitLayerStyle || { display: 'none', opacity: 0 })
+const wordmarkStyle = derived(() => ({ left: s()?.wordmarkLeft ?? 86, top: 0, zIndex: 1 }))
+const shieldStyle = derived(() => s()?.shieldStyle || { left: -4, top: 2, zIndex: 2 })
+const exitIconStyle = derived(() => ({
+  width: s()?.iconExitSize ?? 72,
+  height: s()?.iconExitSize ?? 72,
+  borderRadius: s()?.iconExitRadius ?? 16,
+}))
+function slotStyle(i: number) {
+  const fn = s()?.glyphSlotStyle
+  return typeof fn === 'function' ? fn(i) : { display: 'none', opacity: 0, left: 0 }
+}
+function glyphStyle(i: number) {
+  return s()?.glyphStyles?.[i] || {}
+}
+function glyphChar(i: number) {
+  const fn = s()?.glyphChar
+  return typeof fn === 'function' ? fn(i) : ''
+}
 </script>
 
 <View
-  :if="splash().visible"
+  :if="isVisible()"
   testID="launch-intro"
   :accessibilityHidden="true"
   class="absolute inset-0 items-center justify-center {{ baseBgClass }}"
-  :style="splash().overlayStyle"
+  :style="overlayStyle()"
 >
   <Image
     source="{{ lockupSource }}"
     class="w-[{{ stageWidth }}px] h-[84px]"
-    :style="splash().lockupStyle"
+    :style="lockupStyle()"
   />
   <View
     class="hidden opacity-0 relative w-[{{ stageWidth }}px] h-[84px]"
-    :style="splash().sweepStyle"
+    :style="sweepStyle()"
   >
     <View
       class="absolute left-[86px] top-0 w-[{{ wordmarkWidth }}px] h-[84px]"
-      :style="{ left: splash().wordmarkLeft, top: 0, zIndex: 1 }"
+      :style="wordmarkStyle()"
     >
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(0)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[0] || {}" :text="splash().glyphChar(0)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(0)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(0)" :text="glyphChar(0)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(1)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[1] || {}" :text="splash().glyphChar(1)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(1)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(1)" :text="glyphChar(1)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(2)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[2] || {}" :text="splash().glyphChar(2)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(2)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(2)" :text="glyphChar(2)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(3)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[3] || {}" :text="splash().glyphChar(3)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(3)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(3)" :text="glyphChar(3)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(4)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[4] || {}" :text="splash().glyphChar(4)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(4)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(4)" :text="glyphChar(4)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(5)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[5] || {}" :text="splash().glyphChar(5)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(5)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(5)" :text="glyphChar(5)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(6)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[6] || {}" :text="splash().glyphChar(6)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(6)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(6)" :text="glyphChar(6)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(7)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[7] || {}" :text="splash().glyphChar(7)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(7)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(7)" :text="glyphChar(7)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(8)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[8] || {}" :text="splash().glyphChar(8)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(8)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(8)" :text="glyphChar(8)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(9)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[9] || {}" :text="splash().glyphChar(9)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(9)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(9)" :text="glyphChar(9)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(10)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[10] || {}" :text="splash().glyphChar(10)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(10)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(10)" :text="glyphChar(10)" />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="splash().glyphSlotStyle(11)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="splash().glyphStyles[11] || {}" :text="splash().glyphChar(11)" />
+      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(11)">
+        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(11)" :text="glyphChar(11)" />
       </View>
     </View>
     <View
       class="absolute -left-[4px] top-[2px] items-center justify-center h-[80px] w-[80px] rounded-[20px] {{ baseBgClass }}"
-      :style="splash().shieldStyle"
+      :style="shieldStyle()"
     >
       <Image
         source="{{ iconSource }}"
@@ -89,15 +122,11 @@ const fontSize = $props.fontSize ?? 40
   </View>
   <View
     class="hidden opacity-0 absolute inset-0 items-center justify-center"
-    :style="splash().exitLayerStyle"
+    :style="exitLayerStyle()"
   >
     <Image
       source="{{ iconSource }}"
-      :style="{
-        width: splash().iconExitSize,
-        height: splash().iconExitSize,
-        borderRadius: splash().iconExitRadius,
-      }"
+      :style="exitIconStyle()"
     />
   </View>
 </View>
