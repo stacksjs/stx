@@ -410,7 +410,7 @@ function scanHtmlIntoCorpus(html: string, acc: SiteCorpus): void {
           acc.hasStyleDirective = true
       }
 
-      if (name === 'script' && (lower === 'src' || lower === 'data-stx-src') && attrVal && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal) && !('data-stx-runtime-ext' in attrs))
+      if (name === 'script' && (lower === 'src' || lower === 'data-stx-src' || lower === 'data-stx-lazy-src' || lower === 'data-stx-island-modules') && attrVal && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal) && !('data-stx-runtime-ext' in attrs))
         acc.externalScriptRefs.add(attrVal)
       if (name === 'link' && lower === 'href' && attrVal && attrs.rel === 'modulepreload' && !RUNTIME_OR_ROUTER_FILE_RE.test(attrVal))
         acc.externalScriptRefs.add(attrVal)

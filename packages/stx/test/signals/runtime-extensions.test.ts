@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'bun:test'
-import { getServeModuleBundle, registerServeClientAsset, servedClientAssetContent } from '../../src/caching'
+import { getServeModuleBundle, registerServeClientAsset, registerServeModuleBundle, servedClientAssetContent } from '../../src/caching'
 import { finalizeCspDocument } from '../../src/csp-hashes'
 import { deferredDocumentHeader, deferredFragmentHeader } from '../../src/fragment-protocol'
 import { createRequestFragmentStore } from '../../src/request-fragment-store'
@@ -17,6 +17,7 @@ import {
   type SignalsRuntimeFeatures,
 } from '../../src/signals'
 import { prepareRequestFragments } from '../../src/static-fragments'
+import { lazyIslandRuntime } from '../../src/lazy-island-runtime'
 
 function runScript(code: string): void {
   // eslint-disable-next-line no-new-func
@@ -324,5 +325,24 @@ describe('optional data and overlay runtime extensions (#2316)', () => {
     finally {
       store.clear()
     }
+  })
+
+  it('keeps a runtime that waits for the first island waiting, with the extensions its bundles read', () => {
+    const stores = registerServeModuleBundle('window.stx.defineStore("auth", function(){ return window.stx.sharedRequest() })')
+    const page = `<!DOCTYPE html><html><head><script data-stx-runtime src="/_stx/runtime.12345678.js"></script><script data-stx-stores src="${stores}"></script></head>`
+      + '<body><div data-stx-scope="s1" stx-hydrate="interaction"><button @click="toggle()">Theme</button></div>'
+      + '<script type="stx/island" data-stx-island="s1" data-stx-scoped data-stx-owner="s1" client>(function(id){ const { state } = window.stx; })("s1")</script></body></html>'
+    const waiting = lazyIslandRuntime(page)
+    expect(waiting.applied).toBe(true)
+
+    const { html } = splitServeRuntimeExtensions(waiting.html)
+    const tags = [...html.matchAll(/<script\b[^>]*\sdata-stx-(?:runtime|runtime-ext="[a-z]+"|stores)(?=[\s>])[^>]*>/g)].map(match => match[0])
+    // Nothing the browser runs by itself: an eager runtime hydrated the island
+    // before the loader had fetched the modules and stores it reads.
+    expect(tags.every(tag => tag.includes('type="stx/lazy"') && !/\ssrc=/.test(tag))).toBe(true)
+    // The loader runs them as written: the runtime, what extends it, then what reads both.
+    expect(tags[0]).toMatch(/data-stx-lazy-src="\/_stx\/runtime\.[a-f\d]+\.js" data-stx-runtime>/)
+    expect(tags[1]).toContain('data-stx-runtime-ext="data"')
+    expect(tags.at(-1)).toContain('data-stx-stores')
   })
 })

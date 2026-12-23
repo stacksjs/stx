@@ -248,24 +248,29 @@ export function splitServeRuntimeExtensions(
   const nonceAttr = runtimeNonce ? ` nonce="${runtimeNonce}"` : ''
 
   const extensionUrls: Partial<Record<SignalsRuntimeExtensionKind, string>> = {}
-  const extTagFor = (kind: SignalsRuntimeExtensionKind, defer: boolean): string => {
+  // A runtime waiting for the first island (`lazyIslandRuntime`) keeps waiting:
+  // the loader runs these tags in their written order, the lean runtime, then
+  // its extensions, then the bundles that read them.
+  const waits = runtimeScript?.attrs.type === 'stx/lazy'
+  const scriptTag = (marker: string, url: string, defer: boolean, waiting = false): string => waiting
+    ? `<script type="stx/lazy" data-stx-lazy-src="${url}" ${marker}${nonceAttr}></script>`
+    : `<script${defer ? ' defer' : ''} ${marker} src="${url}"${nonceAttr}></script>`
+  const extTagFor = (kind: SignalsRuntimeExtensionKind, defer: boolean, waiting = false): string => {
     let url = extensionUrls[kind]
     if (!url) {
       url = registerServeRuntimeBlob(`ext:${kind}:${featureSig}`, () => generateSignalsRuntimeExtension(kind, { features: siteFeatures }))
       extensionUrls[kind] = url
     }
-    const deferPart = defer ? ' defer' : ''
-    return `<script${deferPart} data-stx-runtime-ext="${kind}" src="${url}"${nonceAttr}></script>`
+    return scriptTag(`data-stx-runtime-ext="${kind}"`, url, defer, waiting)
   }
 
   let nextHtml = html
   if (runtimeScript && runtimeUrl) {
     const hasDefer = 'defer' in runtimeScript.attrs
-    const deferAttr = hasDefer ? ' defer' : ''
     const pageExtTags = activeKinds
       .filter(kind => pageNeeds.has(kind) && !html.includes(`data-stx-runtime-ext="${kind}"`))
-      .map(kind => extTagFor(kind, hasDefer))
-    const replacement = `<script${deferAttr} data-stx-runtime src="${runtimeUrl}"${nonceAttr}></script>`
+      .map(kind => extTagFor(kind, hasDefer, waits))
+    const replacement = scriptTag('data-stx-runtime', runtimeUrl, hasDefer, waits)
       + (pageExtTags.length ? `\n${pageExtTags.join('\n')}` : '')
     nextHtml = html.slice(0, runtimeScript.start) + replacement + html.slice(runtimeScript.end)
   }
