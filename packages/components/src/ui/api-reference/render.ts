@@ -204,7 +204,7 @@ export async function renderApiOperationHtml(
       return `<tr><th scope="row">${escapeHtml(param.name)}${req}</th><td>${escapeHtml(param.type)}</td><td>${escapeHtml(param.description)}${dep}</td></tr>`
     }).join('')
     parts.push(`<h4 class="stx-api-h4">${escapeHtml(title)}</h4>`)
-    parts.push(`<table><caption class="sr-only">${escapeHtml(title)}</caption><thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>${rows}</tbody></table>`)
+    parts.push(`<div class="stx-api-table-wrap"><table><caption class="sr-only">${escapeHtml(title)}</caption><thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>${rows}</tbody></table></div>`)
   }
 
   // Request body
@@ -243,7 +243,7 @@ export async function renderApiOperationHtml(
 
     if (response.headers.length) {
       const headerRows = response.headers.map(h => `<tr><th scope="row">${escapeHtml(h.name)}</th><td>${escapeHtml(h.type)}</td><td>${escapeHtml(h.description)}</td></tr>`).join('')
-      parts.push(`<dd class="stx-api-dd"><table><caption class="sr-only">${escapeHtml(response.status)} response headers</caption><thead><tr><th scope="col">Header</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>${headerRows}</tbody></table></dd>`)
+      parts.push(`<dd class="stx-api-dd stx-api-table-wrap"><table><caption class="sr-only">${escapeHtml(response.status)} response headers</caption><thead><tr><th scope="col">Header</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>${headerRows}</tbody></table></dd>`)
     }
 
     if (response.rows.length)

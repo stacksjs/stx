@@ -213,6 +213,8 @@ describe('<ApiReference>', () => {
       expect(html).toContain(`id="${anchor}"`)
     expect(html).toContain('<a href="#schema-placelist" class="font-mono text-xs text-link hover:underline">PlaceList</a>')
     expect(html).toContain('<a href="#schema-place" class="text-link hover:underline">Place[]</a>')
+    // Every table scrolls in its own box, so a phone never scrolls the page sideways.
+    expect(html.match(/<table/g)!.length).toBe(html.match(/stx-api-table-wrap"><table/g)!.length)
     expect(html).toMatch(/Requires\s*<a href="#security-apikeyheader"[^>]*>ApiKeyHeader<\/a>/)
     expect(html).toContain('No authentication.')
     expect(html).toContain('data-stx-api-example="200"')
