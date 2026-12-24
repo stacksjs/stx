@@ -11,7 +11,8 @@
  */
 import { describe, expect, it } from 'bun:test'
 import path from 'node:path'
-import { interpolateScriptExpressions, LIFTED_SCRIPT_VALUES, scriptStringContextAt } from '../src/expressions'
+import { interpolateScriptExpressions, scriptStringContextAt } from '../src/expressions'
+import { LIFTED_SCRIPT_VALUES } from '../src/script-emit'
 import { processDirectives } from '../src/process'
 
 const fill = (body: string, context: Record<string, unknown>) => interpolateScriptExpressions(body, context, 'test.stx')

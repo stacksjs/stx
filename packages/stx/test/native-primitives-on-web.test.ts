@@ -99,8 +99,8 @@ it('<FloatingActions> takes no room on a web page and carries what draws it ther
     // The component imports its rules; the page has to carry that module, or
     // its script stops at "module is not registered on this page".
     // The key is the module's path from wherever the build runs.
-    expect(html).toMatch(/__stxModules\["[^"]*src\/native\/floating-actions\.ts"\] =/)
-    expect(html).toMatch(/__stxModules\["[^"]*src\/native\/floating-actions-web\.ts"\] =/)
+    expect(html).toMatch(/__stxReg\("[^"]*src\/native\/floating-actions\.ts", /)
+    expect(html).toMatch(/__stxReg\("[^"]*src\/native\/floating-actions-web\.ts", /)
     // A host with chrome is asked to draw them; a page without one draws them itself.
     expect(html).toContain('typeof craft !== "undefined"')
     expect(html).toContain('mountFloatingActionsWeb(document)')
