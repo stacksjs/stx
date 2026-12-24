@@ -408,10 +408,13 @@ const chosen = state('')
   try {
     await screen.settle()
     expect(screen.byTestID('nav-a')!.props.accessibilityLabel).toBe('Alpha')
+    // A long name is cut off in the row, so the whole of it is in the tooltip.
+    expect(screen.byTestID('nav-a')!.props.tooltip).toBe('Alpha')
     screen.press(screen.byTestID('nav-b')!)
     screen.press(screen.byTestID('rename')!)
     await screen.settle()
     expect(screen.texts()).toEqual(expect.arrayContaining(['Alpha!', 'Beta!', 'Chose b']))
+    expect(screen.byTestID('nav-a')!.props.tooltip).toBe('Alpha!')
     expect(screen.mutationErrors).toEqual([])
   }
   finally { screen.unmount() }
