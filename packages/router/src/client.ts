@@ -2921,7 +2921,9 @@ else {
         var reg=isModuleRegistryScript(s),comp=isComposablesScript(s),csp=hasAttr(s,'data-stx-csp-script');
         if(isLayoutChange){
           if(reg||comp)addScript(text,true,'','',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp);
-          else if(hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,csp);
+          // A layout's own @appearanceBootstrap: the page came from a layout
+          // without it, or with other settings, so nothing has restored its choices.
+          else if(hasAttr(s,'data-stx-appearance-bootstrap')||hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,csp);
           return;
         }
         if(text.indexOf('__stxRouter')!==-1||newContent.contains(s)||hasAttr(s,'data-stx-instance'))return;
