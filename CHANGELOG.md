@@ -1,5 +1,22 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1081...v0.2.1082)
+
+## 🐛 Bug Fixes
+
+- **components**: fade the drawer in when motion is reduced (#2363) ([ebd882b](https://github.com/stacksjs/stx/commit/ebd882b)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2363](https://github.com/stacksjs/stx/issues/2363))
+- **native**: stop component wrappers clipping rings and shadows ([2ec6e05](https://github.com/stacksjs/stx/commit/2ec6e05)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: end the launch splash when a slow start overlaps its animations ([c86bb48](https://github.com/stacksjs/stx/commit/c86bb48)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1082 ([566d951](https://github.com/stacksjs/stx/commit/566d951)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1080...v0.2.1081)
 
 ## 🐛 Bug Fixes
