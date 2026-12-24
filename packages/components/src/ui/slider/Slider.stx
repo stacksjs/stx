@@ -102,11 +102,8 @@ function onKey(event) {
   const next = sliderKeyValue(event.key, current(), range())
   if (next === null) return
   event.preventDefault()
-  if (next !== current()) {
-    const snapped = sliderSnap(next, range())
-    held.set(snapped)
-    emit('change', snapped)
-  }
+  // A key both moves the knob and lets it go, so it says `input` and `change`.
+  if (next !== current()) move(next, true)
 }
 
 defineExpose({

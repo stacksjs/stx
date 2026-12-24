@@ -73,8 +73,10 @@ export const MAC_METRICS: Readonly<Record<string, string>> = {
   'sidebar-width': '226px',
 }
 
-function block(selector: string, values: Readonly<Record<string, string>>): string {
+function block(selector: string, values: Readonly<Record<string, string>>, scheme?: 'light' | 'dark'): string {
   const lines = Object.entries(values).map(([name, value]) => `  --stx-mac-${name}: ${value};`)
+  // The browser draws scrollbars and form controls to match.
+  if (scheme) lines.unshift(`  color-scheme: ${scheme};`)
   return `${selector} {\n${lines.join('\n')}\n}`
 }
 
@@ -84,8 +86,8 @@ function block(selector: string, values: Readonly<Record<string, string>>): stri
  */
 export function macThemeCss(): string {
   return [
-    block(':where(:root)', { ...MAC_METRICS, ...MAC_LIGHT }),
-    block(':where(.dark)', MAC_DARK),
+    block(':where(:root)', { ...MAC_METRICS, ...MAC_LIGHT }, 'light'),
+    block(':where(.dark)', MAC_DARK, 'dark'),
     // A hairline is half a point on a retina display and a whole pixel where
     // half of one cannot be drawn.
     `@media (max-resolution: 1.5dppx) {\n:where(:root) {\n  --stx-mac-hairline: 1px;\n}\n}`,

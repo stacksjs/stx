@@ -60,9 +60,7 @@ it('names the search field a combobox over a listbox of options', async () => {
 
 it('moves the active command with the arrows, keeps focus in the search, and Enter selects it once', async () => {
   await openPalette()
-  expect(await page.json('return paletteProbe.active()')).toBeNull()
-  await page.run("paletteProbe.press('ArrowDown')")
-  expect(await page.json('return paletteProbe.active()')).toBe('Alpha')
+  expect(await page.until("paletteProbe.active() === 'Alpha'"), 'opens on the first command').toBe(true)
   await page.run("paletteProbe.press('ArrowDown')")
   expect(await page.json('return [paletteProbe.active(), paletteProbe.marked(), document.activeElement === paletteProbe.input()]')).toEqual(['Beta', ['Beta'], true])
   await page.run("paletteProbe.press('ArrowUp'); paletteProbe.press('ArrowUp')")
@@ -88,25 +86,30 @@ it('selects with the pointer as before', async () => {
   expect(await page.json('return paletteProbe.selected')).toEqual(['gamma'])
 })
 
-it('closes on Escape without selecting, and Enter with nothing active does nothing', async () => {
+it('closes on Escape without selecting, and Enter with no command showing does nothing', async () => {
   await page.run('paletteProbe.selected.length = 0')
   await openPalette()
+  await page.run('paletteProbe.items().forEach((item) => { item.hidden = true })')
+  expect(await page.until('paletteProbe.active() === null'), 'no command is left to be active').toBe(true)
   await page.run("paletteProbe.press('Enter')")
   expect(await page.json('return [paletteProbe.scope().isOpen(), paletteProbe.selected]')).toEqual([true, []])
-  await page.run("paletteProbe.press('ArrowDown'); paletteProbe.press('Escape')")
+  await page.run('paletteProbe.items().forEach((item) => { item.hidden = false })')
+  expect(await page.until("paletteProbe.active() === 'Alpha'"), 'the first command is active again').toBe(true)
+  await page.run("paletteProbe.press('Escape')")
   expect(await page.until('paletteProbe.scope().isOpen() === false')).toBe(true)
   expect(await page.json('return [paletteProbe.selected, paletteProbe.active()]')).toEqual([[], null])
   expect(await page.until('document.activeElement === document.getElementById("opener")')).toBe(true)
 })
 
-it('follows a changing result set: a hidden command is skipped and stops being active', async () => {
+it('follows a changing result set: a hidden command is skipped and hands over to the first', async () => {
   await page.run('paletteProbe.selected.length = 0')
   await openPalette()
-  await page.run("paletteProbe.press('ArrowDown'); paletteProbe.press('ArrowDown')")
+  expect(await page.until("paletteProbe.active() === 'Alpha'")).toBe(true)
+  await page.run("paletteProbe.press('ArrowDown')")
   expect(await page.json('return paletteProbe.active()')).toBe('Beta')
   await page.run('paletteProbe.hideBeta.set(true)')
-  expect(await page.until('paletteProbe.active() === null'), 'the hidden command is no longer active').toBe(true)
-  await page.run("paletteProbe.press('ArrowDown'); paletteProbe.press('ArrowDown')")
+  expect(await page.until("paletteProbe.active() === 'Alpha'"), 'the hidden command is no longer active').toBe(true)
+  await page.run("paletteProbe.press('ArrowDown')")
   expect(await page.json('return paletteProbe.active()'), 'Beta is skipped').toBe('Gamma')
   await page.run("paletteProbe.press('Enter')")
   expect(await page.json('return paletteProbe.selected')).toEqual(['gamma'])

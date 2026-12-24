@@ -304,12 +304,12 @@ describe('a row', () => {
     const drawn = await page.json(on(`
       const probeEl = document.createElement('i'); probeEl.style.color = 'var(--stx-mac-danger)'; document.body.append(probeEl)
       const danger = getComputedStyle(probeEl).color; probeEl.remove()
-      return { danger, label: getComputedStyle(row('erase').querySelector('.stx-settings-row-label')).color, disabled: row('unavailable').getAttribute('aria-disabled'), dimmed: getComputedStyle(row('unavailable').querySelector('.stx-settings-row-text')).opacity, events: getComputedStyle(row('unavailable')).pointerEvents }
+      return { danger, label: getComputedStyle(row('erase').querySelector('.stx-settings-row-label')).color, disabled: row('unavailable').hasAttribute('data-disabled'), dimmed: getComputedStyle(row('unavailable').querySelector('.stx-settings-row-text')).opacity, events: getComputedStyle(row('unavailable')).pointerEvents }
     `))
 
     expect(drawn.danger).toBe('rgb(255, 59, 48)')
     expect(drawn.label).toBe(drawn.danger)
-    expect(drawn.disabled).toBe('true')
+    expect(drawn.disabled).toBe(true)
     expect(Number(drawn.dimmed)).toBeLessThan(1)
     expect(drawn.events).toBe('none')
   })

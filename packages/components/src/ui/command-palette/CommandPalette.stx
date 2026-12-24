@@ -123,13 +123,15 @@ function onPaletteKey(event) {
 
 /*
  * The results changed under the active command: keep it while it still
- * shows, and point at nothing once it is gone rather than at a stale id.
+ * shows, and move to the first result once it is gone.
  */
 let resultsObserver = null
 onMount(() => {
   const list = listEl()
   if (!list || typeof MutationObserver === 'undefined') return
   resultsObserver = new MutationObserver(() => {
+    // Closed, it has no active command until it is opened again.
+    if (!isOpen()) return
     const items = itemElements()
     if (!activeItem || !items.includes(activeItem))
       setActive(items[0] ?? null)
