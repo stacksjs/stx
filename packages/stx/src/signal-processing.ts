@@ -17,6 +17,7 @@ import { findIfBlocks } from './parser'
 import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRuntime } from './runtime-globals'
 import { escapeScriptBody } from './script-emit'
 import { transformStoreImports } from './store-imports'
+import { eraseClientExpressionTypes } from './client-expression-types'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
 import { applyRuntimeEdits, hasInjectedSignalsRuntime, injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
 import { findFirstScriptTag } from './first-script-tag'
@@ -2148,6 +2149,10 @@ export async function processSignals(
   if (options.skipSignalsRuntime) {
     return template
   }
+
+  // Every server directive has run, so the expressions still here are the
+  // browser's: hand it JavaScript (stacksjs/stx#2360).
+  template = eraseClientExpressionTypes(template)
 
   // Plan <script setup> extraction without rebuilding the document yet so
   // script removal, owner-marker stamping, runtime injection, and setup
