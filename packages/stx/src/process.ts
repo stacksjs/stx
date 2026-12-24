@@ -89,6 +89,7 @@ import { isProduction, isTest, minifiesClientCode } from './env'
 import { warnUnbalancedTags } from './template-tag-balance'
 import { deriveLayoutGroup } from 'stx-router/layout-metadata'
 import { initializeComponentClientFactories, injectComponentClientFactories } from './component-client-factories'
+import { SHARED_CLIENT_SCRIPTS_CONTEXT_KEY, type SharedClientScripts, sharedClientScripts } from './shared-client-scripts'
 import { lazyModuleIdsIn, registeredModuleIdsIn, staticModuleIdsIn, withoutLazyReads } from './client-module-registry'
 import { getLoadedModule, importOnce } from './lazy-module'
 import { type CompiledPureTemplate, getCompiledPureTemplate, renderCompiledPureTemplate } from './pure-template-compiler'
@@ -1659,6 +1660,10 @@ async function renderDirectives(
       })
       context.__stx_authored_page_scripts = new Set(scripts.map(script => script.body))
     }
+    context[SHARED_CLIENT_SCRIPTS_CONTEXT_KEY] = options.externalizePageSetup && options.buildMode === 'serve'
+      && !options.csp?.enabled && !options._nativeHostAttrs && !context.__stx_template_only
+      ? new Map() as SharedClientScripts
+      : undefined
     initializeComponentClientFactories(context)
     // The render's scope-id sequence (#1945), seeded before anything draws
     // from it. Components already shared one through the context, created by
@@ -2135,6 +2140,17 @@ async function renderDirectives(
           && options.csp?.precompile !== false
           && !context.__stx_template_only
           && (result.includes('data-stx-runtime') || result.includes('data-stx-reactive') || result.includes('__stx_runHandler'))
+        const sharedScripts = sharedClientScripts(context)
+        const { insertSharedClientTags, SharedClient } = sharedScripts
+          ? await importOnce('stx/serve-shared-client', () => import('./serve-shared-client'))
+          : {}
+        const sharedClient = SharedClient && new SharedClient(
+          [filePath, ...dependencies],
+          minifiesClientCode(options.buildMode, options.minifyClient),
+        )
+        if (sharedClient)
+          result = sharedClient.replaceScripts(result, sharedScripts!)
+        let placedShared = false
         if (explicitCspPrecompile || servedAutoPrecompile) {
           try {
             const { precompileCspBindings } = await import('./csp-precompile')
@@ -2144,13 +2160,17 @@ async function renderDirectives(
               options.emitIslandChunks,
               deferredStyles,
               explicitCspPrecompile,
+              sharedClient,
             )
+            placedShared = true
           }
           catch (error) {
             if (explicitCspPrecompile)
               throw new StxValidationError('CSP precompilation failed: ' + String(error))
           }
         }
+        if (sharedClient && !placedShared)
+          result = insertSharedClientTags!(result, sharedClient.tags())
         if (options.csp?.enabled && options.csp.useNonce && typeof context.cspNonce === 'string')
           result = addNonceToInlineContent(result, context.cspNonce)
         if (options.csp?.enabled && options.csp.useHashes) {
@@ -2195,6 +2215,7 @@ async function renderDirectives(
     if (isTopLevel) {
       delete context.__stx_authored_page_scripts
       delete context.__stx_shared_page_setup
+      delete context[SHARED_CLIENT_SCRIPTS_CONTEXT_KEY]
       delete context.__stx_defer_signals_runtime
       delete context.__stx_pending_signals_runtime
     }
@@ -3573,6 +3594,7 @@ async function processOtherDirectives(
       !opts._nativeHostAttrs && minifiesClientCode(opts.buildMode, opts.minifyClient),
       opts.emitStaticFragments || opts.serveDeferredFragments,
       duplicateStyleEdits,
+      sharedClientScripts(context),
     )
     refreshAtMask(prev)
   }

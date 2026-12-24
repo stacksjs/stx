@@ -580,15 +580,47 @@ Use `inlineGeneratedCssBytes` in the same config to keep small generated
 utility stylesheets in the HTML during serving. The limit measures UTF-8
 bytes before compression. Larger stylesheets keep their cacheable asset URL.
 
-For dynamic serving, `externalizePageSetup: true` puts large synchronous page
-setup code at the existing immutable `/_stx/modules.*.js` endpoint. Each page
-keeps its own server-to-client data in the HTML, so pages can reuse the same
-asset while initializing with different values. Supply authored templates
-and pass request data through the server-to-client bridge. Scripts whose
-bodies changed during template processing stay inline. Static builds and
-CSP-enabled renders keep their existing script handling. Served documents
-using a shared setup keep script execution ordered, including when
-`deferScripts` is enabled.
+### Sharing client code between dynamic pages
+
+A dynamically served page repeats its client code in every response. Set
+`externalizePageSetup: true` in `stx.config.ts` (or Stacks' `config/ui.ts`) to
+link that code from the immutable `/_stx/modules.*.js` endpoint instead:
+
+```ts
+export default {
+  externalizePageSetup: true,
+}
+```
+
+The linked files hold what the templates were written with:
+
+- large synchronous page setup scripts
+- setup scripts of partials and components
+- the compiled expressions of the markup (`:title="…"`, `@click="…"`, `{{ … }}`)
+
+The files are public and cached for a year, so request data never enters one.
+Expressions are read from the template files, not from the rendered page, and
+setup code receives its server values as arguments from a call that stays in
+the HTML. These also stay in the HTML:
+
+- an expression or script a value was interpolated into, such as
+  `:title="'{{ name }}' + count()"` or `state('{{ name }}')`
+- setup scripts of islands (`client="…"`) and of components inside a
+  client-side loop or condition
+- code from a template that is not a file on disk
+- expressions inside deferred fragments
+
+To share more, read a server value by its name in a client script, or write
+`const start = {{ start }}` rather than quoting the interpolation.
+
+A template with 8 KB or more of code gets a file of its own, which is the same
+on every page that uses it. Smaller templates, and expressions inside a short
+`@if` or loop, share one more file per page. Only code the page needs is
+linked, so a branch a visitor was not served is not published to them.
+
+Static builds and pages with `csp.enabled` keep their existing script handling.
+Pages with shared setup code keep their scripts in document order, so
+`deferScripts` leaves them as they are.
 
 Mark a render-critical stylesheet `<style stx-inline>` to keep it in HTML through
 both shared and repeated asset extraction. This avoids a first-paint stylesheet

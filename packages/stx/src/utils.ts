@@ -27,8 +27,16 @@ import {
   registerComponentClientFactory,
   replayComponentClientFactories,
   snapshotComponentClientFactoryCounts,
+  type RegisteredClientFactory,
+  type SharedFactoryForm,
 } from './component-client-factories'
-import { evaluateExpression, interpolateScriptExpressions, LIFTED_SCRIPT_VALUES, processExpressions, scriptValueLiteral, usesSignalsInScript } from './expressions'
+import {
+  canShareClientCode,
+  SHARED_CLIENT_SCRIPTS_CONTEXT_KEY,
+  type SharedClientScript,
+  sharedClientScripts,
+} from './shared-client-scripts'
+import { evaluateExpression, interpolateScriptExpressions, processExpressions, scriptValueLiteral, usesSignalsInScript } from './expressions'
 import { COMPONENT_SCOPE_LOCAL_GLOBALS, buildRuntimeGlobalsDestructure } from './runtime-globals'
 import type { DepSnapshot } from './render-memo'
 import { contentKey, depsUnchanged, renderMemo, snapshotDeps } from './render-memo'
@@ -48,7 +56,7 @@ import { CLIENT_LOOP_NAMES_KEY, inheritedClientLoopNames } from './loop-binding'
 import { isFallthroughAttribute } from './builtins/attrs'
 import { StxValidationError } from './errors/types'
 import { validateClientScript } from './script-validation'
-import { escapeScriptBody } from './script-emit'
+import { escapeScriptBody, LIFTED_SCRIPT_VALUES } from './script-emit'
 import { literalValue, parsePropsDeclaration } from './props-declaration'
 import { scriptAttributes, scriptContainsCode } from './script-attributes'
 import { normalizeVueSetupScripts } from './vue-template'
@@ -109,6 +117,7 @@ const COMPONENT_INTERNAL_KEYS_TO_PRESERVE = new Set([
   '__originalFilePath',
   '__importedComponents',
   COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY,
+  SHARED_CLIENT_SCRIPTS_CONTEXT_KEY,
   '__stx_client_signal_names',
   '__stx_client_declared_names',
   '__stx_runtime_config',
@@ -178,7 +187,9 @@ interface ComponentRenderCacheEntry {
   output: string
   dependencies: string[]
   /** Registrations to replay, so `instances` matches a full render (#1945). */
-  clientFactories: Array<{ body: string, count: number }>
+  clientFactories: RegisteredClientFactory[]
+  /** Partials' setups in it that a shared file may hold (shared-client-scripts.ts). */
+  sharedScripts: Array<[string, SharedClientScript]>
   /**
    * Scope ids the skipped subtree drew, so the sequence advances the same.
    *
@@ -244,7 +255,9 @@ const componentRenderCache = new LRUCache<string, ComponentRenderCacheEntry>(200
   sizeOf: (entry) => {
     let chars = entry.output.length
     for (const factory of entry.clientFactories)
-      chars += factory.body.length
+      chars += factory.body.length + (factory.shared?.code.length ?? 0)
+    for (const [text, { factories, call }] of entry.sharedScripts)
+      chars += text.length + call.length + factories.reduce((total, { code }) => total + code.length, 0)
     for (const expr of entry.preservedClientExpressions)
       chars += expr.length
     // JSC stores JS strings in UTF-16 (2 bytes/char); count actual byte cost
@@ -2265,6 +2278,7 @@ export async function renderComponentWithSlot(
     let componentRenderCacheKey: string | null = null
     let dependencyBaseline: Set<string> | null = null
     let clientFactoryBaseline: Map<string, number> | null = null
+    let sharedScriptBaseline: Set<string> | null = null
     let uidBaseline = 0
     let preservedExpressionBaseline: Set<string> | null = null
 
@@ -2277,6 +2291,7 @@ export async function renderComponentWithSlot(
           ? componentSlotCacheContext(getFilteredParentContext(), componentSlotContent)
           : undefined,
         buildMode: options.buildMode ?? '',
+        shared: sharedClientScripts(parentContext) ? true : undefined,
         skipEventDirectives: options.skipEventDirectives === true,
         native: options._nativeHostAttrs === true,
         bound: [...new Set(renderMetadata?.reactiveProps ?? [])].sort(),
@@ -2292,6 +2307,8 @@ export async function renderComponentWithSlot(
           for (const dependency of cachedRender.dependencies)
             dependencies.add(dependency)
           replayComponentClientFactories(parentContext, cachedRender.clientFactories)
+          for (const [text, script] of cachedRender.sharedScripts)
+            sharedClientScripts(parentContext)?.set(text, script)
           scopeSeq.n += cachedRender.uidsConsumed
           if (cachedRender.preservedClientExpressions.length > 0) {
             const preserved = new Set(
@@ -2307,6 +2324,7 @@ export async function renderComponentWithSlot(
         }
         dependencyBaseline = new Set(dependencies)
         clientFactoryBaseline = snapshotComponentClientFactoryCounts(parentContext)
+        sharedScriptBaseline = new Set(sharedClientScripts(parentContext)?.keys())
         uidBaseline = scopeSeq.n
         preservedExpressionBaseline = new Set(
           Array.isArray(parentContext.__stx_preserved_client_expressions)
@@ -2383,7 +2401,7 @@ export async function renderComponentWithSlot(
       ? sourceMeta.scriptMatches.map(({ attrs, content }) => ['', attrs, content] as [string, string, string])
       : [...componentContent.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
     const clientScripts: string[] = []
-    const liftedClientScripts: Array<{ content: string, values: unknown[] }> = []
+    const liftedClientScripts: Array<{ content: string, values: unknown[], authored: boolean }> = []
     /** Set when this component's own `<script server>` failed to extract. */
     let serverScriptFailure: string | null = null
 
@@ -2472,11 +2490,12 @@ export async function renderComponentWithSlot(
         const hasRawMarker = cleanContent.includes('{!!') && cleanContent.includes('!!}')
         const liftedValues: unknown[] = []
         let liftedContent = cleanContent
+        let authored = true
         if (hasMustache || hasRawMarker) {
-          liftedContent = interpolateScriptExpressions(cleanContent, componentContext, componentFilePath, liftedValues)
+          liftedContent = interpolateScriptExpressions(cleanContent, componentContext, componentFilePath, liftedValues, () => { authored = false })
           cleanContent = interpolateScriptExpressions(cleanContent, componentContext, componentFilePath)
         }
-        liftedClientScripts[clientScripts.length] = { content: liftedContent, values: liftedValues }
+        liftedClientScripts[clientScripts.length] = { content: liftedContent, values: liftedValues, authored }
         // Remove ts/lang attributes from output since it's now JavaScript
         const cleanAttrs = attrs.replace(/\s*\bts\b/g, '').replace(/\s*\blang\s*=\s*["']?(ts|typescript)["']?/gi, '')
         clientScripts.push(`<script${cleanAttrs}>${cleanContent}</script>`)
@@ -2848,12 +2867,28 @@ export async function renderComponentWithSlot(
         // across screens (shared-scripts.ts): the values arrive as the second
         // argument rather than a second parameter.
         const prelude = values.length > 0 ? `var ${LIFTED_SCRIPT_VALUES} = arguments[1];\n` : ''
-        const factoryBody = bridge || prelude
+        const factoryOf = (prelude: string, bridge: string): string => bridge || prelude
           ? `function(__scopeId) {\n${prelude}${bridge}\n${exposeBridged}return (${island.factoryBody})(__scopeId);\n}`
           : island.factoryBody
+        const factoryBody = factoryOf(prelude, bridge)
+        let shared: SharedFactoryForm | undefined
+        if (lifted?.authored && !hydrateTrigger && sharedClientScripts(parentContext) && canShareClientCode(factoryBody)) {
+          // What could not be lifted above is a reference into the page's
+          // data. It names that data, so a shared file has it passed in too.
+          const references: string[] = []
+          const sharedBridge = bridge.replace(/^ {2}var ([A-Za-z_$][\w$]*) = (?!__stxValues\[)(.*);$/gm, (_line, name: string, reference: string) => {
+            references.push(reference)
+            return `  var ${name} = ${LIFTED_SCRIPT_VALUES}[${values.length + references.length - 1}];`
+          })
+          shared = {
+            code: references.length ? factoryOf(`var ${LIFTED_SCRIPT_VALUES} = arguments[1];\n`, sharedBridge) : factoryBody,
+            file: componentFilePath,
+            references,
+          }
+        }
         const factoryId = hydrateTrigger
           ? null
-          : registerComponentClientFactory(parentContext, factoryBody)
+          : registerComponentClientFactory(parentContext, factoryBody, shared)
         // The marker names the values for the passes that read these calls
         // (component-client-factories.ts, native shared-scripts.ts).
         const valuesLiteral = values.length > 0 ? scriptValueLiteral(values) : undefined
@@ -2953,6 +2988,7 @@ else {
         clientFactories: clientFactoryBaseline
           ? componentClientFactoriesRegisteredSince(parentContext, clientFactoryBaseline)
           : [],
+        sharedScripts: [...sharedClientScripts(parentContext) ?? []].filter(([text]) => !sharedScriptBaseline?.has(text)),
         // The ids the SUBTREE drew. This component's own is not among them:
         // it is allocated above the cache check, so a hit has already drawn it
         // and only the skipped descendants are left to account for.

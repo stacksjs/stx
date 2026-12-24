@@ -66,3 +66,6 @@ export function assertNoRawClose(js: string, site: string, filePath?: string): v
     + 'See stacksjs/stx#1792.',
   )
 }
+
+/** The array a component's script reads its lifted `{{ }}` values from. */
+export const LIFTED_SCRIPT_VALUES = '__stxValues'

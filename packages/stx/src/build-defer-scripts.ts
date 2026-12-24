@@ -129,7 +129,8 @@ ${calls}
  * Run after other asset extraction passes. Write the returned content-addressed
  * assets alongside STX's other assets. Data scripts, modules, authored template
  * scripts, async scripts and explicit pre-paint scripts are left intact. Authored
- * scripts that must execute during parsing opt out with `stx-inline`.
+ * scripts that must execute during parsing opt out with `stx-inline`. A registry
+ * marked `data-stx-request` holds one response's data, and stays in it.
  */
 export function deferScripts(html: string, basePath = '/_stx', { scopedOnly = false, sharedScripts }: { scopedOnly?: boolean, sharedScripts?: ReadonlySet<string> } = {}): ExternalizeHtmlResult {
   // A shared page factory is loaded before its inline, request-specific
@@ -172,7 +173,7 @@ export function deferScripts(html: string, basePath = '/_stx', { scopedOnly = fa
       bytesInlined += body.length
       return group ? externalize(group.attributes, group.source) ?? whole : ''
     }
-    if (/(?:^|\s)(?:async|defer|stx-inline)(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard)\b/i.test(attrs)) return whole
+    if (/(?:^|\s)(?:async|defer|stx-inline)(?:\s|=|$)|\bdata-stx-(?:color-mode-boot|appearance-bootstrap|theme-guard|request)\b/i.test(attrs)) return whole
     const type = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs)
     if (type && !['', 'text/javascript', 'application/javascript'].includes((type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim())) return whole
     const hasSource = /(?:^|\s)src\s*=/i.test(attrs)

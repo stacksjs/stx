@@ -72,6 +72,8 @@ import type { StxOptions } from './types'
 import { StxValidationError } from './errors/types'
 import { validateClientScript } from './script-validation'
 import { findSfcTemplateBlock } from './sfc-template'
+import type { collectServerDataBindings } from './client-script'
+import { clientFactoryCall, partialClientFactory, sharedClientScripts } from './shared-client-scripts'
 import path from 'node:path'
 import { existsSync } from 'node:fs'
 import { processConditionals } from './conditionals'
@@ -1308,6 +1310,9 @@ catch (error: unknown) {
         return Number(bServer) - Number(aServer)
       })
       let preservedScript = ''
+      // Setups to serve from a file, as the exact text emitted below.
+      const sharedScripts = sharedClientScripts(context)
+      const shareable: { text: string, scopeId: string, bridge: string, bindings: ReturnType<typeof collectServerDataBindings> }[] = []
       let signalScopeId: string | null = null
       // Whether any script here actually uses the signal API. A plain script
       // gets a scope id too (so useRef and friends can bind), which is why
@@ -1348,9 +1353,13 @@ catch (error: unknown) {
         // Before the CSS extractor and the transpiler deliberately: both
         // parse the body, and a raw directive is not valid JavaScript.
         // stacksjs/stacks#2391.
+        let authored = !isServerScript
         if (!isServerScript && scriptContent.trim()) {
           const { interpolateScriptExpressions } = await import('./expressions')
+          const source = scriptContent
           scriptContent = interpolateScriptExpressions(scriptContent, includeContext, includePath)
+          // A value written into the code is this request's, and keeps it in the page.
+          authored = scriptContent === source
         }
 
         // Vendor CSS side-effect imports MUST be extracted BEFORE
@@ -1448,13 +1457,16 @@ catch (error: unknown) {
 
         const isSignalScript = hasSignalApis(scriptContent)
 
+        let bridge = ''
+        let bindings: ReturnType<typeof collectServerDataBindings> = []
         if (!isServerScript) {
           // A partial's client script is already scoped when it reaches the
           // parent pass, so that pass cannot supply its server-data bridge.
           // Reuse the same referenced-value and client-binding rules as pages
           // and components, inside this include's own setup closure.
-          const { extractBridgeData, generateServerDataBridge } = await import('./client-script')
-          const bridge = generateServerDataBridge(scriptContent, extractBridgeData(includeContext))
+          const { collectServerDataBindings, extractBridgeData, serverDataBridge } = await import('./client-script')
+          bindings = collectServerDataBindings(scriptContent, extractBridgeData(includeContext))
+          bridge = serverDataBridge(bindings)
           if (bridge)
             scriptContent = `${bridge}\n${scriptContent}`
         }
@@ -1471,6 +1483,8 @@ catch (error: unknown) {
           // Transform the script to register scope variables
           // Add data-stx-scoped attribute to prevent re-processing by processScriptSetup
           const transformedScript = transformScopedScript(resolvedContent, signalScopeId)
+          if (authored)
+            shareable.push({ text: transformedScript, scopeId: signalScopeId, bridge, bindings })
           preservedScript += `${vendorStyleTags}<script data-stx-scoped data-stx-run="always" data-stx-owner="${signalScopeId}">${transformedScript}</script>\n`
           continue
         }
@@ -1532,6 +1546,8 @@ catch (e) {
           // onDestroy land on its own scope instead of the global queues that
           // every stx:load drains.
           const wrapped = transformScopedScript(resolvedContent, signalScopeId)
+          if (authored)
+            shareable.push({ text: wrapped, scopeId: signalScopeId, bridge, bindings })
           if (/__scopeRegistration\["(?!__stx)[^"]+"\]\s*=|Object\.defineProperty\(__scopeRegistration, "(?!__stx)/.test(wrapped))
             registersBindings = true
           preservedScript += `${vendorStyleTags}<script data-stx-scoped data-stx-run="always" data-stx-owner="${signalScopeId}"${extraAttrs ? ` ${extraAttrs}` : ''}>${wrapped}</script>\n`
@@ -1562,11 +1578,17 @@ catch (e) {
           // id is a prefix of a longer one (stx_scope_x_1 of stx_scope_x_12).
           const from = signalScopeId
           const to = scopeResult.mergedIntoExisting
-          preservedScript = preservedScript
+          const rename = (script: string): string => script
             .split(`'${from}'`)
             .join(`'${to}'`)
             .split(`"${from}"`)
             .join(`"${to}"`)
+          preservedScript = rename(preservedScript)
+          for (const script of shareable) {
+            if (script.scopeId !== from) continue
+            script.text = rename(script.text)
+            script.scopeId = to
+          }
           signalScopeId = to
         }
         else if (!scopeResult.stamped && declaresSignals && !warnedUnscopedSignalPartials.has(includeFilePath)) {
@@ -1628,6 +1650,14 @@ catch (e) {
         // script would then run on a full load only, even inside the container.
         const ownsRoot = scopeResult.stamped && scopeResult.root !== null && rendersAsElement(scopeResult.root)
         preservedScript = keepOwnerStampOf(preservedScript, ownsRoot ? signalScopeId : null)
+      }
+
+      if (sharedScripts) {
+        for (const { text, scopeId, bridge, bindings } of shareable) {
+          const code = partialClientFactory(text, scopeId, bridge, bindings.map(({ name }) => name))
+          if (code)
+            sharedScripts.set(text, { factories: [{ code, file: includeFilePath }], call: clientFactoryCall(code, scopeId, bindings.map(({ json, reference }) => reference ?? json)) })
+        }
       }
 
       // Process loops first to handle array iterations

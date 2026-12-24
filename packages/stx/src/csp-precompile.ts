@@ -9,6 +9,13 @@ import { LRUCache } from './performance-utils'
 import { escapeScriptBody } from './script-emit'
 import { staticFragmentRanges } from './static-fragments'
 
+/**
+ * A registry holding what one response's data was written into. It only fills
+ * a table the runtime reads, before or after the runtime itself has run, so it
+ * stays inline wherever other scripts are deferred or served as files.
+ */
+export const REQUEST_SCRIPT_ATTRIBUTE = 'data-stx-request'
+
 const STRUCTURAL_ATTRIBUTE = /^(?:@|:|x-)(?:for|if|else-if|else)$/
 const SPECIAL_CSP_ATTR_HINT_RE = /[@:]|x-|data-stx-/i
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'])
@@ -118,7 +125,20 @@ function scanScriptLoweredCalls(text: string, sourceType: 'module' | 'script', s
 }
 
 function cspRegistry() {
-  return { bodies: new Map<string, string>(), globals: new Map<string, boolean>(), setups: new Map<string, string>() }
+  return {
+    bodies: new Map<string, string>(),
+    /** What each of `bodies` was compiled from. */
+    sources: new Map<string, string>(),
+    globals: new Map<string, boolean>(),
+    setups: new Map<string, string>(),
+  }
+}
+
+function addGlobals(into: Map<string, boolean>, globals: ReturnType<typeof compileCspExpressionPartsCached>['globals']): void {
+  for (let i = 0; i < globals.length; i++) {
+    const [name, writes] = globals[i]!
+    into.set(name, (into.get(name) ?? false) || writes)
+  }
 }
 
 function decodeAttrValue(raw: string | boolean | undefined): string {
@@ -126,58 +146,24 @@ function decodeAttrValue(raw: string | boolean | undefined): string {
   return raw.includes('&') ? decodeHTMLAttribute(raw) : raw
 }
 
-/** Compile the finished author template, never data later written by a binding. */
-export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false, deferFragments: boolean | 'named' = false, strict = true): string {
-  if (html.includes('data-stx-csp')) {
-    const existingScripts = scanHtmlScriptElements(html)
-    let stripChunks: string[] | null = null
-    let stripCursor = 0
-    for (let i = 0; i < existingScripts.length; i++) {
-      const script = existingScripts[i]!
-      if (script.attrs.includes('data-stx-csp') && parseAttributes(script.attrs, { html: true }).some(attr => attr.name === 'data-stx-csp')) {
-        if (stripChunks === null) stripChunks = []
-        stripChunks.push(html.slice(stripCursor, script.start))
-        stripCursor = script.end
-      }
-    }
-    if (stripChunks !== null) {
-      stripChunks.push(html.slice(stripCursor))
-      html = stripChunks.join('')
-    }
-  }
-  const page = cspRegistry()
-  const fragments = emitIslandChunks || deferFragments ? staticFragmentRanges(html) : []
-  const deferred = fragments.filter(fragment => deferFragments === true || (deferFragments === 'named' && fragment.key))
-  const registries = deferred.map(cspRegistry)
-  const registryAt = (position: number) => {
-    if (!deferred.length) return page
-    const index = deferred.findIndex(fragment => position >= fragment.openEnd && position < fragment.closeStart)
-    return registries[index] ?? page
-  }
-  let current = page
-  const setupKeys = new Map<number, string>()
-  const eagerOwners = new Set<string>()
-  const cloneOwners = new Set<string>()
+interface BindingSink {
+  /** Record an expression under the key the runtime looks it up by. Falsy when it cannot be compiled. */
+  add: (key: string, body?: string) => string
+  /** Record a second key for an expression `add` has just accepted. */
+  alias: (key: string, source: string, compiled: string) => void
+  /** The scan has reached this position in the markup. */
+  at: (position: number) => void
+  /** A scope root, and whether the runtime clones it. */
+  scope: (id: string, cloned: boolean) => void
+}
+
+/**
+ * Report every expression the runtime will look up for some markup. One scan
+ * reads both the finished page and the files it was written in
+ * (`authoredBindings`), so a binding has the same key in both.
+ */
+function scanBindings(html: string, { add, alias, at, scope: onScope }: BindingSink): void {
   const ancestors: Array<{ name: string, cloned: boolean }> = []
-  const add = (key: string, body = key): string => {
-    const { bodies, globals } = current
-    const existing = bodies.get(key)
-    if (existing !== undefined) return existing
-    let compiled: ReturnType<typeof compileCspExpressionPartsCached>
-    try {
-      compiled = compileCspExpressionPartsCached(body)
-    }
-    catch (error) {
-      if (strict) throw error
-      return ''
-    }
-    for (let i = 0; i < compiled.globals.length; i++) {
-      const [name, writes] = compiled.globals[i]!
-      globals.set(name, (globals.get(name) ?? false) || writes)
-    }
-    bodies.set(key, compiled.run)
-    return compiled.run
-  }
   const read = (expression: string): void => {
     if (!expression || /^__[A-Z_]+__$/.test(expression.trim())) return
     const parts = splitByPipe(expression)
@@ -188,7 +174,7 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
       const compiled = add('return (' + expr + ')')
       if (!compiled) continue
       const bare = 'return ' + expr
-      if (!current.bodies.has(bare)) current.bodies.set(bare, compiled)
+      alias(bare, 'return (' + expr + ')', compiled)
     }
   }
   const handler = (value: string): void => {
@@ -213,9 +199,9 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
   let previousEnd = 0
   let raw = false
   for (const tag of scanHtmlTags(html)) {
-    current = registryAt(previousEnd)
+    at(previousEnd)
     if (!raw && tag.start > previousEnd) mustaches(html.slice(previousEnd, tag.start))
-    current = registryAt(tag.start)
+    at(tag.start)
     previousEnd = tag.end
     const name = tag.name.toLowerCase()
     raw = !tag.closing && (name === 'script' || name === 'style')
@@ -234,7 +220,7 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     const cloned = name === 'template' || parentCloned
       || attrs.some(attr => STRUCTURAL_ATTRIBUTE.test(attr.name))
     const scope = attrs.find(attr => attr.name === 'data-stx-scope')?.value
-    if (typeof scope === 'string') (cloned ? cloneOwners : eagerOwners).add(scope)
+    if (typeof scope === 'string') onScope(scope, cloned)
     if (!tag.selfClosing && !VOID_TAGS.has(name)) ancestors.push({ name, cloned })
     for (let i = 0; i < attrs.length; i++) {
       const attr = attrs[i]!
@@ -285,9 +271,122 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     }
   }
   if (!raw && previousEnd < html.length) {
-    current = registryAt(previousEnd)
+    at(previousEnd)
     mustaches(html.slice(previousEnd))
   }
+}
+
+/** The part of a page's registry that is served as a file instead (serve-shared-client.ts). */
+export interface SharedBindings {
+  /** Which of the page's expressions the files register, given every key it needs. */
+  take: (keys: ReadonlyMap<string, string>) => ReadonlySet<string>
+  /** The tags linking those files, read after `take`. */
+  tags: () => string
+}
+
+/**
+ * The expressions a template file is written with, by the key the runtime
+ * looks each up under, with the source it compiles from. Nothing has been
+ * interpolated, so an expression holding `{{ }}` keeps its braces and never
+ * matches one in a page. `onRead` is told of each place a key is read.
+ */
+export function authoredBindings(source: string, onRead?: (key: string, position: number) => void): Map<string, string> {
+  const bindings = new Map<string, string>()
+  let position = 0
+  const record = (key: string, body: string): void => {
+    if (!bindings.has(key)) bindings.set(key, body)
+    onRead?.(key, position)
+  }
+  scanBindings(source, {
+    add(key, body = key) {
+      record(key, body)
+      // A handler lowered into a script is looked up by its text as an event.
+      if (key.startsWith('reactive:')) {
+        const event = decodeAttributeEntities(key.slice('reactive:'.length))
+        record('event:' + event, event)
+      }
+      return key
+    },
+    alias: record,
+    at(at) { position = at },
+    scope() {},
+  })
+  return bindings
+}
+
+/** The registry script for some expressions, leaving out any that does not compile. */
+export function bindingRegistryCode(bindings: ReadonlyMap<string, string>, minify: boolean): { code: string, keys: Set<string> } {
+  const registry = cspRegistry()
+  for (const [key, source] of bindings) {
+    try {
+      const compiled = compileCspExpressionPartsCached(source)
+      registry.bodies.set(key, compiled.run)
+      addGlobals(registry.globals, compiled.globals)
+    }
+    catch { /* The page compiles it for itself, or reports it. */ }
+  }
+  return { code: registry.bodies.size ? cspRegistryCode(registry, minify, false) : '', keys: new Set(registry.bodies.keys()) }
+}
+
+/** Compile the finished author template, never data later written by a binding. */
+export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false, deferFragments: boolean | 'named' = false, strict = true, shared?: SharedBindings): string {
+  if (html.includes('data-stx-csp')) {
+    const existingScripts = scanHtmlScriptElements(html)
+    let stripChunks: string[] | null = null
+    let stripCursor = 0
+    for (let i = 0; i < existingScripts.length; i++) {
+      const script = existingScripts[i]!
+      if (script.attrs.includes('data-stx-csp') && parseAttributes(script.attrs, { html: true }).some(attr => attr.name === 'data-stx-csp')) {
+        if (stripChunks === null) stripChunks = []
+        stripChunks.push(html.slice(stripCursor, script.start))
+        stripCursor = script.end
+      }
+    }
+    if (stripChunks !== null) {
+      stripChunks.push(html.slice(stripCursor))
+      html = stripChunks.join('')
+    }
+  }
+  const page = cspRegistry()
+  const fragments = emitIslandChunks || deferFragments ? staticFragmentRanges(html) : []
+  const deferred = fragments.filter(fragment => deferFragments === true || (deferFragments === 'named' && fragment.key))
+  const registries = deferred.map(cspRegistry)
+  const registryAt = (position: number) => {
+    if (!deferred.length) return page
+    const index = deferred.findIndex(fragment => position >= fragment.openEnd && position < fragment.closeStart)
+    return registries[index] ?? page
+  }
+  let current = page
+  const setupKeys = new Map<number, string>()
+  const eagerOwners = new Set<string>()
+  const cloneOwners = new Set<string>()
+  const add = (key: string, body = key): string => {
+    const { bodies, globals, sources } = current
+    const existing = bodies.get(key)
+    if (existing !== undefined) return existing
+    let compiled: ReturnType<typeof compileCspExpressionPartsCached>
+    try {
+      compiled = compileCspExpressionPartsCached(body)
+    }
+    catch (error) {
+      if (strict) throw error
+      return ''
+    }
+    addGlobals(globals, compiled.globals)
+    bodies.set(key, compiled.run)
+    sources.set(key, body)
+    return compiled.run
+  }
+  scanBindings(html, {
+    add,
+    alias(key, source, compiled) {
+      if (current.bodies.has(key)) return
+      current.bodies.set(key, compiled)
+      current.sources.set(key, source)
+    },
+    at(position) { current = registryAt(position) },
+    scope(id, cloned) { (cloned ? cloneOwners : eagerOwners).add(id) },
+  })
 
   // The x-data bridge and non-reactive event emitter have already lowered
   // their author strings into literal call arguments. Read those structurally,
@@ -365,8 +464,20 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     if (!registry.bodies.size && !registry.setups.size) continue
     insertions.push({ pos: updatedDeferred[index]!.openEnd, text: emitCspRegistry(registry, minify, true, strict) })
   }
+  if (shared) {
+    const taken = shared.take(page.sources)
+    if (taken.size) {
+      page.globals.clear()
+      for (const [key, source] of page.sources) {
+        if (taken.has(key)) page.bodies.delete(key)
+        else addGlobals(page.globals, compileCspExpressionPartsCached(source).globals)
+      }
+    }
+    const tags = shared.tags()
+    if (tags) insertions.push({ pos: at, text: tags })
+  }
   if (strict || page.bodies.size || page.setups.size)
-    insertions.push({ pos: at, text: emitCspRegistry(page, minify, false, strict) })
+    insertions.push({ pos: at, text: emitCspRegistry(page, minify, false, strict, shared !== undefined) })
   if (!insertions.length)
     return output
   if (insertions.length === 1) {
@@ -401,7 +512,7 @@ function registryContainsToken(
   return false
 }
 
-function emitCspRegistry({ bodies, globals, setups }: ReturnType<typeof cspRegistry>, minify: boolean, fragment = false, strict = true): string {
+function cspRegistryCode({ bodies, globals, setups }: ReturnType<typeof cspRegistry>, minify: boolean, strict: boolean): string {
   let registry = '__stxCspRegistry__'
   let sharedGlobals = '__stxCspGlobals__'
   const accessors = emitCspGlobalAccessors(globals)
@@ -419,13 +530,18 @@ function emitCspRegistry({ bodies, globals, setups }: ReturnType<typeof cspRegis
   const factories = [...setups].map(([key, value]) => `${registry}.setups[${JSON.stringify(key)}]=${value};`).join('\n')
   const strictFlag = strict ? `${registry}.strict=true;\n` : ''
   const code = `(function(){var ${registry}=window.__STX_CSP__||(window.__STX_CSP__={expressions:Object.create(null),setups:Object.create(null)});\nif(!${registry}.run&&window.__STX_CSP_RUN__)${registry}.run=window.__STX_CSP_RUN__;\n${strictFlag}var ${sharedGlobals}=${accessors};\n${entries}\n${factories}\n})();`
+  if (!minify) return code
+  cspRegistryMinifier ??= new Bun.Transpiler({ loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0])
+  return cspRegistryMinifier.transformSync(code)
+}
+
+function emitCspRegistry(registry: ReturnType<typeof cspRegistry>, minify: boolean, fragment = false, strict = true, local = false): string {
   // The router must preserve these bytes: wrapping or appending completion
   // markers changes their CSP hash. Registry ordering also applies to fragments.
-  let source = code
-  if (minify) {
-    cspRegistryMinifier ??= new Bun.Transpiler({ loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0])
-    source = cspRegistryMinifier.transformSync(code)
-  }
+  const source = cspRegistryCode(registry, minify, strict)
   const scope = fragment ? ' data-stx-scoped data-stx-run="always"' : ''
-  return `<script data-stx-csp data-stx-modules data-stx-csp-script${scope}>${escapeScriptBody(source)}</script>`
+  // What shared files left out is this response's own data, so the passes that
+  // turn inline scripts into files leave it in the document.
+  const own = local ? ` ${REQUEST_SCRIPT_ATTRIBUTE}` : ''
+  return `<script data-stx-csp data-stx-modules data-stx-csp-script${own}${scope}>${escapeScriptBody(source)}</script>`
 }

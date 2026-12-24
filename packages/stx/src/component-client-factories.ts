@@ -1,13 +1,25 @@
-import { createHash } from 'node:crypto'
 import { scanAtElementPosition, scanHtmlScriptElements } from './html-masking'
 import { escapeScriptBody } from './script-emit'
+import { clientFactoryCall, componentFactoryId, type SharedClientScripts } from './shared-client-scripts'
 import { staticFragmentRanges } from './static-fragments'
 
 export const COMPONENT_CLIENT_FACTORIES_CONTEXT_KEY = '__stx_component_client_factories'
 
+/**
+ * The form of a factory a shared file may hold: the body with nothing of the
+ * request's in it, the file it was written in, and the expressions the body
+ * read from the page, which the call passes instead.
+ */
+export interface SharedFactoryForm {
+  code: string
+  file: string
+  references: string[]
+}
+
 interface ComponentClientFactory {
   body: string
   instances: number
+  shared?: SharedFactoryForm
 }
 
 type ComponentClientFactoryRegistry = Map<string, ComponentClientFactory>
@@ -24,17 +36,18 @@ export function initializeComponentClientFactories(context: Record<string, unkno
 export function registerComponentClientFactory(
   context: Record<string, unknown>,
   factoryBody: string,
+  shared?: SharedFactoryForm,
 ): string | null {
   const registry = registryFrom(context)
   if (!registry)
     return null
 
-  const id = createHash('sha256').update(factoryBody).digest('hex').slice(0, 16)
+  const id = componentFactoryId(factoryBody)
   const existing = registry.get(id)
   if (existing)
     existing.instances++
   else
-    registry.set(id, { body: factoryBody, instances: 1 })
+    registry.set(id, { body: factoryBody, instances: 1, ...(shared && { shared }) })
 
   return id
 }
@@ -70,6 +83,7 @@ export function injectComponentClientFactories(
   minify = false,
   deferFragments = false,
   extraEdits?: readonly FactoryEdit[],
+  sharedScripts?: SharedClientScripts,
 ): string {
   const registry = registryFrom(context)
   if (!registry?.size)
@@ -113,15 +127,26 @@ export function injectComponentClientFactories(
     // behave.
     let match = invocation.exec(html)
     while (match !== null) {
-      const body = inlinable.get(JSON.parse(match[1]) as string)
+      const id = JSON.parse(match[1]) as string
+      const body = inlinable.get(id)
       if (body !== undefined) {
+        const replacement = emitFactoryScript(`(${body})(${match[2]}${match[3] ?? ''});`, minify)
+        const shared = sharedScripts && registry.get(id)!.shared
+        if (shared) {
+          // The values the call already carries, then the references the body held.
+          const values = match[3] ? match[3].slice(match[3].indexOf('[') + 1, match[3].lastIndexOf(']')) : ''
+          sharedScripts.set(replacement, {
+            factories: [shared],
+            call: clientFactoryCall(shared.code, JSON.parse(match[2]!) as string, [...(values ? [values] : []), ...shared.references]),
+          })
+        }
         edits.push({
           start: match.index,
           end: match.index + match[0].length,
           // The body is inlined after the script it lands in was escaped, so a
           // value in it holding a closing script tag (markup handed to a prop)
           // would end that script here.
-          replacement: emitFactoryScript(`(${body})(${match[2]}${match[3] ?? ''});`, minify),
+          replacement,
         })
       }
       match = invocation.exec(html)
@@ -163,6 +188,7 @@ export function injectComponentClientFactories(
   }
 
   const definitions = new Map<number, string[]>()
+  const sharedDefinitions = new Map<number, Array<SharedFactoryForm | undefined>>()
   for (const [id, factory] of repeatedFactories) {
     const location = locations.get(id)
     // Definitions shared by several hosts must be available whichever loads first.
@@ -173,12 +199,18 @@ export function injectComponentClientFactories(
     group.push(`  try { factories[${key}] = factories[${key}] || ${factory.body}; }\n`
       + `  catch (e) { console.error('[stx] component factory ' + ${key} + ' failed to register; instances of it will not hydrate.', e); }`)
     definitions.set(start, group)
+    sharedDefinitions.set(start, [...sharedDefinitions.get(start) ?? [], factory.shared])
   }
   for (const [start, group] of definitions) {
     const registration = emitFactoryScript(`(function() {
   const factories = window.__stxComponentFactories = window.__stxComponentFactories || {};
 ${group.join('\n')}
 })();`, minify)
+    const factories = sharedDefinitions.get(start)!
+    // Every instance calls these by the id of the body as it is, so only one
+    // that is already free of the request's data can come from a file.
+    if (factories.every(shared => shared && !shared.references.length))
+      sharedScripts?.set(`\n${registration}\n`, { factories: factories as SharedFactoryForm[], call: '' })
     edits.push({
       start,
       end: start,
@@ -264,20 +296,26 @@ export function snapshotComponentClientFactoryCounts(
   return counts
 }
 
+export interface RegisteredClientFactory {
+  body: string
+  count: number
+  shared?: SharedFactoryForm
+}
+
 /** The factories registered since `before`, with how many instances each gained. */
 export function componentClientFactoriesRegisteredSince(
   context: Record<string, unknown>,
   before: Map<string, number>,
-): Array<{ body: string, count: number }> {
+): RegisteredClientFactory[] {
   const registry = registryFrom(context)
   if (!registry)
     return []
 
-  const registered: Array<{ body: string, count: number }> = []
+  const registered: RegisteredClientFactory[] = []
   for (const [id, factory] of registry) {
     const gained = factory.instances - (before.get(id) ?? 0)
     if (gained > 0)
-      registered.push({ body: factory.body, count: gained })
+      registered.push({ body: factory.body, count: gained, ...(factory.shared && { shared: factory.shared }) })
   }
   return registered
 }
@@ -285,10 +323,10 @@ export function componentClientFactoriesRegisteredSince(
 /** Re-register what a cached render registered, so the instance counts match. */
 export function replayComponentClientFactories(
   context: Record<string, unknown>,
-  registered: Array<{ body: string, count: number }>,
+  registered: RegisteredClientFactory[],
 ): void {
-  for (const { body, count } of registered) {
+  for (const { body, count, shared } of registered) {
     for (let instance = 0; instance < count; instance++)
-      registerComponentClientFactory(context, body)
+      registerComponentClientFactory(context, body, shared)
   }
 }

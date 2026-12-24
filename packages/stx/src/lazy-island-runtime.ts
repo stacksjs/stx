@@ -50,6 +50,7 @@ export interface LazyIslandRuntimeResult extends ExternalizeHtmlResult {
 
 /** The runtime itself and the page bundles spliced in behind it, in order. */
 const LAZY_BUNDLE = /(?:^|\s)data-stx-(?:runtime|messages|modules|stores|composables|component-factories)(?=[\s=]|$)/i
+const REQUEST_SCRIPT = /(?:^|\s)data-stx-request(?=[\s=]|$)/i
 /** Scripts that belong to the document and never reach for the runtime. */
 /** An eager component's setup: its root is bound as the page loads. */
 const EAGER_COMPONENT = /(?:^|\s)data-stx-(?:owner|instance)(?=[\s=]|$)/i
@@ -183,6 +184,9 @@ export function lazyIslandRuntime(html: string, basePath = '/_stx'): LazyIslandR
     const type = SCRIPT_TYPE.exec(attrs)
     // Data blocks and other non-script types are never run by the browser.
     if (type && !JS_TYPES.has((type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim())) continue
+    // One response's own registry: a table the runtime reads whenever it
+    // starts, so it waits in the document rather than in a public file.
+    if (REQUEST_SCRIPT.test(attrs)) continue
     if (LAZY_BUNDLE.test(attrs)) {
       // A module bundle cannot be re-created in order by the loader.
       if (type && (type[1] ?? type[2] ?? type[3] ?? '').toLowerCase().trim() === 'module') return { ...untouched, reason: 'a runtime bundle is a module script' }

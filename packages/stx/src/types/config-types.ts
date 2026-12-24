@@ -1095,7 +1095,13 @@ export interface StxConfig {
    */
   buildMode?: 'compile' | 'serve' | 'spa'
 
-  /** Serve large synchronous page setup code as a shared asset, with request data kept in the document. */
+  /**
+   * In serve mode, link the client code a template was written with (page,
+   * partial and component setup, and the compiled expressions of its markup)
+   * as shared immutable assets instead of inlining it in every response.
+   * Request data, and any code a value was interpolated into, stays in the
+   * document. Static builds and pages with `csp.enabled` are unaffected.
+   */
   externalizePageSetup?: boolean
 
   /** Inline generated CSS up to this UTF-8 byte limit in served documents. */

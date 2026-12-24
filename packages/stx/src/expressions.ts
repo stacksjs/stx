@@ -31,6 +31,7 @@
  * i18n: translate, pluralize, date
  */
 
+import { LIFTED_SCRIPT_VALUES } from './script-emit'
 import { yieldDuringRendering } from './performance-utils'
 import { findMustacheEnd } from './mustache-span'
 export { findMustacheEnd } from './mustache-span'
@@ -1539,9 +1540,6 @@ export function scriptValueLiteral(value: unknown): string | undefined {
   return result
 }
 
-/** The array a component's script reads its lifted `{{ }}` values from. */
-export const LIFTED_SCRIPT_VALUES = '__stxValues'
-
 /**
  * Interpolate `{{ }}` and `{!! !!}` in a script body against server context.
  *
@@ -1557,6 +1555,8 @@ export function interpolateScriptExpressions(
   context: Record<string, any>,
   filePath?: string,
   lifted?: unknown[],
+  /** Called when a value became part of the code itself, so the result is no longer only what was authored. */
+  onWritten?: () => void,
 ): string {
   let output = scriptBody
 
@@ -1566,6 +1566,7 @@ export function interpolateScriptExpressions(
       const value = evaluateExpression(expr, context)
       if (value === undefined)
         return looksLikeServerValue(expr) ? unresolvedServerValue(expr.trim(), filePath) : match
+      onWritten?.()
       return value === null ? '' : String(value)
     }
     catch {
@@ -1596,6 +1597,7 @@ export function interpolateScriptExpressions(
           lifted.push(scriptStringText(value))
           return `\${${LIFTED_SCRIPT_VALUES}[${lifted.length - 1}]}`
         }
+        onWritten?.()
         return scriptStringContent(value, quote)
       }
       // Escaped for a <script> (scriptValueLiteral). A value with no JSON
@@ -1607,6 +1609,7 @@ export function interpolateScriptExpressions(
         lifted.push(value)
         return `${LIFTED_SCRIPT_VALUES}[${lifted.length - 1}]`
       }
+      onWritten?.()
       return literal
     }
     catch {
