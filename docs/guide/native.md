@@ -297,6 +297,33 @@ fractions such as `translate-x-1/2`, and CSS functions remain diagnosed rather
 than being treated as point values. Translation support does not imply CSS
 transition animation support.
 
+### Launch transition
+
+`useLaunchSplash` and `<NativeLaunchSplash>` are an app's whole launch
+transition: the lockup, the icon sweeping over the wordmark, and the dissolve
+into the app. Only the look is the app's:
+
+```html
+<script client>
+import { useLaunchSplash } from '@stacksjs/stx/native/desktop'
+const launch = useLaunchSplash(() => ({
+  scheme: scheme(),
+  backgroundHex: theme().backgroundHex,
+  darkStartRgb: [62, 14, 20],
+  glyphs: LAUNCH_GLYPHS,
+  stageWidth: 248,
+}))
+const splash = derived(() => launch.visuals())
+onMount(() => launch.play({ ready: prefetch() }))
+</script>
+<NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#3e0e14]" :stageWidth="248" :wordmarkWidth="162" />
+```
+
+Give the page behind it `splash().dashboardStyle(...)`, which keeps it hidden
+until the sweep is over. On a host with the `animationTimeline` capability the
+system plays the motion through `craft.animation.play`, so it stays smooth
+while the app starts up. Other hosts get a frame every 16ms from the screen.
+
 Semantic color, shape, and density utilities read inherited inline CSS-variable
 overrides (for example `--stx-field`, `--stx-radius-control`, and `--stx-control-px`).
 Reactive overrides update shared controls; removing them restores the stock
