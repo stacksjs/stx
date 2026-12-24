@@ -318,6 +318,7 @@ const route = state([47, 11, 47.1, 11.2])
     'DesktopToolbarButton.stx': 'Button',
     'DesktopToolbarIcon.stx': 'Icon',
     'DesktopToolbarTitle.stx': 'Text',
+    'DesktopTabStrip.stx': 'View',
     'DesktopTopbar.stx': 'View',
     'DesktopWindow.stx': 'View',
   }

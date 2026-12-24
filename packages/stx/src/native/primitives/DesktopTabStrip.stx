@@ -1,0 +1,32 @@
+{{--
+  DesktopTabStrip: the links of a DesktopTopbar. Tabs that fill the bar share its
+  width. Otherwise they keep their own and scroll, always showing the selected one:
+  a page opened by a shortcut or a menu may have its tab past the edge.
+
+    <DesktopTabStrip :items="pages()" :theme="theme()" @select="open($event)" />
+
+  `items` are `DesktopNavItemContent`, all with the same `fill`. `select` sends the
+  id of the chosen one.
+--}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+</script>
+<script client>
+const items = useReactiveProp('items', [])
+const theme = useReactiveProp('theme', {})
+const emit = defineEmits(['select'])
+
+const fills = derived(() => items().some(item => item.fill))
+const shown = derived(() => {
+  const id = items().find(item => item.selected)?.id
+  return id ? { id: 'tab-' + id, margin: 24 } : null
+})
+</script>
+<div data-native="View" class="overflow-hidden flex-1 min-w-0 h-[42px] {{ classes }}">
+  <div data-native="View" :if="fills()" class="flex-1 flex-row gap-[2px] items-center px-[4px]">
+    <DesktopNavItem :for="item in items()" :key="item.id" variant="tab" :item="item" :theme="theme()" @select="emit('select', item.id)" />
+  </div>
+  <div data-native="ScrollView" :if="!fills()" horizontal :scrollTarget="shown()" class="flex-1 flex-row gap-[2px] items-center px-[4px]">
+    <DesktopNavItem :for="item in items()" :key="item.id" variant="tab" :item="item" :theme="theme()" @select="emit('select', item.id)" />
+  </div>
+</div>

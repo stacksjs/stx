@@ -209,6 +209,13 @@ Pass it one `DesktopNavItemContent` object and listen for `select`:
 Set `current` on the item for what is open behind the selected page, such as the
 project a board belongs to. It is drawn at full strength and announced as current.
 
+In a `DesktopTopbar`, `DesktopTabStrip` takes the whole list. It scrolls to keep the
+selected tab in view, or shares the bar's width when the items set `fill`:
+
+```stx
+<DesktopTabStrip :items="pages()" :theme="theme()" @select="open($event)" />
+```
+
 `DesktopBadge` is a small label or count in one of the theme's tones: `neutral`,
 `accent`, `success`, `warning`, `danger` or `info`.
 

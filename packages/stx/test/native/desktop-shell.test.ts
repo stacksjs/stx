@@ -335,6 +335,41 @@ const late = state(false)
   finally { screen.unmount() }
 })
 
+it('keeps the selected tab of a strip in view, and lets tabs share the bar instead', async () => {
+  const theme = app().appearance.desktopTheme('light', null)
+  const { code } = await compileNativeScreen(`<script client>
+const theme = ${JSON.stringify(theme)}
+const active = state('one')
+const fill = state(false)
+const pages = derived(() => ['one', 'two', 'three'].map(id => ({ id, label: 'Page ' + id, selected: active() === id, fill: fill() })))
+</script>
+<DesktopTopbar>
+  <DesktopTabStrip testID="strip" class="opacity-90" :items="pages()" :theme="theme" @select="active.set($event)" />
+  <Button testID="fill" title="Fill" @click="fill.set(!fill())" />
+</DesktopTopbar>`, { minify: true })
+  const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+  const scroller = () => screen.find(node => node.type === 'ScrollView')
+  try {
+    await screen.settle()
+    expect(screen.byTestID('strip')!.style).toMatchObject({ opacity: 0.9, flexGrow: 1 })
+    expect(scroller()!.props).toMatchObject({ horizontal: true, scrollTarget: { id: 'tab-one' } })
+    screen.press(screen.byTestID('tab-three')!)
+    await screen.settle()
+    expect(scroller()!.props.scrollTarget).toMatchObject({ id: 'tab-three' })
+    expect(screen.byTestID('tab-three')!.props.accessibilityState).toEqual({ selected: true })
+
+    screen.press(screen.byTestID('fill')!)
+    await screen.settle()
+    expect(scroller()).toBeUndefined()
+    expect(screen.byTestID('tab-one')!.style).toMatchObject({ flexGrow: 1, flexBasis: 0 })
+    screen.press(screen.byTestID('tab-one')!)
+    await screen.settle()
+    expect(screen.byTestID('tab-one')!.props.accessibilityState).toEqual({ selected: true })
+    expect(screen.mutationErrors).toEqual([])
+  }
+  finally { screen.unmount() }
+})
+
 it('binds a row whose loop variable has the name of a prop', async () => {
   const theme = app().appearance.desktopTheme('light', null)
   const { code } = await compileNativeScreen(`<script client>
