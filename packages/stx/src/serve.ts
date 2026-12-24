@@ -5,7 +5,7 @@
  * Designed to be used by documentation systems like BunPress
  */
 
-import { scriptAttributes } from './script-attributes'
+import { scriptAttributes, scriptContainsCode } from './script-attributes'
 import { insertBeforeBodyClose } from './document-tags'
 import type { Server } from 'bun'
 import type { StxOptions } from './types'
@@ -197,14 +197,20 @@ export async function serve(options: ServeOptions = {}): Promise<ServeResult> {
       const scriptContent = scriptMatch[2]
       const fullScript = scriptMatch[0]
 
-      // Only <script server> runs on the server — bare <script> and <script client> are client-side
-      const isServerScript = scriptAttributes(attrs).has('server')
+      // Only <script server> runs on the server — bare <script> and <script client> are client-side.
+      // Non-executable data blocks (`application/ld+json`, `application/json`, `importmap`, ...)
+      // stay verbatim in templateContent so `@push('head')`, `@if`, and interpolation run in place.
+      const parsedAttrs = scriptAttributes(attrs)
+      const isServerScript = parsedAttrs.has('server')
 
-      if (isServerScript) {
+      if (!scriptContainsCode(parsedAttrs)) {
+        continue
+      }
+      else if (isServerScript) {
         serverScripts.push(scriptContent)
       }
       else {
-        if (!/\bsrc\s*=|\btype\s*=\s*["'](?!(?:text\/javascript|application\/javascript|module)["'])[^"']*["']/i.test(attrs))
+        if (!/\bsrc\s*=/i.test(attrs))
           validateClientScript(scriptContent, filePath, stxOptions.strict)
         clientScripts.push(fullScript)
       }
@@ -213,9 +219,11 @@ export async function serve(options: ServeOptions = {}): Promise<ServeResult> {
     // Extract <style> tags to preserve them
     const styleMatches = content.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) || []
 
-    // Remove script and style tags from template content
+    // Remove executable script and style tags from template content, preserving data blocks.
     let templateContent = workingContent
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+      .replace(/<script\b([^>]*)>[\s\S]*?<\/script>/gi, (full, attrs: string) => {
+        return !scriptContainsCode(scriptAttributes(attrs)) ? full : ''
+      })
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
 
     // Create context

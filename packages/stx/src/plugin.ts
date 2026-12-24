@@ -1,5 +1,5 @@
 /* eslint-disable prefer-const, style/max-statements-per-line, no-super-linear-backtracking, regexp/no-unused-capturing-group */
-import { scriptAttributes } from './script-attributes'
+import { scriptAttributes, scriptContainsCode } from './script-attributes'
 import type { BunPlugin } from 'bun'
 import type { StxOptions } from './'
 import path from 'node:path'
@@ -108,7 +108,13 @@ export const plugin: BunPlugin = {
             // Parse the attribute names independently of their values.
             const attrsMatch = scriptTag.match(/<script\b([^>]*)>/i)
             const attrs = attrsMatch ? attrsMatch[1] : ''
-            const hasServerAttribute = scriptAttributes(attrs).has('server')
+            const parsedAttrs = scriptAttributes(attrs)
+            const hasServerAttribute = parsedAttrs.has('server')
+
+            // Preserve non-executable data blocks (JSON-LD, importmap, application/json) in place.
+            if (!scriptContainsCode(parsedAttrs)) {
+              continue
+            }
 
             // Only <script server> runs on the server
             // Bare <script> and <script client> are both client-side
@@ -120,8 +126,10 @@ export const plugin: BunPlugin = {
             }
           }
 
-          // Remove script tags from template content (use workingContent which may be from <template> tag)
-          const templateContent = workingContent.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+          // Remove executable script tags from template content, keeping data blocks in place.
+          const templateContent = workingContent.replace(/<script\b([^>]*)>[\s\S]*?<\/script>/gi, (full, attrs: string) => {
+            return !scriptContainsCode(scriptAttributes(attrs)) ? full : ''
+          })
           return { scriptContent: serverScriptContent, templateContent, allScripts: clientScripts }
         })
 

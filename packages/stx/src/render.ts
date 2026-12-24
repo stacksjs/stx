@@ -25,7 +25,7 @@
  * ```
  */
 
-import { scriptAttributes } from './script-attributes'
+import { scriptAttributes, scriptContainsCode } from './script-attributes'
 import { insertBeforeBodyClose } from './document-tags'
 import { dirname, resolve } from 'node:path'
 import { defaultConfig } from './config'
@@ -117,14 +117,18 @@ function parseTemplate(content: string): {
     const scriptContent = scriptMatch[2]
     const fullScript = scriptMatch[0]
 
-    const isServerScript = scriptAttributes(attrs).has('server')
+    const parsedAttrs = scriptAttributes(attrs)
+    const isServerScript = parsedAttrs.has('server')
     const isExternalScript = /\bsrc\s*=/i.test(attrs)
-    const isSignalsScript = !isExternalScript && usesSignalsAPI(scriptContent)
+    const isDataScript = !scriptContainsCode(parsedAttrs)
+    const isSignalsScript = !isExternalScript && !isDataScript && usesSignalsAPI(scriptContent)
 
-    if (isExternalScript) {
-      // External script tags (e.g. `<script type="module" src="/tray.js">`) stay
-      // verbatim in the template; extracting them into `clientScripts` would drop
-      // them when their inline body is empty.
+    if (isExternalScript || isDataScript) {
+      // External script tags (e.g. `<script type="module" src="/tray.js">`) and
+      // non-executable data blocks (e.g. `type="application/ld+json"`,
+      // `type="application/json"`, `type="importmap"`) stay verbatim in the
+      // template so `@push('head')`, `@if(...)`, and expression interpolation
+      // keep them in place instead of moving them to clientScripts at </body>.
       continue
     }
     else if (isSignalsScript) {
@@ -151,6 +155,10 @@ function parseTemplate(content: string): {
     let sMatch: RegExpExecArray | null
     const removeRanges: { start: number, end: number }[] = []
     while ((sMatch = serverScriptOpenRe.exec(templateContent)) !== null) {
+      const openAttrs = sMatch[0].slice(7, -1)
+      if (!scriptContainsCode(scriptAttributes(openAttrs)))
+        continue
+
       const tagEnd = sMatch.index + sMatch[0].length
 
       /*
