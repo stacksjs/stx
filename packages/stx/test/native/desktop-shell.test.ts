@@ -3,6 +3,7 @@ import type { DesktopBrand } from '../../src/native/desktop'
 import {
   createDesktopAppearance,
   createDesktopInterface,
+  createDesktopToolbarController,
   desktopInterfaceCommand,
   desktopInterfaceMenu,
   desktopPaneInsets,
@@ -176,6 +177,76 @@ describe('the window around the page', () => {
     expect(desktopTabIconMode('theme', 'always', false)).toBe('theme')
     expect(desktopTabIconMode('theme', 'active', false)).toBe('monochrome')
     expect(desktopTabIconMode('rex-green', 'never', true)).toBe('monochrome')
+  })
+})
+
+describe('showing and hiding the toolbar', () => {
+  const page = { width: 1180, height: 760, x: 600, y: 400 }
+  const edge = { ...page, x: 2 }
+  const over = { ...page, x: 120 }
+  function toolbar(behavior: 'always' | 'hover' | 'hidden') {
+    const at = { shown: false, held: false, behavior }
+    const control = createDesktopToolbarController({ prefs: () => ({ layout: 'left', behavior: at.behavior }), shown: () => at.shown, setShown: (shown) => { at.shown = shown }, held: () => at.held, hideDelay: 5 })
+    control.reset()
+    return { at, control }
+  }
+
+  it('follows the pointer under Show on hover, and stays while something on it is open', async () => {
+    const { at, control } = toolbar('hover')
+    expect(at.shown).toBe(false)
+    control.pointerMoved(page)
+    expect(at.shown).toBe(false)
+    control.pointerMoved(edge)
+    expect(at.shown).toBe(true)
+    control.pointerMoved(page)
+    control.pointerMoved(over)
+    await Bun.sleep(20)
+    expect(at.shown).toBe(true)
+
+    at.held = true
+    control.pointerMoved(page)
+    await Bun.sleep(20)
+    expect(at.shown).toBe(true)
+    at.held = false
+    control.released()
+    await Bun.sleep(20)
+    expect(at.shown).toBe(false)
+
+    control.pointerMoved(edge)
+    control.pointerLeft()
+    await Bun.sleep(20)
+    expect(at.shown).toBe(false)
+  })
+
+  it('answers only its own command when hidden or always shown', async () => {
+    for (const behavior of ['always', 'hidden'] as const) {
+      const { at, control } = toolbar(behavior)
+      expect(at.shown).toBe(behavior === 'always')
+      control.toggle()
+      expect(at.shown).toBe(behavior === 'hidden')
+      at.shown = false
+      control.pointerMoved(edge)
+      expect(at.shown).toBe(false)
+      control.show()
+      control.pointerLeft()
+      await Bun.sleep(20)
+      expect(at.shown).toBe(true)
+    }
+  })
+
+  it('starts over when the behavior changes, and leaves no timer behind', async () => {
+    const { at, control } = toolbar('hover')
+    control.pointerMoved(edge)
+    control.pointerLeft()
+    at.behavior = 'always'
+    control.reset()
+    await Bun.sleep(20)
+    expect(at.shown).toBe(true)
+    at.behavior = 'hover'
+    control.pointerLeft()
+    control.dispose()
+    await Bun.sleep(20)
+    expect(at.shown).toBe(true)
   })
 })
 

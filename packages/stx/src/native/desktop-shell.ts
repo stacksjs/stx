@@ -311,3 +311,97 @@ export interface DesktopSidebarBadge {
   frame: Record<string, unknown>
   screen: Record<string, unknown>
 }
+
+export interface DesktopToolbarControllerOptions {
+  prefs: () => Pick<DesktopInterfacePrefs, 'layout' | 'behavior'>
+  /** Whether the toolbar is on screen. Keep it in a signal the window draws from. */
+  shown: () => boolean
+  setShown: (shown: boolean) => void
+  /** Something open on the toolbar, such as its project switcher, that must not vanish with it. */
+  held?: () => boolean
+  /** How long the pointer may be off the toolbar before it hides. Default: 300 ms. */
+  hideDelay?: number
+}
+
+export interface DesktopToolbarController {
+  pointerMoved: (spot: DesktopPointerSpot) => void
+  /** The pointer left the window. */
+  pointerLeft: () => void
+  toggle: () => void
+  show: () => void
+  /** What held the toolbar open has closed. */
+  released: () => void
+  /** The layout or behavior changed: start over from how the new one rests. */
+  reset: () => void
+  dispose: () => void
+}
+
+/**
+ * Shows and hides a desktop toolbar as its behavior asks: always there, only
+ * while the pointer is at its edge, or only when called. Under "Show on hover"
+ * the window follows the pointer and works out where it is, because a strip to
+ * enter would vanish under the toolbar it reveals and lose the pointer.
+ */
+export function createDesktopToolbarController(options: DesktopToolbarControllerOptions): DesktopToolbarController {
+  const { prefs, shown, setShown, held = () => false, hideDelay = 300 } = options
+  let onToolbar = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stay = (): void => {
+    clearTimeout(timer)
+    timer = undefined
+  }
+  const hideSoon = (): void => {
+    stay()
+    timer = setTimeout(() => {
+      timer = undefined
+      if (prefs().behavior === 'hover' && !onToolbar && !held())
+        setShown(false)
+    }, hideDelay)
+  }
+  const show = (): void => {
+    stay()
+    setShown(true)
+  }
+  return {
+    pointerMoved(spot) {
+      if (prefs().behavior !== 'hover')
+        return
+      const zone = desktopPointerZone(prefs().layout, spot)
+      if (zone === 'edge' && !shown())
+        setShown(true)
+      const was = onToolbar
+      onToolbar = shown() && zone !== 'page'
+      if (onToolbar)
+        stay()
+      else if (was)
+        hideSoon()
+    },
+    pointerLeft() {
+      if (prefs().behavior !== 'hover')
+        return
+      onToolbar = false
+      hideSoon()
+    },
+    toggle() {
+      onToolbar = false
+      if (shown()) {
+        stay()
+        setShown(false)
+      }
+      else {
+        show()
+      }
+    },
+    show,
+    released() {
+      if (prefs().behavior === 'hover' && shown() && !onToolbar)
+        hideSoon()
+    },
+    reset() {
+      stay()
+      onToolbar = false
+      setShown(prefs().behavior === 'always')
+    },
+    dispose: stay,
+  }
+}

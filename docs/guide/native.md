@@ -210,6 +210,8 @@ The toolbar docks to any edge. Pin it with `desktopToolbarStyle`, inset the pane
 with `desktopPaneInsets`, and draw a `DesktopSidebar` or a `DesktopTopbar`
 depending on `isHorizontalToolbar(prefs.layout)`. `desktopInterfaceMenu` builds the
 View menu for these choices and `desktopInterfaceCommand` reads its commands.
+`createDesktopToolbarController` shows and hides the toolbar as the chosen behavior
+asks. Pass it the window's pointer events and the menu's toggle.
 
 On macOS, a `boxShadow` layer accepts `blendMode` values of `normal`,
 `plusDarker` and `plusLighter`. The first layer paints on top. The latter two
