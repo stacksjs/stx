@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1082...v0.2.1083)
+
+## 🐛 Bug Fixes
+
+- **stx**: preserve data-block scripts in template for head push and interpolation ([a2dd2d4](https://github.com/stacksjs/stx/commit/a2dd2d4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1083 ([ef12a29](https://github.com/stacksjs/stx/commit/ef12a29)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1081...v0.2.1082)
 
 ## 🐛 Bug Fixes
