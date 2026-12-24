@@ -306,9 +306,11 @@ onMount(() => {
 
   // The first run finds the pane the view just opened, which may be a stored
   // one; only a later change of the prop is an instruction.
+  let paneSeen = false
   effect(() => {
     const next = asText(openPane())
-    if (next && next !== settings.getPane()) settings.showPane(next)
+    if (paneSeen && next && next !== settings.getPane()) settings.showPane(next)
+    paneSeen = true
   })
   effect(() => {
     liveTheme()

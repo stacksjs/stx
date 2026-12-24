@@ -32,6 +32,7 @@ export const ticks = rawTicks === true || rawTicks === '' || rawTicks === 'true'
   : (rawTicks === undefined || rawTicks === null || rawTicks === false || rawTicks === 'false' ? false : number(rawTicks, 0))
 export const disabled = $bool($props.disabled)
 export const label = $props.label || ''
+export const valueText = $props.valueText || ''
 export const minIcon = $props.minIcon || ''
 export const maxIcon = $props.maxIcon || ''
 export const tint = $props.tint === 'accent' ? 'accent' : 'neutral'
@@ -53,6 +54,7 @@ const liveStep = useReactiveProp('step', {{ step }})
 const liveTicks = useReactiveProp('ticks', {{ ticks }})
 const isDisabled = useReactiveProp('disabled', {{ disabled }})
 const spoken = useReactiveProp('label', {{ label }})
+const liveValueText = useReactiveProp('valueText', {{ valueText }})
 const held = useModel('value', { default: {{ value }} })
 
 const range = () => sliderRange(liveMin(), liveMax(), liveStep())
@@ -100,7 +102,11 @@ function onKey(event) {
   const next = sliderKeyValue(event.key, current(), range())
   if (next === null) return
   event.preventDefault()
-  if (next !== current()) move(next, true)
+  if (next !== current()) {
+    const snapped = sliderSnap(next, range())
+    held.set(snapped)
+    emit('change', snapped)
+  }
 }
 
 defineExpose({
@@ -136,6 +142,8 @@ defineExpose({
       :value="current()"
       @if(label)aria-label="{{ label }}"@endif
       :aria-label="spoken() || null"
+      @if(valueText)aria-valuetext="{{ valueText }}"@endif
+      :aria-valuetext="liveValueText() || null"
       @if(disabled)disabled@endif
       :disabled="isDisabled()"
       @input="onInput($event)"

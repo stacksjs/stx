@@ -27,7 +27,8 @@ const colorClasses = {
 }
 
 export const containerClasses = `inline-flex flex-col items-center gap-2 ${className}`.trim()
-export const spinnerClasses = `${sizeClasses[size] || sizeClasses.md} ${colorClasses[color] || colorClasses.primary} animate-spin`.trim()
+export const colorTextClass = colorClasses[color] || colorClasses.primary
+export const spinnerClasses = `${sizeClasses[size] || sizeClasses.md} ${colorTextClass} animate-spin`.trim()
 export const labelClasses = `text-sm font-medium text-fg-strong`.trim()
 
 // Dots size classes
@@ -69,7 +70,7 @@ export const dotClasses = `${dotsSizeClasses[size] || dotsSizeClasses.md} ${dots
     </div>
   @elseif(variant === 'bars')
     <!-- Bars spinner -->
-    <div class="flex items-center gap-1">
+    <div class="flex items-center gap-1 {{ colorTextClass }}">
       <div class="w-1 bg-current rounded-full" style="height: {{ size === 'xs' ? '8px' : size === 'sm' ? '12px' : size === 'md' ? '16px' : size === 'lg' ? '20px' : '24px' }}; animation: bars 1.2s infinite ease-in-out; animation-delay: -0.24s"></div>
       <div class="w-1 bg-current rounded-full" style="height: {{ size === 'xs' ? '8px' : size === 'sm' ? '12px' : size === 'md' ? '16px' : size === 'lg' ? '20px' : '24px' }}; animation: bars 1.2s infinite ease-in-out; animation-delay: -0.12s"></div>
       <div class="w-1 bg-current rounded-full" style="height: {{ size === 'xs' ? '8px' : size === 'sm' ? '12px' : size === 'md' ? '16px' : size === 'lg' ? '20px' : '24px' }}; animation: bars 1.2s infinite ease-in-out"></div>
@@ -81,9 +82,9 @@ export const dotClasses = `${dotsSizeClasses[size] || dotsSizeClasses.md} ${dots
 
   @if(label)
     <span class="{{ labelClasses }}">{{ label }}</span>
+  @else
+    <span class="sr-only">Loading...</span>
   @endif
-
-  <span class="sr-only">{{ label || 'Loading...' }}</span>
 </div>
 
 <style>

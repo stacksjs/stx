@@ -199,7 +199,27 @@ function labelClasses(segment) {
 }
 
 function segmentID(segment) {
-  return groupID ? `${groupID}-${segment.value}` : ''
+  return groupID ? `${groupID}-${segment.value}` : null
+}
+
+function onSegmentKey(event, segment) {
+  const list = segments().filter(item => !isOff(item))
+  if (list.length < 2) return
+  const index = list.findIndex(item => item.value === segment.value)
+  if (index < 0) return
+  let nextIndex = -1
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % list.length
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + list.length) % list.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = list.length - 1
+  if (nextIndex < 0) return
+  event.preventDefault()
+  const next = list[nextIndex]
+  choose(next)
+  const parent = event.currentTarget?.parentElement
+  const buttons = parent ? Array.from(parent.querySelectorAll('button:not([data-stx-server-segment]):not(:disabled)')) : []
+  const targetBtn = buttons[nextIndex]
+  if (targetBtn && typeof targetBtn.focus === 'function') targetBtn.focus()
 }
 
 defineExpose({ selected })
@@ -247,6 +267,7 @@ defineExpose({ selected })
     :disabled="isOff(segment)"
     :class="segmentClasses(segment)"
     @click="choose(segment)"
+    @keydown="onSegmentKey($event, segment)"
   ><span class="truncate" :class="labelClasses(segment)" :text="segment.label"></span></button>
 </div>
 

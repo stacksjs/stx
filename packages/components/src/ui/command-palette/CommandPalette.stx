@@ -1,6 +1,8 @@
 <script server>
 export const open = $bool($props.open)
 export const initialQuery = $props.query || ''
+export const placeholder = $props.placeholder || 'Search...'
+export const label = $props.label || 'Command palette'
 export const className = $props.className || ''
 
 const baseClasses = 'fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 md:p-20'
@@ -31,6 +33,8 @@ function show() {
 function onQueryInput(event) {
   query.set(event.target.value)
   emit('query', event.target.value)
+  const items = itemElements()
+  setActive(items[0] ?? null)
 }
 
 function onItemSelect(event) {
@@ -126,26 +130,27 @@ onMount(() => {
   const list = listEl()
   if (!list || typeof MutationObserver === 'undefined') return
   resultsObserver = new MutationObserver(() => {
-    if (activeItem && !itemElements().includes(activeItem)) setActive(null)
+    const items = itemElements()
+    if (!activeItem || !items.includes(activeItem))
+      setActive(items[0] ?? null)
   })
   resultsObserver.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] })
 })
 
-/*
- * The palette takes over the page, so it is a modal layer on the page's
- * overlay stack (window.stx.overlays): the page held still behind it, focus
- * straight into the search field and back to whatever opened it, Tab kept
- * inside, and Escape for whichever overlay is on top. It used to listen for
- * Escape on the document and do none of the rest, so focus stayed behind it
- * and a palette opened from a dialog closed the dialog too (stacksjs/stx#2057).
- */
 effect(() => {
   if (isOpen()) {
+    query.set('')
     window.stx.overlays.open(paletteInstanceId, {
       panel: panelEl,
       onEscape: close,
       initialFocus: () => panelEl()?.querySelector('input'),
     })
+    const syncFirst = () => {
+      const items = itemElements()
+      if (items.length) setActive(items[0])
+    }
+    if (typeof queueMicrotask === 'function') queueMicrotask(syncFirst)
+    else syncFirst()
   }
   else {
     window.stx.overlays.close(paletteInstanceId)
@@ -173,7 +178,7 @@ defineExpose({ isOpen, query, show, close })
     data-stx-command-palette-panel
     role="dialog"
     aria-modal="true"
-    aria-label="Command palette"
+    aria-label="{{ label }}"
     tabindex="-1"
     class="mx-auto max-w-xl transform divide-y divide-line overflow-hidden rounded-xl bg-panel shadow-2xl ring-1 ring-line transition-all relative"
   >
@@ -189,8 +194,8 @@ defineExpose({ isOpen, query, show, close })
         aria-controls="stx-command-palette-list-{{ paletteInstanceId }}"
         data-stx-command-palette-input
         class="h-12 w-full border-0 bg-transparent pl-11 pr-4 text-fg placeholder-fg-soft focus:ring-0 sm:text-sm"
-        placeholder="Search..."
-        aria-label="Search commands"
+        placeholder="{{ placeholder }}"
+        aria-label="{{ placeholder }}"
         :value="query()"
         @input="onQueryInput($event)"
         @keydown="onPaletteKey($event)"

@@ -29,6 +29,10 @@ export const tileFill = SETTINGS_NATIVE_TONES[tone]
 export const glyphInk = settingsNativeGlyph(tone)
 </script>
 
+<script client>
+const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null || v === false ? '' : String(v)) })
+</script>
+
 @if($native)
 <div
   data-native="Pressable"
@@ -45,9 +49,7 @@ export const glyphInk = settingsNativeGlyph(tone)
     <div class="{{ T.itemTile }} {{ tileFill }}" data-settings-tile="{{ tone }}"><span data-native="Icon" symbol="{{ symbol }}" class="{{ T.itemGlyph }} {{ glyphInk }}"></span></div>
   @endif
   <span class="{{ T.itemLabel }}" numberOfLines="1" data-settings-item-label>{{ label }}</span>
-  @if(badge)
-    <span class="{{ T.itemBadge }}" data-settings-item-badge>{{ badge }}</span>
-  @endif
+  <span :show="Boolean(liveBadge())" :text="liveBadge()" class="{{ T.itemBadge }}" data-settings-item-badge>{{ badge }}</span>
 </div>
 @else
 <button
@@ -63,9 +65,7 @@ export const glyphInk = settingsNativeGlyph(tone)
     <span class="stx-settings-tile" data-tone="{{ tone }}" aria-hidden="true"><span class="{{ icon }}"></span></span>
   @endif
   <span class="stx-settings-item-label">{{ label }}</span>
-  @if(badge)
-    <span class="stx-settings-item-badge">{{ badge }}</span>
-  @endif
+  <span :show="Boolean(liveBadge())" :text="liveBadge()" class="stx-settings-item-badge">{{ badge }}</span>
 </button>
 @endif
 

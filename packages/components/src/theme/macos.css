@@ -1,4 +1,5 @@
 :where(:root) {
+  color-scheme: light;
   --stx-mac-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
   --stx-mac-font-size: 13px;
   --stx-mac-font-size-small: 11px;
@@ -29,6 +30,7 @@
   --stx-mac-danger: #ff3b30;
 }
 :where(.dark) {
+  color-scheme: dark;
   --stx-mac-accent: var(--stx-accent, #0a84ff);
   --stx-mac-accent-ink: #ffffff;
   --stx-mac-ink: rgba(255, 255, 255, 0.85);

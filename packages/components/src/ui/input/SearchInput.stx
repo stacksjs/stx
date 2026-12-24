@@ -30,13 +30,26 @@ export const enterKeyHint = $props.enterKeyHint || $props.enterkeyhint || ''
 <script client>
 const emit = defineEmits()
 let searchTimeout = null
+let lastSearchValue = undefined
 
 function onSearchInput(event) {
-  const target = event.target
-  const value = target?.value ?? event.detail
+  // Guard against receiving both TextInput's emitted string and the bubbling native InputEvent.
+  const value = typeof event === 'string' ? event : (event?.target?.value ?? event?.detail ?? '')
+  if (value === lastSearchValue && searchTimeout) return
+  lastSearchValue = value
   if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => emit('search', value), 300)
+  searchTimeout = setTimeout(() => {
+    searchTimeout = null
+    emit('search', value)
+  }, 300)
 }
+
+onDestroy(() => {
+  if (searchTimeout) {
+    clearTimeout(searchTimeout)
+    searchTimeout = null
+  }
+})
 </script>
 
 <div @input="onSearchInput($event)">

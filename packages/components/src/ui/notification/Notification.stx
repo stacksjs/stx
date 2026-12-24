@@ -17,11 +17,11 @@ const emit = defineEmits()
 // Live, so a parent's `:show="saved()"` shows and hides it after mount, as it
 // does a Tooltip (stacksjs/stx#2327).
 const isVisible = useReactiveProp('show', {{ initialShow }})
-const title = state({{ initialTitle }})
-const message = state({{ initialMessage }})
-const type = state({{ initialType }})
-const position = state({{ initialPosition }})
-const duration = state({{ initialDuration }})
+const title = useReactiveProp('title', {{ initialTitle }})
+const message = useReactiveProp('message', {{ initialMessage }})
+const type = useReactiveProp('type', {{ initialType }})
+const position = useReactiveProp('position', {{ initialPosition }})
+const duration = useReactiveProp('duration', {{ initialDuration }}, { parse: v => Number(v ?? 5000) })
 
 const typeColors = {
   info: 'bg-info-soft text-info-soft-ink',
