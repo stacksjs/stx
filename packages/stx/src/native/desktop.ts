@@ -1,4 +1,5 @@
 import type { STXBoxShadow } from './compiler/ir'
+import type { DesktopSidebarBadge } from './desktop-shell'
 import type {
   DesktopDarkPaletteId,
   DesktopLightPaletteId,
@@ -145,6 +146,53 @@ export const DESKTOP_INTERFACE_OPTIONS = {
   sidebarPositions: SIDEBAR_POSITION_OPTIONS,
 } as const
 
+/** Top, middle and bottom of a sidebar badge's lit face, and the edge around it. */
+export interface DesktopBadgeTones {
+  top: string
+  middle: string
+  bottom: string
+  edge: string
+}
+
+export interface DesktopBrandColors {
+  accent: string
+  /** The accent under text: buttons. Keep `accentOnSolid` readable on it. */
+  accentSolid: string
+  accentOnSolid: string
+  /** The accent as a tint behind content. */
+  accentContainer: string
+  /** The rim of a selected tinted surface. */
+  accentBorder: string
+  sidebarBackground?: string
+  paneBackground?: string
+}
+
+/**
+ * An app's own colors, drawn on its two default themes only. A person who picks
+ * another theme gets that theme, with graphite badges.
+ */
+export interface DesktopBrand {
+  badge: Readonly<Record<DesktopScheme, DesktopBadgeTones>>
+  colors?: Readonly<Partial<Record<DesktopScheme, DesktopBrandColors>>>
+}
+
+/** Every appearance choice a window follows, read or received as one value. */
+export interface DesktopLook {
+  appearanceMode: DesktopAppearanceMode
+  light: string
+  dark: string
+  iconMode: DesktopSidebarIconMode
+  shortcutHintMode: DesktopShortcutHintMode
+  compactSidebar: boolean
+  tintWindow: boolean
+}
+
+export interface DesktopSidebarBadgeOptions {
+  mode?: DesktopSidebarIconMode
+  viewBox?: string
+  strokeWidth?: number
+}
+
 export interface DesktopAppearanceOptions {
   /** Storage key prefix, e.g. `'bughq'` -> `'bughq.desktop.theme.light'`. */
   storagePrefix: string
@@ -154,6 +202,10 @@ export interface DesktopAppearanceOptions {
   messageType?: string
   /** Default sidebar icon color mode. Default: `'theme'` (distinct per theme, shared when themes match). */
   defaultIconMode?: DesktopSidebarIconMode
+  /** The app's own colors, on its default themes. */
+  brand?: DesktopBrand
+  /** `raised` outlines cards and controls; `wash` draws them as flat washes of ink. Default: `'raised'`. */
+  surfaces?: 'raised' | 'wash'
   /** Storage reader (Craft storage or localStorage). */
   readStorage?: (key: string) => string | null
   /** Storage writer (Craft storage or localStorage). */
@@ -206,6 +258,12 @@ export interface DesktopAppearance {
   ) => string
   desktopTheme: (scheme: DesktopScheme, id: string | null | undefined) => DesktopSurfaceTheme
   cssVariables: (scheme: DesktopScheme, id: string | null | undefined) => Record<string, string>
+  /** Every saved choice, for a window's first draw. */
+  look: () => DesktopLook
+  /** The choices another window just changed, or null when the message is about something else. */
+  lookFromMessage: (message: Record<string, unknown>) => Partial<DesktopLook> | null
+  /** The small screen beside a sidebar label, in the brand's colors on a default theme. */
+  sidebarBadge: (path: string, scheme: DesktopScheme, id: string | null | undefined, options?: DesktopSidebarBadgeOptions) => DesktopSidebarBadge
 }
 
 export const DEFAULT_DESKTOP_PALETTES: Readonly<DesktopPaletteDefaults> = {
@@ -597,14 +655,134 @@ export function createDesktopSurfaceTheme(scheme: DesktopScheme, p: RexDesktopPa
   }
 }
 
+type DesktopWashSurfaces = Pick<DesktopSurfaceTheme, 'card' | 'button' | 'track' | 'line' | 'selection'> & { field: Omit<DesktopSurfaceTheme['field'], 'color'> }
+
+function washSurfaces(dark: boolean): DesktopWashSurfaces {
+  const ink = (opacity: number) => blend(dark ? 'color(display-p3 1 1 1)' : 'color(display-p3 0 0 0)', opacity)
+  return {
+    card: { backgroundColor: ink(dark ? 0.045 : 0.03), borderColor: 'transparent', boxShadow: [] },
+    button: { backgroundColor: ink(dark ? 0.09 : 0.055), borderColor: 'transparent', boxShadow: [] },
+    field: { backgroundColor: ink(dark ? 0.06 : 0.04), borderColor: 'transparent' },
+    track: { backgroundColor: ink(dark ? 0.08 : 0.055) },
+    line: { borderColor: ink(dark ? 0.09 : 0.07) },
+    // The active row: a glass capsule, brightest along its top and bottom rims.
+    // Its hairline is a shadow because Rex draws it outside the 30 pt fill.
+    selection: {
+      borderWidth: 0,
+      backgroundColor: dark ? '#ffffff24' : '#f7f8f9f2',
+      borderColor: 'transparent',
+      boxShadow: dark
+        ? [
+            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#ffffff2e' },
+            { offsetX: 0, offsetY: 1, blurRadius: 5, color: '#00000040' },
+            { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff33' },
+            { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1, color: '#ffffff14' },
+          ]
+        : [
+            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000014' },
+            { offsetX: 0, offsetY: 1, blurRadius: 5, color: '#00000014' },
+            { inset: true, offsetX: 0, offsetY: 3.5, blurRadius: 4, color: '#ffffff' },
+            { inset: true, offsetX: 0, offsetY: -3.5, blurRadius: 4, color: '#ffffff' },
+          ],
+    },
+  }
+}
+
+const WASH_SURFACES: Readonly<Record<DesktopScheme, DesktopWashSurfaces>> = { light: washSurfaces(false), dark: washSurfaces(true) }
+
+/**
+ * Rex.app's surfaces, measured from its window at @2x. Groups are a flat wash of
+ * ink with no outline, controls are a stronger wash of the same ink, and only
+ * dividers draw a line. Being washes, they sit correctly on all 41 themes.
+ */
+export function washDesktopTheme(theme: DesktopSurfaceTheme, scheme: DesktopScheme): DesktopSurfaceTheme {
+  const surfaces = WASH_SURFACES[scheme]
+  return { ...theme, ...surfaces, field: { ...surfaces.field, color: theme.field.color } }
+}
+
+/** Puts an app's own colors on a theme: its links, buttons, tints and, if given, its window. */
+export function brandDesktopTheme(theme: DesktopSurfaceTheme, scheme: DesktopScheme, colors: DesktopBrandColors): DesktopSurfaceTheme {
+  const { accent, accentSolid, accentOnSolid, accentContainer, accentBorder } = colors
+  const sidebarBackground = colors.sidebarBackground ?? theme.sidebarBackground
+  const paneBackground = colors.paneBackground ?? theme.paneBackground
+  const dark = scheme === 'dark'
+  return {
+    ...theme,
+    accent,
+    accentSolid,
+    accentOnSolid,
+    accentContainer,
+    accentRing: accentSolid,
+    sidebarBackground,
+    paneBackground,
+    canvas: colors.sidebarBackground ? { backgroundColor: blend(sidebarBackground, dark ? 0.72 : 0.9) } : theme.canvas,
+    pane: colors.paneBackground ? { ...theme.pane, backgroundColor: blend(paneBackground, dark ? 0.88 : 0.96) } : theme.pane,
+    primary: { backgroundColor: accentSolid, borderColor: accentSolid },
+    onPrimary: { color: accentOnSolid },
+    link: { color: accent },
+    selected: { backgroundColor: accentContainer, borderColor: accentBorder },
+    tint: { backgroundColor: accentContainer },
+    ring: { ...theme.ring, borderColor: accentSolid },
+  }
+}
+
+/** Rex's graphite screen: lit along the top, flat from the middle down. */
+export const GRAPHITE_BADGE: Readonly<Record<DesktopScheme, DesktopBadgeTones>> = {
+  light: { top: '#5a5b5f', middle: '#36383c', bottom: '#2a2c30', edge: '#1f2125' },
+  dark: { top: '#505156', middle: '#303236', bottom: '#25272b', edge: '#16181b' },
+}
+
+/**
+ * Rex.app's sidebar badge, measured from its window at @2x: a 20x16 pt white mat
+ * with 5.75 pt corners, a soft neutral half-point rim, and an 18x14 pt screen
+ * with 4.1 pt corners. The two corners are concentric, and nothing drops below.
+ */
+const BADGE_FRAMES: Readonly<Record<DesktopScheme, Record<string, unknown>>> = {
+  light: {
+    backgroundColor: '#ffffff',
+    borderRadius: 5.75,
+    boxShadow: [
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#0000001c' },
+      { offsetX: 0, offsetY: 0, spreadDistance: 1, color: '#0000000d' },
+    ],
+  },
+  dark: {
+    backgroundColor: '#ffffff2e',
+    borderRadius: 5.75,
+    boxShadow: [
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000059' },
+      { offsetX: 0, offsetY: 0, spreadDistance: 1, color: '#00000033' },
+    ],
+  },
+}
+
+function badgeScreen(tones: DesktopBadgeTones): Record<string, unknown> {
+  return {
+    gradientDirection: 'to-b',
+    gradientFrom: tones.top,
+    gradientVia: tones.middle,
+    gradientTo: tones.bottom,
+    borderRadius: 4.1,
+    boxShadow: [
+      // The screen is 18.3x14.3 pt; the last fraction is this fringe.
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: `${tones.edge}47` },
+      // A dark lip first, the sheen just inside it, then the sides falling away.
+      { inset: true, offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: `${tones.edge}80` },
+      { inset: true, offsetX: 0, offsetY: 1.5, blurRadius: 1, color: '#ffffff40' },
+      { inset: true, offsetX: 0, offsetY: 0, blurRadius: 2.5, color: `${tones.edge}cc` },
+    ],
+  }
+}
+
 /** Export CSS custom properties so web dashboards and Settings windows match the exact Rex theme. */
 export function desktopThemeCssVariables(
   scheme: DesktopScheme,
   id: string | null | undefined,
   defaults: DesktopPaletteDefaults = DEFAULT_DESKTOP_PALETTES,
+  theme?: DesktopSurfaceTheme,
 ): Record<string, string> {
-  const p = paletteFor(scheme, id, defaults)
-  const chrome = createDesktopTheme(scheme, p)
+  const p = theme ?? paletteFor(scheme, id, defaults)
+  const chrome = theme ?? createDesktopTheme(scheme, p)
   return {
     '--stx-desktop-canvas': chrome.canvas.backgroundColor,
     '--stx-desktop-pane': chrome.pane.backgroundColor,
@@ -671,6 +849,8 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     readStorage = defaultReadStorage,
     writeStorage = defaultWriteStorage,
     notifyOtherWindows,
+    brand,
+    surfaces = 'raised',
   } = options
 
   const storageKey = (scheme: DesktopScheme) => `${storagePrefix}.desktop.theme.${scheme}`
@@ -697,6 +877,32 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
 
   const resolvePalette = (scheme: DesktopScheme, id: string | null | undefined) =>
     paletteFor(scheme, id, defaults)
+
+  // A window asks for its theme on every draw: build each one once.
+  const themes = new Map<string, DesktopSurfaceTheme>()
+  const themeFor = (scheme: DesktopScheme, id: string | null | undefined): DesktopSurfaceTheme => {
+    const p = resolvePalette(scheme, id)
+    const key = `${scheme}|${p.id}`
+    const known = themes.get(key)
+    if (known)
+      return known
+    let theme = createDesktopSurfaceTheme(scheme, p)
+    if (surfaces === 'wash')
+      theme = washDesktopTheme(theme, scheme)
+    const colors = brand?.colors?.[scheme]
+    if (colors && p.id === resolvePalette(scheme, null).id)
+      theme = brandDesktopTheme(theme, scheme, colors)
+    themes.set(key, theme)
+    return theme
+  }
+
+  const badgeScreens = new Map<DesktopBadgeTones, Record<string, unknown>>()
+  const screenFor = (tones: DesktopBadgeTones): Record<string, unknown> => {
+    let screen = badgeScreens.get(tones)
+    if (!screen)
+      badgeScreens.set(tones, screen = badgeScreen(tones))
+    return screen
+  }
 
   const broadcast = (scheme: DesktopScheme, id: string, extra: Partial<Parameters<NonNullable<DesktopAppearanceOptions['notifyOtherWindows']>>[0]> = {}) => {
     notifyOtherWindows?.({
@@ -810,10 +1016,46 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       return sidebarIconDataUri(pathData, scheme, p, { mode, active: opts.active })
     },
     desktopTheme(scheme: DesktopScheme, id: string | null | undefined): DesktopSurfaceTheme {
-      return createDesktopSurfaceTheme(scheme, resolvePalette(scheme, id))
+      return themeFor(scheme, id)
     },
     cssVariables(scheme: DesktopScheme, id: string | null | undefined): Record<string, string> {
-      return desktopThemeCssVariables(scheme, id, defaults)
+      return desktopThemeCssVariables(scheme, id, defaults, themeFor(scheme, id))
+    },
+    look(): DesktopLook {
+      return {
+        appearanceMode: normalizeAppearanceMode(readStorage(appearanceModeKey)),
+        light: resolvePalette('light', readStorage(storageKey('light'))).id,
+        dark: resolvePalette('dark', readStorage(storageKey('dark'))).id,
+        iconMode: normalizeIconMode(readStorage(iconModeKey)),
+        shortcutHintMode: normalizeShortcutHintMode(readStorage(shortcutHintModeKey)),
+        compactSidebar: readBool(compactSidebarKey, false),
+        tintWindow: readBool(tintWindowKey, true),
+      }
+    },
+    lookFromMessage(message: Record<string, unknown>): Partial<DesktopLook> | null {
+      if (message.type !== messageType)
+        return null
+      const { scheme, id, appearanceMode, iconMode, shortcutHintMode, compactSidebar, tintWindow } = message
+      return {
+        ...((scheme === 'light' || scheme === 'dark') && typeof id === 'string' ? { [scheme]: resolvePalette(scheme, id).id } : {}),
+        ...(typeof appearanceMode === 'string' ? { appearanceMode: normalizeAppearanceMode(appearanceMode) } : {}),
+        ...(typeof iconMode === 'string' ? { iconMode: normalizeIconMode(iconMode) } : {}),
+        ...(typeof shortcutHintMode === 'string' ? { shortcutHintMode: normalizeShortcutHintMode(shortcutHintMode) } : {}),
+        ...(typeof compactSidebar === 'boolean' ? { compactSidebar } : {}),
+        ...(typeof tintWindow === 'boolean' ? { tintWindow } : {}),
+      }
+    },
+    sidebarBadge(path, scheme, id, { mode = normalizeIconMode(readStorage(iconModeKey)), viewBox = '0 0 24 24', strokeWidth = 2.15 } = {}): DesktopSidebarBadge {
+      const p = resolvePalette(scheme, id)
+      const branded = brand && mode === 'theme' && p.id === resolvePalette(scheme, null).id
+      return {
+        path,
+        viewBox,
+        strokeWidth,
+        frame: BADGE_FRAMES[scheme],
+        screen: screenFor(branded ? brand.badge[scheme] : GRAPHITE_BADGE[scheme]),
+        stroke: branded ? '#ffffff' : mode === 'theme' ? sidebarIconColor(p, mode) : mode === 'monochrome' ? '#f1f5f9' : '#a3efa1',
+      }
     },
   }
 }
