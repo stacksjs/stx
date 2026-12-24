@@ -301,3 +301,36 @@ const pages = derived(() => ['one', 'two'].map((id, i) => ({ id, label: 'Page ' 
   }
   finally { screen.unmount() }
 })
+
+it('colors a badge by its meaning in the theme, and follows both as they change', async () => {
+  const { appearance } = app()
+  const [light, dark] = [appearance.desktopTheme('light', null), appearance.desktopTheme('dark', null)]
+  const { code } = await compileNativeScreen(`<script client>
+const themes = ${JSON.stringify([light, dark])}
+const dark = state(false)
+const late = state(false)
+</script>
+<View>
+  <DesktopBadge testID="due" :theme="themes[dark() ? 1 : 0]" :tone="late() ? 'danger' : 'neutral'" :label="late() ? 'Overdue' : 3" />
+  <DesktopBadge testID="project" :theme="themes[0]" tone="accent" dotColor="#10b981" symbol="folder" label="APP" :mono="true" />
+  <Button testID="late" title="Late" @click="late.set(true)" />
+  <Button testID="dark" title="Dark" @click="dark.set(true)" />
+</View>`, { minify: true })
+  const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+  try {
+    await screen.settle()
+    expect(screen.texts()).toEqual(expect.arrayContaining(['3', 'APP']))
+    expect(screen.byTestID('due')!.style.backgroundColor).toBe(light.button.backgroundColor)
+    expect(screen.byTestID('project')!.style.backgroundColor).toBe('#eeeffe')
+    expect(JSON.stringify(screen.byTestID('project'))).toContain('#10b981')
+    screen.press(screen.byTestID('late')!)
+    await screen.settle()
+    expect(screen.texts()).toContain('Overdue')
+    expect(screen.byTestID('due')!.style.backgroundColor).toBe(light.dangerTint.backgroundColor)
+    screen.press(screen.byTestID('dark')!)
+    await screen.settle()
+    expect(screen.byTestID('due')!.style.backgroundColor).toBe(dark.dangerTint.backgroundColor)
+    expect(screen.mutationErrors).toEqual([])
+  }
+  finally { screen.unmount() }
+})

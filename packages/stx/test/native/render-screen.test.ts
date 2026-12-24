@@ -298,6 +298,7 @@ const route = state([47, 11, 47.1, 11.2])
   })
 
   const desktopAliases: Record<string, string> = {
+    'DesktopBadge.stx': 'View',
     'DesktopDismissLayer.stx': 'Pressable',
     'DesktopLayout.stx': 'View',
     'DesktopNavItem.stx': 'Pressable',

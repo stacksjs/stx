@@ -1,0 +1,35 @@
+{{--
+  DesktopBadge: a small label on a pill, colored by its meaning in the window's theme.
+
+    <DesktopBadge :theme="theme()" tone="danger" label="Overdue" />
+
+  `tone` is neutral, accent, success, warning, danger or info. `dotColor` adds a
+  dot in a color of the content's own, such as a project's.
+--}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+const face = $props.mono === true || $props.mono === 'true' ? 'font-mono' : ''
+</script>
+<script client>
+const theme = useReactiveProp('theme', {})
+const label = useReactiveProp('label', '')
+const tone = useReactiveProp('tone', 'neutral')
+const dotColor = useReactiveProp('dotColor', '')
+const symbol = useReactiveProp('symbol', '')
+
+function toneStyle(look, name) {
+  const [fill, ink] = {
+    accent: [look.tint, look.link],
+    success: [look.successTint, look.good],
+    warning: [look.warningTint, look.caution],
+    danger: [look.dangerTint, look.alert],
+    info: [look.infoTint, look.infoText],
+  }[name] || [look.button, look.secondary]
+  return { fill: { backgroundColor: fill && fill.backgroundColor }, ink: { color: ink && ink.color } }
+}
+</script>
+<div data-native="View" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[7px] h-[18px] min-w-[18px] rounded-full {{ classes }}" :style="toneStyle(theme(), tone()).fill">
+  <div data-native="View" :if="Boolean(dotColor())" aria-hidden="true" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: dotColor() }"></div>
+  <Icon :if="Boolean(symbol())" aria-hidden="true" class="h-[10px] w-[10px]" :symbol="symbol()" :style="toneStyle(theme(), tone()).ink" />
+  <span data-native="Text" class="font-medium text-[10.5px] text-center {{ face }}" :numberOfLines="1" :style="toneStyle(theme(), tone()).ink" :text="String(label() ?? '')"></span>
+</div>
