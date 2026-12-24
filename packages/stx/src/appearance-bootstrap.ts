@@ -77,7 +77,7 @@ export interface AppearanceBootstrapOptions {
    * Read as a JSON object, and also as a bare `'light'` / `'dark'` /
    * `'system'` string, which is what `useColorMode` writes under its own
    * `storageKey` and the overwhelmingly common shape in existing apps.
-   * Optional when `colorMode` is omitted and every flag supplies its own `storageKey`.
+   * Optional when `colorMode` and `choices` are omitted and every flag supplies its own `storageKey`.
    */
   storageKey?: string
   /**
@@ -89,8 +89,16 @@ export interface AppearanceBootstrapOptions {
    * meaningless `data-*` attribute on every page (stacksjs/stx#2050).
    */
   appearance?: AppearanceBootstrapValue
-  /** Colour-mode bootstrap axis. Optional when `flags` is provided alone. */
+  /** Colour-mode bootstrap axis. Optional when only `flags` or `choices` are given. */
   colorMode?: ColorModeBootstrapValue
+  /**
+   * Named values restored beside colour mode, each with its own attribute and
+   * allowlist, such as the theme used in light mode and the one used in dark.
+   * Read from the `storageKey` JSON object and changed with
+   * `setChoice(key, value)`. Needs no `colorMode`, so it can sit next to
+   * `app.colorMode`, which already owns light and dark.
+   */
+  choices?: AppearanceBootstrapValue[]
   /** Custom pre-paint boolean flags toggled as root classes and/or `data-*` attributes. */
   flags?: AppearanceBootstrapFlag[]
   /**
@@ -124,6 +132,7 @@ interface NormalizedOptions {
   storageKey: string | null
   appearance: AppearanceBootstrapValue | null
   colorMode: ColorModeBootstrapValue | null
+  choices: AppearanceBootstrapValue[]
   flags: NormalizedFlag[]
   respectExisting: boolean
 }
@@ -136,6 +145,29 @@ const COLOR_MODES = new Set(['light', 'dark', 'system'])
 function assertString(value: unknown, label: string): asserts value is string {
   if (typeof value !== 'string' || value.length === 0)
     throw new Error(`@appearanceBootstrap ${label} must be a non-empty string`)
+}
+
+/** Validate one allow-listed value: the `appearance` axis, or one of `choices`. */
+function normalizeValue(value: Record<string, unknown>, label: string): AppearanceBootstrapValue {
+  assertString(value.key, `${label}.key`)
+  assertString(value.attribute, `${label}.attribute`)
+  assertString(value.default, `${label}.default`)
+
+  if (!PROPERTY_PATTERN.test(value.key))
+    throw new Error('@appearanceBootstrap preference keys must be JavaScript property names')
+  if (!DATA_ATTRIBUTE_PATTERN.test(value.attribute))
+    throw new Error('@appearanceBootstrap attributes must be lowercase data attribute names')
+  if (!Array.isArray(value.allowed) || value.allowed.length === 0 || value.allowed.some(item => typeof item !== 'string' || item.length === 0))
+    throw new Error(`@appearanceBootstrap ${label}.allowed must contain one or more strings`)
+  if (!(value.allowed as string[]).includes(value.default))
+    throw new Error(`@appearanceBootstrap ${label}.default must be in ${label}.allowed`)
+
+  return {
+    key: value.key,
+    attribute: value.attribute,
+    allowed: [...new Set(value.allowed as string[])],
+    default: value.default,
+  }
 }
 
 function normalizeOptions(value: unknown): NormalizedOptions {
@@ -203,7 +235,22 @@ function normalizeOptions(value: unknown): NormalizedOptions {
     })
   }
 
+  let normalizedChoices: AppearanceBootstrapValue[] = []
+  if (input.choices !== undefined) {
+    if (!Array.isArray(input.choices) || input.choices.length === 0)
+      throw new Error('@appearanceBootstrap choices must be a non-empty array when given')
+    normalizedChoices = input.choices.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item))
+        throw new Error('@appearanceBootstrap each choice must be an object')
+      return normalizeValue(item as Record<string, unknown>, 'choice')
+    })
+    if (new Set(normalizedChoices.map(choice => choice.key)).size !== normalizedChoices.length)
+      throw new Error('@appearanceBootstrap choice keys must be unique')
+  }
+
+  const standalone = normalizedFlags.length > 0 || normalizedChoices.length > 0
   const needsSharedStorage = colorMode !== undefined
+    || normalizedChoices.length > 0
     || appearance !== undefined
     || normalizedFlags.length === 0
     || normalizedFlags.some(flag => flag.storageKey === null)
@@ -219,7 +266,7 @@ function normalizeOptions(value: unknown): NormalizedOptions {
   if (appearance !== undefined && (!appearance || typeof appearance !== 'object' || Array.isArray(appearance)))
     throw new Error('@appearanceBootstrap appearance must be an object when given')
 
-  const needsColorMode = normalizedFlags.length === 0 || appearance !== undefined || colorMode !== undefined
+  const needsColorMode = !standalone || appearance !== undefined || colorMode !== undefined
   let normalizedColorMode: ColorModeBootstrapValue | null = null
   if (needsColorMode) {
     if (!colorMode || typeof colorMode !== 'object' || Array.isArray(colorMode))
@@ -243,33 +290,13 @@ function normalizeOptions(value: unknown): NormalizedOptions {
     }
   }
 
-  let normalizedAppearance: AppearanceBootstrapValue | null = null
-  if (appearance) {
-    assertString(appearance.key, 'appearance.key')
-    assertString(appearance.attribute, 'appearance.attribute')
-    assertString(appearance.default, 'appearance.default')
-
-    if (!PROPERTY_PATTERN.test(appearance.key))
-      throw new Error('@appearanceBootstrap preference keys must be JavaScript property names')
-    if (!DATA_ATTRIBUTE_PATTERN.test(appearance.attribute))
-      throw new Error('@appearanceBootstrap attributes must be lowercase data attribute names')
-    if (!Array.isArray(appearance.allowed) || appearance.allowed.length === 0 || appearance.allowed.some(item => typeof item !== 'string' || item.length === 0))
-      throw new Error('@appearanceBootstrap appearance.allowed must contain one or more strings')
-    if (!(appearance.allowed as string[]).includes(appearance.default))
-      throw new Error('@appearanceBootstrap appearance.default must be in appearance.allowed')
-
-    normalizedAppearance = {
-      key: appearance.key,
-      attribute: appearance.attribute,
-      allowed: [...new Set(appearance.allowed as string[])],
-      default: appearance.default,
-    }
-  }
+  const normalizedAppearance = appearance ? normalizeValue(appearance, 'appearance') : null
 
   return {
     storageKey,
     appearance: normalizedAppearance,
     colorMode: normalizedColorMode,
+    choices: normalizedChoices,
     flags: normalizedFlags,
     respectExisting: input.respectExisting === true,
   }
@@ -374,7 +401,7 @@ function writePreference(key, value) {
   // apply() stamps both attributes, so a later call -- from watchSystem or
   // from a settings control -- would otherwise read this script's own stamp
   // back as a server-forced value and pin the theme permanently.
-  return `<script data-stx-scoped data-stx-appearance-bootstrap>(function(){"use strict";const config=${config};const root=document.documentElement;const MODES=["light","dark","system"];const hasSharedFlags=config.flags.some(function(f){return !f.storageKey});const watchedKeys=[];if(config.storageKey)watchedKeys.push(config.storageKey);config.flags.forEach(function(f){if(f.storageKey&&!watchedKeys.includes(f.storageKey))watchedKeys.push(f.storageKey)});let format="json";let watching=false;let lastNativeMode=null;let rawAccent="";const forced=(function(){const found={colorMode:null,appearance:null};if(config.flags.length)found.flags={};if(!config.respectExisting)return found;try{if(config.colorMode){const mode=root.getAttribute("data-"+config.colorMode.attribute);if(mode==="light"||mode==="dark")found.colorMode=mode}if(config.appearance){const name=root.getAttribute("data-"+config.appearance.attribute);if(config.appearance.allowed.includes(name))found.appearance=name}config.flags.forEach(function(f){if(f.attribute){const v=root.getAttribute("data-"+f.attribute);if(v==="true"||v==="false")found.flags[f.name]=v==="true"}})}catch{}return found}());${sharedStorage}function readFlag(f,stored){if(forced.flags&&Object.prototype.hasOwnProperty.call(forced.flags,f.name))return forced.flags[f.name];if(f.storageKey){try{const raw=localStorage.getItem(f.storageKey);if(raw===null)return f.default;if(f.key){const parsed=JSON.parse(raw);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){const v=parsed[f.key];if(f.when!==null)return typeof v==="string"?v===f.when:f.default;if(typeof v==="boolean")return v}return f.default}if(f.when!==null){if(raw===f.when)return true;try{const parsed=JSON.parse(raw);if(typeof parsed==="string")return parsed===f.when}catch{}return false}if(raw==="true")return true;if(raw==="false")return false;try{const parsed=JSON.parse(raw);if(typeof parsed==="boolean")return parsed}catch{}return f.default}catch{return f.default}}const v=stored[f.key];if(f.when!==null)return typeof v==="string"?v===f.when:f.default;return typeof v==="boolean"?v:f.default}function resolve(){const stored=read();const state={};if(config.colorMode)state.colorMode=forced.colorMode||(MODES.includes(stored[config.colorMode.key])?stored[config.colorMode.key]:config.colorMode.default);if(config.appearance)state.appearance=forced.appearance||(config.appearance.allowed.includes(stored[config.appearance.key])?stored[config.appearance.key]:config.appearance.default);if(config.flags.length){const flags={};config.flags.forEach(function(f){flags[f.name]=readFlag(f,stored)});state.flags=flags}return state}function prefersDark(){try{return matchMedia("(prefers-color-scheme: dark)").matches}catch{return false}}function adaptAccent(hex,dark){if(typeof hex!=="string")return"";const m=/^#([0-9a-f]{6})$/i.exec(hex.trim());if(!m)return"";const n=parseInt(m[1],16);let r=(n>>16)&255,g=(n>>8)&255,b=n&255;function ch(v){const c=v/255;return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4)}const lum=0.2126*ch(r)+0.7152*ch(g)+0.0722*ch(b);if(dark&&lum<0.18){const t=0.28;r=Math.round(r+(255-r)*t);g=Math.round(g+(255-g)*t);b=Math.round(b+(255-b)*t)}else if(!dark&&lum>0.42){const t=0.25;r=Math.round(r*(1-t));g=Math.round(g*(1-t));b=Math.round(b*(1-t))}return"#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}function applyAccent(hex,dark){if(!hex)return;const fill=adaptAccent(hex,dark)||hex;try{root.setAttribute("data-native-accent",fill);if(root.style&&typeof root.style.setProperty==="function"){root.style.setProperty("--native-accent",fill);root.style.setProperty("--native-accent-fill",fill)}}catch{}}function syncNativeTraits(dark){try{const sys=window.craft&&window.craft.system;if(!sys)return;if(typeof sys.reduceTransparency==="function"){Promise.resolve(sys.reduceTransparency()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-reduce-transparency",v?"true":"false")}).catch(function(){})}if(typeof sys.increaseContrast==="function"){Promise.resolve(sys.increaseContrast()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-increase-contrast",v?"true":"false")}).catch(function(){})}if(typeof sys.accentColor==="function"){Promise.resolve(sys.accentColor()).then(function(hex){if(typeof hex==="string"&&/^#[0-9a-f]{6}$/i.test(hex.trim())){rawAccent=hex.trim();applyAccent(rawAccent,dark)}}).catch(function(){})}}catch{}}function syncNativeWindow(mode){if(mode===lastNativeMode)return;try{const win=window.craft&&window.craft.window;if(win&&typeof win.setAppearance==="function"){lastNativeMode=mode;Promise.resolve(win.setAppearance(mode)).catch(function(){})}}catch{}}function apply(){const state=resolve();if(config.colorMode){const dark=state.colorMode==="dark"||(state.colorMode==="system"&&prefersDark());if(config.appearance)root.setAttribute("data-"+config.appearance.attribute,state.appearance);root.setAttribute("data-"+config.colorMode.attribute,state.colorMode);root.classList.toggle("dark",dark);root.dataset.theme=dark?"dark":"light";state.dark=dark;syncNativeWindow(state.colorMode);if(rawAccent)applyAccent(rawAccent,dark);syncNativeTraits(dark)}if(config.flags.length){config.flags.forEach(function(f){const on=Boolean(state.flags[f.name]);if(f.className)root.classList.toggle(f.className,on);if(f.attribute)root.setAttribute("data-"+f.attribute,on?"true":"false")})}try{window.dispatchEvent(new CustomEvent("stx:appearance",{detail:state}))}catch{}return state}function store(key,allowed,value){if(allowed.includes(value))writePreference(key,value);return apply()}function setFlag(name,enabled){const f=config.flags.find(function(item){return item.name===name});if(!f)return apply();const on=Boolean(enabled);if(f.storageKey){try{if(f.key){let obj={};try{const parsed=JSON.parse(localStorage.getItem(f.storageKey)||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))obj=parsed}catch{}obj[f.key]=f.when!==null?(on?f.when:""):on;localStorage.setItem(f.storageKey,JSON.stringify(obj))}else if(f.when!==null){if(on)localStorage.setItem(f.storageKey,f.when);else if(typeof localStorage.removeItem==="function")localStorage.removeItem(f.storageKey);else localStorage.setItem(f.storageKey,"")}else localStorage.setItem(f.storageKey,on?"true":"false")}catch{}}else writePreference(f.key,f.when!==null?(on?f.when:""):on);return apply()}function watchSystem(){if(watching)return;watching=true;if(config.colorMode){try{const mql=matchMedia("(prefers-color-scheme: dark)");if(mql&&typeof mql.addEventListener==="function")mql.addEventListener("change",function(){if(resolve().colorMode==="system")apply()})}catch{}}try{if(typeof window.addEventListener==="function"){window.addEventListener("storage",function(e){if(!e||e.key===null||watchedKeys.includes(e.key))apply()});if(config.colorMode){const refresh=function(){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")};window.addEventListener("focus",refresh);window.addEventListener("pageshow",refresh);window.addEventListener("craft:window:focus",refresh);window.addEventListener("craft:theme",refresh)}}if(config.colorMode&&typeof document.addEventListener==="function"){document.addEventListener("visibilitychange",function(){if(!document.hidden){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")}})}}catch{}}window.__stxAppearance={config:config,forced:forced,read:read,resolve:resolve,apply:apply,syncNativeTraits:syncNativeTraits,setColorMode:function(mode){return config.colorMode?store(config.colorMode.key,MODES,mode):apply()},setAppearance:function(name){return config.appearance?store(config.appearance.key,config.appearance.allowed,name):apply()},setFlag:setFlag,watchSystem:watchSystem};apply();watchSystem()}());</script>`
+  return `<script data-stx-scoped data-stx-appearance-bootstrap>(function(){"use strict";const config=${config};const root=document.documentElement;const MODES=["light","dark","system"];const hasSharedFlags=config.choices.length>0||config.flags.some(function(f){return !f.storageKey});const watchedKeys=[];if(config.storageKey)watchedKeys.push(config.storageKey);config.flags.forEach(function(f){if(f.storageKey&&!watchedKeys.includes(f.storageKey))watchedKeys.push(f.storageKey)});let format="json";let watching=false;let lastNativeMode=null;let rawAccent="";const forced=(function(){const found={colorMode:null,appearance:null};if(config.flags.length)found.flags={};if(config.choices.length)found.choices={};if(!config.respectExisting)return found;try{if(config.colorMode){const mode=root.getAttribute("data-"+config.colorMode.attribute);if(mode==="light"||mode==="dark")found.colorMode=mode}if(config.appearance){const name=root.getAttribute("data-"+config.appearance.attribute);if(config.appearance.allowed.includes(name))found.appearance=name}config.choices.forEach(function(c){const v=root.getAttribute("data-"+c.attribute);if(c.allowed.includes(v))found.choices[c.key]=v});config.flags.forEach(function(f){if(f.attribute){const v=root.getAttribute("data-"+f.attribute);if(v==="true"||v==="false")found.flags[f.name]=v==="true"}})}catch{}return found}());${sharedStorage}function readFlag(f,stored){if(forced.flags&&Object.prototype.hasOwnProperty.call(forced.flags,f.name))return forced.flags[f.name];if(f.storageKey){try{const raw=localStorage.getItem(f.storageKey);if(raw===null)return f.default;if(f.key){const parsed=JSON.parse(raw);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){const v=parsed[f.key];if(f.when!==null)return typeof v==="string"?v===f.when:f.default;if(typeof v==="boolean")return v}return f.default}if(f.when!==null){if(raw===f.when)return true;try{const parsed=JSON.parse(raw);if(typeof parsed==="string")return parsed===f.when}catch{}return false}if(raw==="true")return true;if(raw==="false")return false;try{const parsed=JSON.parse(raw);if(typeof parsed==="boolean")return parsed}catch{}return f.default}catch{return f.default}}const v=stored[f.key];if(f.when!==null)return typeof v==="string"?v===f.when:f.default;return typeof v==="boolean"?v:f.default}function resolve(){const stored=read();const state={};if(config.colorMode)state.colorMode=forced.colorMode||(MODES.includes(stored[config.colorMode.key])?stored[config.colorMode.key]:config.colorMode.default);if(config.appearance)state.appearance=forced.appearance||(config.appearance.allowed.includes(stored[config.appearance.key])?stored[config.appearance.key]:config.appearance.default);if(config.choices.length){const choices={};config.choices.forEach(function(c){choices[c.key]=(forced.choices&&forced.choices[c.key])||(c.allowed.includes(stored[c.key])?stored[c.key]:c.default)});state.choices=choices}if(config.flags.length){const flags={};config.flags.forEach(function(f){flags[f.name]=readFlag(f,stored)});state.flags=flags}return state}function prefersDark(){try{return matchMedia("(prefers-color-scheme: dark)").matches}catch{return false}}function adaptAccent(hex,dark){if(typeof hex!=="string")return"";const m=/^#([0-9a-f]{6})$/i.exec(hex.trim());if(!m)return"";const n=parseInt(m[1],16);let r=(n>>16)&255,g=(n>>8)&255,b=n&255;function ch(v){const c=v/255;return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4)}const lum=0.2126*ch(r)+0.7152*ch(g)+0.0722*ch(b);if(dark&&lum<0.18){const t=0.28;r=Math.round(r+(255-r)*t);g=Math.round(g+(255-g)*t);b=Math.round(b+(255-b)*t)}else if(!dark&&lum>0.42){const t=0.25;r=Math.round(r*(1-t));g=Math.round(g*(1-t));b=Math.round(b*(1-t))}return"#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}function applyAccent(hex,dark){if(!hex)return;const fill=adaptAccent(hex,dark)||hex;try{root.setAttribute("data-native-accent",fill);if(root.style&&typeof root.style.setProperty==="function"){root.style.setProperty("--native-accent",fill);root.style.setProperty("--native-accent-fill",fill)}}catch{}}function syncNativeTraits(dark){try{const sys=window.craft&&window.craft.system;if(!sys)return;if(typeof sys.reduceTransparency==="function"){Promise.resolve(sys.reduceTransparency()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-reduce-transparency",v?"true":"false")}).catch(function(){})}if(typeof sys.increaseContrast==="function"){Promise.resolve(sys.increaseContrast()).then(function(v){if(typeof v==="boolean")root.setAttribute("data-increase-contrast",v?"true":"false")}).catch(function(){})}if(typeof sys.accentColor==="function"){Promise.resolve(sys.accentColor()).then(function(hex){if(typeof hex==="string"&&/^#[0-9a-f]{6}$/i.test(hex.trim())){rawAccent=hex.trim();applyAccent(rawAccent,dark)}}).catch(function(){})}}catch{}}function syncNativeWindow(mode){if(mode===lastNativeMode)return;try{const win=window.craft&&window.craft.window;if(win&&typeof win.setAppearance==="function"){lastNativeMode=mode;Promise.resolve(win.setAppearance(mode)).catch(function(){})}}catch{}}function apply(){const state=resolve();if(config.colorMode){const dark=state.colorMode==="dark"||(state.colorMode==="system"&&prefersDark());if(config.appearance)root.setAttribute("data-"+config.appearance.attribute,state.appearance);root.setAttribute("data-"+config.colorMode.attribute,state.colorMode);root.classList.toggle("dark",dark);root.dataset.theme=dark?"dark":"light";state.dark=dark;syncNativeWindow(state.colorMode);if(rawAccent)applyAccent(rawAccent,dark);syncNativeTraits(dark)}config.choices.forEach(function(c){root.setAttribute("data-"+c.attribute,state.choices[c.key])});if(config.flags.length){config.flags.forEach(function(f){const on=Boolean(state.flags[f.name]);if(f.className)root.classList.toggle(f.className,on);if(f.attribute)root.setAttribute("data-"+f.attribute,on?"true":"false")})}try{window.dispatchEvent(new CustomEvent("stx:appearance",{detail:state}))}catch{}return state}function store(key,allowed,value){if(allowed.includes(value))writePreference(key,value);return apply()}function setFlag(name,enabled){const f=config.flags.find(function(item){return item.name===name});if(!f)return apply();const on=Boolean(enabled);if(f.storageKey){try{if(f.key){let obj={};try{const parsed=JSON.parse(localStorage.getItem(f.storageKey)||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))obj=parsed}catch{}obj[f.key]=f.when!==null?(on?f.when:""):on;localStorage.setItem(f.storageKey,JSON.stringify(obj))}else if(f.when!==null){if(on)localStorage.setItem(f.storageKey,f.when);else if(typeof localStorage.removeItem==="function")localStorage.removeItem(f.storageKey);else localStorage.setItem(f.storageKey,"")}else localStorage.setItem(f.storageKey,on?"true":"false")}catch{}}else writePreference(f.key,f.when!==null?(on?f.when:""):on);return apply()}function watchSystem(){if(watching)return;watching=true;if(config.colorMode){try{const mql=matchMedia("(prefers-color-scheme: dark)");if(mql&&typeof mql.addEventListener==="function")mql.addEventListener("change",function(){if(resolve().colorMode==="system")apply()})}catch{}}try{if(typeof window.addEventListener==="function"){window.addEventListener("storage",function(e){if(!e||e.key===null||watchedKeys.includes(e.key))apply()});if(config.colorMode){const refresh=function(){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")};window.addEventListener("focus",refresh);window.addEventListener("pageshow",refresh);window.addEventListener("craft:window:focus",refresh);window.addEventListener("craft:theme",refresh)}}if(config.colorMode&&typeof document.addEventListener==="function"){document.addEventListener("visibilitychange",function(){if(!document.hidden){if(resolve().colorMode==="system")apply();else syncNativeTraits(root.dataset.theme==="dark")}})}}catch{}}window.__stxAppearance={config:config,forced:forced,read:read,resolve:resolve,apply:apply,syncNativeTraits:syncNativeTraits,setColorMode:function(mode){return config.colorMode?store(config.colorMode.key,MODES,mode):apply()},setAppearance:function(name){return config.appearance?store(config.appearance.key,config.appearance.allowed,name):apply()},setChoice:function(key,value){const c=config.choices.find(function(item){return item.key===key});return c?store(c.key,c.allowed,value):apply()},setFlag:setFlag,watchSystem:watchSystem};apply();watchSystem()}());</script>`
 }
 
 function findClosingParenthesis(source: string, openIndex: number): number {

@@ -398,4 +398,44 @@ describe('@appearanceBootstrap', () => {
     expect(classes.has('postline-sidebar-collapsed')).toBe(true)
     expect(attrs['data-sidebar-collapsed']).toBe('true')
   })
+
+  it('restores several named choices without owning colour mode', () => {
+    const html = processAppearanceBootstrapDirective(`@appearanceBootstrap({
+      storageKey: 'app-themes',
+      choices: [
+        { key: 'light', attribute: 'light-theme', allowed: ['default', 'mint'], default: 'default' },
+        { key: 'dark', attribute: 'dark-theme', allowed: ['default', 'shore'], default: 'default' },
+      ],
+    })`, {})
+    const { api, root, stored } = runBootstrap(html)
+
+    expect(root.attributes).toEqual({ 'data-light-theme': 'default', 'data-dark-theme': 'default' })
+    // Light and dark belong to app.colorMode here, so its class and attribute are left alone.
+    expect(root.classes.size).toBe(0)
+    expect(root.dataset).toEqual({})
+
+    expect(api.setChoice('dark', 'shore')).toEqual({ choices: { light: 'default', dark: 'shore' } })
+    expect(root.attributes['data-dark-theme']).toBe('shore')
+    expect(JSON.parse(stored['app-themes']!)).toEqual({ dark: 'shore' })
+
+    api.setChoice('light', 'mint')
+    expect(JSON.parse(stored['app-themes']!)).toEqual({ dark: 'shore', light: 'mint' })
+
+    // A value outside the allowlist, or an unknown key, changes nothing.
+    api.setChoice('light', '"><script>')
+    api.setChoice('sepia', 'mint')
+    expect(root.attributes).toEqual({ 'data-light-theme': 'mint', 'data-dark-theme': 'shore' })
+
+    stored['app-themes'] = JSON.stringify({ light: 'gone', dark: 'shore' })
+    expect(api.apply()).toEqual({ choices: { light: 'default', dark: 'shore' } })
+  })
+
+  it('refuses choices it cannot restore safely', () => {
+    const run = (choices: string, storage = `storageKey: 'k',`) => () => processAppearanceBootstrapDirective(`@appearanceBootstrap({ ${storage} choices: ${choices} })`, {})
+    const choice = `{ key: 'a', attribute: 'a', allowed: ['x'], default: 'x' }`
+    expect(run('[]')).toThrow('choices must be a non-empty array')
+    expect(run(`[${choice}, ${choice}]`)).toThrow('choice keys must be unique')
+    expect(run(`[{ key: 'a', attribute: 'a', allowed: ['x'], default: 'y' }]`)).toThrow('choice.default must be in choice.allowed')
+    expect(run(`[${choice}]`, '')).toThrow('storageKey must be a non-empty string')
+  })
 })
