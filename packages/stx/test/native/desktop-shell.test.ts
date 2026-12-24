@@ -260,7 +260,7 @@ const badge = ${JSON.stringify(badge)}
 const active = state('one')
 const hinting = state(false)
 const compact = state(false)
-const pages = derived(() => ['one', 'two'].map((id, i) => ({ id, label: 'Page ' + id, selected: active() === id, badge: i ? null : badge, hint: hinting() ? '⌘' + (i + 1) : '', count: i ? '12' : '', compact: compact() })))
+const pages = derived(() => ['one', 'two'].map((id, i) => ({ id, label: 'Page ' + id, selected: active() === id, badge: i ? null : badge, hint: hinting() ? '⌘' + (i + 1) : '', count: i ? '12' : '', compact: compact(), current: i === 1 })))
 </script>
 <DesktopWindow><DesktopLayout>
   <DesktopSidebar>
@@ -277,7 +277,7 @@ const pages = derived(() => ['one', 'two'].map((id, i) => ({ id, label: 'Page ' 
     const node = (id: string) => screen.byTestID(id)!
     expect(node('nav-one').props.accessibilityState).toEqual({ selected: true })
     expect(node('nav-one').style.backgroundColor).toBe(theme.selection.backgroundColor)
-    expect(node('nav-two').props.accessibilityLabel).toBe('Page two, 12')
+    expect(node('nav-two').props.accessibilityLabel).toBe('Page two, 12, current')
     expect(JSON.stringify(node('nav-one'))).toContain('M4 4h6v6H4z')
     expect(JSON.stringify(node('nav-two'))).not.toContain('M4 4h6v6H4z')
     expect(node('topbar').style.height).toBe(46)

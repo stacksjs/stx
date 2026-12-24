@@ -206,6 +206,9 @@ Pass it one `DesktopNavItemContent` object and listen for `select`:
 </DesktopSidebarList>
 ```
 
+Set `current` on the item for what is open behind the selected page, such as the
+project a board belongs to. It is drawn at full strength and announced as current.
+
 The toolbar docks to any edge. Pin it with `desktopToolbarStyle`, inset the pane
 with `desktopPaneInsets`, and draw a `DesktopSidebar` or a `DesktopTopbar`
 depending on `isHorizontalToolbar(prefs.layout)`. `desktopInterfaceMenu` builds the

@@ -18,6 +18,10 @@ const theme = useReactiveProp('theme', {})
 const isTab = useReactiveProp('variant', 'sidebar')
 const emit = defineEmits(['select'])
 
+function spoken(row) {
+  return [row.label, row.count, row.current ? 'current' : ''].filter(Boolean).join(', ')
+}
+
 function rowStyle(row, look, tab) {
   return {
     ...(row.selected ? look.selection : look.plain),
@@ -26,8 +30,8 @@ function rowStyle(row, look, tab) {
   }
 }
 </script>
-<div data-native="Pressable" class="flex-row gap-[5px] items-center px-[10px] h-[30px] rounded-[15px] {{ shape }}" :testID="(isTab() === 'tab' ? 'tab-' : 'nav-') + item().id" accessibilityRole="button" :accessibilityLabel="item().count ? item().label + ', ' + item().count : item().label" :accessibilityState="{ selected: Boolean(item().selected) }" :style="rowStyle(item(), theme(), isTab() === 'tab')" @click="emit('select')">
+<div data-native="Pressable" class="flex-row gap-[5px] items-center px-[10px] h-[30px] rounded-[15px] {{ shape }}" :testID="(isTab() === 'tab' ? 'tab-' : 'nav-') + item().id" accessibilityRole="button" :accessibilityLabel="spoken(item())" :accessibilityState="{ selected: Boolean(item().selected) }" :style="rowStyle(item(), theme(), isTab() === 'tab')" @click="emit('select')">
   <DesktopSidebarBadge :if="Boolean(item().badge)" :badge="item().badge" />
-  <span data-native="Text" class="text-[13px] mb-[2px] {{ tab ? 'shrink min-w-0' : 'flex-1' }}" :numberOfLines="1" :style="item().selected ? theme().text : theme().sidebarText" :text="item().label"></span>
+  <span data-native="Text" class="text-[13px] mb-[2px] {{ tab ? 'shrink min-w-0' : 'flex-1' }}" :numberOfLines="1" :style="item().selected || item().current ? theme().text : theme().sidebarText" :text="item().label"></span>
   <span data-native="Text" :if="Boolean(item().hint || item().count)" class="mb-[1px] font-medium text-[11px]" :style="theme().secondary" :text="item().hint || item().count"></span>
 </div>

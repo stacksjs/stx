@@ -292,6 +292,8 @@ export interface DesktopNavItemContent {
   id: string
   label: string
   selected?: boolean
+  /** In use without being the page on screen, like the open project: full-strength label, no capsule. */
+  current?: boolean
   /** The badge from `appearance.sidebarBadge()`; leave it out to show no icon. */
   badge?: DesktopSidebarBadge | null
   /** A shortcut, shown in place of the count. */
