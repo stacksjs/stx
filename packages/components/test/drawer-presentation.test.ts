@@ -106,6 +106,14 @@ describe('Drawer slides in from its edge (#1982)', () => {
   })
 })
 
+describe('Drawer with reduced motion', () => {
+  it('fades the panel in instead of sliding it', async () => {
+    const html = await renderDrawer('<Drawer position="left" />')
+
+    expect(html).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\[data-stx-drawer-panel\] \{\s*animation-name: fadeIn !important/)
+  })
+})
+
 describe('Drawer title becomes the accessible name (#1982)', () => {
   /*
    * The attribute was assembled as a string - `'aria-label="' + title + '"'` -
