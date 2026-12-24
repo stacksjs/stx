@@ -919,7 +919,10 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     // A field or a button draws one centred line: a line box a text size
     // implied does not belong on it (impliedLeadingApplies).
     const singleLine = classes.impliedLeading !== undefined && SINGLE_LINE_CONTROLS.has(record.type)
-    const keptAs = `${colorScheme}${record.visible ? 1 : 0}${singleLine ? 1 : 0}`
+    // A component's wrapper has no box on the web (`display: contents`), so it
+    // never clips; a host that clips its views by default has to be told.
+    const wrapper = 'data-stx-component-wrapper' in record.props
+    const keptAs = `${colorScheme}${record.visible ? 1 : 0}${singleLine ? 1 : 0}${wrapper ? 1 : 0}`
     if (plain) {
       let byFirst = resolvedStyles.get(classes)
       if (!byFirst) resolvedStyles.set(classes, byFirst = new WeakMap())
@@ -978,7 +981,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     if (classes.impliedLeading && !impliedLeadingApplies(classes.impliedLeading, classStyle, singleLine)) delete classStyle.lineHeight
     // One new object, written in place: a spread per layer was a large share
     // of a node's creation in an interpreted engine.
-    const style = applyNativeLayoutDefaults({ ...record.layoutDefaults, ...classStyle, ...record.dividerStyle, ...resolved.styles[0], ...record.baseStyle, ...resolved.styles[1], ...resolved.styles[2] } as STXStyle) as Record<string, unknown>
+    const style = applyNativeLayoutDefaults({ ...(wrapper ? WRAPPER_STYLE : undefined), ...record.layoutDefaults, ...classStyle, ...record.dividerStyle, ...resolved.styles[0], ...record.baseStyle, ...resolved.styles[1], ...resolved.styles[2] } as STXStyle) as Record<string, unknown>
     const hover = classes.pointer?.hover
     const active = classes.pointer?.active
     if (hover) {
@@ -1002,6 +1005,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
   // translation (an empty layer counts as one), then by appearance and visibility.
   const resolvedStyles = new WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, Map<string, Record<string, unknown>>>>>>()
   const BLANK_LAYER = {}
+  const WRAPPER_STYLE: STXStyle = { overflow: 'visible' }
   function layerKey(style: object | undefined): object {
     return !style || isBlank(style) ? BLANK_LAYER : style
   }
