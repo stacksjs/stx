@@ -1,5 +1,21 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1080...v0.2.1081)
+
+## 🐛 Bug Fixes
+
+- **router**: load a page's shared setup before showing the page ([7aba284](https://github.com/stacksjs/stx/commit/7aba284)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **signals**: hand the browser JavaScript when a template expression is typed (#2362) ([0f914c5](https://github.com/stacksjs/stx/commit/0f914c5)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#2360](https://github.com/stacksjs/stx/issues/2360), [#2362](https://github.com/stacksjs/stx/issues/2362))
+
+## 🔧 Chores
+
+- release v0.2.1081 ([4050ab2](https://github.com/stacksjs/stx/commit/4050ab2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1079...v0.2.1080)
 
 ## ✨ Features
