@@ -1,3 +1,4 @@
+import { isMemberDot } from './member-dot'
 import { rememberAsyncBody, requiresAsyncBody } from './module-syntax'
 /**
  * Page-level module registry (stacksjs/stx#1957).
@@ -191,10 +192,10 @@ export function registeredModuleNamesIn(...sources: Array<string | null | undefi
         if (hit === -1 || hit >= regionEnd)
           break
         searchPos = hit + varLen
-        // Enforce (?<![\w$.]) before and (?![\w$]) after without allocating slices or regexes.
+        // Enforce no word character or member dot before and (?![\w$]) after without allocating slices or regexes.
         if (hit > binding.start) {
           const prev = source.charCodeAt(hit - 1)
-          if (isIdentCharCode(prev) || prev === 46) // '.'
+          if (isIdentCharCode(prev) || isMemberDot(source, hit - 1))
             continue
         }
         const afterPos = hit + varLen

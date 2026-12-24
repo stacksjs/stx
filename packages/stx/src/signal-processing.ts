@@ -24,6 +24,7 @@ import { evictOldest, getRenderScriptTagCache, matchScriptElement, matchStyleEle
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
 import { stripCommentsAndLiterals } from './strip-literals'
+import { isMemberDot } from './member-dot'
 import { extractExports, scopeObject, withBridgedNames } from './client-scope-bindings'
 import { requiresAsyncBody } from './module-syntax'
 import { contentKey, renderMemo } from './render-memo'
@@ -376,7 +377,7 @@ function isPrecededByDot(expr: string, index: number): boolean {
       j--
       continue
     }
-    return ch === 46 // '.'
+    return isMemberDot(expr, j)
   }
   return false
 }

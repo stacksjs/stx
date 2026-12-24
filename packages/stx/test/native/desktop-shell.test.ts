@@ -370,6 +370,28 @@ const pages = derived(() => ['one', 'two', 'three'].map(id => ({ id, label: 'Pag
   finally { screen.unmount() }
 })
 
+it('keeps a style that spreads a value of the screen', async () => {
+  const { code } = await compileNativeScreen(`<script client>
+const theme = state({ cta: { backgroundColor: '#4a52d6' } })
+const plain = { opacity: 0.5 }
+</script>
+<View>
+  <View testID="call" :style="{ ...theme().cta, borderRadius: 8 }" />
+  <View testID="name" :style="{ ...plain, borderRadius: 8 }" />
+  <Button testID="recolor" title="Recolor" @click="theme.set({ cta: { backgroundColor: '#242b75' } })" />
+</View>`, { minify: true })
+  const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+  try {
+    await screen.settle()
+    expect(screen.byTestID('call')!.style).toEqual({ backgroundColor: '#4a52d6', borderRadius: 8 })
+    expect(screen.byTestID('name')!.style).toEqual({ opacity: 0.5, borderRadius: 8 })
+    screen.press(screen.byTestID('recolor')!)
+    await screen.settle()
+    expect(screen.byTestID('call')!.style).toEqual({ backgroundColor: '#242b75', borderRadius: 8 })
+  }
+  finally { screen.unmount() }
+})
+
 it('binds a row whose loop variable has the name of a prop', async () => {
   const theme = app().appearance.desktopTheme('light', null)
   const { code } = await compileNativeScreen(`<script client>

@@ -37,6 +37,7 @@ import { findMustacheEnd } from './mustache-span'
 export { findMustacheEnd } from './mustache-span'
 import fs from 'node:fs'
 import { isDevelopment } from './env'
+import { isMemberDot } from './member-dot'
 import { stripCommentsAndLiterals } from './strip-literals'
 import { evaluateCompiledExpression, evaluateParsedSimplePath, getExpressionSafetyRule, parseSafeSimplePath, safeEvaluate, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 import { componentClientSignalNames, createDetailedErrorMessage, SIGNAL_COMPOSABLE_CALL } from './utils'
@@ -1041,7 +1042,8 @@ export function clientLoopScopes(html: string): Array<{ start: number, end: numb
   return scopes
 }
 
-const FREE_SCOPE_IDENT_RE = /(?<![.#\w$])([a-zA-Z_$][\w$]*)(?![\w$])/g
+// A dot before a name makes it a property, but the three of a spread (`{ ...theme() }`) do not.
+const FREE_SCOPE_IDENT_RE = /(?<![#\w$]|(?<!\.\.)\.)([a-zA-Z_$][\w$]*)(?![\w$])/g
 
 // Operator keywords are listed too. They read like identifiers to the scan
 // below, and `new` in `{{ new Date().getFullYear() }}` was taken for a
@@ -1129,7 +1131,9 @@ function expressionUsesOnlyContextVars(expr: string, context: Record<string, any
     // Check if this identifier is a property access (preceded by a dot)
     let prevIdx = identifierMatch.index - 1
     while (prevIdx >= 0 && exprWithoutStrings.charCodeAt(prevIdx) <= 32) prevIdx--
-    const isPropAccess = prevIdx >= 0 && exprWithoutStrings.charCodeAt(prevIdx) === 46 // '.'
+    // A spread reads the name after it: `...theme()` in a `:style` was taken for `.theme`, and the style
+    // was worked out at build time, without the client value it spreads.
+    const isPropAccess = prevIdx >= 0 && isMemberDot(exprWithoutStrings, prevIdx)
 
     // An object literal key reads nothing: in `t('k', { name: item.name })`
     // the reads are `t` and `item`. A key follows `{` or `,` and precedes a
@@ -1197,7 +1201,7 @@ function expressionUsesOnlyContextVars(expr: string, context: Record<string, any
  */
 function callsContextFunction(expr: string, context: Record<string, any>): boolean {
   const searchable = stripCommentsAndLiterals(expr)
-  for (const match of searchable.matchAll(/(?<![.\w$])([A-Z_$][\w$]*)\s*\(/gi)) {
+  for (const match of searchable.matchAll(/(?<![\w$]|(?<!\.\.)\.)([A-Z_$][\w$]*)\s*\(/gi)) {
     if (typeof context[match[1]] === 'function')
       return true
   }

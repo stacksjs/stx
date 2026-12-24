@@ -98,7 +98,7 @@ function parseComponentProps(
 
     for (const signalName of clientSignalNames) {
       const escapedName = signalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      if (new RegExp(`(?:^|[^\\w$.])${escapedName}\\s*\\(`).test(code))
+      if (new RegExp(`(?:^|[^\\w$.]|\\.\\.\\.)${escapedName}\\s*\\(`).test(code))
         return true
     }
 

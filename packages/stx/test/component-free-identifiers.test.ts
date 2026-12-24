@@ -102,4 +102,10 @@ describe('the misclassification this prevents', () => {
     const unresolved = freeIdentifiers('row.label').filter(v => !contextKeys.includes(v))
     expect(unresolved).toEqual(['row'])
   })
+
+  it('reads the name after a spread', () => {
+    expect(freeIdentifiers('{ ...theme().cta, borderRadius: 8 }')).toEqual(['theme'])
+    expect(freeIdentifiers('{ ...row.style, ...extra }')).toEqual(['row', 'extra'])
+    expect(freeIdentifiers('[...items]')).toEqual(['items'])
+  })
 })

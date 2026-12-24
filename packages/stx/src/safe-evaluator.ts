@@ -1126,6 +1126,7 @@ function compileFunctionBody(params: string[], body: string): (...args: unknown[
  * Three things are stripped before identifiers are read: string contents, so a
  * word inside a quote is not a variable; member access after `.` or `?.`, so a
  * property is not a variable; and object-literal keys, for the same reason.
+ * A spread is not member access: `{ ...theme() }` reads `theme`.
  * What is left is the free variables, which is the question actually being
  * asked.
  */
@@ -1139,7 +1140,7 @@ export function freeIdentifiers(expression: string): string[] {
   if (stripped.includes('\'') || stripped.includes('"') || stripped.includes('`'))
     stripped = stripped.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, ' ')
   if (stripped.includes('.'))
-    stripped = stripped.replace(/\??\.\s*[a-zA-Z_$][\w$]*/g, ' ')
+    stripped = stripped.replace(/(?<!\.\.)\??\.\s*[a-zA-Z_$][\w$]*/g, ' ')
   // `{ key: value }` and `{ key, other }` — a key sits after `{` or `,` and is
   // followed by `:`. A ternary's `?:` cannot be confused for one: its colon is
   // never preceded by an identifier that is itself preceded by a brace.
