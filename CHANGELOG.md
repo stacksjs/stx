@@ -1,5 +1,27 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1083...v0.2.1084)
+
+## ✨ Features
+
+- **native**: add craft.animation.play to the bridge and its types ([e0a8ac2](https://github.com/stacksjs/stx/commit/e0a8ac2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **native**: let the system play the launch transition ([2558744](https://github.com/stacksjs/stx/commit/2558744)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 📝 Documentation
+
+- **native**: describe the launch transition ([7d25ad2](https://github.com/stacksjs/stx/commit/7d25ad2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1084 ([8d0fae2](https://github.com/stacksjs/stx/commit/8d0fae2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1082...v0.2.1083)
 
 ## 🐛 Bug Fixes
