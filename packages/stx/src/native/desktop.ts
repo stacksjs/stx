@@ -16,6 +16,7 @@ export type {
   RexDesktopPalette,
 }
 export { DESKTOP_PALETTES }
+export * from './desktop-shell'
 export * from './launch-splash'
 
 /** Opaque Display P3 or six-digit hex colors for surfaces and text. */
