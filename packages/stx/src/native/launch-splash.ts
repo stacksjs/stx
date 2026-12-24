@@ -150,6 +150,10 @@ export function playLaunchSplash(
     if (cancelled || fading)
       return
     fading = true
+    // A slow first render starts the collapse late, and the time limit then begins the fade while it
+    // still runs. Left running, its last frame came after `done` and put the splash back for good.
+    for (const id of intervals.splice(0))
+      clearInterval(id)
     emit({ phase: 'fade', collapse: 1, opacity: 1, exit: 0 })
     runTween(
       fadeMs,
