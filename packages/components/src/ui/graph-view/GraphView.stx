@@ -26,9 +26,11 @@ export const statusId = `${graphId}-status`
  * The layouts and the geometry are in ./core and the SVG in ./view; this is
  * the wiring: props in, events out, and the toolbar.
  */
+import { registerComponentApi } from '../../utils/component-api'
 import { GraphCanvas } from './view'
 
 const emit = defineEmits(['select', 'expand', 'open', 'move', 'viewport', 'context', 'layout'])
+const graphId = {{ graphId }}
 
 function asList(value) {
   if (Array.isArray(value)) return value
@@ -54,6 +56,27 @@ const zoomText = state('100%')
 
 const rootRef = useRef('graph-view')
 let canvas = null
+let unregister = null
+
+function zoomIn() { if (canvas) canvas.zoomIn() }
+function zoomOut() { if (canvas) canvas.zoomOut() }
+function fitAll() { if (canvas) canvas.fit() }
+function chooseLayout(name) { if (canvas) canvas.setLayout(name) }
+
+const api = {
+  setGraph: (nextNodes, nextEdges) => { if (canvas) canvas.setGraph(asList(nextNodes), asList(nextEdges)) },
+  addNeighbours: (id, moreNodes, moreEdges) => (canvas ? canvas.addNeighbours(asId(id), asList(moreNodes), asList(moreEdges)) : { nodes: [], edges: [] }),
+  updateNode: (id, patch) => { if (canvas) canvas.updateNode(asId(id), patch || {}) },
+  select: (id) => { if (canvas) canvas.select(id == null ? null : asId(id)) },
+  focusNode: (id) => { if (canvas) canvas.focusNode(asId(id)) },
+  fit: fitAll,
+  zoomIn,
+  zoomOut,
+  setLayout: chooseLayout,
+  getViewport: () => (canvas ? canvas.getViewport() : { x: 0, y: 0, k: 1 }),
+  graph: () => (canvas ? canvas.graph() : null),
+  canvas: () => canvas,
+}
 
 onMount(() => {
   const root = rootRef()
@@ -86,6 +109,7 @@ onMount(() => {
     },
   })
   zoomText.set(Math.round(canvas.getViewport().k * 100) + '%')
+  unregister = registerComponentApi(graphId, api)
 
   // The first run of the graph effect finds what the canvas was built with.
   let graphSeen = false
@@ -104,29 +128,13 @@ onMount(() => {
 })
 
 onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
   if (canvas) canvas.destroy()
   canvas = null
 })
 
-function zoomIn() { if (canvas) canvas.zoomIn() }
-function zoomOut() { if (canvas) canvas.zoomOut() }
-function fitAll() { if (canvas) canvas.fit() }
-function chooseLayout(name) { if (canvas) canvas.setLayout(name) }
-
-defineExpose({
-  setGraph: (nextNodes, nextEdges) => { if (canvas) canvas.setGraph(asList(nextNodes), asList(nextEdges)) },
-  addNeighbours: (id, moreNodes, moreEdges) => (canvas ? canvas.addNeighbours(asId(id), asList(moreNodes), asList(moreEdges)) : { nodes: [], edges: [] }),
-  updateNode: (id, patch) => { if (canvas) canvas.updateNode(asId(id), patch || {}) },
-  select: (id) => { if (canvas) canvas.select(id == null ? null : asId(id)) },
-  focusNode: (id) => { if (canvas) canvas.focusNode(asId(id)) },
-  fit: fitAll,
-  zoomIn,
-  zoomOut,
-  setLayout: chooseLayout,
-  getViewport: () => (canvas ? canvas.getViewport() : { x: 0, y: 0, k: 1 }),
-  graph: () => (canvas ? canvas.graph() : null),
-  canvas: () => canvas,
-})
+defineExpose(api)
 </script>
 
 <div

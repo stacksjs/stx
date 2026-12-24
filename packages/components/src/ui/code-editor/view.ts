@@ -346,6 +346,7 @@ export class EditorView {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.layout())
       this.resizeObserver.observe(this.scroller)
+      this.resizeObserver.observe(this.measure)
     }
 
     // A web font that arrives late changes every character's width.
@@ -378,6 +379,11 @@ export class EditorView {
   setReadOnly(readOnly: boolean): void {
     this.core.readOnly = readOnly
     this.textarea.readOnly = readOnly
+  }
+
+  setInlineDiagnostics(show: boolean): void {
+    this.options.inlineDiagnostics = show
+    this.render()
   }
 
   /** Give the editor a tokenizer, or take it away. Everything is recoloured. */

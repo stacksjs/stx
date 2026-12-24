@@ -34,9 +34,11 @@ export const hasToolbar = filterable || exportable
  * This script is the wiring: props in, events out. What a sort or a filter
  * does is in ./core, and what is drawn is in ./view.
  */
+import { registerComponentApi } from '../../utils/component-api'
 import { DataGridView } from './view'
 
 const emit = defineEmits(['sort', 'filter', 'select', 'cell', 'activate', 'copy', 'export', 'context'])
+const gridId = {{ gridId }}
 
 function asList(value) {
   if (Array.isArray(value)) return value
@@ -55,6 +57,23 @@ const liveFileName = useReactiveProp('fileName', {{ fileName }}, { parse: asText
 
 const rootRef = useRef('data-grid')
 let grid = null
+let unregister = null
+
+const api = {
+  setRows: (next) => { if (grid) grid.setRows(asList(next)) },
+  setColumns: (next) => { if (grid) grid.setColumns(Array.isArray(next) && next.length ? next : null) },
+  getView: () => (grid ? grid.getView() : []),
+  getSelection: () => (grid ? grid.getSelection() : { rows: [], indices: [] }),
+  clearSelection: () => { if (grid) grid.clearSelection() },
+  setFilter: (text) => { if (grid) grid.setFilter(asText(text)) },
+  setSort: (sort) => { if (grid) grid.setSort(asList(sort)) },
+  exportCsv: () => (grid ? grid.exportCsv() : ''),
+  exportJson: () => (grid ? grid.exportJson() : '[]'),
+  download: format => (grid ? grid.download(format === 'json' ? 'json' : 'csv') : ''),
+  scrollToRow: (index) => { if (grid) grid.scrollToRow(index) },
+  focus: () => { if (grid) grid.focus() },
+  grid: () => grid,
+}
 
 onMount(() => {
   const root = rootRef()
@@ -80,21 +99,23 @@ onMount(() => {
     onExport(detail) { emit('export', detail) },
     onContext(detail) { emit('context', detail) },
   })
+  unregister = registerComponentApi(gridId, api)
 
-  // The first run of each finds what the view was just built with. Only a
-  // later change is news, and rows handed over with setRows() must not be
-  // replaced by a prop that has not changed.
-  let rowsSeen = false
+  // Track rows and columns together so updating both in one turn applies
+  // columns before rows instead of refreshing twice against stale columns.
+  let dataSeen = false
+  let prevRows = asList(liveRows())
+  let prevCols = firstColumns
   effect(() => {
-    const next = asList(liveRows())
-    if (rowsSeen) grid.setRows(next)
-    rowsSeen = true
-  })
-  let columnsSeen = false
-  effect(() => {
-    const next = asList(liveColumns())
-    if (columnsSeen) grid.setColumns(next.length ? next : null)
-    columnsSeen = true
+    const nextRows = asList(liveRows())
+    const nextCols = asList(liveColumns())
+    if (dataSeen) {
+      if (nextCols !== prevCols) grid.setColumns(nextCols.length ? nextCols : null)
+      if (nextRows !== prevRows) grid.setRows(nextRows)
+    }
+    prevRows = nextRows
+    prevCols = nextCols
+    dataSeen = true
   })
   let filterSeen = false
   effect(() => {
@@ -106,25 +127,13 @@ onMount(() => {
 })
 
 onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
   if (grid) grid.destroy()
   grid = null
 })
 
-defineExpose({
-  setRows: (next) => { if (grid) grid.setRows(asList(next)) },
-  setColumns: (next) => { if (grid) grid.setColumns(Array.isArray(next) && next.length ? next : null) },
-  getView: () => (grid ? grid.getView() : []),
-  getSelection: () => (grid ? grid.getSelection() : { rows: [], indices: [] }),
-  clearSelection: () => { if (grid) grid.clearSelection() },
-  setFilter: (text) => { if (grid) grid.setFilter(asText(text)) },
-  setSort: (sort) => { if (grid) grid.setSort(asList(sort)) },
-  exportCsv: () => (grid ? grid.exportCsv() : ''),
-  exportJson: () => (grid ? grid.exportJson() : '[]'),
-  download: format => (grid ? grid.download(format === 'json' ? 'json' : 'csv') : ''),
-  scrollToRow: (index) => { if (grid) grid.scrollToRow(index) },
-  focus: () => { if (grid) grid.focus() },
-  grid: () => grid,
-})
+defineExpose(api)
 </script>
 
 <div

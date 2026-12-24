@@ -279,6 +279,15 @@ export class CodeEditorController {
     this.core.setSelection(anchor, head)
   }
 
+  setCursor(position: Position): void {
+    const offset = this.core.doc.offsetAt(position)
+    this.core.setSelection(offset, offset)
+  }
+
+  relayout(): void {
+    this.view.layout()
+  }
+
   focus(): void {
     this.view.focus()
   }
@@ -343,6 +352,10 @@ export class CodeEditorController {
 
   setAutoComplete(autoComplete: boolean): void {
     this.autoComplete = autoComplete
+  }
+
+  setInlineDiagnostics(show: boolean): void {
+    this.view.setInlineDiagnostics(show)
   }
 
   setKeymap(keymap: Keymap): void {

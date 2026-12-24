@@ -57,6 +57,7 @@ export const ghostText = typeof $props.ghostText === 'string' ? $props.ghostText
  * ./core, how the two layers stay aligned is in ./view, and how they are put
  * together is in ./controller.
  */
+import { registerComponentApi } from '../../utils/component-api'
 import { CodeEditorController } from './controller'
 
 const emit = defineEmits(['input', 'change', 'selection', 'run', 'run-selection', 'complete', 'completion-accept', 'hover', 'signature', 'ghost', 'focus', 'blur'])
@@ -75,13 +76,26 @@ function asList(value) {
   return []
 }
 function asText(value) { return value == null ? '' : String(value) }
+function asTabSize(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 2
+}
+function asTheme(value) {
+  return value === 'light' || value === 'dark' ? value : ''
+}
 
+const inputId = {{ inputId }}
 const model = useModel('value', { default: {{ value }}, parse: asText })
 const liveLanguage = useReactiveProp('language', {{ language }}, { parse: asText })
 const liveReadonly = useReactiveProp('readonly', {{ readonly }}, { parse: asBoolean })
 const liveDisabled = useReactiveProp('disabled', {{ disabled }}, { parse: asBoolean })
 const liveLineNumbers = useReactiveProp('lineNumbers', {{ lineNumbers }}, { parse: asBoolean })
 const liveHighlight = useReactiveProp('highlight', {{ highlight }}, { parse: asBoolean })
+const liveAutoComplete = useReactiveProp('autoComplete', {{ autoComplete }}, { parse: asBoolean })
+const liveInlineDiagnostics = useReactiveProp('inlineDiagnostics', {{ inlineDiagnostics }}, { parse: asBoolean })
+const liveInsertSpaces = useReactiveProp('insertSpaces', {{ insertSpaces }}, { parse: asBoolean })
+const liveTabSize = useReactiveProp('tabSize', {{ tabSize }}, { parse: asTabSize })
+const liveTheme = useReactiveProp('theme', {{ theme }}, { parse: asTheme })
 const liveCompletions = useReactiveProp('completions', {{ completions }}, { parse: asList })
 const liveWidgets = useReactiveProp('widgets', {{ widgets }}, { parse: asList })
 const liveDiagnostics = useReactiveProp('diagnostics', {{ diagnostics }}, { parse: asList })
@@ -99,9 +113,39 @@ const popupStyle = derived(() => {
   const lift = current.placement === 'above' ? ' translateY(-100%)' : ''
   return 'transform: translate(' + current.left + 'px, ' + current.top + 'px)' + lift
 })
+const editorStyle = derived(() => `height: ${ {{ JSON.stringify(height) }} }; --stx-code-tab-size: ${asTabSize(liveTabSize())}`)
 
 const rootRef = useRef('code-editor')
 let editor = null
+let unregister = null
+
+const api = {
+  value: model,
+  getValue: () => (editor ? editor.value : model()),
+  setValue: (text) => { if (editor) editor.setValue(asText(text)) },
+  getSelection: () => (editor ? editor.selection : null),
+  setSelection: (anchor, head) => { if (editor) editor.setSelection(anchor, head) },
+  setCursor: (pos) => { if (editor && pos) editor.setCursor(pos) },
+  relayout: () => { if (editor) editor.relayout() },
+  focus: () => { if (editor) editor.focus() },
+  undo: () => (editor ? editor.core.undo() : false),
+  redo: () => (editor ? editor.core.redo() : false),
+  exec: name => (editor ? editor.core.exec(name) : false),
+  setTabSize: (size) => { if (editor) editor.setTabSize(asTabSize(size)) },
+  setInsertSpaces: (flag) => { if (editor) editor.setInsertSpaces(asBoolean(flag)) },
+  setAutoComplete: (flag) => { if (editor) editor.setAutoComplete(asBoolean(flag)) },
+  setInlineDiagnostics: (flag) => { if (editor) editor.setInlineDiagnostics(asBoolean(flag)) },
+  setWidgets: (list) => { if (editor) editor.setWidgets(asList(list)) },
+  setDiagnostics: (list) => { if (editor) editor.setDiagnostics(asList(list)) },
+  setGhostText: (text) => { if (editor) editor.setGhostText(text || null) },
+  showCompletions: (items, options) => { if (editor) editor.showCompletions(asList(items), options || {}) },
+  closeCompletions: () => { if (editor) editor.closeCompletions() },
+  showHover: (content, position) => { if (editor) editor.showHover(content, position) },
+  closeHover: () => { if (editor) editor.closeHover() },
+  showSignature: (help) => { if (editor) editor.showSignature(help) },
+  closeSignature: () => { if (editor) editor.closeSignature() },
+  editor: () => editor,
+}
 
 onMount(() => {
   const root = rootRef()
@@ -110,13 +154,13 @@ onMount(() => {
   editor = new CodeEditorController(root, {
     value: model(),
     language: liveLanguage(),
-    tabSize: {{ tabSize }},
-    insertSpaces: {{ insertSpaces }},
+    tabSize: asTabSize(liveTabSize()),
+    insertSpaces: asBoolean(liveInsertSpaces()),
     readOnly: locked(),
     lineNumbers: asBoolean(liveLineNumbers()),
     highlight: asBoolean(liveHighlight()),
-    autoComplete: {{ autoComplete }},
-    inlineDiagnostics: {{ inlineDiagnostics }},
+    autoComplete: asBoolean(liveAutoComplete()),
+    inlineDiagnostics: asBoolean(liveInlineDiagnostics()),
     completions: asList(liveCompletions()),
     keymap: liveKeymap() || {},
     hover: asBoolean(liveHover()),
@@ -137,10 +181,21 @@ onMount(() => {
     onHoverRequest(request) { emit('hover', request) },
     onSignatureRequest(request) { emit('signature', request) },
     onGhost(outcome, text) { emit('ghost', { outcome, text }) },
-    onPopup(next) { popup.set(next) },
+    onPopup(next) {
+      popup.set(next)
+      if (next.open && next.activeId) {
+        const scrollActive = () => {
+          const item = root.ownerDocument.getElementById(next.activeId)
+          if (item && typeof item.scrollIntoView === 'function') item.scrollIntoView({ block: 'nearest' })
+        }
+        if (typeof queueMicrotask === 'function') queueMicrotask(scrollActive)
+        else scrollActive()
+      }
+    },
     onFocus() { emit('focus') },
     onBlur() { emit('blur') },
   })
+  unregister = registerComponentApi(inputId, api)
 
   // Each prop the parent can change while the editor is up. Registered after
   // the editor exists, so the first run of each finds something to set.
@@ -153,6 +208,10 @@ onMount(() => {
   effect(() => editor.setReadOnly(locked()))
   effect(() => editor.setLineNumbers(asBoolean(liveLineNumbers())))
   effect(() => editor.setHighlight(asBoolean(liveHighlight())))
+  effect(() => editor.setAutoComplete(asBoolean(liveAutoComplete())))
+  effect(() => editor.setInlineDiagnostics(asBoolean(liveInlineDiagnostics())))
+  effect(() => editor.setInsertSpaces(asBoolean(liveInsertSpaces())))
+  effect(() => editor.setTabSize(asTabSize(liveTabSize())))
   effect(() => editor.setCompletions(asList(liveCompletions())))
   effect(() => editor.setWidgets(asList(liveWidgets())))
   effect(() => editor.setDiagnostics(asList(liveDiagnostics())))
@@ -165,6 +224,8 @@ onMount(() => {
 })
 
 onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
   if (editor) editor.destroy()
   editor = null
 })
@@ -173,35 +234,17 @@ function acceptCompletion(index) {
   if (editor) editor.acceptCompletion(index)
 }
 
-defineExpose({
-  value: model,
-  getValue: () => (editor ? editor.value : model()),
-  setValue: (text) => { if (editor) editor.setValue(asText(text)) },
-  getSelection: () => (editor ? editor.selection : null),
-  setSelection: (anchor, head) => { if (editor) editor.setSelection(anchor, head) },
-  focus: () => { if (editor) editor.focus() },
-  undo: () => (editor ? editor.core.undo() : false),
-  redo: () => (editor ? editor.core.redo() : false),
-  exec: name => (editor ? editor.core.exec(name) : false),
-  setWidgets: (list) => { if (editor) editor.setWidgets(asList(list)) },
-  setDiagnostics: (list) => { if (editor) editor.setDiagnostics(asList(list)) },
-  setGhostText: (text) => { if (editor) editor.setGhostText(text || null) },
-  showCompletions: (items, options) => { if (editor) editor.showCompletions(asList(items), options || {}) },
-  closeCompletions: () => { if (editor) editor.closeCompletions() },
-  showHover: (content, position) => { if (editor) editor.showHover(content, position) },
-  closeHover: () => { if (editor) editor.closeHover() },
-  showSignature: (help) => { if (editor) editor.showSignature(help) },
-  closeSignature: () => { if (editor) editor.closeSignature() },
-  editor: () => editor,
-})
+defineExpose(api)
 </script>
 
 <div
   ref="code-editor"
   data-stx-code-editor
   @if(theme)data-syntax-theme="{{ theme }}"@endif
+  :data-syntax-theme="asTheme(liveTheme()) || null"
   class="{{ editorClasses }}"
   style="height: {{ height }}"
+  :style="editorStyle()"
   :data-readonly="locked() ? '' : null"
 >
   {{-- The scroller. Both layers are ordinary content inside it, so there is
@@ -352,7 +395,7 @@ defineExpose({
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0, "calt" 0;
   letter-spacing: 0;
-  tab-size: 2;
+  tab-size: var(--stx-code-tab-size, 2);
 }
 
 /* The field and its painted copy: the same box, the same text, the same wrap. */

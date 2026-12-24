@@ -18,9 +18,11 @@ export const menuId = $props.id || `context-menu-${$uid}`
  *
  * What a menu is and how it is moved through is in ./core, the DOM in ./view.
  */
+import { registerComponentApi } from '../../utils/component-api'
 import { ContextMenuView } from './view'
 
 const emit = defineEmits(['select', 'open', 'close'])
+const menuId = {{ menuId }}
 
 function asBoolean(value) {
   if (value == null) return false
@@ -42,6 +44,13 @@ const liveDisabled = useReactiveProp('disabled', {{ disabled }}, { parse: asBool
 
 const rootRef = useRef('context-menu')
 let menu = null
+let unregister = null
+
+const api = {
+  open: (at, items, options) => (menu ? menu.open(at, items || null, options || {}) : false),
+  close: () => { if (menu) menu.close('api') },
+  isOpen: () => (menu ? menu.isOpen : false),
+}
 
 onMount(() => {
   const root = rootRef()
@@ -56,21 +65,20 @@ onMount(() => {
     onOpen(detail) { emit('open', detail) },
     onClose(detail) { emit('close', detail) },
   })
+  unregister = registerComponentApi(menuId, api)
 
   effect(() => menu.setItems(asItems(liveItems())))
   effect(() => menu.setDisabled(asBoolean(liveDisabled())))
 })
 
 onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
   if (menu) menu.destroy()
   menu = null
 })
 
-defineExpose({
-  open: (at, items, options) => (menu ? menu.open(at, items || null, options || {}) : false),
-  close: () => { if (menu) menu.close('api') },
-  isOpen: () => (menu ? menu.isOpen : false),
-})
+defineExpose(api)
 </script>
 
 {{-- The wrapper takes no box of its own: the content lays out as if the menu

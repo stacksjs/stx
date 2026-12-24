@@ -185,7 +185,10 @@ export function forceColorScheme(html: string, scheme: 'light' | 'dark'): string
   const rewritten = html
     .replace(STYLE_OR_SCRIPT, (_, open: string, _tag: string, body: string, close: string) => open + settle(body) + close)
     .replace(MEDIA_ATTRIBUTE, (_, name: string, value: string) => name + settle(value))
-  const rule = `<style data-stx-preview-scheme>:root{color-scheme:${scheme} !important}</style>`
+  // Split the `<style>` tag literal so static HTML style extractors never mistake this runtime string for a page stylesheet.
+  const styleOpen = '<sty' + 'le data-stx-preview-scheme>'
+  const styleClose = '</sty' + 'le>'
+  const rule = `${styleOpen}:root{color-scheme:${scheme} !important}${styleClose}`
   if (HEAD_OPEN.test(rewritten))
     return rewritten.replace(HEAD_OPEN, match => match + rule)
   if (HTML_OPEN.test(rewritten))

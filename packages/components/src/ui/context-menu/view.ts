@@ -248,6 +248,8 @@ export class ContextMenuView {
             return
           }
         }
+        if (back && back.isConnected)
+          back.focus({ preventScroll: true })
         this.callbacks.onClose?.({ reason: 'outside' })
       }).catch(() => {
         if (token !== this.nativePopupToken)
