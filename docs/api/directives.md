@@ -951,6 +951,24 @@ The storage value is a JSON object. The example reads `sidebarStyle` and
 they match the configured appearance allowlist or one of `light`, `dark`, and
 `system`. Invalid or unavailable storage falls back to the declared defaults.
 
+**Named choices.** `choices` restores any number of allow-listed values, each on its
+own attribute. It needs no `colorMode`, so an app whose `app.colorMode` already
+handles light and dark can add a theme for each:
+
+```stx
+@appearanceBootstrap({
+  storageKey: 'app-themes',
+  choices: [
+    { key: 'light', attribute: 'light-theme', allowed: ['default', 'mint'], default: 'default' },
+    { key: 'dark', attribute: 'dark-theme', allowed: ['default', 'shore'], default: 'default' },
+  ],
+})
+```
+
+This writes `data-light-theme` and `data-dark-theme`.
+`window.__stxAppearance.setChoice('dark', 'shore')` changes one, stores it and applies it
+in every open tab.
+
 **One colour-mode key.** Both mechanisms read and write the same preference, so an
 app that uses `@appearanceBootstrap` for first paint and `useColorMode()` /
 `useDark()` afterwards should point them at ONE `localStorage` key: pass
