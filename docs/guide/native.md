@@ -170,6 +170,47 @@ close action as the dismiss target.
 </DesktopSidebarPopover>
 ```
 
+#### Shell shared by several apps
+
+`createDesktopAppearance` holds everything a window's look depends on: 41 themes,
+the saved choices and the messages between windows. Give it a `brand` to draw your
+own colors on the two default themes. A person who picks another theme gets that
+theme, with graphite badges. `surfaces: 'wash'` draws cards and controls as flat
+washes of ink instead of outlined boxes.
+
+```ts
+import { createDesktopAppearance, createDesktopInterface } from '@stacksjs/stx/native/desktop'
+
+const io = { storagePrefix: 'myapp', readStorage, writeStorage, notifyOtherWindows }
+export const appearance = createDesktopAppearance({
+  ...io,
+  defaults: { light: 'merino-light', dark: 'ink-meridian' },
+  surfaces: 'wash',
+  brand: { badge: { light: lightTones, dark: darkTones }, colors: { light: lightColors } },
+})
+export const shell = createDesktopInterface(io)
+```
+
+A window keeps two signals: `appearance.look()` and `shell.load()`. When another
+window sends a message, merge `appearance.lookFromMessage(message)` into the first
+and set the second from `shell.fromMessage(message)`. Each returns null for a
+message that is not its own, so no choice made in Settings is missed.
+
+`DesktopNavItem` draws one link as a sidebar row, or as a tab with `variant="tab"`.
+Pass it one `DesktopNavItemContent` object and listen for `select`:
+
+```stx
+<DesktopSidebarHeading :style="theme().caption" text="Workspace" />
+<DesktopSidebarList>
+  <DesktopNavItem :for="page in pages()" :key="page.id" :item="page" :theme="theme()" @select="open(page.id)" />
+</DesktopSidebarList>
+```
+
+The toolbar docks to any edge. Pin it with `desktopToolbarStyle`, inset the pane
+with `desktopPaneInsets`, and draw a `DesktopSidebar` or a `DesktopTopbar`
+depending on `isHorizontalToolbar(prefs.layout)`. `desktopInterfaceMenu` builds the
+View menu for these choices and `desktopInterfaceCommand` reads its commands.
+
 On macOS, a `boxShadow` layer accepts `blendMode` values of `normal`,
 `plusDarker` and `plusLighter`. The first layer paints on top. The latter two
 modes blend the clipped shadow with the window material. The theme helper uses
