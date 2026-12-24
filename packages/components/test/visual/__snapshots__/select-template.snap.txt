@@ -278,6 +278,19 @@ function onMacKeyDown(event) {
   }
 }
 
+const selectRef = useRef('selectEl')
+
+effect(() => {
+  optionList()
+  const target = selectedValue()
+  const sync = () => {
+    const el = selectRef()
+    if (el && el.value !== target) el.value = target
+  }
+  if (typeof queueMicrotask === 'function') queueMicrotask(sync)
+  else sync()
+})
+
 defineExpose({ value: selectedValue, options: optionList })
       </script>
       @if($native)
@@ -333,6 +346,7 @@ defineExpose({ value: selectedValue, options: optionList })
           @endif
           <div class="stx-mac-popup">
             <select
+      ref="selectEl"
       @if(name)name="{{ name }}"@endif
       @if(autocomplete)autocomplete="{{ autocomplete }}"@endif
       @if(form)form="{{ form }}"@endif
@@ -398,6 +412,7 @@ defineExpose({ value: selectedValue, options: optionList })
           @endif
           <div class="{{ label ? 'mt-2' : '' }}">
             <select
+      ref="selectEl"
       @if(name)name="{{ name }}"@endif
       @if(autocomplete)autocomplete="{{ autocomplete }}"@endif
       @if(form)form="{{ form }}"@endif
@@ -512,6 +527,7 @@ defineExpose({ value: selectedValue, options: optionList })
   border: 0;
   border-radius: 10px;
   background: transparent;
+  background-image: none;
   color: var(--stx-mac-ink);
   font: inherit;
   line-height: 20px;
