@@ -108,12 +108,24 @@ function nameControl() {
   const control = slot ? slot.querySelector(CONTROLS) : null
   if (!control) return null
   if (!isNamed(control)) control.setAttribute('aria-labelledby', labelId)
-  if (detail() && !control.hasAttribute('aria-describedby')) control.setAttribute('aria-describedby', descriptionId)
+  if (detail()) {
+    if (!control.hasAttribute('aria-describedby')) control.setAttribute('aria-describedby', descriptionId)
+  }
+  else if (control.getAttribute('aria-describedby') === descriptionId) {
+    control.removeAttribute('aria-describedby')
+  }
   return control
 }
 
+let mounted = false
+
 onMount(() => {
+  mounted = true
   nameControl()
+  effect(() => {
+    detail()
+    if (mounted) nameControl()
+  })
 })
 
 defineExpose({ labelId, descriptionId, nameControl })

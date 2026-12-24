@@ -21,6 +21,7 @@ describe('settingsUpdateView', () => {
     expect(settingsUpdateView({ ...base, state: 'checking' }, 'Library')).toMatchObject({ sentence: 'Checking for updates...', action: 'check', busy: true })
     expect(settingsUpdateView({ ...base, state: 'error', error: 'The feed did not answer.' })).toMatchObject({ sentence: 'The feed did not answer.', action: 'check', failed: true })
     expect(settingsUpdateView({ ...base, state: 'error' })).toMatchObject({ sentence: 'The update could not be completed.', failed: true })
+    expect(settingsUpdateView({ ...base, state: 'refused', message: 'Signature check failed.' })).toMatchObject({ sentence: 'Signature check failed.', action: 'check', failed: true })
   })
 
   it('offers the install with its progress, then the restart', () => {

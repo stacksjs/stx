@@ -478,6 +478,7 @@ defineExpose({ value: selectedValue, options: optionList })
   border: 0;
   border-radius: 10px;
   background: transparent;
+  background-image: none;
   color: var(--stx-mac-ink);
   font: inherit;
   line-height: 20px;

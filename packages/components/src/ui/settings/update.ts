@@ -9,7 +9,7 @@
  */
 
 /** Where an update stands. The states `craft.updater` reports. */
-export type SettingsUpdateState = 'unavailable' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'installed' | 'error'
+export type SettingsUpdateState = 'unavailable' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'installed' | 'error' | 'refused'
 
 /** The status an updater reports. The shape of `craft.updater`'s `UpdateStatus`. */
 export interface SettingsUpdateStatus {
@@ -26,6 +26,7 @@ export interface SettingsUpdateStatus {
   /** 0 to 1 while downloading. */
   progress?: number
   error?: string
+  message?: string
   lastCheckedAt?: string
 }
 
@@ -112,7 +113,8 @@ export function settingsUpdateView(status: Partial<SettingsUpdateStatus> | null 
     case 'installed':
     return view(`${update} is installed. Restart ${app} to finish updating.`, 'relaunch')
     case 'error':
-    return view(String(status.error || '').trim() || 'The update could not be completed.', 'check', { failed: true })
+    case 'refused':
+    return view(String(status.error || status.message || status.reason || '').trim() || 'The update could not be completed.', 'check', { failed: true })
     default:
     return view('', null)
   }

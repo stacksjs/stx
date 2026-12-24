@@ -137,6 +137,7 @@ let stopCommands = null
 let unregister = null
 let paneChannel = null
 let stopDrag = null
+let stopHash = null
 
 /*
  * The last open pane, kept under `stx:settings:<key>`: local storage in a
@@ -235,7 +236,9 @@ onMount(() => {
     if (!requestedPane && {{ globalKeys }} && typeof location !== 'undefined') {
       try {
         const fromQuery = new URLSearchParams(location.search).get('pane')
+        const fromHash = decodeURIComponent((location.hash || '').slice(1))
         if (fromQuery) requestedPane = fromQuery
+        else if (fromHash) requestedPane = fromHash
       }
       catch {}
     }
@@ -251,6 +254,8 @@ onMount(() => {
       retryPane: {{ retryPane }},
     }, callbacks)
 
+    unregister = registerComponentApi(settingsId, api)
+
     if (typeof BroadcastChannel === 'function') {
       try {
         paneChannel = new BroadcastChannel(`stx:settings-window:${storageKey || 'settings'}`)
@@ -263,18 +268,39 @@ onMount(() => {
     }
 
     if ({{ globalKeys }}) {
+      const onHashChange = () => {
+        try {
+          const wanted = decodeURIComponent((location.hash || '').slice(1))
+          if (wanted && settings) settings.showPane(wanted)
+        }
+        catch {}
+      }
+      window.addEventListener('hashchange', onHashChange)
+      stopHash = () => window.removeEventListener('hashchange', onHashChange)
+
+      const isDragRegion = (target) => {
+        if (!(target instanceof Element)) return false
+        if (!target.closest('[data-window-drag], [data-settings-toolbar], [data-settings-sidebar]')) return false
+        if (target.closest('a, button, input, select, textarea, label, [role="tab"], [role="button"], [data-settings-item], .stx-settings-search')) return false
+        return true
+      }
       const onMouseDown = (event) => {
-        if (event.button !== 0) return
+        if (event.button !== 0 || event.detail !== 1) return
         const drag = globalThis.craft?.window?.startDrag
         if (typeof drag !== 'function') return
-        const target = event.target
-        if (!(target instanceof Element)) return
-        if (!target.closest('[data-settings-toolbar], [data-settings-sidebar]')) return
-        if (target.closest('a, button, input, select, textarea, label, [role="tab"], [data-settings-item]')) return
-        drag.call(globalThis.craft.window)
+        if (isDragRegion(event.target)) drag.call(globalThis.craft.window)
+      }
+      const onDblClick = (event) => {
+        const maximize = globalThis.craft?.window?.maximize
+        if (typeof maximize !== 'function') return
+        if (isDragRegion(event.target)) maximize.call(globalThis.craft.window)
       }
       root.addEventListener('mousedown', onMouseDown)
-      stopDrag = () => root.removeEventListener('mousedown', onMouseDown)
+      root.addEventListener('dblclick', onDblClick)
+      stopDrag = () => {
+        root.removeEventListener('mousedown', onMouseDown)
+        root.removeEventListener('dblclick', onDblClick)
+      }
     }
   }
 
@@ -295,10 +321,12 @@ onDestroy(() => {
   if (stopCommands) stopCommands()
   if (unregister) unregister()
   if (stopDrag) stopDrag()
+  if (stopHash) stopHash()
   if (paneChannel) { try { paneChannel.close() } catch {} }
   stopCommands = null
   unregister = null
   stopDrag = null
+  stopHash = null
   paneChannel = null
   if (settings) settings.destroy()
   settings = null

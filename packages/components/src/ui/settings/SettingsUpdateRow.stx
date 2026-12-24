@@ -10,6 +10,7 @@ import { settingsUpdateView } from './update'
  */
 export const appName = $props.appName || ''
 export const status = $props.status && typeof $props.status === 'object' ? $props.status : null
+export const icon = $props.icon || ''
 export const symbol = $props.symbol || ''
 export const tone = $props.tone || 'blue'
 export const setting = $props.setting || 'software-update'
@@ -59,16 +60,18 @@ defineExpose({ view })
   :label="view().title"
   description="{{ served.sentence }}"
   :description="view().sentence"
-  @if(symbol)symbol="{{ symbol }}" tone="{{ tone }}"@endif
+  @if(icon)icon="{{ icon }}"@endif
+  @if(symbol)symbol="{{ symbol }}"@endif
+  @if(icon || symbol)tone="{{ tone }}"@endif
   setting="{{ setting }}"
   keywords="{{ keywords }}"
   multiline
   className="{{ className }}"
 >
   <span :show="view().progress" :text="view().progress" class="{{ progressClasses }}" data-settings-update-progress>{{ served.progress }}</span>
-  <Button :if="view().action === 'check'" appearance="mac" :label="view().actionLabel" :loading="view().busy" @click="act('check')" />
-  <Button :if="view().action === 'install'" appearance="mac" variant="primary" :label="view().actionLabel" :loading="view().busy" @click="act('install')" />
-  <Button :if="view().action === 'relaunch'" appearance="mac" variant="primary" :label="view().actionLabel" @click="act('relaunch')" />
+  <Button :if="view().action === 'check'" appearance="mac" :label="view().actionLabel" :loading="view().busy" data-settings-update-action="check" @click="act('check')" />
+  <Button :if="view().action === 'install'" appearance="mac" variant="primary" :label="view().actionLabel" :loading="view().busy" data-settings-update-action="install" @click="act('install')" />
+  <Button :if="view().action === 'relaunch'" appearance="mac" variant="primary" :label="view().actionLabel" data-settings-update-action="relaunch" @click="act('relaunch')" />
 </SettingsRow>
 
 @if($native)
