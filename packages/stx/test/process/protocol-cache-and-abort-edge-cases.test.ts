@@ -466,12 +466,9 @@ describe('public-asset-fingerprints edge cases', () => {
     expect(fp.respond('/missing.stx-0123456789abcdef.txt', false)).toBeUndefined()
   })
 
-  it('passes through non-ok, 206, non-HTML, Content-Encoding, null-body, and already-used responses', async () => {
+  it('passes through 206, non-HTML, Content-Encoding, null-body, and already-used responses', async () => {
     const dir = makeTempDir()
     const fp = createPublicAssetFingerprinter([{ directory: dir }])
-
-    const notFound = new Response('no', { status: 404, headers: { 'Content-Type': 'text/html' } })
-    expect(fp.rewrite(notFound)).toBe(notFound)
 
     const partial = new Response('part', { status: 206, headers: { 'Content-Type': 'text/html' } })
     expect(fp.rewrite(partial)).toBe(partial)
@@ -488,6 +485,17 @@ describe('public-asset-fingerprints edge cases', () => {
     const used = new Response('<p>hi</p>', { headers: { 'Content-Type': 'text/html' } })
     await used.text()
     expect(fp.rewrite(used)).toBe(used)
+  })
+
+  it('versions the assets of an error page and keeps its status', async () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, 'style.css'), 'body{}')
+    const fp = createPublicAssetFingerprinter([{ directory: dir }])
+    for (const status of [404, 500]) {
+      const page = fp.rewrite(new Response('<link rel="stylesheet" href="/style.css">', { status, headers: { 'Content-Type': 'text/html' } }))
+      expect(page.status).toBe(status)
+      expect(await page.text()).toMatch(/href="\/style\.stx-[a-f0-9]{16}\.css"/)
+    }
   })
 
   it('fingerprints the social image a page names by its own full address', async () => {

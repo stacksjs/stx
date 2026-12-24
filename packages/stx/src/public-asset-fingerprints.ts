@@ -166,7 +166,9 @@ export function createPublicAssetFingerprinter(roots: AssetRoot[], publish?: Pub
   }
 
   function rewrite(response: Response, host?: string): Response {
-    if (locations.length === 0 || !response.ok || response.status === 206 || !response.body || response.bodyUsed
+    // An error page links the same stylesheets as any other. Left unversioned, it would
+    // show whatever copy a cache still holds from an earlier release.
+    if (locations.length === 0 || response.status === 206 || !response.body || response.bodyUsed
       || !response.headers.get('Content-Type')?.includes('text/html') || response.headers.has('Content-Encoding')) return response
 
     let hostHostname: string | undefined
