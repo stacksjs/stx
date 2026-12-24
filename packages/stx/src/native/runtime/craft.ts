@@ -13,6 +13,26 @@ import type { NativeLiveActivities } from '../live-activity'
  */
 
 /** One choice in a bar button's native menu. */
+/** One keyframe of a timeline track. Between two, values are linear; two at one `offset` are a jump. */
+export interface NativeAnimationKeyframe {
+  /** Progress through the timeline, `0..1`. */
+  offset: number
+  opacity?: number
+  translateX?: number
+  translateY?: number
+  scale?: number
+  cornerRadius?: number
+  backgroundColor?: string
+}
+
+/** What `craft.animation.play` plays: up to 128 tracks of 2 to 256 keyframes. */
+export interface NativeAnimationTimeline {
+  /** Seconds, up to 30. */
+  duration: number
+  /** `target` is the `testID` or `transitionID` of the view a track moves. */
+  tracks: Array<{ target: string, keyframes: NativeAnimationKeyframe[] }>
+}
+
 /** How `navigation.open` shows the path it opens. */
 export interface NativeOpenOptions {
   /**
@@ -728,6 +748,13 @@ export interface NativeCraft {
    */
   animation?: {
     next: (options?: { duration?: number, curve?: 'spring' | 'easeInOut' | 'linear', bounce?: number }) => void
+    /**
+     * `capabilities.animationTimeline` (macOS): the system plays keyframes for
+     * many views on one clock, smooth even while the screen's code is busy.
+     * Resolves `true` when it has ended, `false` at once when no view has a
+     * track's target. The last values hold until the views go.
+     */
+    play?: (timeline: NativeAnimationTimeline) => Promise<boolean>
   }
   /** A private bounded microphone recording, owned by the requesting screen. */
   audioRecording?: {

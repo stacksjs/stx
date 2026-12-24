@@ -754,6 +754,10 @@ export function installCraftBridge(
       next: (options: AnyRecord = {}) => {
         protocol.send('ANIMATE_NEXT', options && typeof options === 'object' ? options : {})
       },
+      // Settles when the timeline has ended, so it is never timed out.
+      ...(capabilities.has('animationTimeline') && {
+        play: (timeline: AnyRecord) => ask('Animation', 'play', [timeline]).then(ended => ended === true),
+      }),
     }
   }
 
