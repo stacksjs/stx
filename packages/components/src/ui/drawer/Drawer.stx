@@ -306,4 +306,10 @@ defineExpose({
   from { transform: translateY(100%); }
   to { transform: translate(0, 0); }
 }
+
+/* The panel fades in where it stands. The slide is named in its style
+   attribute, so only an important rule can change it. */
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-drawer-panel] { animation-name: fadeIn !important; }
+}
 </style>
