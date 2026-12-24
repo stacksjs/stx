@@ -10,7 +10,12 @@ export const SIGNALS_LOOP_ROW_RUNTIME = `  // A loop row binds in its own iterat
   }
   function isForeignToLoopRow(el, scope) {
     var row = el.__stx_loop_row;
-    return !!row && (!scope || scope[row.name] !== row.signal);
+    if (!row || (scope && scope[row.name] === row.signal)) return false;
+    // A row that is a component may have a name of its own like the loop's, as
+    // :for="item in items" :item="item" gives it. Its own scope is not foreign.
+    var id = scope && el.getAttribute && el.getAttribute('data-stx-scope');
+    var own = id && window.stx._scopes && window.stx._scopes[id];
+    return !own || !(row.name in own) || scope[row.name] !== own[row.name];
   }
 
   // Where a structural directive's output goes is wherever its placeholder

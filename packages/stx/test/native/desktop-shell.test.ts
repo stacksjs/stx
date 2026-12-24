@@ -334,3 +334,28 @@ const late = state(false)
   }
   finally { screen.unmount() }
 })
+
+it('binds a row whose loop variable has the name of a prop', async () => {
+  const theme = app().appearance.desktopTheme('light', null)
+  const { code } = await compileNativeScreen(`<script client>
+const theme = ${JSON.stringify(theme)}
+const items = state([{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }])
+const chosen = state('')
+</script>
+<View>
+  <DesktopNavItem :for="item in items()" :key="item.id" :item="item" :theme="theme" @select="chosen.set(item.id)" />
+  <Text testID="chosen" :text="'Chose ' + chosen()" />
+  <Button testID="rename" title="Rename" @click="items.set(items().map(item => ({ ...item, label: item.label + '!' })))" />
+</View>`, { minify: true })
+  const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+  try {
+    await screen.settle()
+    expect(screen.byTestID('nav-a')!.props.accessibilityLabel).toBe('Alpha')
+    screen.press(screen.byTestID('nav-b')!)
+    screen.press(screen.byTestID('rename')!)
+    await screen.settle()
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Alpha!', 'Beta!', 'Chose b']))
+    expect(screen.mutationErrors).toEqual([])
+  }
+  finally { screen.unmount() }
+})
