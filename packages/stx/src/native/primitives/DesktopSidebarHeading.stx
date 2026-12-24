@@ -1,0 +1,5 @@
+{{-- DesktopSidebarHeading: the quiet title over a group of sidebar rows. --}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+</script>
+<span data-native="Text" accessibilityRole="header" class="pb-[4px] pt-[12px] px-[10px] font-medium text-[11px] {{ classes }}"><slot /></span>

@@ -1,0 +1,5 @@
+{{-- DesktopSidebarSwitcher: the row that names the current project or team and opens the panel to change it. --}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="Pressable" accessibilityRole="button" class="flex-row gap-[6px] items-center shrink-0 mb-[2px] pb-[1px] pl-[8px] pr-[10px] h-[28px] rounded-[14px] {{ classes }}"><slot /></div>

@@ -1,0 +1,5 @@
+{{-- DesktopTopbar: the toolbar along the top or bottom edge. The sidebar's other shape. --}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+</script>
+<div data-native="View" accessibilityRole="toolbar" class="flex-row gap-[4px] items-center shrink-0 pr-[8px] h-[46px] {{ classes }}"><slot /></div>

@@ -1,0 +1,33 @@
+{{--
+  DesktopNavItem: one link of a desktop app's toolbar, as a sidebar row or, with
+  `variant="tab"`, as a tab of a horizontal bar. Both draw the same content, so
+  moving the toolbar to another edge changes nothing but its shape.
+
+    <DesktopNavItem :for="page in pages()" :key="page.id" :item="page" :theme="theme()" @select="open(page.id)" />
+
+  `item` is a `DesktopNavItemContent`. One object rather than a prop each: every
+  prop is a binding and a signal of its own, and a sidebar holds dozens of rows.
+--}}
+<script server>
+const tab = $props.variant === 'tab'
+const shape = tab ? 'justify-center' : ''
+</script>
+<script client>
+const item = useReactiveProp('item', {})
+const theme = useReactiveProp('theme', {})
+const isTab = useReactiveProp('variant', 'sidebar')
+const emit = defineEmits(['select'])
+
+function rowStyle(row, look, tab) {
+  return {
+    ...(row.selected ? look.selection : look.plain),
+    height: !tab && row.compact ? 26 : 30,
+    ...(tab && row.fill ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 } : {}),
+  }
+}
+</script>
+<div data-native="Pressable" class="flex-row gap-[5px] items-center px-[10px] h-[30px] rounded-[15px] {{ shape }}" :testID="(isTab() === 'tab' ? 'tab-' : 'nav-') + item().id" accessibilityRole="button" :accessibilityLabel="item().count ? item().label + ', ' + item().count : item().label" :accessibilityState="{ selected: Boolean(item().selected) }" :style="rowStyle(item(), theme(), isTab() === 'tab')" @click="emit('select')">
+  <DesktopSidebarBadge :if="Boolean(item().badge)" :badge="item().badge" />
+  <span data-native="Text" class="text-[13px] mb-[2px] {{ tab ? 'shrink min-w-0' : 'flex-1' }}" :numberOfLines="1" :style="item().selected ? theme().text : theme().sidebarText" :text="item().label"></span>
+  <span data-native="Text" :if="Boolean(item().hint || item().count)" class="mb-[1px] font-medium text-[11px]" :style="theme().secondary" :text="item().hint || item().count"></span>
+</div>

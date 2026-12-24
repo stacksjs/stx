@@ -1,0 +1,11 @@
+{{-- DesktopSidebarBadge: the small lit screen beside a sidebar label. Pass `appearance.sidebarBadge(path, scheme, theme)`. --}}
+<script client>
+const badge = useReactiveProp('badge', {})
+</script>
+<div data-native="View" aria-hidden="true" class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="badge().frame || {}">
+  <div data-native="View" class="items-center justify-center h-[14px] w-[18px]" :style="badge().screen || {}">
+    <svg :viewBox="badge().viewBox || '0 0 24 24'" class="h-[10px] w-[10px]">
+      <path :d="badge().path || ''" fill="none" :stroke="badge().stroke || '#ffffff'" :stroke-width="badge().strokeWidth || 2.15" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  </div>
+</div>

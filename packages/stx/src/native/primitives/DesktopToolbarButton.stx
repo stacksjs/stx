@@ -1,0 +1,10 @@
+{{--
+  DesktopToolbarButton: an icon-only button of the window's chrome. `size="large"`
+  sits in the sidebar's header and footer, the default in a pane's toolbar.
+  `title` names it, for the tooltip and for assistive technologies.
+--}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+const box = $props.size === 'large' ? 'h-[30px] w-[30px] text-[14px]' : 'h-[22px] w-[24px] text-[13px]'
+</script>
+<button data-native="Button" type="button" variant="toolbar" iconOnly="true" class="shrink-0 {{ box }} {{ classes }}"></button>
