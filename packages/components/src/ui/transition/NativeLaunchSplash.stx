@@ -12,6 +12,9 @@
  *   4. Exit zoom-dissolve runs inside a full-viewport centered flex layer so the icon
  *      expands symmetrically on all 4 sides while the background darkens into the app theme.
  *
+ *   5. Where the host plays timelines, the views below rest in place and the system moves
+ *      them (`visuals.timeline`), so a busy app cannot make the transition stutter.
+ *
  * Usage:
  * ```html
  * <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#3e0e14]" :stageWidth="248" :wordmarkWidth="162" />
@@ -29,23 +32,46 @@ export const fontSize = $num($props.fontSize, 40)
 const liveSplash = useReactiveProp('splash', null)
 const s = derived(() => liveSplash())
 const isVisible = derived(() => Boolean(s()?.visible))
-const overlayStyle = derived(() => s()?.overlayStyle || {})
-const lockupStyle = derived(() => s()?.lockupStyle || { display: 'flex', opacity: 1 })
-const sweepStyle = derived(() => s()?.sweepStyle || { display: 'none', opacity: 0 })
-const exitLayerStyle = derived(() => s()?.exitLayerStyle || { display: 'none', opacity: 0 })
-const wordmarkStyle = derived(() => ({ left: s()?.wordmarkLeft ?? 86, top: 0, zIndex: 1 }))
-const shieldStyle = derived(() => s()?.shieldStyle || { left: -4, top: 2, zIndex: 2 })
+const systemPlays = state(false)
+const slots = state([])
+let started = false
+// Props arrive after this script has run. Only the first look matters: the splash plays once.
+effect(() => {
+  const look = s()
+  if (started || !look?.visible)
+    return
+  started = true
+  batch(() => {
+    slots.set(look.glyphStyles.map((_, i) => i))
+    systemPlays.set(Boolean(look.takeStage?.({ visuals: () => s(), release: () => systemPlays.set(false) })))
+  })
+})
+const still = derived(() => (systemPlays() ? s()?.still : null))
+const mutedSlots = derived(() => (systemPlays() ? slots() : []))
+const overlayStyle = derived(() => still()?.overlayStyle || s()?.overlayStyle || {})
+const lockupStyle = derived(() => still()?.lockupStyle || s()?.lockupStyle || { display: 'flex', opacity: 1 })
+const sweepStyle = derived(() => still()?.sweepStyle || s()?.sweepStyle || { display: 'none', opacity: 0 })
+const exitLayerStyle = derived(() => still()?.exitLayerStyle || s()?.exitLayerStyle || { display: 'none', opacity: 0 })
+const wordmarkStyle = derived(() => ({ left: still()?.wordmarkLeft ?? s()?.wordmarkLeft ?? 86, top: 0, zIndex: 1 }))
+const shieldStyle = derived(() => still()?.shieldStyle || s()?.shieldStyle || { left: -4, top: 2, zIndex: 2 })
 const exitIconStyle = derived(() => ({
-  width: s()?.iconExitSize ?? 72,
-  height: s()?.iconExitSize ?? 72,
-  borderRadius: s()?.iconExitRadius ?? 16,
+  width: still()?.iconExitSize ?? s()?.iconExitSize ?? 72,
+  height: still()?.iconExitSize ?? s()?.iconExitSize ?? 72,
+  borderRadius: still()?.iconExitRadius ?? s()?.iconExitRadius ?? 16,
 }))
 function slotStyle(i: number) {
   const fn = s()?.glyphSlotStyle
   return typeof fn === 'function' ? fn(i) : { display: 'none', opacity: 0, left: 0 }
 }
 function glyphStyle(i: number) {
-  return s()?.glyphStyles?.[i] || {}
+  return still()?.glyphStyles?.[i] || s()?.glyphStyles?.[i] || {}
+}
+// The colour a glyph turns to, as a second copy fading in over it.
+function mutedSlotStyle(i: number) {
+  return { ...slotStyle(i), opacity: 0 }
+}
+function mutedGlyphStyle(i: number) {
+  return still()?.mutedGlyphStyles?.[i] || {}
 }
 function glyphChar(i: number) {
   const fn = s()?.glyphChar
@@ -61,70 +87,48 @@ function glyphChar(i: number) {
   :style="overlayStyle()"
 >
   <Image
+    testID="launch-lockup"
     source="{{ lockupSource }}"
     class="w-[{{ stageWidth }}px] h-[84px]"
     :style="lockupStyle()"
   />
-  <View
-    class="hidden opacity-0 relative w-[{{ stageWidth }}px] h-[84px]"
-    :style="sweepStyle()"
-  >
+  <View class="absolute inset-0 items-center justify-center">
     <View
-      class="absolute left-[86px] top-0 w-[{{ wordmarkWidth }}px] h-[84px]"
-      :style="wordmarkStyle()"
+      testID="launch-sweep"
+      class="hidden opacity-0 relative w-[{{ stageWidth }}px] h-[84px]"
+      :style="sweepStyle()"
     >
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(0)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(0)" :text="glyphChar(0)" />
+      <View
+        testID="launch-wordmark"
+        class="absolute left-[86px] top-0 w-[{{ wordmarkWidth }}px] h-[84px]"
+        :style="wordmarkStyle()"
+      >
+        <View :for="i in slots()" :key="i" :testID="`launch-glyph-${i}`" class="absolute top-0 justify-center h-[84px]" :style="slotStyle(i)">
+          <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(i)" :text="glyphChar(i)" />
+        </View>
+        <View :for="i in mutedSlots()" :key="i" :testID="`launch-glyph-${i}-muted`" class="absolute top-0 justify-center h-[84px]" :style="mutedSlotStyle(i)">
+          <Text class="font-bold text-[{{ fontSize }}px]" :style="mutedGlyphStyle(i)" :text="glyphChar(i)" />
+        </View>
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(1)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(1)" :text="glyphChar(1)" />
+      <View
+        testID="launch-mark"
+        class="absolute -left-[4px] top-[2px] items-center justify-center h-[80px] w-[80px] rounded-[20px] {{ baseBgClass }}"
+        :style="shieldStyle()"
+      >
+        <Image
+          source="{{ iconSource }}"
+          class="h-[72px] w-[72px] rounded-[16px]"
+        />
       </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(2)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(2)" :text="glyphChar(2)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(3)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(3)" :text="glyphChar(3)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(4)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(4)" :text="glyphChar(4)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(5)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(5)" :text="glyphChar(5)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(6)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(6)" :text="glyphChar(6)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(7)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(7)" :text="glyphChar(7)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(8)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(8)" :text="glyphChar(8)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(9)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(9)" :text="glyphChar(9)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(10)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(10)" :text="glyphChar(10)" />
-      </View>
-      <View class="hidden absolute top-0 justify-center h-[84px]" :style="slotStyle(11)">
-        <Text class="font-bold text-[{{ fontSize }}px]" :style="glyphStyle(11)" :text="glyphChar(11)" />
-      </View>
-    </View>
-    <View
-      class="absolute -left-[4px] top-[2px] items-center justify-center h-[80px] w-[80px] rounded-[20px] {{ baseBgClass }}"
-      :style="shieldStyle()"
-    >
-      <Image
-        source="{{ iconSource }}"
-        class="h-[72px] w-[72px] rounded-[16px]"
-      />
     </View>
   </View>
   <View
+    testID="launch-exit"
     class="hidden opacity-0 absolute inset-0 items-center justify-center"
     :style="exitLayerStyle()"
   >
     <Image
+      testID="launch-exit-icon"
       source="{{ iconSource }}"
       :style="exitIconStyle()"
     />

@@ -1,4 +1,6 @@
+import type { NativeAnimationKeyframe, NativeAnimationTimeline } from './runtime/craft'
 import { usePreferredReducedMotion } from '../composables/use-media-query'
+import { state as moduleState } from '../signals-api'
 
 export type LaunchSplashPhase = 'full' | 'collapse' | 'icon' | 'fade' | 'done'
 
@@ -51,6 +53,43 @@ export function takeLaunchSplash(): boolean {
 
 export function resetLaunchSplashClaimForTests(): void {
   launchClaimed = false
+  stage = null
+}
+
+/** The mounted `<NativeLaunchSplash>`, when the system plays its motion. */
+export interface LaunchSplashStage {
+  visuals: () => LaunchSplashVisualState
+  /** The system could not play it: draw the frames `playLaunchSplash` sends instead. */
+  release: () => void
+}
+
+let stage: LaunchSplashStage | null = null
+
+type PlayTimeline = (timeline: NativeAnimationTimeline) => Promise<boolean>
+
+function timelinePlayer(): PlayTimeline | null {
+  const { craft } = globalThis as unknown as { craft?: { animation?: { play?: PlayTimeline } } }
+  return craft?.animation?.play ?? null
+}
+
+/** AppKit's labels draw their text this far inside their own box. UIKit's and Android's do not. */
+const APPKIT_LABEL_INSET = 2
+
+function labelInset(): number {
+  const { craft } = globalThis as unknown as { craft?: { capabilities?: { desktop?: boolean } } }
+  return craft?.capabilities?.desktop ? APPKIT_LABEL_INSET : 0
+}
+
+function prefersReducedMotion(): boolean {
+  return Boolean(usePreferredReducedMotion()?.matches)
+}
+
+/** Whether the system will play the splash, and `candidate` should hold still for it. */
+function takeLaunchSplashStage(candidate: LaunchSplashStage): boolean {
+  if (!timelinePlayer() || prefersReducedMotion())
+    return false
+  stage = candidate
+  return true
 }
 
 function easeInOutCubic(t: number): number {
@@ -92,18 +131,22 @@ export function parseLaunchHexRgb(hex: string, fallback: [number, number, number
 }
 
 /**
- * Play the Polymarket-style native launch splash choreography at ~60fps:
+ * Play the Polymarket-style native launch splash choreography:
  *   1. `full`     (0 -> holdFullMs):      Atomic `bundle://launch-lockup.png` dead center.
  *   2. `collapse` (holdFullMs -> +660ms): AppIcon sweeps right across CoreText-aligned glyphs
  *                                         with velvety mist dissolve & left-to-right gradient.
  *   3. `icon`     (-> minDurationMs):     Dead-center AppIcon holds while prefetch settles.
  *   4. `fade`     (+390ms):               Symmetric 4-sided zoom-dissolve darkening into theme bg.
+ *
+ * Where the host plays timelines (`craft.animation.play`) and `<NativeLaunchSplash>` is mounted, the
+ * system draws 2 and 4 and `update` hears only the phases, so an app busy starting up cannot make it
+ * stutter. Elsewhere `update` hears a frame every 16ms.
  */
 export function playLaunchSplash(
   update: (frame: LaunchSplashFrame) => void,
   options: PlayLaunchSplashOptions = {},
 ): () => void {
-  const reduced = Boolean(usePreferredReducedMotion()?.matches)
+  const reduced = prefersReducedMotion()
   const holdFullMs = options.holdFullMs ?? 750
   const collapseMs = options.collapseMs ?? 660
   const minMs = Math.max(holdFullMs + collapseMs + 180, options.minDurationMs ?? 1800)
@@ -127,6 +170,22 @@ export function playLaunchSplash(
     }, Math.max(0, ms))
     timers.push(id)
     return id
+  }
+
+  /** Has the system draw one part of the splash; `false` when it could not. */
+  const playPart = async (part: LaunchSplashPart): Promise<boolean> => {
+    const playing = stage
+    const play = timelinePlayer()
+    if (!playing || !play)
+      return false
+    // onMount runs before the first render is sent, and a timeline needs its views there.
+    await Promise.resolve()
+    const played = await play(playing.visuals().timeline(part, { holdFullMs, collapseMs, fadeMs })).catch(() => false)
+    if (!played && stage === playing) {
+      stage = null
+      playing.release()
+    }
+    return played
   }
 
   const runTween = (durationMs: number, onTick: (t: number) => void, onDone: () => void) => {
@@ -155,14 +214,33 @@ export function playLaunchSplash(
     for (const id of intervals.splice(0))
       clearInterval(id)
     emit({ phase: 'fade', collapse: 1, opacity: 1, exit: 0 })
-    runTween(
+    let ended = false
+    const finish = () => {
+      if (ended)
+        return
+      ended = true
+      emit({ phase: 'done', collapse: 1, opacity: 0, exit: 1 })
+    }
+    const drawFade = () => runTween(
       fadeMs,
       (p) => {
         const eased = easeOutCubic(p)
         emit({ phase: 'fade', collapse: 1, opacity: 1 - eased, exit: eased })
       },
-      () => emit({ phase: 'done', collapse: 1, opacity: 0, exit: 1 }),
+      finish,
     )
+    if (!stage)
+      return drawFade()
+    // The answer may be slow to come back. What it answers for is over by then.
+    schedule(finish, fadeMs + 250)
+    playPart('outro').then((played) => {
+      if (cancelled || ended)
+        return
+      if (played)
+        finish()
+      else
+        drawFade()
+    })
   }
 
   let collapseDone = false
@@ -179,22 +257,40 @@ export function playLaunchSplash(
     emit({ phase: 'icon', collapse: 1, opacity: 1, exit: 0 })
   }
   else {
-    emit({ phase: 'full', collapse: 0, opacity: 1, exit: 0 })
-    schedule(() => {
+    const collapsed = (restMs = 0) => {
+      if (!fading)
+        emit({ phase: 'icon', collapse: 1, opacity: 1, exit: 0 })
+      const rested = () => {
+        collapseDone = true
+        maybeFinish()
+      }
+      if (restMs > 0)
+        schedule(rested, restMs)
+      else
+        rested()
+    }
+    const drawCollapse = () => schedule(() => {
       if (fading)
         return
       emit({ phase: 'collapse', collapse: 0, opacity: 1, exit: 0 })
-      runTween(
-        collapseMs,
-        p => emit({ phase: 'collapse', collapse: easeInOutCubic(p), opacity: 1, exit: 0 }),
-        () => {
-          collapseDone = true
-          if (!fading)
-            emit({ phase: 'icon', collapse: 1, opacity: 1, exit: 0 })
-          maybeFinish()
-        },
-      )
+      runTween(collapseMs, p => emit({ phase: 'collapse', collapse: easeInOutCubic(p), opacity: 1, exit: 0 }), () => collapsed())
     }, holdFullMs)
+    emit({ phase: 'full', collapse: 0, opacity: 1, exit: 0 })
+    if (stage) {
+      playPart('intro').then((played) => {
+        if (cancelled || fading)
+          return
+        // The icon rests as long as ever, however late the sweep began: the page behind it draws for the
+        // first time then, which would hold up the first frames of the dissolve.
+        if (played)
+          collapsed(minMs - holdFullMs - collapseMs)
+        else
+          drawCollapse()
+      })
+    }
+    else {
+      drawCollapse()
+    }
   }
 
   schedule(() => {
@@ -216,14 +312,19 @@ export function playLaunchSplash(
   }
 
   schedule(() => {
-    collapseDone = true
     dataReady = true
     minElapsed = true
-    beginFade()
+    // Started late, the system's sweep may still be moving: it is let finish, though not waited for forever.
+    if (stage && !collapseDone)
+      schedule(beginFade, minMs)
+    else
+      beginFade()
+    maybeFinish()
   }, Math.max(0, maxMs - (Date.now() - startedAt)))
 
   return () => {
     cancelled = true
+    stage = null
     for (const id of timers)
       clearTimeout(id)
     for (const id of intervals)
@@ -253,6 +354,29 @@ export interface LaunchSplashVisualInput {
   exitGrowPx?: number
 }
 
+/** `intro`: the lockup, then the sweep to the icon. `outro`: the dissolve into the app. */
+export type LaunchSplashPart = 'intro' | 'outro'
+
+export interface LaunchSplashTiming {
+  holdFullMs: number
+  collapseMs: number
+  fadeMs: number
+}
+
+/** The views at rest, before the system moves them. */
+export interface LaunchSplashStill {
+  overlayStyle: Record<string, unknown>
+  lockupStyle: Record<string, unknown>
+  sweepStyle: Record<string, unknown>
+  exitLayerStyle: Record<string, unknown>
+  wordmarkLeft: number
+  shieldStyle: Record<string, unknown>
+  iconExitSize: number
+  iconExitRadius: number
+  glyphStyles: Array<{ color: string, opacity: number }>
+  mutedGlyphStyles: Array<{ color: string }>
+}
+
 export interface LaunchSplashVisualState {
   visible: boolean
   phase: LaunchSplashPhase
@@ -270,12 +394,148 @@ export interface LaunchSplashVisualState {
   overlayStyle: Record<string, unknown>
   shieldStyle: Record<string, unknown>
   glyphStyles: Array<{ color: string, opacity: number }>
+  /** Where the views rest while the system plays `timeline`. */
+  still: LaunchSplashStill
+  /** One part of the motion, for the views `<NativeLaunchSplash>` names. */
+  timeline: (part: LaunchSplashPart, timing: LaunchSplashTiming) => NativeAnimationTimeline
+  /** Offers the mounted views; `true` when the system will move them. */
+  takeStage: (candidate: LaunchSplashStage) => boolean
   glyphSlotStyle: (index: number) => Record<string, unknown>
   glyphChar: (index: number) => string
   dashboardStyle: (baseStyle: Record<string, unknown>) => Record<string, unknown>
 }
 
-export const LAUNCH_SPLASH_MAX_GLYPHS = 12
+interface LaunchSplashMotion {
+  iconX: number
+  wordmarkX: number
+  background: string
+  exitSize: number
+  exitOpacity: number
+  /** How far each glyph is towards its muted colour, and how visible it is. */
+  glyphs: Array<{ tint: number, opacity: number }>
+}
+
+function launchLayout(input: LaunchSplashVisualInput) {
+  const iconSize = input.iconSize ?? 72
+  const stageWidth = input.stageWidth ?? 248
+  const wordmarkStartX = input.wordmarkStartX ?? 86
+  return {
+    iconSize,
+    stageWidth,
+    wordmarkStartX,
+    wordmarkWidth: Math.max(120, stageWidth - wordmarkStartX),
+    exitGrowPx: input.exitGrowPx ?? 44,
+  }
+}
+
+function launchBackground(input: LaunchSplashVisualInput, e: number): string {
+  const appBg = parseLaunchHexRgb(input.backgroundHex)
+  const start = input.scheme === 'dark' ? input.darkStartRgb : (input.lightStartRgb ?? input.darkStartRgb)
+  if (e <= 0.001)
+    return launchMixHex(start, appBg, 0)
+  if (input.scheme === 'dark')
+    return launchMixHex(start, appBg, launchSmoothstep(0, 0.85, e))
+  const deeper: [number, number, number] = [
+    Math.max(0, Math.round(start[0] * 0.42)),
+    Math.max(0, Math.round(start[1] * 0.42)),
+    Math.max(0, Math.round(start[2] * 0.45)),
+  ]
+  return e < 0.4
+    ? launchMixHex(start, deeper, launchSmoothstep(0, 0.4, e))
+    : launchMixHex(deeper, appBg, launchSmoothstep(0.4, 1, e))
+}
+
+/** Where everything is at collapse `p` and exit `e`, unrounded: the one description both ways of drawing share. */
+function launchMotion(input: LaunchSplashVisualInput, p: number, e: number, place: (x: number) => number = x => x): LaunchSplashMotion {
+  const { iconSize, stageWidth, wordmarkStartX, wordmarkWidth, exitGrowPx } = launchLayout(input)
+  const iconX = place((stageWidth - iconSize) / 2 * p)
+  const wordmarkX = place(wordmarkStartX - (input.wordmarkDriftX ?? 76) * p)
+  const iconCenter = iconX + iconSize / 2
+  const sweepRamp = launchSmoothstep(0.0, 0.22, p)
+  const finalCutoff = 1 - launchSmoothstep(0.76, 0.98, p)
+  const globalMist = 1 - launchSmoothstep(0.10, 0.85, p) * 0.56
+  const wakeGlobalFade = 1 - launchSmoothstep(0.42, 0.85, p)
+  const span = Math.max(96, wordmarkWidth - 40)
+  return {
+    iconX,
+    wordmarkX,
+    background: launchBackground(input, e),
+    exitSize: iconSize + exitGrowPx * e,
+    exitOpacity: Math.max(0, Math.min(1, (1 - e) ** 1.35)),
+    glyphs: input.glyphs.map((g) => {
+      if (p <= 0.001)
+        return { tint: 0, opacity: 1 }
+      if (p >= 0.999)
+        return { tint: 1, opacity: 0 }
+      const delta = wordmarkX + g.cx - iconCenter
+      if (delta < 0) {
+        const wake = Math.max(0, 0.20 * (1 + delta / 52)) * wakeGlobalFade
+        return { tint: 0.88 * sweepRamp, opacity: Math.max(0, wake * finalCutoff) }
+      }
+      const rightProgress = Math.max(0, Math.min(1, delta / span))
+      const tintAmt = (0.28 + (1 - launchSmoothstep(0.05, 0.90, rightProgress)) * 0.62) * sweepRamp
+      const gradOpacity = (1 - (1 - (0.30 + 0.70 * rightProgress)) * sweepRamp) * globalMist
+      return { tint: tintAmt * 0.82, opacity: Math.max(0, Math.min(1, gradOpacity * finalCutoff)) }
+    }),
+  }
+}
+
+/** A keyframe for each frame of a 120Hz display. */
+function launchFrames(ms: number): number[] {
+  const count = Math.max(1, Math.min(200, Math.ceil(ms * 120 / 1000)))
+  return Array.from({ length: count + 1 }, (_, index) => index / count)
+}
+
+/**
+ * The same motion as the frames `computeLaunchSplashVisuals` draws, for the system to play. A glyph's
+ * change of colour is its muted copy fading in over it: the two together are the mixed colour.
+ */
+function launchTimeline(input: LaunchSplashVisualInput, part: LaunchSplashPart, timing: LaunchSplashTiming): NativeAnimationTimeline {
+  const rest = (target: string, opacity: number) => ({ target, keyframes: [{ offset: 0, opacity }, { offset: 1, opacity }] })
+  if (part === 'outro') {
+    const { iconSize, exitGrowPx } = launchLayout(input)
+    const frames = launchFrames(timing.fadeMs).map(offset => ({ offset, exit: easeOutCubic(offset) }))
+      .map(({ offset, exit }) => ({ offset, exit, look: launchMotion(input, 1, exit) }))
+    return {
+      duration: timing.fadeMs / 1000,
+      tracks: [
+        rest('launch-lockup', 0),
+        rest('launch-sweep', 0),
+        { target: 'launch-intro', keyframes: frames.map(({ offset, exit, look }) => ({ offset, opacity: 1 - exit, backgroundColor: look.background })) },
+        { target: 'launch-exit', keyframes: frames.map(({ offset, look }) => ({ offset, opacity: look.exitOpacity })) },
+        { target: 'launch-exit-icon', keyframes: frames.map(({ offset, look }) => ({ offset, scale: look.exitSize / (iconSize + exitGrowPx) })) },
+      ],
+    }
+  }
+  const total = Math.max(1, timing.holdFullMs + timing.collapseMs)
+  const handoff = timing.holdFullMs / total
+  const frames = launchFrames(timing.collapseMs)
+    .map(t => ({ offset: handoff + (1 - handoff) * t, look: launchMotion(input, easeInOutCubic(t), 0) }))
+  const start = frames[0]!.look
+  return {
+    duration: total / 1000,
+    tracks: [
+      { target: 'launch-lockup', keyframes: [{ offset: handoff, opacity: 1 }, { offset: handoff, opacity: 0 }] },
+      { target: 'launch-sweep', keyframes: [{ offset: handoff, opacity: 0 }, { offset: handoff, opacity: 1 }] },
+      { target: 'launch-mark', keyframes: frames.map(({ offset, look }) => ({ offset, translateX: look.iconX - start.iconX })) },
+      { target: 'launch-wordmark', keyframes: frames.map(({ offset, look }) => ({ offset, translateX: look.wordmarkX - start.wordmarkX })) },
+      ...input.glyphs.flatMap((_, index) => {
+        const base: NativeAnimationKeyframe[] = []
+        const muted: NativeAnimationKeyframe[] = []
+        for (const { offset, look } of frames) {
+          const { tint, opacity } = look.glyphs[index]!
+          const over = tint * opacity
+          base.push({ offset, opacity: over < 1 ? opacity * (1 - tint) / (1 - over) : 0 })
+          muted.push({ offset, opacity: over })
+        }
+        return [
+          { target: `launch-glyph-${index}`, keyframes: base },
+          { target: `launch-glyph-${index}-muted`, keyframes: muted },
+        ]
+      }),
+    ],
+  }
+}
 
 /**
  * Pure frame computation for `<NativeLaunchSplash>` and custom native hosts.
@@ -287,80 +547,22 @@ export const LAUNCH_SPLASH_MAX_GLYPHS = 12
  *   - Exit icon expands symmetrically on all 4 sides via pure flex centering.
  */
 export function computeLaunchSplashVisuals(input: LaunchSplashVisualInput): LaunchSplashVisualState {
-  const iconSize = input.iconSize ?? 72
-  const stageWidth = input.stageWidth ?? 248
-  const wordmarkStartX = input.wordmarkStartX ?? 86
-  const wordmarkDriftX = input.wordmarkDriftX ?? 76
-  const exitGrowPx = input.exitGrowPx ?? 44
-  const wordmarkWidth = Math.max(120, stageWidth - wordmarkStartX)
-  const iconEndX = (stageWidth - iconSize) / 2
+  const { iconSize, stageWidth, wordmarkStartX, wordmarkWidth, exitGrowPx } = launchLayout(input)
   const p = input.collapse
   const e = input.exit
-
-  const iconLeft = Math.round(iconEndX * p)
-  const wordmarkLeft = Math.round(wordmarkStartX - wordmarkDriftX * p)
-  const appBg = parseLaunchHexRgb(input.backgroundHex)
-  const startRgb: readonly [number, number, number] = input.scheme === 'dark'
-    ? input.darkStartRgb
-    : (input.lightStartRgb ?? input.darkStartRgb)
-
-  let bgColor: string
-  if (e <= 0.001) {
-    bgColor = launchMixHex(startRgb, appBg, 0)
-  }
-  else if (input.scheme === 'dark') {
-    bgColor = launchMixHex(startRgb, appBg, launchSmoothstep(0, 0.85, e))
-  }
-  else if (e < 0.4) {
-    const deeper: [number, number, number] = [
-      Math.max(0, Math.round(startRgb[0] * 0.42)),
-      Math.max(0, Math.round(startRgb[1] * 0.42)),
-      Math.max(0, Math.round(startRgb[2] * 0.45)),
-    ]
-    bgColor = launchMixHex(startRgb, deeper, launchSmoothstep(0, 0.4, e))
-  }
-  else {
-    const deeper: [number, number, number] = [
-      Math.max(0, Math.round(startRgb[0] * 0.42)),
-      Math.max(0, Math.round(startRgb[1] * 0.42)),
-      Math.max(0, Math.round(startRgb[2] * 0.45)),
-    ]
-    bgColor = launchMixHex(deeper, appBg, launchSmoothstep(0.4, 1, e))
-  }
-
-  const iconCenter = iconLeft + iconSize / 2
-  const sweepRamp = launchSmoothstep(0.0, 0.22, p)
-  const finalCutoff = 1 - launchSmoothstep(0.76, 0.98, p)
-  const globalMist = 1 - launchSmoothstep(0.10, 0.85, p) * 0.56
-  const wakeGlobalFade = 1 - launchSmoothstep(0.42, 0.85, p)
-  const span = Math.max(96, wordmarkWidth - 40)
-
-  const glyphStyles = input.glyphs.map((g) => {
-    if (p <= 0.001)
-      return { color: launchMixHex(g.base, g.muted, 0), opacity: 1 }
-    if (p >= 0.999)
-      return { color: launchMixHex(g.muted, g.base, 0), opacity: 0 }
-    const letterX = wordmarkLeft + g.cx
-    const delta = letterX - iconCenter
-    if (delta < 0) {
-      const wake = Math.max(0, 0.20 * (1 + delta / 52)) * wakeGlobalFade
-      return {
-        color: launchMixHex(g.base, g.muted, 0.88 * sweepRamp),
-        opacity: Math.round(Math.max(0, wake * finalCutoff) * 100) / 100,
-      }
-    }
-    const rightProgress = Math.max(0, Math.min(1, delta / span))
-    const tintAmt = (0.28 + (1 - launchSmoothstep(0.05, 0.90, rightProgress)) * 0.62) * sweepRamp
-    const gradOpacity = (1 - (1 - (0.30 + 0.70 * rightProgress)) * sweepRamp) * globalMist
-    return {
-      color: launchMixHex(g.base, g.muted, tintAmt * 0.82),
-      opacity: Math.round(Math.max(0, Math.min(1, gradOpacity * finalCutoff)) * 100) / 100,
-    }
+  const look = launchMotion(input, p, e, Math.round)
+  const iconLeft = look.iconX
+  const wordmarkLeft = look.wordmarkX
+  const bgColor = look.background
+  const glyphStyles = input.glyphs.map((g, index) => {
+    const { tint, opacity } = look.glyphs[index]!
+    return { color: launchMixHex(g.base, g.muted, tint), opacity: Math.round(opacity * 100) / 100 }
   })
-
-  const iconExitSize = Math.round(iconSize + exitGrowPx * e)
+  const iconExitSize = Math.round(look.exitSize)
   const iconExitRadius = Math.round(iconExitSize * 0.222)
-  const iconExitOpacity = Math.max(0, Math.min(1, (1 - e) ** 1.35))
+  const iconExitOpacity = look.exitOpacity
+  const stillBackground = launchBackground(input, 0)
+  const layer = { display: 'flex', width: stageWidth, height: 84 }
   const showLockup = p === 0
   const showSweep = p > 0 && e === 0
   const showExit = e > 0
@@ -404,11 +606,27 @@ export function computeLaunchSplashVisuals(input: LaunchSplashVisualInput): Laun
       backgroundColor: bgColor,
     },
     glyphStyles,
+    still: {
+      overlayStyle: { backgroundColor: stillBackground, opacity: 1, zIndex: 9999 },
+      lockupStyle: { ...layer, opacity: 1 },
+      sweepStyle: { ...layer, opacity: 0 },
+      exitLayerStyle: { display: 'flex', opacity: 0 },
+      wordmarkLeft: wordmarkStartX,
+      shieldStyle: { left: -4, top: 2, zIndex: 2, backgroundColor: stillBackground },
+      // Laid out at its largest and scaled down, so it is sharp throughout.
+      iconExitSize: iconSize + exitGrowPx,
+      iconExitRadius: Math.round((iconSize + exitGrowPx) * 0.222),
+      glyphStyles: input.glyphs.map(g => ({ color: launchMixHex(g.base, g.muted, 0), opacity: 1 })),
+      mutedGlyphStyles: input.glyphs.map(g => ({ color: launchMixHex(g.base, g.muted, 1) })),
+    },
+    timeline: (part, timing) => launchTimeline(input, part, timing),
+    takeStage: takeLaunchSplashStage,
     glyphSlotStyle(index: number) {
       const g = input.glyphs[index]
       if (!g)
         return { display: 'none', opacity: 0, left: 0 }
-      return { display: 'flex', left: g.x }
+      // Where the picture has it, so nothing hops as the moving copy takes over.
+      return { display: 'flex', left: g.x - labelInset() }
     },
     glyphChar(index: number) {
       return input.glyphs[index]?.char ?? ''
@@ -427,6 +645,42 @@ export function computeLaunchSplashVisuals(input: LaunchSplashVisualInput): Laun
         opacity: hidden ? 0 : 1,
       }
     },
+  }
+}
+
+/** What a brand's splash looks like now. Read inside a derived, so it follows the theme. */
+export type LaunchSplashLook = Omit<LaunchSplashVisualInput, 'phase' | 'collapse' | 'opacity' | 'exit'>
+
+export interface LaunchSplashController {
+  /** Whether the splash is still on screen. */
+  playing: () => boolean
+  /** For `<NativeLaunchSplash :splash>`, and the `dashboardStyle` of the page behind it. */
+  visuals: () => LaunchSplashVisualState
+  /** Call from `onMount`, returning what it returns. Does nothing once this launch has played it. */
+  play: (options?: PlayLaunchSplashOptions) => () => void
+}
+
+/**
+ * The whole launch transition of an app: only the look and what to wait for are the app's.
+ *
+ * ```ts
+ * const launch = useLaunchSplash(() => ({ scheme: scheme(), backgroundHex: theme().backgroundHex, ...BRAND }))
+ * const splash = derived(() => launch.visuals())
+ * onMount(() => launch.play({ ready: prefetch() }))
+ * ```
+ */
+export function useLaunchSplash(look: () => LaunchSplashLook): LaunchSplashController {
+  // A signal of the screen's own runtime: the module's would not redraw it.
+  const runtime = globalThis as unknown as { stx?: { state?: typeof moduleState }, window?: { stx?: { state?: typeof moduleState } } }
+  const createState = runtime.window?.stx?.state ?? runtime.stx?.state ?? moduleState
+  const frame = createState<LaunchSplashFrame>(takeLaunchSplash()
+    ? { phase: 'full', collapse: 0, opacity: 1, exit: 0 }
+    : { phase: 'done', collapse: 1, opacity: 0, exit: 1 })
+  const playing = () => frame().phase !== 'done'
+  return {
+    playing,
+    visuals: () => computeLaunchSplashVisuals({ ...look(), ...frame() }),
+    play: options => playing() ? playLaunchSplash(next => frame.set(next), options) : () => {},
   }
 }
 
