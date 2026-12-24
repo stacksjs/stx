@@ -202,6 +202,7 @@ export class EditorView {
   private readonly decorations: HTMLElement
   private readonly widgetLayer: HTMLElement
   private readonly measure: HTMLElement
+  private readonly measureFont: HTMLElement | null
   private readonly status: HTMLElement | null
   private readonly hover: HTMLElement | null
   private readonly signature: HTMLElement | null
@@ -220,6 +221,8 @@ export class EditorView {
   private contentWidth = -1
   private contentHeight = -1
   private activeRow = -1
+  private longestLineText = ''
+  private longestLineDirty = true
 
   private widgets: StoredWidget[] = []
   private diagnostics: StoredDiagnostic[] = []
@@ -258,6 +261,7 @@ export class EditorView {
     this.decorations = part(root, 'decorations')
     this.widgetLayer = part(root, 'widgets')
     this.measure = part(root, 'measure')
+    this.measureFont = root.querySelector<HTMLElement>('[data-ce="measure-font"]')
     this.status = root.querySelector<HTMLElement>('[data-ce="status"]')
     // Optional: a host with its own template may not want hints at all.
     this.hover = root.querySelector<HTMLElement>('[data-ce="hover"]')
@@ -346,7 +350,10 @@ export class EditorView {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.layout())
       this.resizeObserver.observe(this.scroller)
-      this.resizeObserver.observe(this.measure)
+      // Observe the static font probe (never mutated by widthOf) so font-size /
+      // typeface changes re-measure metrics without causing a feedback loop on tabs/non-ASCII.
+      if (this.measureFont)
+        this.resizeObserver.observe(this.measureFont)
     }
 
     // A web font that arrives late changes every character's width.
@@ -408,8 +415,10 @@ export class EditorView {
       return Number.isFinite(parsed) ? parsed : fallback
     }
 
-    this.measure.textContent = 'x'.repeat(64)
-    const sample = this.measure.getBoundingClientRect().width / 64
+    const fontProbe = this.measureFont ?? this.measure
+    if (!this.measureFont)
+      this.measure.textContent = 'x'.repeat(64)
+    const sample = fontProbe.getBoundingClientRect().width / 64
     const fontSize = number(style?.fontSize, 13)
 
     this.metrics = {
@@ -424,6 +433,7 @@ export class EditorView {
     this.activeRow = -1
     this.contentWidth = -1
     this.contentHeight = -1
+    this.longestLineDirty = true
     this.render()
   }
 
@@ -592,6 +602,7 @@ export class EditorView {
     const { changes } = transaction
 
     if (transaction.docChanged) {
+      this.longestLineDirty = true
       // Last first: that is the order they were applied in, so each one's line
       // numbers are true when it is read.
       for (let index = changes.length - 1; index >= 0; index--)
@@ -685,13 +696,18 @@ export class EditorView {
     }
 
     // The document's size, which is the field's size, so the scroller scrolls
-    // and the field never has to.
-    let longest = ''
-    for (let index = 0; index < count; index++) {
-      const text = doc.line(index)
-      if (text.length > longest.length)
-        longest = text
+    // and the field never has to. Recomputed only when the document or layout changes.
+    if (this.longestLineDirty) {
+      let longest = ''
+      for (let index = 0; index < count; index++) {
+        const text = doc.line(index)
+        if (text.length > longest.length)
+          longest = text
+      }
+      this.longestLineText = longest
+      this.longestLineDirty = false
     }
+    const longest = this.longestLineText
     const width = Math.ceil(padLeft + this.widthOf(longest, longest.length) + padRight + 2 * charWidth)
     const height = Math.ceil(padTop + count * lineHeight + padBottom)
     if (width !== this.contentWidth) {

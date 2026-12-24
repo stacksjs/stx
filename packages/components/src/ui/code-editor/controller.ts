@@ -259,6 +259,21 @@ export class CodeEditorController {
       this.core.setValue(value)
   }
 
+  /** Apply one or more range edits (e.g. LSP formatting / quick fixes / rename) atomically. */
+  applyEdits(edits: readonly Array<{ from: Position, to: Position, insert: string }>[number][]): void {
+    if (!edits.length)
+      return
+    const doc = this.core.doc
+    const changes = edits
+      .map(edit => ({
+        from: doc.offsetAt(edit.from),
+        to: doc.offsetAt(edit.to),
+        insert: edit.insert,
+      }))
+      .sort((a, b) => a.from - b.from || a.to - b.to)
+    this.core.dispatch({ changes, origin: 'api' })
+  }
+
   get selection(): SelectionDetail {
     const main = this.core.main
     const cursor = this.core.cursor

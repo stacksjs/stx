@@ -51,6 +51,7 @@ export class SplitPaneView {
   private step: number
   private label: string
   private storageKey: string
+  private collapsed: Set<number> = new Set()
   private observer: ResizeObserver | null = null
   private drag: { index: number, start: number, sizes: number[], pointer: number } | null = null
   private readonly disposers: Array<() => void> = []
@@ -94,6 +95,16 @@ export class SplitPaneView {
     this.sizes = [...this.initial]
     this.apply(true)
     this.report(index, 'reset', true)
+  }
+
+  setCollapsed(index: number, collapsed: boolean): void {
+    if (index < 0 || index >= this.panes.length)
+      return
+    if (collapsed)
+      this.collapsed.add(index)
+    else
+      this.collapsed.delete(index)
+    this.apply(false)
   }
 
   setDirection(direction: SplitDirection): void {
@@ -202,6 +213,34 @@ export class SplitPaneView {
 
   /** Write the layout to the panes. `fit` brings it inside the limits first. */
   private apply(persist: boolean): void {
+    const visibleIndices: number[] = []
+    this.panes.forEach((pane, index) => {
+      const isCollapsed = this.collapsed.has(index) || pane.hasAttribute('data-collapsed') || pane.hidden
+      if (!isCollapsed)
+        visibleIndices.push(index)
+    })
+
+    if (visibleIndices.length < this.panes.length) {
+      this.panes.forEach((pane, index) => {
+        const isCollapsed = !visibleIndices.includes(index)
+        pane.style.display = isCollapsed ? 'none' : ''
+        if (!isCollapsed)
+          pane.style.flex = visibleIndices.length === 1 ? '1 1 0px' : `${(this.sizes[index] * 1000).toFixed(3)} 1 0px`
+      })
+      this.separators.forEach((separator, index) => {
+        const show = visibleIndices.includes(index) && visibleIndices.includes(index + 1)
+        separator.style.display = show ? '' : 'none'
+        separator.setAttribute('tabindex', show ? '0' : '-1')
+      })
+      return
+    }
+
+    this.panes.forEach((pane) => { pane.style.display = '' })
+    this.separators.forEach((separator) => {
+      separator.style.display = ''
+      separator.setAttribute('tabindex', '0')
+    })
+
     const total = this.available()
     if (total > 0)
       this.sizes = fitSizes(this.sizes, total, this.limits)

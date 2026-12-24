@@ -183,7 +183,7 @@ defineExpose({ labelId, descriptionId, nameControl })
   @if(destructive)data-destructive@endif
   :data-destructive="isDestructive() ? '' : null"
   @if(icon)data-tile@endif
-  @if(navigates)data-navigate="{{ to }}" role="button" tabindex="0" :aria-disabled="isDisabled() ? 'true' : null"@endif
+  @if(navigates)data-navigate="{{ to }}" role="button" tabindex="0" :tabindex="isDisabled() ? -1 : 0" :aria-disabled="isDisabled() ? 'true' : null"@endif
   @if(disabled)data-disabled=""@endif
   :data-disabled="isDisabled() ? '' : null"
   class="stx-settings-row {{ className }}"

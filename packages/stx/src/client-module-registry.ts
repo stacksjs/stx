@@ -260,11 +260,15 @@ function registryEntry(ids: string[], root: string, names: RegistryNames | undef
       return
     }
     imports.push(`import * as ${local} from ${JSON.stringify(specifier)};`)
-    registrations.push(`if (!globalThis.__stxModules[${key}]) { globalThis.__stxModules[${key}] = ${local}; } else if (globalThis.__stxModules[${key}] !== ${local}) { for (var __stxK${index} in ${local}) { if (!(__stxK${index} in globalThis.__stxModules[${key}])) Object.defineProperty(globalThis.__stxModules[${key}], __stxK${index}, { enumerable: true, get: (function(k) { return function() { return ${local}[k]; }; })(__stxK${index}) }); } }`)
+    registrations.push(`__stxReg(${key}, ${local});`)
   })
+  const needsRegHelper = registrations.some(line => line.startsWith('__stxReg('))
   return [
     ...imports,
     'globalThis.__stxModules = globalThis.__stxModules || {};',
+    ...(needsRegHelper
+      ? ['function __stxReg(id, mod) { var cur = globalThis.__stxModules[id]; if (!cur) { globalThis.__stxModules[id] = mod; return; } if (cur !== mod) { for (var k in mod) { if (!(k in cur)) Object.defineProperty(cur, k, { enumerable: true, get: (function(p) { return function() { return mod[p]; }; })(k) }); } } }']
+      : []),
     ...registrations,
   ].join('\n')
 }

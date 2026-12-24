@@ -301,6 +301,7 @@ defineExpose({
   cursor: pointer;
 }
 [data-stx-json-tree] .stx-jt-action:hover { color: var(--stx-tree-fg); border-color: var(--stx-tree-focus); }
+[data-stx-json-tree] .stx-jt-action:focus-visible { outline: 2px solid var(--stx-tree-focus); outline-offset: 1px; }
 [data-stx-json-tree] .stx-jt-action[data-jt-action="open"] { color: var(--stx-tree-focus); }
 
 [data-stx-json-tree] .stx-jt-status {

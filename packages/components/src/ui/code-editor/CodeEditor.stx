@@ -113,7 +113,8 @@ const popupStyle = derived(() => {
   const lift = current.placement === 'above' ? ' translateY(-100%)' : ''
   return 'transform: translate(' + current.left + 'px, ' + current.top + 'px)' + lift
 })
-const editorStyle = derived(() => `height: ${ {{ JSON.stringify(height) }} }; --stx-code-tab-size: ${asTabSize(liveTabSize())}`)
+const editorHeight = {{ height }}
+const editorStyle = derived(() => `height: ${editorHeight}; --stx-code-tab-size: ${asTabSize(liveTabSize())}`)
 
 const rootRef = useRef('code-editor')
 let editor = null
@@ -123,6 +124,7 @@ const api = {
   value: model,
   getValue: () => (editor ? editor.value : model()),
   setValue: (text) => { if (editor) editor.setValue(asText(text)) },
+  applyEdits: (edits) => { if (editor && Array.isArray(edits)) editor.applyEdits(edits) },
   getSelection: () => (editor ? editor.selection : null),
   setSelection: (anchor, head) => { if (editor) editor.setSelection(anchor, head) },
   setCursor: (pos) => { if (editor && pos) editor.setCursor(pos) },
@@ -269,6 +271,7 @@ defineExpose(api)
           id="{{ inputId }}"
           @if(name)name="{{ name }}"@endif
           class="stx-ce-input absolute inset-0 z-10 block w-full h-full m-0 border-0 outline-none resize-none overflow-hidden bg-transparent"
+          role="combobox"
           wrap="off"
           spellcheck="false"
           autocomplete="off"
@@ -292,6 +295,7 @@ defineExpose(api)
 
         <div data-ce="widgets" aria-hidden="true" class="stx-ce-layer absolute top-0 left-0 z-20 pointer-events-none"></div>
         <span data-ce="measure" aria-hidden="true" class="stx-ce-measure absolute top-0 left-0 invisible pointer-events-none"></span>
+        <span data-ce="measure-font" aria-hidden="true" class="stx-ce-measure absolute top-0 left-0 invisible pointer-events-none">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</span>
 
         {{-- The completion list. It stays in the document while closed so the
              field's aria-controls always has something to point at. --}}
@@ -299,6 +303,7 @@ defineExpose(api)
           class="stx-ce-popup absolute top-0 left-0 z-40 flex flex-col overflow-hidden rounded-control border border-line bg-panel shadow-lg"
           :show="popup().open"
           :style="popupStyle()"
+          @mousedown.prevent
         >
           <ul
             id="{{ popupId }}"
