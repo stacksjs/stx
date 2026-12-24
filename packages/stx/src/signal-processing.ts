@@ -1810,8 +1810,10 @@ async function servePageSetup(setupFnName: string, setup: PreparedClientSetup, s
   const { key, code } = sharedPageFactory(setup, bindings.map(({ name }) => name))
   const { registerServeModuleBundle } = await importOnce('stx/caching', () => import('./caching'))
   const src = registerServeModuleBundle(code)
+  // Marked as a module bundle, which is what it is to the router: a definition
+  // to have before the swap, not page code to run after it.
   return `
-<script data-stx-scoped data-stx-page-factory src="${src}"></script>
+<script data-stx-scoped data-stx-run="always" data-stx-modules data-stx-page-factory src="${src}"></script>
 <script data-stx-scoped data-stx-page-setup>
 function ${setupFnName}() {
   return window.${key}([${bindings.map(({ json, reference }) => reference ?? json).join(',')}]).apply(this, arguments);
