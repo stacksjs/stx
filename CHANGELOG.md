@@ -1,5 +1,53 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1079...v0.2.1080)
+
+## ✨ Features
+
+- **appearance**: restore any number of named choices before first paint ([d69c610](https://github.com/stacksjs/stx/commit/d69c610)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: keep the selected tab of a desktop topbar in view ([81f2238](https://github.com/stacksjs/stx/commit/81f2238)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: add a theme-aware DesktopBadge primitive ([1bd9350](https://github.com/stacksjs/stx/commit/1bd9350)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: mark what is open behind the selected desktop page ([2bc7c51](https://github.com/stacksjs/stx/commit/2bc7c51)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: show and hide a desktop toolbar by pointer, menu or neither ([10790a1](https://github.com/stacksjs/stx/commit/10790a1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: add shared sidebar badge, nav item, switcher and topbar primitives ([ee5cfd7](https://github.com/stacksjs/stx/commit/ee5cfd7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: brand a desktop appearance, flatten its surfaces and follow Settings ([8e2debd](https://github.com/stacksjs/stx/commit/8e2debd)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: share desktop toolbar layout, material and menu preferences ([01e4d3e](https://github.com/stacksjs/stx/commit/01e4d3e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **router**: run a layout's appearance bootstrap when navigation changes layout ([eb25ac2](https://github.com/stacksjs/stx/commit/eb25ac2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: read the name after a spread as a variable, not a property ([126cdec](https://github.com/stacksjs/stx/commit/126cdec)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **signals**: bind a loop row whose variable has the name of a prop ([713835b](https://github.com/stacksjs/stx/commit/713835b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: report slider keys as input again, and bring the theme generator and tests up to date ([36e4e8f](https://github.com/stacksjs/stx/commit/36e4e8f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **serve**: version the assets an error page links ([8d09c46](https://github.com/stacksjs/stx/commit/8d09c46)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **bun-plugin**: pass externalizePageSetup through to served pages ([c35f964](https://github.com/stacksjs/stx/commit/c35f964)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: fix CodeEditor SyntaxError and ResizeObserver loop, add applyEdits, Select sync, SplitPane collapse, and compact module registry ([182869a](https://github.com/stacksjs/stx/commit/182869a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **components**: harden SettingsRow/UpdateRow/Window/SidebarItem, Slider, SegmentedControl, CommandPalette, Notification, Spinner, SearchInput, and macOS color-scheme ([aef4a7f](https://github.com/stacksjs/stx/commit/aef4a7f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **components**: make CodeEditor prefs reactive, register desktop component APIs, and fix PreviewFrame style extraction ([1016b92](https://github.com/stacksjs/stx/commit/1016b92)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **components**: harden SettingsWindow, SettingsRow, SettingsUpdateRow, Select, and PasswordInput ([e942a75](https://github.com/stacksjs/stx/commit/e942a75)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **signals**: follow a page's signals when the bundler renames them ([cc82a66](https://github.com/stacksjs/stx/commit/cc82a66)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: link the client code a served page shares with every other ([df90141](https://github.com/stacksjs/stx/commit/df90141)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 📝 Documentation
+
+- **native**: describe the shared desktop shell ([484af78](https://github.com/stacksjs/stx/commit/484af78)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **components**: refresh the notification, select and spinner snapshots ([dd03650](https://github.com/stacksjs/stx/commit/dd03650)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: follow the compact module registry and the moved lifted-values name ([7ddf6a4](https://github.com/stacksjs/stx/commit/7ddf6a4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1080 ([d88a7ea](https://github.com/stacksjs/stx/commit/d88a7ea)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1078...v0.2.1079)
 
 ## ✨ Features
