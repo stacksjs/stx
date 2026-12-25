@@ -1,5 +1,17 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1085...v0.2.1086)
+
+## 🐛 Bug Fixes
+
+- **signals**: stop compiling x-no-cloak as a binding ([2cbc62e](https://github.com/stacksjs/stx/commit/2cbc62e)) _(by Chris Breuer)_
+- **serve**: mark the CSRF cookie Secure behind a TLS proxy ([a11aabd](https://github.com/stacksjs/stx/commit/a11aabd)) _(by Chris Breuer)_
+- **serve**: let browsers keep files under /assets ([bb20f8f](https://github.com/stacksjs/stx/commit/bb20f8f)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1084...v0.2.1085)
 
 ## ✨ Features
