@@ -96,7 +96,7 @@ for (let i = 0; i < BASE64_CHARS.length; i++) {
 /**
  * Encode a number as Base64 VLQ
  */
-function encodeVLQ(value: number): string {
+export function encodeVLQ(value: number): string {
   let vlq = value < 0
     ? ((-value) << 1) + 1
     : value << 1

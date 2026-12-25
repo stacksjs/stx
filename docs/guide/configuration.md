@@ -219,7 +219,34 @@ STX respects these environment variables:
 | `STX_CACHE` | Enable/disable caching |
 | `STX_COMPONENTS_DIR` | Override components directory |
 | `STX_DIR` | Override `stateDir` ([above](#state-directory)) |
+| `STX_SOURCE_MAPS` | Set to `1` to keep what source maps of served scripts are made from ([below](#source-maps-of-served-scripts)) |
 | `NODE_ENV` | Affects caching and debug defaults |
+
+### Source maps of served scripts
+
+A page's scripts are built when it is first rendered and served as
+`/_stx/modules.<hash>.js`, with names shortened. With `STX_SOURCE_MAPS=1` stx
+keeps, beside its bundle cache, what a source map of them is made from. Pages
+are the same with and without it, and nothing about it is served.
+
+An error reporter running where the pages are served can then upload the maps:
+
+```typescript
+import { projectTemplates, readMinifiedScripts, servedBundleFiles, servedBundleSourceMap } from '@stacksjs/stx'
+
+// Read once, for every file.
+const templates = projectTemplates()
+const minified = readMinifiedScripts()
+
+for (const file of servedBundleFiles()) {
+  const map = await servedBundleSourceMap(file, { templates, minified })
+  if (map) await upload(file, map)
+}
+```
+
+A position leads to the `.stx` file or the imported module it was written in.
+`null` means a file holds nothing the project wrote, such as stx's own runtime.
+Maps contain your source: never serve them to browsers.
 
 ## Complete Example
 

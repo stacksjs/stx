@@ -25,6 +25,8 @@ import { describeBuildFailure, formatBuildFailure } from './build-message'
 import { config, loadStxConfig } from './config'
 import { isServerApiSource, type ServerApiOptions } from './server-api'
 import type { DepSnapshot } from './render-memo'
+import type { SourceMapV3 } from './source-maps'
+import { bundleCacheDir, type BundleOrigin, bundleOrigin, bundleOriginFile, clientSourceMapsEnabled } from './bundle-source-maps'
 import { depsUnchanged, renderMemo, snapshotDeps } from './render-memo'
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 
@@ -65,15 +67,7 @@ interface BundleCacheMetadata {
   files: CachedInput[]
 }
 
-/**
- * Where the bundle cache lives. `STX_BUNDLE_CACHE_DIR` puts it outside the
- * project, so a deploy that unpacks every release into a new directory can
- * share one cache between them; the entries are portable (see `CachedInput`).
- */
-export function bundleCacheDir(projectRoot: string): string {
-  const shared = process.env.STX_BUNDLE_CACHE_DIR?.trim()
-  return shared ? path.resolve(shared) : stateDir(projectRoot, 'bundle-cache')
-}
+export { bundleCacheDir }
 
 /**
  * `text` with the project root written as a marker, so two copies of a project
@@ -258,6 +252,7 @@ async function pruneBundleCache(cacheDir: string): Promise<void> {
       await fs.promises.rm(path.join(cacheDir, `${base}.js`), { force: true })
       await fs.promises.rm(path.join(cacheDir, `${base}.deps.json`), { force: true })
       await fs.promises.rm(path.join(cacheDir, `${base}.css`), { force: true })
+      await fs.promises.rm(bundleOriginFile(cacheDir, base), { force: true })
     }
 
     logBundlerDiagnostic('pruned bundle cache to', limit, 'entries')
@@ -1241,7 +1236,7 @@ export async function bundleClientScript(
   // development render was served to production renders asking for minified.
   // Which files are read from the page registry decides what is inlined.
   const registryMode = `${externalizeUserModules ? 'registry' : externalizeDynamicImports ? 'inline-lazy' : 'inline'}${pageRegistryFiles ? `+${[...pageRegistryFiles].map(file => withoutProjectRoot(file, projectRoot)).sort().join('\n')}` : ''}`
-  hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${publicEnvFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${registryMode}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
+  hasher.update(`${BUNDLE_CACHE_VERSION}\0${cacheEngineFingerprint()}\0${publicEnvFingerprint()}\0${JSON.stringify(serverApi ?? false)}\0${registryMode}\0${expose ? expose.join(',') : '*'}\0${minify ? 'minified' : 'readable'}\0${substituted?.key ?? ''}\0${clientSourceMapsEnabled() ? 'mapped\0' : ''}${withoutProjectRoot(code, projectRoot)}\0${withoutProjectRoot(filePath, projectRoot)}`)
   const hash = hasher.digest('hex').slice(0, 12)
 
   // Check cache. A cache hit requires both the bundled JS to exist AND
@@ -1599,6 +1594,8 @@ async function buildBundle(
       // matched, the export capture found nothing, and the script shipped
       // unbundled with raw imports in a classic <script>.
       minify: minify ? { whitespace: false, identifiers: true, syntax: true } : false,
+      // Kept beside the cached bundle, never served (bundle-source-maps.ts).
+      ...(clientSourceMapsEnabled() ? { sourcemap: 'external' as const } : {}),
       plugins: [createBundlePlugin(projectRoot, templateDir, tmpEntry, code + exportLine, inputFiles, externalizeUserModules, registrySpecifiers, options.serverApi, options.substitutes, undefined, externalizeDynamicImports, options.pageRegistryFiles)],
       define: {
         'process.env.NODE_ENV': minify ? '"production"' : '"development"',
@@ -1630,7 +1627,13 @@ async function buildBundle(
     let bundled = ''
     const emittedCss: string[] = []
     let fallbackOutput = ''
+    let sourceMap: SourceMapV3 | null = null
     for (const output of result.outputs) {
+      if (output.kind === 'sourcemap') {
+        if (!output.path.endsWith('.css.map'))
+          sourceMap ??= JSON.parse(await output.text()) as SourceMapV3
+        continue
+      }
       if (output.path.endsWith('.css') || output.type?.startsWith('text/css')) {
         const cssText = (await output.text()).trim()
         if (cssText)
@@ -1646,6 +1649,12 @@ async function buildBundle(
     }
     if (!bundled)
       bundled = fallbackOutput
+    let origin: BundleOrigin | undefined
+    if (sourceMap) {
+      // Bun names its map in a comment, which the passes below would carry along.
+      bundled = bundled.replace(/\n*\/\/# (?:debugId|sourceMappingURL)=\S*\s*$/, '\n')
+      origin = bundleOrigin(bundled, sourceMap, { projectRoot, outDir: tmpOutDir, entry: tmpEntry, file: filePath })
+    }
 
     // Capture entry exports before stripping them. Bun may rename a page
     // declaration when it shadows an imported module binding (`items2 as
@@ -1781,6 +1790,8 @@ Object.keys(${namespace}).forEach(function(name) {
     // changed.
     fs.mkdirSync(cacheDir, { recursive: true })
     await Bun.write(cachePath, bundled)
+    if (origin)
+      await Bun.write(bundleOriginFile(cacheDir, hash), JSON.stringify(origin))
     const combinedCss = emittedCss.length > 0 ? emittedCss.join('\n') : ''
     if (combinedCss)
       await Bun.write(cssCachePath, combinedCss)

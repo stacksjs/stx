@@ -275,6 +275,9 @@ export * from './client-helpers'
 export * from './client-script'
 // The guard a bundler plugin puts around a render it has to do inside a loader.
 export { isWithinBundlerCallback, withinBundlerCallback } from './client-script-bundler'
+// For an error reporter to upload the maps of the scripts a server has served.
+export { clientSourceMapsEnabled, projectTemplates, readMinifiedScripts, servedBundleFiles, servedBundleSourceMap } from './bundle-source-maps'
+export type { MinifiedScript, ProjectTemplate } from './bundle-source-maps'
 /*
  * The authoring surface, as data.
  *

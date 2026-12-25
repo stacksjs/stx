@@ -23,6 +23,7 @@
  */
 
 import fs from 'node:fs'
+import { keepMinifiedScript } from './bundle-source-maps'
 import { registerServeModuleBundle } from './caching'
 import type { SharedBindings } from './csp-precompile'
 import { authoredBindings, bindingRegistryCode } from './csp-precompile'
@@ -146,6 +147,7 @@ function factoryRegistration({ code }: SharedClientFactory, minify: boolean): st
     factoryMinifier ??= new Bun.Transpiler({ loader: 'js', minify: { whitespace: true, identifiers: true, syntax: true } } as ConstructorParameters<typeof Bun.Transpiler>[0])
     const minified = factoryMinifier.transformSync(source).trim()
     registration = minify ? minified : source
+    if (minify) keepMinifiedScript(source, minified)
   }
   catch {}
   factoryCode.set(key, { code: registration })

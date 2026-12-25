@@ -1,3 +1,4 @@
+import { keepMinifiedScript } from './bundle-source-maps'
 import { scanAtElementPosition, scanHtmlScriptElements } from './html-masking'
 import { escapeScriptBody } from './script-emit'
 import { clientFactoryCall, componentFactoryId, type SharedClientScripts } from './shared-client-scripts'
@@ -64,7 +65,9 @@ function emitFactoryScript(source: string, minify: boolean): string {
         loader: 'js',
         minify: { whitespace: true, identifiers: true, syntax: true },
       } as ConstructorParameters<typeof Bun.Transpiler>[0])
-      source = factoryMinifier.transformSync(source).trim()
+      const minified = factoryMinifier.transformSync(source).trim()
+      keepMinifiedScript(source, escapeScriptBody(minified))
+      source = minified
     }
     catch { /* The original generated script remains usable. */ }
   }
