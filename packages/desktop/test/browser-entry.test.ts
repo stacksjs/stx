@@ -10,6 +10,10 @@ describe('browser entry', () => {
     expect(typeof browser.sidebar?.create).toBe('function')
     expect(typeof browser.menu).toBe('object')
     expect(typeof browser.showMessageBox).toBe('function')
+    expect(typeof browser.keystrokeTap?.start).toBe('function')
+    expect(typeof browser.keystrokeTap?.stop).toBe('function')
+    expect(typeof browser.keystrokeTap?.status).toBe('function')
+    expect(typeof browser.keystrokeTap?.onKeystroke).toBe('function')
   })
 })
 

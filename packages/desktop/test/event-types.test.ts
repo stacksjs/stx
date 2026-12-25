@@ -15,6 +15,7 @@ describe('event-types', () => {
     const known: Keys[] = [
       'craft:bluetooth:deviceFound',
       'craft:fs:change',
+      'craft:keystroke',
       'craft:iap:purchased',
       'craft:iap:refunded',
       'craft:iap:subscriptionStatusChanged',
@@ -38,5 +39,9 @@ describe('event-types', () => {
     type IAPPayload = CraftEventMap['craft:iap:refunded']
     const iapSample: IAPPayload = { productId: 'p', transactionId: 't' }
     expect(iapSample.productId).toBe('p')
+
+    type KeystrokePayload = CraftEventMap['craft:keystroke']
+    const keystrokeSample: KeystrokePayload = { key: ';', secureInput: false, synthetic: false }
+    expect(keystrokeSample.key).toBe(';')
   })
 })
