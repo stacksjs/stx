@@ -52,6 +52,8 @@ test('the first request after a restart returns the edited stylesheet and script
       const css = await fetch(`${base}/assets/styles/example.css`)
       expect(css.status).toBe(200)
       expect(await css.text()).toContain('blue')
+      // In development nothing is kept, or an edit needs a hard reload.
+      expect(css.headers.get('cache-control')).toBe('no-store')
       expect(await (await fetch(`${base}/assets/scripts/example.js`)).text()).toContain('version = 2')
     })
   }

@@ -19,6 +19,13 @@ beforeAll(async () => {
     path.join(dir, 'views', 'index.stx'),
     `<script>const count = state(0)</script><main>${'production '.repeat(300)}<span x-text="count"></span></main>`,
   )
+  const assets = path.join(dir, 'resources', 'assets')
+  await Bun.write(path.join(assets, 'fonts', 'inter.a1b2c3d4e5f6.woff2'), 'hashed font')
+  await Bun.write(path.join(assets, 'fonts', 'inter.woff2'), 'font')
+  await Bun.write(path.join(assets, 'styles', 'site.css'), '.a { color: red; }')
+  await Bun.write(path.join(assets, 'styles', 'site-0f1e2d3c4b5a.css'), '.a { color: blue; }')
+  await Bun.write(path.join(assets, 'scripts', 'probe.ts'), 'const probe: number = 1\nconsole.log(probe)\n')
+  await Bun.write(path.join(assets, 'scripts', 'broken.ts'), 'const = nope')
   await Bun.write(path.join(dir, 'driver.ts'), `import { serve } from ${JSON.stringify(SERVE_SRC)}
 
 serve({ patterns: ['views'], port: ${PORT}, renderCache: true, renderCacheVary: 'source' })
@@ -110,5 +117,28 @@ describe('production serve', () => {
     expect(router.status).toBe(200)
     expect(router.headers.get('cache-control')).toBe('no-cache')
     expect(await router.text()).toContain('__stxRouter')
+  })
+
+  // Every one of these was sent `no-store`, so a browser fetched a site's
+  // fonts and stylesheets again on every page.
+  it.each([
+    ['/assets/fonts/inter.a1b2c3d4e5f6.woff2', 'public, max-age=31536000, immutable'],
+    ['/resources/assets/fonts/inter.a1b2c3d4e5f6.woff2', 'public, max-age=31536000, immutable'],
+    ['/assets/styles/site-0f1e2d3c4b5a.css', 'public, max-age=31536000, immutable'],
+    ['/assets/fonts/inter.woff2', 'public, max-age=3600'],
+    ['/assets/styles/site.css', 'public, max-age=3600'],
+    ['/resources/assets/styles/site.css', 'public, max-age=3600'],
+    ['/assets/scripts/probe.ts', 'public, max-age=3600'],
+  ])('lets a browser keep %s', async (asset, cacheControl) => {
+    const response = await fetch(`${BASE}${asset}`)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe(cacheControl)
+  })
+
+  it('never lets a failed asset build be kept', async () => {
+    const response = await fetch(`${BASE}/assets/scripts/broken.ts`)
+
+    expect(response.headers.get('cache-control')).toBe('no-store')
   })
 })

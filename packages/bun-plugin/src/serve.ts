@@ -724,7 +724,8 @@ export function isProductionServe(): boolean {
 }
 
 /**
- * `Cache-Control` for a file served straight out of `publicDir`.
+ * `Cache-Control` for a file served straight out of `publicDir` or
+ * `resources/assets`.
  *
  * Development says `no-store`, so a swapped favicon or hero image appears on
  * the next reload rather than an hour later.
@@ -1687,7 +1688,7 @@ function assetRequestPaths(pathname: string): string[] {
   return [...new Set(paths)]
 }
 
-export async function bundleBrowserAsset(entrypoint: string): Promise<Response> {
+export async function bundleBrowserAsset(entrypoint: string, cacheControl = 'no-store'): Promise<Response> {
   const result = await Bun.build({
     entrypoints: [entrypoint],
     // An absolute path is a URL on this server, not a file: an asset that
@@ -1717,7 +1718,7 @@ export async function bundleBrowserAsset(entrypoint: string): Promise<Response> 
   return new Response(await result.outputs[0].text(), {
     headers: {
       'Content-Type': 'application/javascript',
-      'Cache-Control': 'no-store',
+      'Cache-Control': cacheControl,
     },
   })
 }
@@ -5849,7 +5850,8 @@ function __stxOverlay(errs){
                 // edited stylesheet is served stale after a restart: this
                 // lookup answered before the asset branch below ever copied
                 // the current files (#2282).
-                if (path.startsWith('/assets/') || path.startsWith('/resources/assets/'))
+                const isAsset = path.startsWith('/assets/') || path.startsWith('/resources/assets/')
+                if (isAsset)
                   await ensureAssets()
                 try {
                   const buildFile = Bun.file(stateDir(process.cwd(), path))
@@ -5860,7 +5862,8 @@ function __stxOverlay(errs){
                     return new Response(buildFile, {
                       headers: {
                         'Content-Type': contentType,
-                        'Cache-Control': 'no-store', // Build artifacts change during dev
+                        // Build artifacts change during dev
+                        'Cache-Control': isAsset ? staticCacheControl(path) : 'no-store',
                       },
                     })
                   }
@@ -5896,19 +5899,16 @@ function __stxOverlay(errs){
                       const ext = getAssetExtension(assetPath)
 
                       if (isBundledAssetExtension(ext))
-                        return bundleBrowserAsset(filePath)
+                        return bundleBrowserAsset(filePath, staticCacheControl(assetPath))
 
                       return new Response(file, {
                         headers: {
                           'Content-Type': staticContentType(assetPath),
-                          // Dev mode: `no-cache` not `max-age=31536000`. The previous year-long
-                          // cache header forced users to hard-reload (Cmd+Shift+R) after every
-                          // edit to a stylesheet / asset under `resources/assets/` — the server
-                          // re-read the source file on each request, but the browser served the
-                          // stale copy from disk cache without revalidating. The build path (in
-                          // `build-views.ts` / SSG) is what stamps long-lived cache headers on
-                          // production output; the dev server should never set them.
-                          'Cache-Control': 'no-store',
+                          // `no-store` in development: a kept stylesheet hid every edit
+                          // under `resources/assets/` until a hard reload. A production
+                          // server has no build stamping headers for it, so it says how
+                          // long a file may be kept, as it does for `publicDir`.
+                          'Cache-Control': staticCacheControl(assetPath),
                         },
                       })
                     }
