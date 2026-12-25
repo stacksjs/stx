@@ -104,7 +104,7 @@ export function classifyAttribute(name: string): Binding['kind'] | null {
     const bare = name.split('.')[0]
     if (!HANDLED_X.has(bare)) return 'attr'
     const suffix = bare.slice(2)
-    if (suffix === 'cloak' || suffix === 'data' || suffix === 'bind') return null
+    if (suffix === 'cloak' || suffix === 'no-cloak' || suffix === 'data' || suffix === 'bind') return null
     if (suffix === 'tooltip' || suffix === 'tooltip-position') return null
     return DIRECTIVE_SET.has(suffix) ? (suffix === 'if' ? 'if' : suffix as Binding['kind']) : 'attr'
   }

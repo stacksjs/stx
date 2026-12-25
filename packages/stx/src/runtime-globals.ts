@@ -592,7 +592,7 @@ export function isRuntimeOwnedColonAttr(name: string): boolean {
  * plain element worked, which made it unguessable from the authoring side.
  */
 export const RUNTIME_HANDLED_X_ATTRS: readonly string[] = [
-  'x-text', 'x-html', 'x-model', 'x-show', 'x-if', 'x-for', 'x-cloak',
+  'x-text', 'x-html', 'x-model', 'x-show', 'x-if', 'x-for', 'x-cloak', 'x-no-cloak',
   'x-ref', 'x-data', 'x-bind', 'x-class', 'x-style',
   'x-tooltip', 'x-tooltip-position',
 ]
