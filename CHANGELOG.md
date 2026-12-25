@@ -1,5 +1,30 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1086...v0.2.1087)
+
+## ✨ Features
+
+- **desktop**: expose keystrokeTap in @stacksjs/desktop/browser ([dc6dd37](https://github.com/stacksjs/stx/commit/dc6dd37)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **serve**: make source maps of the scripts a page links (#2361) ([9beece5](https://github.com/stacksjs/stx/commit/9beece5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2361](https://github.com/stacksjs/stx/issues/2361))
+
+## 🐛 Bug Fixes
+
+- **serve**: stop answering /api/data/{table} unless an app opts in ([d379043](https://github.com/stacksjs/stx/commit/d379043)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **sanitizer**: read markup the way a browser does ([0dac7cf](https://github.com/stacksjs/stx/commit/0dac7cf)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **desktop**: add keystrokeTap unit, browser-entry, and event tests ([0b689cc](https://github.com/stacksjs/stx/commit/0b689cc)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1087 ([30ba269](https://github.com/stacksjs/stx/commit/30ba269)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1085...v0.2.1086)
 
 ## 🐛 Bug Fixes
