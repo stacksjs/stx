@@ -120,7 +120,7 @@ bun add @stacksjs/sanitizer
 - 4 security presets (strict, basic, markdown, relaxed)
 - Configurable allowed tags and attributes
 - URL scheme validation
-- DOMPurify-compatible API
+- Malformed markup read as a browser reads it
 
 **Main Exports**:
 

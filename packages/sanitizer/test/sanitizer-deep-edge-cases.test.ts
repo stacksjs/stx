@@ -392,7 +392,7 @@ describe('sanitizer deep edge cases', () => {
         transformTag: (tagName, attributes) => (tagName === 'b' ? { tagName: 'strong', attributes } : { tagName, attributes }),
       })
 
-      expect(info.html).toBe('<strong class="lead">bold</b>')
+      expect(info.html).toBe('<strong class="lead">bold</strong>')
       expect(info.modified).toBe(true)
     })
 
@@ -562,11 +562,11 @@ describe('sanitizer deep edge cases', () => {
       expect(escape('&amp;')).toBe('&amp;amp;')
     })
 
-    it('stripTags strips nested tags, self-closing tags, attributes, and comments while leaving unclosed < intact', () => {
+    it('stripTags strips nested tags, self-closing tags, attributes, and comments and leaves no < that could open a tag', () => {
       expect(stripTags('<div><p>Hello <b><span>world</span></b>!</p></div>')).toBe('Hello world!')
       expect(stripTags('before<!-- hidden comment -->after')).toBe('beforeafter')
       expect(stripTags('<img src="a.png" alt="pic" /><br/>text')).toBe('text')
-      expect(stripTags('5 < 10 and unclosed <div class="x"')).toBe('5 < 10 and unclosed <div class="x"')
+      expect(stripTags('5 < 10 and unclosed <div class="x"')).toBe('5 < 10 and unclosed < div class="x"')
       expect(stripTags('plain text')).toBe('plain text')
       expect(stripTags('')).toBe('')
     })

@@ -1,10 +1,18 @@
-/* eslint-disable style/max-statements-per-line */
+import type { AttributeToken } from './tokenizer'
 import type { SanitizeResult, SanitizerOptions, SanitizerPreset } from './types'
 import { getPreset } from './presets'
+import { escapeTagOpeners, isHarmlessLessThan, isLetter, opensBogusComment, readComment, readTag } from './tokenizer'
+import { decodeEntities, isUrlSafe, sanitizeStyle } from './values'
 
 /**
  * Fast, native HTML sanitizer optimized for Bun
  * Provides DOMPurify-like features with performance focus
+ *
+ * The rule the whole file rests on: every `<` in the output that could open
+ * markup was written by this file, as part of a tag it read, checked and
+ * rebuilt. Input it cannot read as a tag is escaped, never copied through. A
+ * browser therefore cannot find a tag in the output that was not checked,
+ * whatever state it is in when it gets there.
  */
 
 const DEFAULT_OPTIONS: SanitizerOptions = {
@@ -28,12 +36,27 @@ const DANGEROUS_TAGS = new Set([
   'link',
   'meta',
   'style',
+  'frame',
+  'frameset',
+  'portal',
+  'fencedframe',
+  // Obsolete elements that turn the markup after them into text
+  'plaintext',
+  'xmp',
+  'noembed',
+  'noframes',
 ])
+
+// Elements whose content a browser reads differently from one context to the
+// next. Kept only when allowedTags names them.
+const OPT_IN_TAGS = new Set(['noscript', 'template'])
 
 // URL attributes that need validation
 const URL_ATTRIBUTES = new Set([
   'href',
   'src',
+  'srcset',
+  'imagesrcset',
   'action',
   'formaction',
   'data',
@@ -41,18 +64,43 @@ const URL_ATTRIBUTES = new Set([
   'cite',
   'background',
   'longdesc',
+  'xlink:href',
+  'ping',
+  'manifest',
+  'codebase',
+  'classid',
+  'archive',
+  'profile',
+  'lowsrc',
+  'dynsrc',
 ])
 
-// Dangerous URL protocols
-const DANGEROUS_PROTOCOLS = ['javascript:', 'data:text/html', 'vbscript:', 'file:'] as const
+const VOID_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+])
 
-// Event handler attributes (always removed)
-const EVENT_ATTRIBUTES_REGEX = /^on\w+/i
-const HEX_ENTITY_REGEX = /&#x([0-9a-f]+);?/gi
-const DEC_ENTITY_REGEX = /&#(\d+);?/g
-// eslint-disable-next-line no-control-regex
-const CONTROL_AND_WS_REGEX = /[\s\x00-\x1F]/g
-const URL_SCHEME_REGEX = /^([a-z][a-z0-9+.-]*):/
+const TAG_NAME_REGEX = /^[a-z][\w:.-]*$/i
+const ATTRIBUTE_NAME_REGEX = /^[^\s"'<>/=]+$/
+const PREFIXED_ATTRIBUTE_REGEX = /^(?:data|aria)-[\w:.-]+$/
+const SVG_ANIMATION_REGEX = /^(?:set|animate\w*)$/
+const SCRIPTABLE_TARGET_REGEX = /^on|(?:^|:)href$/
+
+// How many unterminated tags are looked at one by one. Each costs a scan to the
+// end of the input; past this many, the rest is escaped as text in one go.
+const MAX_UNTERMINATED_TAGS = 64
 
 interface CompiledSanitizerOptions {
   allowedTags: Set<string> | null
@@ -61,18 +109,21 @@ interface CompiledSanitizerOptions {
   allowedAttrsByTag: Map<string, Set<string>> | null
   allowedSchemes: Set<string> | null
   allowedStyles: Set<string> | null
+  urlValidator?: (url: string) => boolean
 }
 
 const compiledOptionsCache = new WeakMap<SanitizerOptions, CompiledSanitizerOptions>()
+
+// Names are compared in lower case, so that `viewBox` or `DIV` in the options
+// means what it says.
+function lowerCaseSet(list: string[] | undefined): Set<string> | null {
+  return list && list.length > 0 ? new Set(list.map(item => item.toLowerCase())) : null
+}
 
 function compileOptions(opts: SanitizerOptions): CompiledSanitizerOptions {
   let compiled = compiledOptionsCache.get(opts)
   if (compiled)
     return compiled
-
-  const allowedTags = opts.allowedTags && opts.allowedTags.length > 0
-    ? new Set(opts.allowedTags)
-    : null
 
   let allowedAttrsArray: Set<string> | null = null
   let allowedAttrsGlobal: Set<string> | null = null
@@ -80,56 +131,35 @@ function compileOptions(opts: SanitizerOptions): CompiledSanitizerOptions {
 
   const allowedAttrs = opts.allowedAttributes
   if (Array.isArray(allowedAttrs)) {
-    allowedAttrsArray = new Set(allowedAttrs)
+    allowedAttrsArray = lowerCaseSet(allowedAttrs) ?? new Set()
   }
   else if (allowedAttrs) {
-    if (allowedAttrs['*']?.length)
-      allowedAttrsGlobal = new Set(allowedAttrs['*'])
+    allowedAttrsGlobal = lowerCaseSet(allowedAttrs['*'])
     allowedAttrsByTag = new Map<string, Set<string>>()
-    for (const tag in allowedAttrs) {
-      if (tag === '*' || !Object.prototype.hasOwnProperty.call(allowedAttrs, tag))
-        continue
-      const list = allowedAttrs[tag]
-      if (list?.length)
-        allowedAttrsByTag.set(tag, new Set(list))
+    for (const tag of Object.keys(allowedAttrs)) {
+      const names = tag === '*' ? null : lowerCaseSet(allowedAttrs[tag])
+      if (names)
+        allowedAttrsByTag.set(tag.toLowerCase(), names)
     }
   }
 
-  const allowedSchemes = opts.allowedSchemes && opts.allowedSchemes.length > 0
-    ? new Set(opts.allowedSchemes)
-    : null
-
-  const allowedStyles = opts.allowedStyles && opts.allowedStyles.length > 0
-    ? new Set(opts.allowedStyles)
-    : null
-
   compiled = {
-    allowedTags,
+    allowedTags: lowerCaseSet(opts.allowedTags),
     allowedAttrsArray,
     allowedAttrsGlobal,
     allowedAttrsByTag,
-    allowedSchemes,
-    allowedStyles,
+    allowedSchemes: lowerCaseSet(opts.allowedSchemes?.map(scheme => scheme.replace(/:$/, ''))),
+    allowedStyles: lowerCaseSet(opts.allowedStyles),
+    urlValidator: opts.urlValidator,
   }
   compiledOptionsCache.set(opts, compiled)
   return compiled
 }
 
 function shallowEqualAttrs(a: Record<string, string>, b: Record<string, string>): boolean {
-  let aCount = 0
-  for (const key in a) {
-    if (!Object.prototype.hasOwnProperty.call(a, key))
-      continue
-    aCount++
-    if (!Object.prototype.hasOwnProperty.call(b, key) || a[key] !== b[key])
-      return false
-  }
-  let bCount = 0
-  for (const key in b) {
-    if (Object.prototype.hasOwnProperty.call(b, key))
-      bCount++
-  }
-  return aCount === bCount
+  const names = Object.keys(a)
+  return names.length === Object.keys(b).length
+    && names.every(name => Object.prototype.hasOwnProperty.call(b, name) && a[name] === b[name])
 }
 
 /**
@@ -150,8 +180,10 @@ export function sanitizeWithInfo(
   html: string,
   options?: SanitizerOptions | SanitizerPreset,
 ): SanitizeResult {
+  let start = html.indexOf('<')
+
   // Fast path for plain text containing no HTML markup
-  if (!html.includes('<')) {
+  if (start === -1) {
     return {
       html,
       modified: false,
@@ -168,165 +200,227 @@ export function sanitizeWithInfo(
     : { ...DEFAULT_OPTIONS, ...options }
   const compiled = compileOptions(opts)
 
-  let removedTagsSet: Set<string> | null = null
-  let removedAttrsSet: Set<string> | null = null
-  const recordRemovedTag = (tag: string): void => {
-    removedTagsSet ??= new Set<string>()
-    removedTagsSet.add(tag)
-  }
-  const recordRemovedAttr = (attr: string): void => {
-    removedAttrsSet ??= new Set<string>()
-    removedAttrsSet.add(attr)
-  }
+  const removedTags = new Set<string>()
+  const removedAttrs = new Set<string>()
 
-  // Use a simple regex-based parser for performance
-  let result = html
-  let modified = false
+  // What to close each open element with, by the name it was opened as. Null
+  // when transformTag dropped the opening tag.
+  const openElements = new Map<string, (string | null)[]>()
 
-  // Remove comments if not allowed
-  if (!opts.allowComments && result.includes('<!--')) {
-    const withoutComments = result.replace(/<!--[\s\S]*?-->/g, '')
-    if (withoutComments !== result) {
-      result = withoutComments
-      modified = true
-    }
+  let output = ''
+  // Everything before this index is in the output
+  let copied = 0
+  let unterminatedTags = 0
+  let commentsEnd = true
+  const lastGt = html.lastIndexOf('>')
+
+  const replace = (from: number, to: number, replacement: string): void => {
+    output += html.slice(copied, from) + replacement
+    copied = to
   }
 
-  // Parse and sanitize tags (consuming quoted attribute values as units so '>' inside quotes does not truncate the tag)
-  // eslint-disable-next-line regexp/use-ignore-case
-  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g
-  result = result.replace(tagRegex, (match, closing, tagName, attributesStr) => {
-    const lowerTag = tagName.toLowerCase()
+  while (start !== -1) {
+    let next = start + 1
+    const code = html.charCodeAt(next)
+    const closing = code === 47 // /
 
-    // Always remove dangerous tags
-    if (DANGEROUS_TAGS.has(lowerTag)) {
-      recordRemovedTag(lowerTag)
-      modified = true
-      return opts.stripTags ? '' : escapeHtml(match)
-    }
-
-    // Check if tag is allowed
-    if (compiled.allowedTags !== null && !compiled.allowedTags.has(lowerTag)) {
-      recordRemovedTag(lowerTag)
-      modified = true
-      return opts.stripTags ? '' : escapeHtml(match)
-    }
-
-    // For closing tags, just return as-is (already validated by opening tag)
-    if (closing) {
-      return match
-    }
-
-    // Sanitize attributes
-    const sanitizedAttrs = attributesStr.length === 0
-      ? ''
-      : sanitizeAttributes(
-      attributesStr,
-      lowerTag,
-      opts,
-      compiled,
-      recordRemovedAttr,
-    )
-
-    if (sanitizedAttrs !== attributesStr) {
-      modified = true
-    }
-
-    // Transform tag if transformer provided
-    if (opts.transformTag) {
-      const attributes = parseAttributes(sanitizedAttrs)
-      const transformed = opts.transformTag(lowerTag, attributes)
-
-      if (transformed === null) {
-        recordRemovedTag(lowerTag)
-        modified = true
-        return ''
+    if (isLetter(code) || (closing && isLetter(html.charCodeAt(start + 2)))) {
+      const tag = start < lastGt ? readTag(html, start, closing) : null
+      if (tag) {
+        next = tag.end
+        const clean = closing
+          ? sanitizeClosingTag(tag.name)
+          : sanitizeOpeningTag(tag.name, tag.attributes)
+        const markup = clean ?? (opts.stripTags ? '' : escapeHtml(html.slice(start, next)))
+        if (markup.length !== next - start || !html.startsWith(markup, start))
+          replace(start, next, markup)
       }
-
-      if (transformed.tagName !== lowerTag || !shallowEqualAttrs(transformed.attributes, attributes)) {
-        modified = true
-        return buildTag(transformed.tagName, transformed.attributes)
+      else if (start > lastGt || ++unterminatedTags > MAX_UNTERMINATED_TAGS) {
+        // No tag can end from here on
+        replace(start, html.length, escapeTagOpeners(html.slice(start)))
+        break
+      }
+      else {
+        replace(start, next, '&lt;')
       }
     }
-
-    if (sanitizedAttrs === attributesStr) {
-      return match
+    else if (html.startsWith('<!--', start)) {
+      const comment = commentsEnd ? readComment(html, start) : null
+      if (comment) {
+        next = comment.end
+        const markup = opts.allowComments ? `<!--${escapeTagOpeners(comment.content)}-->` : ''
+        if (markup.length !== next - start || !html.startsWith(markup, start))
+          replace(start, next, markup)
+      }
+      else {
+        commentsEnd = false
+        replace(start, next, '&lt;')
+      }
     }
-    return `<${tagName}${sanitizedAttrs}>`
-  })
+    else if (start < lastGt && opensBogusComment(html, start)) {
+      next = html.indexOf('>', start) + 1
+      replace(start, next, '')
+    }
+    else if (!isHarmlessLessThan(html, start)) {
+      replace(start, next, '&lt;')
+    }
+
+    start = html.indexOf('<', next)
+  }
 
   return {
-    html: result,
-    modified,
-    removedTags: removedTagsSet ? Array.from(removedTagsSet) : undefined,
-    removedAttributes: removedAttrsSet ? Array.from(removedAttrsSet) : undefined,
+    html: copied === 0 ? html : output + html.slice(copied),
+    modified: copied !== 0,
+    removedTags: removedTags.size > 0 ? Array.from(removedTags) : undefined,
+    removedAttributes: removedAttrs.size > 0 ? Array.from(removedAttrs) : undefined,
+  }
+
+  function isTagAllowed(tag: string): boolean {
+    if (DANGEROUS_TAGS.has(tag))
+      return false
+    return compiled.allowedTags !== null
+      ? compiled.allowedTags.has(tag)
+      : TAG_NAME_REGEX.test(tag) && !OPT_IN_TAGS.has(tag)
+  }
+
+  // Both return the tag to write, or null when it is not allowed
+
+  function sanitizeClosingTag(name: string): string | null {
+    const lowerTag = name.toLowerCase()
+    if (!isTagAllowed(lowerTag)) {
+      removedTags.add(lowerTag)
+      return null
+    }
+    // One that closes nothing here would close an element of the page around it
+    const closeWith = openElements.get(lowerTag)?.pop()
+    if (!closeWith)
+      return ''
+    return `</${closeWith === lowerTag ? name : closeWith}>`
+  }
+
+  function sanitizeOpeningTag(name: string, attributes: AttributeToken[]): string | null {
+    const lowerTag = name.toLowerCase()
+    if (!isTagAllowed(lowerTag)) {
+      removedTags.add(lowerTag)
+      return null
+    }
+
+    const kept = attributes.length === 0
+      ? attributes
+      : sanitizeAttributes(attributes, lowerTag, opts, compiled, removedAttrs)
+    let markup = `<${name}${buildAttributes(kept)}>`
+    let closeWith: string | null = lowerTag
+
+    if (opts.transformTag) {
+      const before = toRecord(kept)
+      const transformed = opts.transformTag(lowerTag, { ...before })
+      const newTag = transformed?.tagName.toLowerCase()
+
+      if (!transformed || !newTag || DANGEROUS_TAGS.has(newTag) || !TAG_NAME_REGEX.test(newTag)) {
+        removedTags.add(newTag || lowerTag)
+        markup = ''
+        closeWith = null
+      }
+      else if (newTag !== lowerTag || !shallowEqualAttrs(transformed.attributes, before)) {
+        markup = `<${transformed.tagName}${buildAttributes(checkTransformed(transformed.attributes, newTag))}>`
+        closeWith = transformed.tagName
+      }
+    }
+
+    if (!VOID_TAGS.has(lowerTag)) {
+      const open = openElements.get(lowerTag)
+      if (open)
+        open.push(closeWith)
+      else
+        openElements.set(lowerTag, [closeWith])
+    }
+    return markup
+  }
+
+  // A transformer may add attributes the options do not list, but what it built
+  // from the input's own values can still not run script.
+  function checkTransformed(
+    attributes: Record<string, string>,
+    tag: string,
+  ): AttributeToken[] {
+    const kept: AttributeToken[] = []
+    for (const name of Object.keys(attributes)) {
+      const value = attributes[name]
+      if (value === undefined || value === null)
+        continue
+      const text = String(value)
+      const lowerName = name.toLowerCase()
+      if (!ATTRIBUTE_NAME_REGEX.test(name) || !isAttributeSafe(lowerName, text, tag, compiled)) {
+        removedAttrs.add(lowerName)
+        continue
+      }
+      kept.push({ name, value: text === '' ? null : text })
+    }
+    return kept
   }
 }
 
+function toRecord(attributes: AttributeToken[]): Record<string, string> {
+  const record: Record<string, string> = {}
+  for (const { name, value } of attributes)
+    record[name.toLowerCase()] = value ?? ''
+  return record
+}
+
 /**
- * Sanitize attributes
+ * Whether an attribute is free of script, whoever asked for it
+ */
+function isAttributeSafe(lowerName: string, value: string, tag: string, compiled: CompiledSanitizerOptions): boolean {
+  if (lowerName.startsWith('on') || lowerName === 'srcdoc')
+    return false
+  if (URL_ATTRIBUTES.has(lowerName))
+    return isUrlSafe(value, tag, lowerName, compiled)
+  // <set attributeName="href" to="javascript:..."> writes the URL afterwards
+  if (lowerName === 'attributename' && SVG_ANIMATION_REGEX.test(tag))
+    return !SCRIPTABLE_TARGET_REGEX.test(decodeEntities(value).trim().toLowerCase())
+  return true
+}
+
+/**
+ * Keep the attributes that are allowed and safe
  */
 function sanitizeAttributes(
-  attributesStr: string,
-  tagName: string,
+  attributes: AttributeToken[],
+  tag: string,
   options: SanitizerOptions,
   compiled: CompiledSanitizerOptions,
-  recordRemovedAttr: (attr: string) => void,
-): string {
-  if (!attributesStr.trim()) {
-    return attributesStr
-  }
+  removedAttrs: Set<string>,
+): AttributeToken[] {
+  const kept: AttributeToken[] = []
+  const seen = new Set<string>()
 
-  const attributes = parseAttributes(attributesStr)
-  const parts: string[] = []
+  for (const attribute of attributes) {
+    const lowerName = attribute.name.toLowerCase()
 
-  for (const name in attributes) {
-    if (!Object.prototype.hasOwnProperty.call(attributes, name))
+    // A browser uses the first of two attributes with the same name
+    if (seen.has(lowerName))
       continue
-    const value = attributes[name]
-    const lowerName = name.toLowerCase()
+    seen.add(lowerName)
 
-    // Remove event handlers
-    if (EVENT_ATTRIBUTES_REGEX.test(lowerName)) {
-      recordRemovedAttr(lowerName)
+    const value = attribute.value ?? ''
+    if (!isAttributeAllowed(lowerName, tag, options, compiled) || !isAttributeSafe(lowerName, value, tag, compiled)) {
+      removedAttrs.add(lowerName)
       continue
     }
 
-    // Check if attribute is allowed
-    if (!isAttributeAllowed(lowerName, tagName, options, compiled)) {
-      recordRemovedAttr(lowerName)
-      continue
-    }
-
-    // Validate URL attributes
-    if (URL_ATTRIBUTES.has(lowerName)) {
-      if (!isUrlSafe(value, options, compiled)) {
-        recordRemovedAttr(lowerName)
-        continue
-      }
-    }
-
-    // Sanitize style attribute
     if (lowerName === 'style' && options.allowedStyles) {
-      const sanitizedStyle = sanitizeStyle(value, compiled.allowedStyles)
-      if (sanitizedStyle) {
-        const escaped = sanitizedStyle.includes('"') ? sanitizedStyle.replace(/"/g, '&quot;') : sanitizedStyle
-        parts.push(`${name}="${escaped}"`)
-      }
-      else {
-        recordRemovedAttr(lowerName)
-      }
+      const style = sanitizeStyle(value, compiled.allowedStyles)
+      if (style)
+        kept.push({ name: attribute.name, value: style })
+      else
+        removedAttrs.add(lowerName)
+      continue
     }
-    else if (value === '') {
-      parts.push(name)
-    }
-    else {
-      const escaped = value.includes('"') ? value.replace(/"/g, '&quot;') : value
-      parts.push(`${name}="${escaped}"`)
-    }
+
+    kept.push(attribute)
   }
 
-  return parts.length > 0 ? ` ${parts.join(' ')}` : ''
+  return kept
 }
 
 /**
@@ -342,14 +436,12 @@ function isAttributeAllowed(
     return false
   }
 
-  // Check data attributes
+  // data- and aria- attributes have options of their own
   if (attrName.startsWith('data-')) {
-    return options.allowDataAttributes || false
+    return !!options.allowDataAttributes && PREFIXED_ATTRIBUTE_REGEX.test(attrName)
   }
-
-  // Check aria attributes
   if (attrName.startsWith('aria-')) {
-    return options.allowAriaAttributes || false
+    return !!options.allowAriaAttributes && PREFIXED_ATTRIBUTE_REGEX.test(attrName)
   }
 
   // Array format (global allowed attributes)
@@ -358,157 +450,24 @@ function isAttributeAllowed(
   }
 
   // Object format (per-tag or global)
-  if (compiled.allowedAttrsByTag?.get(tagName)?.has(attrName)) {
-    return true
-  }
-
-  // Check global attributes (*)
-  if (compiled.allowedAttrsGlobal?.has(attrName)) {
-    return true
-  }
-
-  return false
+  return !!compiled.allowedAttrsByTag?.get(tagName)?.has(attrName)
+    || !!compiled.allowedAttrsGlobal?.has(attrName)
 }
 
 /**
- * Validate URL safety
+ * Write attributes, always double-quoted
  */
-function isUrlSafe(url: string, options: SanitizerOptions, compiled: CompiledSanitizerOptions): boolean {
-  // Use custom validator if provided
-  if (options.urlValidator) {
-    return options.urlValidator(url)
-  }
-
-  // Decode numeric character references only when present so entity-encoded
-  // schemes (e.g. &#106;avascript:) are caught even when allowedSchemes is empty.
-  const decoded = url.includes('&#')
-    ? url
-    .replace(HEX_ENTITY_REGEX, (m, hex) => {
-      const code = Number.parseInt(hex, 16)
-      return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
-    })
-    .replace(DEC_ENTITY_REGEX, (m, dec) => {
-      const code = Number.parseInt(dec, 10)
-      return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m
-    })
-    : url
-
-  // A relative URL with no colon cannot contain a dangerous or disallowed scheme.
-  if (!decoded.includes(':')) {
-    return true
-  }
-
-  // Check for javascript: protocol and other dangerous schemes
-  const cleaned = decoded.trim().toLowerCase().replace(CONTROL_AND_WS_REGEX, '')
-
-  for (let i = 0; i < DANGEROUS_PROTOCOLS.length; i++) {
-    if (cleaned.startsWith(DANGEROUS_PROTOCOLS[i])) {
-      return false
-    }
-  }
-
-  // Check allowed schemes
-  if (compiled.allowedSchemes !== null) {
-    // Only treat as a scheme if a valid scheme token precedes ':' at the start;
-    // relative URLs with colons in path/query/hash (e.g. /search?time=12:30) are allowed.
-    const schemeMatch = URL_SCHEME_REGEX.exec(cleaned)
-    if (!schemeMatch) {
-      return true
-    }
-
-    if (!compiled.allowedSchemes.has(schemeMatch[1])) {
-      return false
-    }
-  }
-
-  return true
-}
-
-/**
- * Sanitize inline styles
- */
-function sanitizeStyle(style: string, allowedStyles: Set<string> | null): string {
-  if (!allowedStyles || allowedStyles.size === 0)
-    return ''
-
-  const properties = style.split(';')
-  const sanitized: string[] = []
-
-  for (let i = 0; i < properties.length; i++) {
-    const prop = properties[i]
-    const colonIndex = prop.indexOf(':')
-    if (colonIndex === -1)
+function buildAttributes(attributes: AttributeToken[]): string {
+  let out = ''
+  for (const { name, value } of attributes) {
+    if (value === null) {
+      out += ` ${name}`
       continue
-
-    const name = prop.substring(0, colonIndex).trim().toLowerCase()
-    if (!name || !allowedStyles.has(name))
-      continue
-
-    const value = prop.substring(colonIndex + 1).trim()
-    // Additional validation for dangerous values
-    const lowerVal = value.toLowerCase()
-    if (
-      !lowerVal.includes('javascript:')
-        && !lowerVal.includes('vbscript:')
-        && !lowerVal.includes('data:text/html')
-        && !lowerVal.includes('expression(')
-    ) {
-      sanitized.push(`${name}: ${value}`)
     }
+    const quoted = value.includes('"') ? value.replace(/"/g, '&quot;') : value
+    out += ` ${name}="${escapeTagOpeners(quoted)}"`
   }
-
-  return sanitized.join('; ')
-}
-
-const ATTR_REGEX = /([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g
-
-/**
- * Parse HTML attributes from string
- */
-function parseAttributes(attributesStr: string): Record<string, string> {
-  const attributes: Record<string, string> = {}
-  ATTR_REGEX.lastIndex = 0
-
-  let match: RegExpExecArray | null
-  // biome-ignore lint/suspicious/noAssignInExpressions: needed for regex matching
-  // eslint-disable-next-line no-cond-assign
-  while ((match = ATTR_REGEX.exec(attributesStr))) {
-    const name = match[1]
-    const value = match[2] || match[3] || match[4] || ''
-    attributes[name] = value
-  }
-
-  return attributes
-}
-
-/**
- * Build attributes string from object
- */
-function buildAttributes(attributes: Record<string, string>): string {
-  const parts: string[] = []
-
-  for (const name in attributes) {
-    if (!Object.prototype.hasOwnProperty.call(attributes, name))
-      continue
-    const value = attributes[name]
-    if (value === '') {
-      parts.push(name)
-    }
-    else {
-      // Escape quotes in value
-      const escaped = value.includes('"') ? value.replace(/"/g, '&quot;') : value
-      parts.push(`${name}="${escaped}"`)
-    }
-  }
-
-  return parts.length > 0 ? ` ${parts.join(' ')}` : ''
-}
-
-/**
- * Build tag string from name and attributes
- */
-function buildTag(tagName: string, attributes: Record<string, string>): string {
-  return `<${tagName}${buildAttributes(attributes)}>`
+  return out
 }
 
 /**
@@ -560,12 +519,56 @@ export function isSafe(html: string, options?: SanitizerOptions | SanitizerPrese
 }
 
 /**
- * Strip all HTML tags
+ * Strip all HTML tags and comments
+ *
+ * The result never holds a `<` that could open a tag: one that is left over,
+ * such as an unclosed `<div`, gets a space after it.
  */
 export function stripTags(html: string): string {
-  if (!html.includes('<'))
+  let start = html.indexOf('<')
+  if (start === -1)
     return html
-  return html.replace(/<[^>]*>/g, '')
+
+  const lastGt = html.lastIndexOf('>')
+  let output = ''
+  let copied = 0
+  let unterminatedTags = 0
+  let commentsEnd = true
+
+  while (start !== -1) {
+    const code = html.charCodeAt(start + 1)
+    const closing = code === 47 // /
+    let end = -1
+
+    if (start < lastGt) {
+      if (isLetter(code) || (closing && isLetter(html.charCodeAt(start + 2)))) {
+        if (unterminatedTags <= MAX_UNTERMINATED_TAGS) {
+          end = readTag(html, start, closing)?.end ?? -1
+          if (end === -1)
+            unterminatedTags++
+        }
+      }
+      else if (html.startsWith('<!--', start)) {
+        end = commentsEnd ? readComment(html, start)?.end ?? -1 : -1
+        commentsEnd = end !== -1
+      }
+      else if (opensBogusComment(html, start)) {
+        end = html.indexOf('>', start) + 1
+      }
+    }
+
+    if (end !== -1) {
+      output += html.slice(copied, start)
+      copied = end
+    }
+    else if (!isHarmlessLessThan(html, start)) {
+      output += `${html.slice(copied, start)}< `
+      copied = start + 1
+    }
+    start = html.indexOf('<', copied > start ? copied : start + 1)
+  }
+
+  return output + html.slice(copied)
 }
 
 /**

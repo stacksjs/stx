@@ -2,25 +2,25 @@
  * Sanitizer configuration options
  */
 export interface SanitizerOptions {
-  /** Allowed HTML tags */
+  /** Allowed HTML tags. Empty or omitted keeps every tag except the dangerous ones */
   allowedTags?: string[]
   /** Allowed HTML attributes (global or per-tag) */
   allowedAttributes?: Record<string, string[]> | string[]
   /** Allowed URL schemes for links and other URL attributes */
   allowedSchemes?: string[]
-  /** Allowed CSS properties (for style attributes) */
+  /** Allowed CSS properties. Without it, an allowed style attribute is kept as written */
   allowedStyles?: string[]
   /** Allow data attributes */
   allowDataAttributes?: boolean
   /** Allow aria attributes */
   allowAriaAttributes?: boolean
-  /** Custom URL validator */
+  /** Decides on each URL in place of allowedSchemes. Gets the decoded URL; script URLs are refused before it is asked */
   urlValidator?: (url: string) => boolean
   /** Remove disallowed tags instead of escaping */
   stripTags?: boolean
   /** Keep HTML comments */
   allowComments?: boolean
-  /** Transform function for tags */
+  /** Transform function for tags. Names are in lower case, values as written. Return null to remove the tag */
   transformTag?: (tagName: string, attributes: Record<string, string>) => { tagName: string, attributes: Record<string, string> } | null
 }
 

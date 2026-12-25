@@ -9,7 +9,7 @@
 - **Fastest Performance**: 1.7-77x faster than competitors
 - **XSS Protection**: Comprehensive security against XSS attacks
 - **Configurable**: Multiple security presets and custom configurations
-- **DOMPurify Compatible**: Similar API to DOMPurify
+- **Reads HTML like a browser**: malformed markup is tokenized by the HTML standard's rules, never passed through
 - **Bun Optimized**: Built specifically for Bun runtime
 
 ### Performance Highlights
@@ -29,7 +29,6 @@ See [Benchmark Results](/guide/benchmarks#html-sanitization-performance) for det
 bun add @stacksjs/sanitizer
 ```
 
-Or use it directly in STX templates (already included in `@stacksjs/stx`).
 
 ---
 
@@ -39,12 +38,15 @@ Or use it directly in STX templates (already included in `@stacksjs/stx`).
 
 Sanitize HTML with default security settings.
 
+**Name a preset or `allowedTags` for untrusted HTML.** Without either (or with an empty `allowedTags`), every tag is kept except the dangerous ones, and every attribute except `aria-*` is removed.
+
 ```typescript
 import { sanitize } from '@stacksjs/sanitizer'
 
 const dirty = '<script>alert("XSS")</script><p>Hello</p>'
 const clean = sanitize(dirty)
-// Output: <p>Hello</p>
+// Output: alert("XSS")<p>Hello</p>
+// The tag is gone. Its text stays, and is only text.
 
 // With custom options
 const clean = sanitize(dirty, {
@@ -73,15 +75,9 @@ import { sanitize, strict } from '@stacksjs/sanitizer'
 const html = sanitize(dirtyHTML, strict)
 ```
 
-**Allowed Tags**:
-- Text: `p`, `span`, `div`, `br`
-- Formatting: `strong`, `b`, `em`, `i`, `u`
-- Lists: `ul`, `ol`, `li`
-- Headings: `h1`, `h2`, `h3`, `h4`, `h5`, `h6`
+**Allowed Tags**: `p`, `br`, `strong`, `em`, `u`, `span`, `h1`-`h6`, `ul`, `ol`, `li`, `code`, `pre`
 
-**Allowed Attributes**:
-- `class` on all elements
-- `id` on all elements
+**Allowed Attributes**: `class`, `id` and `aria-*` on all elements
 
 **Use When**:
 - User-generated content from untrusted sources
@@ -98,17 +94,14 @@ import { sanitize, basic } from '@stacksjs/sanitizer'
 const html = sanitize(dirtyHTML, basic)
 ```
 
-**Allowed Tags**:
-- All strict tags, plus:
-- Links: `a`
-- Images: `img`
-- Code: `code`, `pre`
-- Quotes: `blockquote`
+**Allowed Tags**: all strict tags, plus `div`, `a`, `img`, `blockquote`, `table`, `thead`, `tbody`, `tr`, `th`, `td`
 
-**Allowed Attributes**:
-- All strict attributes, plus:
-- `href`, `title` on `<a>`
+**Allowed Attributes**: all strict attributes, plus:
+- `href`, `title`, `target`, `rel` on `<a>`
 - `src`, `alt`, `title`, `width`, `height` on `<img>`
+- `colspan`, `rowspan`, `align` on table cells, and `scope` on `<th>`
+
+**Allowed Schemes**: `http`, `https`, `mailto`, `tel`
 
 **Use When**:
 - Blog comments
@@ -125,16 +118,13 @@ import { sanitize, markdown } from '@stacksjs/sanitizer'
 const html = sanitize(markdownHTML, markdown)
 ```
 
-**Allowed Tags**:
-- All basic tags, plus:
-- Tables: `table`, `thead`, `tbody`, `tr`, `th`, `td`
-- Inline code: `code`
-- Horizontal rule: `hr`
+**Allowed Tags**: `p`, `br`, `strong`, `em`, `span`, `h1`-`h6`, `ul`, `ol`, `li`, `a`, `img`, `code`, `pre`, `blockquote`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, `del`, `ins`, `hr`, `input` (task lists)
 
-**Allowed Attributes**:
-- All basic attributes, plus:
-- `align` on table elements
-- `colspan`, `rowspan` on table cells
+**Allowed Attributes**: `class` and `id` on all elements, plus:
+- `href`, `title` on `<a>`
+- `src`, `alt`, `title` on `<img>`
+- `align` on table cells, and `scope` on `<th>`
+- `type`, `checked`, `disabled` on `<input>`
 
 **Use When**:
 - Rendering markdown content
@@ -143,7 +133,7 @@ const html = sanitize(markdownHTML, markdown)
 
 #### 4. Relaxed Preset
 
-More permissive - for trusted content.
+More permissive - includes media and more structure.
 
 ```typescript
 import { sanitize, relaxed } from '@stacksjs/sanitizer'
@@ -151,18 +141,16 @@ import { sanitize, relaxed } from '@stacksjs/sanitizer'
 const html = sanitize(trustedHTML, relaxed)
 ```
 
-**Allowed Tags**:
-- All markdown tags, plus:
-- Media: `iframe`, `video`, `audio`, `source`
-- Forms: `form`, `input`, `button`, `select`, `option`
-- Semantic: `article`, `section`, `nav`, `aside`, `header`, `footer`
+**Allowed Tags**: all basic tags, plus:
+- Media: `figure`, `figcaption`, `video`, `audio`, `source`, `track`
+- Structure: `section`, `article`, `aside`, `dl`, `dt`, `dd`, `tfoot`, `caption`, `hr`, `address`, `time`
+- Text: `kbd`, `samp`, `var`, `q`, `cite`, `del`, `ins`, `sub`, `sup`, `abbr`
 
-**Allowed Attributes**:
-- All markdown attributes, plus:
-- `style` (inline styles)
-- `data-*` (data attributes)
-- Media attributes: `src`, `controls`, `autoplay`, etc.
-- Form attributes: `type`, `name`, `value`, etc.
+**Allowed Attributes**: all basic attributes, plus `title` and `data-*` on all elements, `srcset` and `loading` on `<img>`, and `src`, `controls`, `preload`, `poster`, `type`, `kind`, `srclang`, `label` on the media elements that use them
+
+**Allowed Schemes**: all basic schemes, plus `data`. A `data:` URL that holds a document is still refused, and an SVG one is accepted only where it is drawn as an image.
+
+No preset allows `style`, forms or `iframe`.
 
 **Use When**:
 - CMS content from trusted editors
@@ -224,14 +212,15 @@ const clean = sanitize(html, {
 
 ### Allowed Schemes
 
-Specify allowed URL schemes for `href` and `src` attributes.
+Specify allowed URL schemes for `href`, `src`, `srcset` and every other attribute that holds a URL.
 
 ```typescript
 const clean = sanitize(html, {
-  allowedSchemes: ['http', 'https', 'mailto', 'tel'],
-  allowDataUri: false // Disallow data: URIs (default: false)
+  allowedSchemes: ['http', 'https', 'mailto', 'tel'] // add 'data' for data: images
 })
 ```
+
+`javascript:`, `vbscript:`, `file:` and `data:` documents are refused whatever the options say.
 
 ### Global Attributes
 
@@ -241,8 +230,10 @@ Allow specific attributes on all tags.
 const clean = sanitize(html, {
   allowedTags: ['p', 'div', 'span'],
   allowedAttributes: {
-    '*': ['class', 'id', 'data-*'] // Allowed on all tags
-  }
+    '*': ['class', 'id'] // Allowed on all tags
+  },
+  allowDataAttributes: true, // data-* (default: false)
+  allowAriaAttributes: true  // aria-* (default: true)
 })
 ```
 
@@ -259,32 +250,25 @@ import { sanitizeWithInfo } from '@stacksjs/sanitizer'
 
 const result = sanitizeWithInfo(dirtyHTML)
 
-console.log(result.clean)          // Sanitized HTML
-console.log(result.removed)        // Removed elements
-console.log(result.removedCount)   // Number of removed elements
-console.log(result.modified)       // Modified elements
-console.log(result.modifiedCount)  // Number of modified elements
+console.log(result.html)              // Sanitized HTML
+console.log(result.modified)          // Whether the output differs from the input
+console.log(result.removedTags)       // Names of removed tags, or undefined
+console.log(result.removedAttributes) // Names of removed attributes, or undefined
 ```
 
 **Example Output**:
 ```typescript
 {
-  clean: '<p>Hello</p>',
-  removed: [
-    { tag: 'script', reason: 'Disallowed tag' },
-    { tag: 'iframe', reason: 'Disallowed tag' }
-  ],
-  removedCount: 2,
-  modified: [
-    { tag: 'a', attr: 'onclick', reason: 'Disallowed attribute' }
-  ],
-  modifiedCount: 1
+  html: '<p>Hello</p>',
+  modified: true,
+  removedTags: ['iframe'],
+  removedAttributes: ['onclick']
 }
 ```
 
 ### isSafe()
 
-Check if HTML is safe without sanitizing.
+Check whether sanitizing would change the HTML. Pass the same options you would pass to `sanitize()`.
 
 ```typescript
 import { isSafe } from '@stacksjs/sanitizer'
@@ -309,18 +293,16 @@ const escaped = escape('<script>alert("XSS")</script>')
 
 ### stripTags()
 
-Remove all HTML tags, keeping only text content.
+Remove all HTML tags and comments, keeping only text content.
 
 ```typescript
 import { stripTags } from '@stacksjs/sanitizer'
 
 const text = stripTags('<p>Hello <strong>World</strong>!</p>')
 // Output: Hello World!
-
-// Allow specific tags
-const text = stripTags(html, ['strong', 'em'])
-// Keeps <strong> and <em> tags
 ```
+
+The result never holds a `<` that could open a tag. One left over from an unclosed tag gets a space after it: `a <b` becomes `a < b`.
 
 ---
 
@@ -331,56 +313,58 @@ The sanitizer protects against common XSS attacks:
 ### Script Injection
 
 ```typescript
-// Blocked: <script> tags
-sanitize('<script>alert("XSS")</script>')
-// Output: ''
+// Script tags
+sanitize('<script>alert("XSS")</script>', 'basic')
+// Output: 'alert("XSS")' (text)
 
-// Blocked: Event handlers
-sanitize('<img src="x" onerror="alert(\'XSS\')">')
+// Event handlers
+sanitize('<img src="x" onerror="alert(1)">', 'basic')
 // Output: '<img src="x">'
 
-// Blocked: JavaScript URLs
-sanitize('<a href="javascript:alert(\'XSS\')">Click</a>')
+// JavaScript URLs, however they are spelled
+sanitize('<a href="java&Tab;script&colon;alert(1)">Click</a>', 'basic')
 // Output: '<a>Click</a>'
 ```
 
-### DOM Clobbering
+### Malformed Markup
+
+Browsers run broken HTML too, so it is read the way they read it. What cannot be a complete tag is escaped.
 
 ```typescript
-// Blocked: Dangerous attributes
-sanitize('<form id="body"></form>')
-// Output: '<form></form>'
+sanitize('<img src=x onerror=alert(1) ">', 'basic')
+// Output: '<img src="x">'
 
-// Blocked: Name attribute conflicts
-sanitize('<input name="body">')
-// Output: '<input>'
+sanitize('<img src=x onerror=alert(1)', 'basic')
+// Output: '&lt;img src=x onerror=alert(1)'
+
+sanitize('1 < 2', 'basic')
+// Output: '1 < 2'
 ```
 
-### Data URI Attacks
+### Breaking Out of the Page Layout
 
 ```typescript
-// Blocked by default
-sanitize('<img src="data:text/html,<script>alert(\'XSS\')</script>">')
-// Output: '<img>'
-
-// Allow data URIs with explicit permission
-sanitize(html, {
-  allowDataUri: true,
-  allowedSchemes: ['http', 'https', 'data']
-})
+// A closing tag with nothing to close is dropped
+sanitize('</div></div><p>Hi</p>', 'basic')
+// Output: '<p>Hi</p>'
 ```
 
 ### CSS Injection
 
-```typescript
-// Blocked: Style attributes (unless relaxed preset)
-sanitize('<p style="expression(alert(\'XSS\'))">Text</p>')
-// Output: '<p>Text</p>'
+`style` is removed unless you allow it. Always list `allowedStyles` when you do: without it, the attribute is kept as written.
 
-// Blocked: Style tags
-sanitize('<style>body { background: url(javascript:alert(\'XSS\')) }</style>')
-// Output: ''
+```typescript
+sanitize('<p style="color: red; position: fixed">Text</p>', {
+  allowedTags: ['p'],
+  allowedAttributes: { p: ['style'] },
+  allowedStyles: ['color']
+})
+// Output: '<p style="color: red">Text</p>'
 ```
+
+### Not Covered: DOM Clobbering
+
+The presets allow `id`, so untrusted HTML can add an element that `window.someName` or `document.getElementById()` finds. Leave `id` out of `allowedAttributes` if your scripts look elements up that way.
 
 ---
 
@@ -434,51 +418,61 @@ const cleanContent = sanitize(userContent, markdown)
 
 ```typescript
 interface SanitizerOptions {
-  // Allowed HTML tags
+  // Allowed HTML tags. Empty or omitted: every tag except the dangerous ones
   allowedTags?: string[]
 
-  // Allowed attributes per tag
-  allowedAttributes?: {
-    [tag: string]: string[]
-  }
+  // Allowed attributes: per tag ('*' for all tags), or one list for all tags
+  allowedAttributes?: Record<string, string[]> | string[]
 
   // Allowed URL schemes
   allowedSchemes?: string[]
 
-  // Allow data: URIs
-  allowDataUri?: boolean
+  // Allowed CSS properties in style attributes
+  allowedStyles?: string[]
 
-  // Allow specific protocols
-  allowedProtocols?: string[]
+  // Allow data-* (default: false) and aria-* (default: true)
+  allowDataAttributes?: boolean
+  allowAriaAttributes?: boolean
 
-  // Transform tags
-  transformTags?: {
-    [tag: string]: string | ((tag: string, attrs: any) => string)
-  }
+  // Decides on each URL in place of allowedSchemes
+  urlValidator?: (url: string) => boolean
 
-  // Custom attribute filter
-  allowedAttributeFilter?: (tag: string, attr: string, value: string) => boolean
+  // Remove disallowed tags (default), or show them as text when false
+  stripTags?: boolean
+
+  // Keep HTML comments (default: false)
+  allowComments?: boolean
+
+  // Rename a tag, change its attributes, or return null to remove it
+  transformTag?: (tagName: string, attributes: Record<string, string>) =>
+    { tagName: string, attributes: Record<string, string> } | null
 }
 ```
 
-### Example: Custom Filter
+`script`, `style`, `iframe`, `object`, `embed`, `base`, `link`, `meta` and similar tags are removed even when `allowedTags` lists them.
+
+### Example: URL Validator
+
+The validator gets the URL the browser would request, with character references decoded. It is not asked about script URLs, which are always refused.
 
 ```typescript
 const clean = sanitize(html, {
   allowedTags: ['a', 'img'],
-  allowedAttributeFilter: (tag, attr, value) => {
-    // Allow only HTTPS images
-    if (tag === 'img' && attr === 'src') {
-      return value.startsWith('https://')
-    }
+  allowedAttributes: { a: ['href'], img: ['src'] },
+  urlValidator: url => url.startsWith('/') || url.startsWith('https://cdn.example.com/')
+})
+```
 
-    // Allow only internal links
-    if (tag === 'a' && attr === 'href') {
-      return value.startsWith('/') || value.startsWith('#')
-    }
+### Example: Transform Tags
 
-    return true
-  }
+Names arrive in lower case and values as they were written, so `&amp;` is still `&amp;`. A result can add attributes the options do not list, but not event handlers or script URLs.
+
+```typescript
+const clean = sanitize(html, {
+  ...basic,
+  transformTag: (tagName, attributes) => tagName === 'a'
+    ? { tagName, attributes: { ...attributes, rel: 'noopener nofollow' } }
+    : { tagName, attributes }
 })
 ```
 
@@ -506,7 +500,7 @@ const cms = sanitize(cmsContent, relaxed)
 
 ```typescript
 // Check if safe first
-if (isSafe(html)) {
+if (isSafe(html, basic)) {
   // Use as-is
   return html
 } else {
@@ -518,10 +512,10 @@ if (isSafe(html)) {
 ### 3. Log Removed Content
 
 ```typescript
-const { clean, removed, removedCount } = sanitizeWithInfo(html)
+const { html: clean, removedTags, removedAttributes } = sanitizeWithInfo(html, basic)
 
-if (removedCount > 0) {
-  console.warn('Removed potentially dangerous content:', removed)
+if (removedTags || removedAttributes) {
+  console.warn('Removed from user content:', removedTags, removedAttributes)
 }
 
 return clean
@@ -577,8 +571,8 @@ const testCases = [
 
 testCases.forEach(test => {
   const clean = sanitize(test, yourConfig)
-  console.assert(!clean.includes('script'), 'Script detected!')
-  console.assert(!clean.includes('javascript:'), 'JavaScript URL detected!')
+  console.assert(isSafe(clean, yourConfig), 'Not stable when sanitized again')
+  console.assert(!/<[^>]*(?:\son|javascript:)/i.test(clean), 'Script detected!')
 })
 ```
 
@@ -592,7 +586,7 @@ testCases.forEach(test => {
 | `sanitizeWithInfo(html, options?)` | Sanitize with details | `SanitizeResult` |
 | `isSafe(html, options?)` | Check if HTML is safe | `boolean` |
 | `escape(html)` | Escape HTML entities | `string` |
-| `stripTags(html, allowedTags?)` | Remove HTML tags | `string` |
+| `stripTags(html)` | Remove HTML tags | `string` |
 | `getPreset(name)` | Get security preset | `SanitizerOptions` |
 
 ## Next Steps

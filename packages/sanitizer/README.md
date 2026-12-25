@@ -21,9 +21,11 @@ bun add @stacksjs/sanitizer
 import { sanitize } from '@stacksjs/sanitizer'
 
 // Basic sanitization
-const clean = sanitize('<script>alert("xss")</script><p>Hello</p>')
+const clean = sanitize('<p onclick="alert(1)">Hello</p><script src="x.js"></script>', 'basic')
 // => '<p>Hello</p>'
 ```
+
+Malformed markup is read the way a browser reads it, and whatever is not a complete tag is escaped. Name a preset or `allowedTags` for untrusted HTML: without either, every tag except the dangerous ones is kept.
 
 ### Presets
 

@@ -194,7 +194,7 @@ upstream or switch to `:text=`. When in doubt, `:text=`.
 Sanitize user input:
 
 ```ts
-import { sanitize } from '@stacksjs/stx/security'
+import { sanitize } from '@stacksjs/sanitizer'
 
 function processUserInput(input: string): string {
   return sanitize(input, {
