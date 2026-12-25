@@ -15,7 +15,6 @@
 
 import type { PageWarmupOptions, StxOptions } from '@stacksjs/stx'
 import type { CssConfig } from '@stacksjs/ts-css/engine'
-import type { SQLQueryBindings } from 'bun:sqlite'
 import { serve as bunServe, Glob } from 'bun'
 import { existsSync, watch as fsWatch, realpathSync, statSync } from 'node:fs'
 import nodeFs from 'node:fs/promises'
@@ -31,6 +30,8 @@ import { compactedPublicCss } from './public-css'
 import { insertBeforeBodyClose, actionRedirectResponse, compressResponse, runPageAction as sharedRunPageAction } from '@stacksjs/stx'
 import { compileDomainRoutes, describeDomainRoutes, isDomainRequestAllowed, requestHost, resolveDomainElsewhere, resolveDomainRoute } from './domain-routes'
 import type { DomainRoutesOption } from './domain-routes'
+import { handleDataApiRequest } from './data-api'
+import type { DataApiOptions } from './data-api'
 import { IMAGE_BUILTIN_PATTERN, servedTemplatesUseImageBuiltins } from './image-warmup-scope'
 import type { ImageTemplateScope } from './image-warmup-scope'
 import { createRenderCacheStore } from './render-cache-store'
@@ -40,6 +41,7 @@ import type { RenderInputs, RenderTicket } from './render-cache-store'
 
 export { compileDomainRoutes, describeDomainRoutes, matchDomain, requestHost, resolveDomainElsewhere, resolveDomainRoute } from './domain-routes'
 export type { DomainRoute, DomainRoutesOption } from './domain-routes'
+export type { DataApiOptions } from './data-api'
 import { runPageMiddleware } from './page-middleware'
 import type { MiddlewareContext, MiddlewareHandler, MiddlewareRequest, PageMiddleware, PrepareMiddlewareRequest } from './page-middleware'
 
@@ -1404,6 +1406,19 @@ export interface ServeOptions extends RenderAdmissionOptions {
 
   /** Custom route handlers — checked before page routes */
   routes?: Record<string, (req: Request) => Response | Promise<Response>>
+  /**
+   * Turn on `POST /api/data/{table}`, which inserts a row into
+   * `database/stacks.sqlite`. Off unless set: name the tables and columns it
+   * may write, and say who may write them.
+   *
+   * ```ts
+   * dataApi: {
+   *   tables: { posts: ['title', 'body'] },
+   *   authorize: async req => (await currentUser(req))?.role === 'admin',
+   * }
+   * ```
+   */
+  dataApi?: DataApiOptions
   /**
    * Custom request handler — called for every request. Return a Response to
    * short-circuit the default pipeline; return `null` / `undefined` (sync or
@@ -5281,101 +5296,9 @@ function __stxOverlay(errs){
                 }
               }
 
-              // Handle API routes for data operations
-              if (path.startsWith('/api/data/') && req.method === 'POST') {
-                try {
-                  const tableName = path.replace('/api/data/', '').split('/')[0]
-                  if (!tableName) {
-                    return new Response(JSON.stringify({ error: 'Table name required' }), {
-                      status: 400,
-                      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-                    })
-                  }
-
-                  // Validate table name to prevent SQL injection (allow only alphanumeric and underscores)
-                  if (!/^[a-zA-Z_]\w*$/.test(tableName)) {
-                    return new Response(JSON.stringify({ error: 'Invalid table name' }), {
-                      status: 400,
-                      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-                    })
-                  }
-
-                  const body = await req.json()
-
-                  // Import bun:sqlite for database operations
-                  const { Database } = await import('bun:sqlite')
-                  const dbPath = nodePath.resolve(process.cwd(), 'database/stacks.sqlite')
-                  const db = new Database(dbPath)
-
-                  try {
-                    // Get column info to validate fields (table name validated above)
-                    const tableInfo = db.query(`PRAGMA table_info("${tableName}")`).all() as Array<{ name: string, type: string, notnull: number, dflt_value: unknown }>
-                    const validColumns = tableInfo.map((c: any) => c.name).filter((n: string) => n !== 'id' && n !== 'created_at' && n !== 'updated_at')
-
-                    // Build INSERT query with only valid columns that have values
-                    const columns: string[] = []
-                    const placeholders: string[] = []
-                    // Typed as what sqlite actually accepts. `unknown[]` does
-                    // not satisfy `run(...)`, and widening it there would only
-                    // move the same question to runtime.
-                    const values: SQLQueryBindings[] = []
-
-                    for (const col of validColumns) {
-                      if (body[col] !== undefined && body[col] !== '') {
-                        columns.push(col)
-                        placeholders.push('?')
-                        values.push(body[col])
-                      }
-                    }
-
-                    // Add timestamps
-                    const now = new Date().toISOString()
-                    if (tableInfo.some((c: any) => c.name === 'created_at')) {
-                      columns.push('created_at')
-                      placeholders.push('?')
-                      values.push(now)
-                    }
-                    if (tableInfo.some((c: any) => c.name === 'updated_at')) {
-                      columns.push('updated_at')
-                      placeholders.push('?')
-                      values.push(now)
-                    }
-
-                    if (columns.length === 0) {
-                      return new Response(JSON.stringify({ error: 'No valid fields provided' }), {
-                        status: 400,
-                        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-                      })
-                    }
-
-                    const query = `INSERT INTO "${tableName}" (${columns.join(', ')}) VALUES (${placeholders.join(', ')})`
-                    const stmt = db.prepare(query)
-                    const result = stmt.run(...values)
-
-                    return new Response(JSON.stringify({
-                      success: true,
-                      id: result.lastInsertRowid,
-                      message: 'Record created successfully',
-                    }), {
-                      status: 201,
-                      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-                    })
-                  }
-                  catch (error: any) {
-                    console.error('API Error:', error)
-                    return new Response(JSON.stringify({
-                      error: error.message || 'Failed to create record',
-                    }), {
-                      status: 500,
-                      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-                    })
-                  }
-                  finally {
-                    db.close()
-                  }
-                }
-                catch { /* outer try — errors handled by inner catch */ }
-              }
+              // Row inserts, only for the tables an app opted in to.
+              const dataApiResponse = await handleDataApiRequest(req, path, options.dataApi)
+              if (dataApiResponse) return dataApiResponse
 
               // Fingerprinted public URLs are virtual files. Resolve them
               // before a dynamic page can claim their paths.

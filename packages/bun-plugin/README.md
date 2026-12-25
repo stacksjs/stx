@@ -1090,6 +1090,33 @@ The documentation will include:
 
 This makes it easy for developers to understand how to use your web components in their HTML.
 
+## Inserting rows over HTTP
+
+`serve()` can answer `POST /api/data/{table}` by inserting a row into
+`database/stacks.sqlite`. This is off unless you pass `dataApi`:
+
+```typescript
+import { serve } from 'bun-plugin-stx/serve'
+
+await serve({
+  patterns: ['resources/views'],
+  dataApi: {
+    tables: { posts: ['title', 'body'] },
+    authorize: async req => (await currentUser(req))?.role === 'admin',
+  },
+})
+```
+
+- `tables` lists the tables that accept rows and the columns a request may
+  fill. Other tables are not served and other columns are ignored, so leave out
+  roles, passwords and owners. `created_at` and `updated_at` are set for you.
+- `authorize` receives the request and the table name. The row is inserted only
+  if it returns `true`.
+- Requests must be JSON. A browser request from another origin is refused.
+
+Before this option existed the endpoint was open to everyone, for every table.
+An app that relied on it now gets a 404 until it sets `dataApi`.
+
 ## Request body limits
 
 The programmatic server accepts an HTTP body budget in bytes:
