@@ -120,6 +120,9 @@ export interface CraftEventMap {
   // global shortcuts
   'craft:shortcut': import('./global-shortcuts').ShortcutFireEvent
 
+  // global keystroke tap (macOS direct-download opt-in passive CGEventTap)
+  'craft:keystroke': import('./keystroke-tap').KeystrokeEvent
+
   // handoff / continuity
   'craft:handoff:incoming': import('./handoff').HandoffIncomingEvent
 

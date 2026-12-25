@@ -422,6 +422,19 @@ export type {
 } from './global-shortcuts'
 
 // =============================================================================
+// Global Keystroke Tap (macOS direct-download opt-in passive CGEventTap)
+// =============================================================================
+export { keystrokeTap } from './keystroke-tap'
+export type {
+  KeystrokeEvent,
+  KeystrokeModifiers,
+  KeystrokeTap,
+  KeystrokeTapStartResult,
+  KeystrokeTapStatus,
+  NativeKeystrokeEvent,
+} from './keystroke-tap'
+
+// =============================================================================
 // System Theme (light/dark)
 // =============================================================================
 export { theme } from './theme'
