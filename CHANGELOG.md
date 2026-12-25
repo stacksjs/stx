@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1084...v0.2.1085)
+
+## ✨ Features
+
+- **native**: show a sidebar item's whole name in its tooltip ([7287fa9](https://github.com/stacksjs/stx/commit/7287fa9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1085 ([a8e1df1](https://github.com/stacksjs/stx/commit/a8e1df1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1083...v0.2.1084)
 
 ## ✨ Features
