@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1088...v0.2.1089)
+
+## ✨ Features
+
+- **native**: add universal Terminal primitive and 16-color terminalPaletteFor helper ([81d90b3](https://github.com/stacksjs/stx/commit/81d90b3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1089 ([fd83beb](https://github.com/stacksjs/stx/commit/fd83beb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1087...v0.2.1088)
 
 ## ✨ Features
