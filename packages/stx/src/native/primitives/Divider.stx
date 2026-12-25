@@ -1,9 +1,19 @@
-{{-- Divider: 1px horizontal or vertical separator. --}}
+{{-- Divider: 1px horizontal or vertical separator. Honors `color` and reactive `:style` (including `theme().line.borderColor`). --}}
 <script server>
 const vertical = $props.orientation === 'vertical'
 const extraClass = $props.class ?? $props.className ?? ''
-const style = vertical
-  ? 'width: 1px; align-self: stretch; background-color: rgba(148,163,184,0.16)'
-  : 'height: 1px; width: 100%; background-color: rgba(148,163,184,0.16)'
+const sizeClass = vertical ? 'w-[1px] self-stretch' : 'h-[1px] w-full'
 </script>
-<div data-native="View" role="separator" class="{{ extraClass }}" style="{{ style }}"></div>
+<script client>
+const rawStyle = useReactiveProp('style', {})
+const color = useReactiveProp('color', '')
+
+function dividerStyle(style, explicitColor) {
+  const s = style && typeof style === 'object' ? style : {}
+  return {
+    ...s,
+    backgroundColor: explicitColor || s.backgroundColor || s.borderColor || 'rgba(148,163,184,0.22)',
+  }
+}
+</script>
+<div data-native="View" role="separator" class="{{ sizeClass }} {{ extraClass }}" :style="dividerStyle(rawStyle(), color())"></div>
