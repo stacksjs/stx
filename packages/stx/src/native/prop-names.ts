@@ -48,6 +48,8 @@ const NATIVE_PROP_NAMES = [
   'selectionMode', 'selectedKeys',
   // SplitView container & pane layout props (CraftMacSplit / NSSplitView).
   'orientation', 'dividerStyle', 'dividerColor', 'autosaveName', 'minSize', 'maxSize', 'initialSize', 'collapsible', 'collapsed',
+  // Native & universal Terminal view props (CraftMacTerminalView / CraftNativeTerminalView / Web Canvas).
+  'endpoint', 'sessionId', 'hostId', 'rows', 'cursor', 'cursorStyle', 'palette', 'fontFamily', 'fontSize', 'optionAsMeta', 'focused', 'mouseTracking', 'searchQuery', 'activeMatchLine', 'scrollToBottom',
   // TV Focus Engine, Siri Remote, Liquid Glass material, and Spatie 2D Grid positioning.
   'focusable', 'hasTVPreferredFocus', 'focusScale', 'tvParallax',
   'nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight',
@@ -66,7 +68,7 @@ export const NATIVE_BOOLEAN_PROPS = new Set([
   'showsVerticalScrollIndicator', 'transparent', 'visible', 'nonModal', 'dismissOnOutsideTap',
   'fitToBounds', 'showsUserLocation', 'zoomEnabled', 'rotateEnabled', 'pitchEnabled', 'showsCompass', 'showsScale',
   'pictureInPicture', 'grabberVisible', 'iconOnly', 'opaque', 'swipeEnabled', 'swipeOpen', 'pulse', 'suggestionsLoading', 'table',
-  'collapsible', 'collapsed', 'focusable', 'hasTVPreferredFocus', 'tvParallax',
+  'collapsible', 'collapsed', 'focusable', 'hasTVPreferredFocus', 'tvParallax', 'focused', 'mouseTracking',
 ])
 
 const nativePropNames = new Map(

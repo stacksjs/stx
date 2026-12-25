@@ -145,4 +145,23 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   // SplitView pane collapse changes ({ index, collapsed }).
   'collapse-change': 'onCollapseChange',
   collapsechange: 'onCollapseChange',
+  // Native & universal Terminal view events.
+  'terminal-input': 'onTerminalInput',
+  terminalinput: 'onTerminalInput',
+  'terminal-key': 'onTerminalKey',
+  terminalkey: 'onTerminalKey',
+  'terminal-paste': 'onTerminalPaste',
+  terminalpaste: 'onTerminalPaste',
+  'terminal-resize': 'onTerminalResize',
+  terminalresize: 'onTerminalResize',
+  'terminal-mouse': 'onTerminalMouse',
+  terminalmouse: 'onTerminalMouse',
+  'terminal-focus': 'onTerminalFocus',
+  terminalfocus: 'onTerminalFocus',
+  'file-drop': 'onFileDrop',
+  filedrop: 'onFileDrop',
+  'open-url': 'onOpenUrl',
+  openurl: 'onOpenUrl',
+  'scroll-state': 'onScrollState',
+  scrollstate: 'onScrollState',
 }

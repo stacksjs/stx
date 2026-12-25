@@ -4,6 +4,8 @@ const COMPONENT_MAPPING: Record<string, STXComponentType> = {
   view: 'View',
   sidebar: 'Sidebar',
   splitview: 'SplitView',
+  terminal: 'Terminal',
+  nativeterminal: 'Terminal',
   textinput: 'TextInput',
   pressable: 'Pressable',
   icon: 'Icon',

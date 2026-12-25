@@ -18,6 +18,7 @@ import type { NativeStylesheetRules } from './stylesheet-rules'
 export type STXComponentType =
   | 'Sidebar'
   | 'SplitView'
+  | 'Terminal'
   // Layout
   | 'View'
   | 'ScrollView'

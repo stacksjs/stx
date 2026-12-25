@@ -111,6 +111,49 @@ export interface DesktopThemeSwatch {
   ansi: readonly string[]
 }
 
+export interface DesktopTerminalPalette {
+  background: string
+  foreground: string
+  cursor: string
+  selectionBackground: string
+  selectionForeground: string
+  ansi: readonly string[]
+}
+
+function shiftHexBrightness(hex: string, delta: number): string {
+  const clean = hex.replace(/^#/, '')
+  if (clean.length !== 6) return hex
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)))
+  const r = clamp(Number.parseInt(clean.slice(0, 2), 16) + delta)
+  const g = clamp(Number.parseInt(clean.slice(2, 4), 16) + delta)
+  const b = clamp(Number.parseInt(clean.slice(4, 6), 16) + delta)
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
+}
+
+/** Resolve a terminal's background, foreground, cursor, selection, and 16 ANSI colors from any of the 41 Rex palettes. */
+export function terminalPaletteFor(
+  scheme: DesktopScheme,
+  id: string | null | undefined,
+): DesktopTerminalPalette {
+  const target = (id || '').trim()
+  const match = DESKTOP_PALETTES.find(p => p.id === target)
+    ?? DESKTOP_PALETTES.find(p => p.appearance === scheme)
+    ?? DESKTOP_PALETTES[0]!
+  const base = match.ansi.slice(0, 8)
+  const delta = match.appearance === 'dark' ? 28 : -24
+  const ansi: string[] = match.ansi.length >= 16
+    ? match.ansi.slice(0, 16)
+    : [...base, ...base.map(hex => shiftHexBrightness(hex, delta))]
+  return {
+    background: match.backgroundHex,
+    foreground: match.foregroundHex,
+    cursor: match.cursorHex,
+    selectionBackground: match.selectionBackgroundHex,
+    selectionForeground: match.selectionForegroundHex,
+    ansi,
+  }
+}
+
 export interface DesktopSidebarIconOption {
   label: string
   value: DesktopSidebarIconMode

@@ -1,0 +1,28 @@
+{{-- Terminal: universal native (CraftMacTerminalView / CraftNativeTerminalView) and HiDPI Web Canvas terminal surface. --}}
+<script server>
+const classes = $props.class ?? $props.className ?? ''
+const endpoint = $props.endpoint ?? ''
+const sessionId = $props.sessionId ?? $props['session-id'] ?? ''
+const hostId = $props.hostId ?? $props['host-id'] ?? 'local'
+const fontSize = $props.fontSize ?? $props['font-size'] ?? 13
+const fontFamily = $props.fontFamily ?? $props['font-family'] ?? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+const optionAsMeta = $props.optionAsMeta ?? $props['option-as-meta'] ?? 'left'
+const cursorStyle = $props.cursorStyle ?? $props['cursor-style'] ?? 'block'
+const searchQuery = $props.searchQuery ?? $props['search-query'] ?? ''
+</script>
+<div
+  data-native="Terminal"
+  data-stx-terminal="1"
+  data-endpoint="{{ endpoint }}"
+  data-session-id="{{ sessionId }}"
+  data-host-id="{{ hostId }}"
+  data-font-size="{{ fontSize }}"
+  data-font-family="{{ fontFamily }}"
+  data-option-as-meta="{{ optionAsMeta }}"
+  data-cursor-style="{{ cursorStyle }}"
+  data-search-query="{{ searchQuery }}"
+  tabindex="0"
+  role="region"
+  aria-label="Terminal"
+  class="relative flex-1 min-h-0 overflow-hidden select-none outline-none {{ classes }}"
+><slot /></div>

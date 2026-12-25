@@ -836,6 +836,7 @@ export const ComponentRegistry = {
   // Layout
   View: 'View',
   SplitView: 'SplitView',
+  Terminal: 'Terminal',
   ScrollView: 'ScrollView',
   SafeAreaView: 'SafeAreaView',
   KeyboardAvoidingView: 'KeyboardAvoidingView',
