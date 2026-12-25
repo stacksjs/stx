@@ -1,5 +1,24 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1087...v0.2.1088)
+
+## ✨ Features
+
+- **native**: map overflow-clip, object-none, object-scale-down, and ts-css aspect ratios ([4fc3157](https://github.com/stacksjs/stx/commit/4fc3157)) _(by Chris <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **transpile**: drop template comments written in client scripts ([d218baa](https://github.com/stacksjs/stx/commit/d218baa)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1088 ([228347e](https://github.com/stacksjs/stx/commit/228347e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1086...v0.2.1087)
 
 ## ✨ Features
