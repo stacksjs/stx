@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { CSRF_COOKIE, csrfCookieHeader, csrfTokenToMint, responseTakesCsrfCookie } from '../src/serve'
+import { CSRF_COOKIE, csrfCookieHeader, csrfTokenToMint, requestIsHttps, responseTakesCsrfCookie } from '../src/serve'
 
 /**
  * The token has to exist before the page that embeds it is rendered.
@@ -82,6 +82,27 @@ describe('csrfCookieHeader', () => {
   it('is Secure over HTTPS and not over plain HTTP, so localhost works', () => {
     expect(csrfCookieHeader('abc', true)).toContain('Secure')
     expect(csrfCookieHeader('abc', false)).not.toContain('Secure')
+  })
+})
+
+describe('requestIsHttps', () => {
+  const page = (url: string, proto?: string): Request =>
+    new Request(url, { headers: proto === undefined ? {} : { 'X-Forwarded-Proto': proto } })
+
+  it('believes its own TLS listener, whatever a header says', () => {
+    expect(requestIsHttps(page('https://example.com/'))).toBe(true)
+    expect(requestIsHttps(page('https://example.com/', 'http'))).toBe(true)
+  })
+
+  it('reads the scheme the visitor used, which the first proxy recorded', () => {
+    expect(requestIsHttps(page('http://127.0.0.1:3000/', 'https'))).toBe(true)
+    expect(requestIsHttps(page('http://127.0.0.1:3000/', 'HTTPS, http'))).toBe(true)
+    expect(requestIsHttps(page('http://127.0.0.1:3000/', 'http, https'))).toBe(false)
+  })
+
+  it('says no to plain HTTP, so localhost keeps its cookie', () => {
+    expect(requestIsHttps(page('http://localhost:3000/'))).toBe(false)
+    expect(requestIsHttps(page('http://localhost:3000/', ''))).toBe(false)
   })
 })
 

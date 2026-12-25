@@ -477,6 +477,20 @@ export function responseTakesCsrfCookie(response: Response): boolean {
   return type === 'text/html' || type === 'application/xhtml+xml'
 }
 
+/**
+ * Whether the visitor's own connection is HTTPS.
+ *
+ * TLS usually ends at a proxy, so `req.url` says `http` for every visitor of a
+ * deployed site and the cookie went out without `Secure`. The first
+ * `X-Forwarded-Proto` is the scheme the visitor used. The header needs no
+ * trusted proxy here: a client that makes it up only restricts its own cookie.
+ */
+export function requestIsHttps(req: Request): boolean {
+  if (req.url.startsWith('https://'))
+    return true
+  return req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https'
+}
+
 /** The `Set-Cookie` value for a minted token. Readable by script, as double-submit requires. */
 export function csrfCookieHeader(token: string, secure: boolean): string {
   return [
@@ -6087,12 +6101,13 @@ function __stxOverlay(errs){
           // rendered and the next request mints another. Pages only: see
           // `responseTakesCsrfCookie` for why the request cannot decide this.
           if (mintedCsrfToken && responseTakesCsrfCookie(_finalResp)) {
+            const cookie = csrfCookieHeader(mintedCsrfToken, requestIsHttps(req))
             try {
-              _finalResp.headers.append('Set-Cookie', csrfCookieHeader(mintedCsrfToken, req.url.startsWith('https://')))
+              _finalResp.headers.append('Set-Cookie', cookie)
             }
             catch {
               const headers = new Headers(_finalResp.headers)
-              headers.append('Set-Cookie', csrfCookieHeader(mintedCsrfToken, req.url.startsWith('https://')))
+              headers.append('Set-Cookie', cookie)
               _finalResp = new Response(_finalResp.body, {
                 status: _finalResp.status,
                 statusText: _finalResp.statusText,

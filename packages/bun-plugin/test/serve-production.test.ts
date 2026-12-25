@@ -141,4 +141,14 @@ describe('production serve', () => {
 
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
+
+  // TLS ends at the proxy, so the request itself always arrives over http.
+  it('marks the CSRF cookie Secure for a visitor the proxy served over HTTPS', async () => {
+    const cookie = async (headers: Record<string, string>) =>
+      (await fetch(BASE, { headers })).headers.getSetCookie().find(value => value.startsWith('X-CSRF-Token='))
+
+    expect(await cookie({ 'X-Forwarded-Proto': 'https' })).toContain('; Secure')
+    expect(await cookie({ 'X-Forwarded-Proto': 'http' })).not.toContain('Secure')
+    expect(await cookie({})).not.toContain('Secure')
+  })
 })
