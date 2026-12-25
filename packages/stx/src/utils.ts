@@ -596,7 +596,7 @@ const TRANSPILE_RESULTS_MAX_ENTRIES = 256
 /**
  * Replace each `{!! expr !!}`, `{{{ expr }}}` and `{{ expr }}` that stands in
  * CODE with `protect(match)`, leaving braces inside strings, template text and
- * comments alone.
+ * comments alone. A `{{-- template comment --}}` in code is removed.
  *
  * A pattern over the whole text cannot tell the two apart: in
  * `'{{' + name + '}}'` it matched from the first quote's braces to the last,
@@ -623,6 +623,13 @@ export function protectTemplateExpressions(code: string, protect: (match: string
   while (i < code.length) {
     const c = code[i]!
     if (state === 'code') {
+      // A `{{-- comment --}}` holds no value: it is dropped, keeping its lines.
+      const commentEnd = code.startsWith('{{--', i) ? code.indexOf('--}}', i + 4) : -1
+      if (commentEnd !== -1) {
+        out += ` ${code.slice(i, commentEnd).replace(/[^\n]/g, '')}`
+        i = commentEnd + 4
+        continue
+      }
       if (take('{!!', '!!}') || take('{{{', '}}}') || take('{{', '}}'))
         continue
       if (c === '\'') state = 'single'

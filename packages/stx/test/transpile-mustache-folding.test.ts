@@ -50,4 +50,24 @@ describe('server values in a transpiled client script', () => {
     expect(out).toContain('const triple = {{{ tripleValue }}};')
     expect(out).not.toContain('__STX_EXPR_')
   })
+
+  it('drops a template comment written among the code', () => {
+    // Native screens compile their scripts with these still in place.
+    const source = `onMount(() => {
+  {{-- First in the body, and it's got a quote, a }} and
+       a second line. --}}
+  const n: number = {{ count }} {{-- after code --}}
+  use(n)
+  {{-- last --}}
+})`
+    const out = transpileTypeScript(source)
+    expect(out).not.toContain('--')
+    expect(out).toContain('const n = {{ count }};')
+    expect(out).toContain('use(n);')
+    expect(() => new Function('onMount', 'use', out.replace('{{ count }}', '1'))).not.toThrow()
+  })
+
+  it('leaves comment braces inside a string as text', () => {
+    expect(transpileTypeScript(`console.log('{{-- kept --}}')`)).toContain('"{{-- kept --}}"')
+  })
 })
