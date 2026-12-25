@@ -71,6 +71,36 @@ describe('ts-css leaf', () => {
       expect(leaf('line-through', 16)).toEqual({ textDecorationLine: 'line-through' })
       expect(leaf('bg-transparent', 16)).toEqual({ backgroundColor: 'transparent' })
       expect(leaf('opacity-50', 16)).toEqual({ opacity: 0.5 })
+      expect(leaf('overflow-hidden', 16)).toEqual({ overflow: 'hidden' })
+      expect(leaf('overflow-clip', 16)).toEqual({ overflow: 'hidden' })
+      expect(leaf('aspect-square', 16)).toEqual({ aspectRatio: 1 })
+      expect(leaf('aspect-video', 16)!.aspectRatio).toBeCloseTo(16 / 9)
+      expect(leaf('aspect-[4/3]', 16)!.aspectRatio).toBeCloseTo(4 / 3)
+      expect(leaf('aspect-[1.5]', 16)).toEqual({ aspectRatio: 1.5 })
+    })
+  })
+
+  describe('HUD image fit, clipping, and aspect ratio semantics', () => {
+    it('should map all object-fit utilities to native resizeMode without unknown diagnostics', async () => {
+      await withNativeLeaf(leaf, () => {
+        expect(compileClassStyles('object-cover')).toMatchObject({ resizeMode: 'cover', unknown: [] })
+        expect(compileClassStyles('object-contain')).toMatchObject({ resizeMode: 'contain', unknown: [] })
+        expect(compileClassStyles('object-fill')).toMatchObject({ resizeMode: 'stretch', unknown: [] })
+        expect(compileClassStyles('object-none')).toMatchObject({ resizeMode: 'center', unknown: [] })
+        expect(compileClassStyles('object-scale-down')).toMatchObject({ resizeMode: 'contain', unknown: [] })
+        expect(compileClassStyles('overflow-clip aspect-[4/3]')).toMatchObject({
+          style: { overflow: 'hidden', aspectRatio: 4 / 3 },
+          unknown: [],
+        })
+        expect(compileClassStyles('aspect-[1.5]')).toMatchObject({
+          style: { aspectRatio: 1.5 },
+          unknown: [],
+        })
+      })
+    })
+
+    it('should keep aspect-auto deferred rather than emitting an invalid numeric ratio', () => {
+      expect(leaf('aspect-auto', 16)).toBeUndefined()
     })
   })
 

@@ -431,6 +431,8 @@ const classParsers: Record<string, ClassParser> = {
   'object-cover': () => true,
   'object-contain': () => true,
   'object-fill': () => true,
+  'object-none': () => true,
+  'object-scale-down': () => true,
   'object-center': () => true,
   'tracking-tighter': (_, style) => { style.letterSpacing = -0.8; return true },
   'tracking-tight': (_, style) => { style.letterSpacing = -0.4; return true },
@@ -454,6 +456,7 @@ const classParsers: Record<string, ClassParser> = {
   // Overflow
   'overflow-visible': (_, style) => { style.overflow = 'visible'; return true },
   'overflow-hidden': (_, style) => { style.overflow = 'hidden'; return true },
+  'overflow-clip': (_, style) => { style.overflow = 'hidden'; return true },
   'overflow-scroll': (_, style) => { style.overflow = 'scroll'; return true },
   // The axis is the node type's: html-to-ir makes a sideways scroller a
   // horizontal ScrollView, and a ScrollView already scrolls vertically.
@@ -1512,13 +1515,13 @@ const SEMANTIC_ROLE_RE = /^(text|bg|border|ring)-([a-z-]+)(\/[^\s]+)?$/
 const ROUNDED_SHAPE_RE = /^rounded-(?:(tl|tr|bl|br|t|b|l|r)-)?(.+)$/
 const FOCUSED_VARIANT_RE = /^(dark:)?(focus|focus-within):(dark:)?(.+)$/
 const PLATFORM_VARIANT_RE = /^(dark:)?(tvos|macos|ios|android|native):(dark:)?(.+)$/
-const OBJECT_FIT_RE = /^object-(cover|contain|fill)$/
+const OBJECT_FIT_RE = /^object-(cover|contain|fill|none|scale-down)$/
 const LINE_CLAMP_RE = /^line-clamp-(\d+)$/
 const ICONIFY_FULL_RE = /^i-[a-z0-9]+-[a-z0-9-]+$/
 const ICONIFY_PREFIX_RE = /^i-[a-z0-9]+-/
 const LINE_CLAMP_OR_NONE_RE = /^line-clamp-(?:\d+|none)$/
 const FOCUS_UNSUPPORTED_PROP_RE = /^(?:dark:)?(?:truncate|line-clamp-\d+|i-[a-z0-9]+-.+)$/
-const ASPECT_RATIO_RE = /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/
+const ASPECT_RATIO_RE = /^aspect-\[(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?\]$/
 const Z_ARB_RE = /^z-\[(-?\d+)\]$/
 const Z_NUM_RE = /^z-(\d+)$/
 const ORDER_ARB_RE = /^order-\[(-?\d+)\]$/
@@ -1838,7 +1841,10 @@ function compileLayer(classes: string, variables?: NativeStyleVariables, options
     else if (name === 'line-clamp-none') result.numberOfLines = 0
     else if (name.startsWith('object-')) {
       const fit = OBJECT_FIT_RE.exec(name)
-      if (fit) result.resizeMode = fit[1] === 'fill' ? 'stretch' : fit[1]
+      if (fit) {
+        const mode = fit[1]
+        result.resizeMode = mode === 'fill' ? 'stretch' : mode === 'none' ? 'center' : mode === 'scale-down' ? 'contain' : mode
+      }
     }
     else if (name.startsWith('line-clamp-')) {
       const clamp = LINE_CLAMP_RE.exec(name)
@@ -2028,10 +2034,14 @@ export function compileHeadwindToStyle(classes: string | string[], unknown?: str
       if (parseGridUtilities(className, style)) return
       if (parseBackdropAndMaterial(className, style)) return
       if (parseNativeAnimation(className, style)) return
-      // `aspect-[16/9]`, `aspect-[4/3]`: the ratio, as `aspect-square` is one.
+      // `aspect-[16/9]`, `aspect-[4/3]`, `aspect-[1.5]`: the ratio, as `aspect-square` is one.
       if (className.startsWith('aspect-[')) {
         const ratio = ASPECT_RATIO_RE.exec(className)
-        if (ratio && Number(ratio[2]) > 0) { style.aspectRatio = Number(ratio[1]) / Number(ratio[2]); return }
+        if (ratio) {
+          const width = Number(ratio[1])
+          const height = ratio[2] === undefined ? 1 : Number(ratio[2])
+          if (width > 0 && height > 0) { style.aspectRatio = width / height; return }
+        }
       }
       if (className.startsWith('z-')) {
         if (className === 'z-auto') return

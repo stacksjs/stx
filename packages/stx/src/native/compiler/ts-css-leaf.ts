@@ -22,7 +22,7 @@
 import type { CSSGenerator } from '@stacksjs/ts-css/engine'
 import type { LeafEntry, NativeLeaf } from './utilities-to-style'
 import type { STXStyle } from './ir'
-import { colorToCSS, colorToHex, CSSGenerator as Generator, defaultConfig, extractClasses, isInSrgbGamut, resolveColor, resolveLength, resolveUtility } from '@stacksjs/ts-css/engine'
+import { colorToCSS, colorToHex, CSSGenerator as Generator, defaultConfig, extractClasses, isInSrgbGamut, resolveAspectRatio, resolveColor, resolveLength, resolveUtility } from '@stacksjs/ts-css/engine'
 import { applyLeafEntry, leafFromEntries } from './utilities-to-style'
 
 type Mutable = Record<string, unknown>
@@ -69,6 +69,7 @@ const KEYWORD_PROPERTIES: Record<string, { key: keyof STXStyle, values: Readonly
   'text-align': { key: 'textAlign', values: new Set(['left', 'center', 'right', 'justify', 'start', 'end']), rename: { start: 'left', end: 'right' } },
   'text-transform': { key: 'textTransform', values: new Set(['none', 'uppercase', 'lowercase', 'capitalize']) },
   'text-decoration-line': { key: 'textDecorationLine', values: new Set(['none', 'underline', 'line-through']) },
+  'overflow': { key: 'overflow', values: new Set(['visible', 'hidden', 'scroll', 'clip']), rename: { clip: 'hidden' } },
 }
 
 /**
@@ -196,6 +197,13 @@ export function leafEntryFromDeclarations(properties: Record<string, string>): L
         if (!Number.isFinite(opacity))
           return undefined
         style.opacity = trimmed.endsWith('%') ? opacity / 100 : opacity
+        continue
+      }
+      case 'aspect-ratio': {
+        const ratio = resolveAspectRatio(trimmed)
+        if (ratio === undefined)
+          return undefined
+        style.aspectRatio = ratio
         continue
       }
       default:
