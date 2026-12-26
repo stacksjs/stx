@@ -113,15 +113,15 @@
   ],
   "dependencies": {
     "@stacksjs/ts-css": "^0.3.35",
-    "very-happy-dom": "^0.4.1"
+    "very-happy-dom": "^0.4.2"
   },
   "devDependencies": {
-    "@iconify/json": "^2.2.535",
-    "@stacksjs/bumpx": "0.2.32",
-    "better-dx": "^0.2.38"
+    "@iconify/json": "^2.2.573",
+    "@stacksjs/bumpx": "0.2.37",
+    "better-dx": "^0.2.47"
   },
   "overrides": {
     "bunfig": "0.15.21",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
