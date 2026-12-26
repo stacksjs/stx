@@ -172,6 +172,29 @@ describe('the Settings window on the AppKit host', () => {
     expect(kids(pane('general'))[0]!.style).toMatchObject({ paddingHorizontal: 20 })
   })
 
+  it('gives a sidebar item a badge only when it has one, and follows a bound one', async () => {
+    const { code } = await compileNativeScreen(`@import('SettingsSidebarItem', '${settings}/SettingsSidebarItem.stx')
+<script client>
+const unread = state('')
+window.probe = { unread }
+</script>
+<View>
+  <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" />
+  <SettingsSidebarItem id="inbox" label="Inbox" symbol="tray.fill" :badge="unread()" />
+</View>`)
+    const mac = mountNativeScreen(code, 'Screen', { platform: 'macos', capabilities: MAC })
+    await mac.settle()
+    const { item } = parts(mac)
+    const badge = (id: string): NativeNode | undefined => kids(item(id)).find(flag('data-settings-item-badge'))
+
+    expect(badge('general')).toBeUndefined()
+    expect(shownNode(badge('inbox')!)).toBe(false)
+    mac.context.probe.unread.set('4')
+    await mac.settle()
+    expect(shownNode(badge('inbox')!)).toBe(true)
+    expect(words(badge('inbox')!)).toBe('4')
+  })
+
   it('draws a group as a raised card of rows with a hairline above every row but the first', async () => {
     const mac = await open()
     const { row } = parts(mac)

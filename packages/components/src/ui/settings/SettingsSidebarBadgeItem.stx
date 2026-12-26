@@ -1,0 +1,91 @@
+<script server>
+import { SETTINGS_NATIVE, SETTINGS_NATIVE_TONES, settingsNativeGlyph } from './native-theme'
+
+/*
+ * <SettingsSidebarBadgeItem>: a <SettingsSidebarItem> with a badge at its
+ * trailing edge. <SettingsSidebarItem> renders it when it is given a badge,
+ * passing its props; it is not meant to be used on its own.
+ *
+ * The badge follows a caller that binds it to client state: the binding lands
+ * on this component's root, which is the root <SettingsSidebarItem> rendered,
+ * and is read with useReactiveProp. An empty badge is hidden. The rest of the
+ * row, and its styles, are <SettingsSidebarItem>'s.
+ */
+export const paneId = $props.id || ''
+export const label = $props.label || ''
+export const icon = $props.icon || ''
+export const tone = $props.tone || 'grey'
+export const badge = $props.badge == null || $props.badge === false ? '' : String($props.badge)
+export const keywords = $props.keywords || ''
+export const className = $props.className || ''
+export const symbol = $props.symbol || ''
+export const T = SETTINGS_NATIVE
+export const tileFill = SETTINGS_NATIVE_TONES[tone]
+export const glyphInk = settingsNativeGlyph(tone)
+</script>
+
+<script client>
+const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null || v === false ? '' : String(v)) })
+</script>
+
+@if($native)
+<div
+  data-native="Pressable"
+  role="tab"
+  aria-selected="false"
+  aria-label="{{ label }}"
+  testID="settings-item-{{ paneId }}"
+  data-settings-item="{{ paneId }}"
+  data-label="{{ label }}"
+  data-keywords="{{ keywords }}"
+  class="{{ T.item }} {{ className }}"
+>
+  @if(symbol)
+    <div class="{{ T.itemTile }} {{ tileFill }}" data-settings-tile="{{ tone }}"><span data-native="Icon" symbol="{{ symbol }}" class="{{ T.itemGlyph }} {{ glyphInk }}"></span></div>
+  @endif
+  <span class="{{ T.itemLabel }}" numberOfLines="1" data-settings-item-label>{{ label }}</span>
+  <span :show="Boolean(liveBadge())" :text="liveBadge()" class="{{ T.itemBadge }}" data-settings-item-badge>{{ badge }}</span>
+</div>
+@else
+<button
+  type="button"
+  role="tab"
+  aria-selected="false"
+  tabindex="-1"
+  data-settings-item="{{ paneId }}"
+  data-keywords="{{ keywords }}"
+  class="stx-settings-item {{ className }}"
+>
+  @if(icon)
+    <span class="stx-settings-tile" data-tone="{{ tone }}" aria-hidden="true"><span class="{{ icon }}"></span></span>
+  @endif
+  <span class="stx-settings-item-label">{{ label }}</span>
+  <span :show="Boolean(liveBadge())" :text="liveBadge()" class="stx-settings-item-badge">{{ badge }}</span>
+</button>
+@endif
+
+<style data-native-exclude data-stx-public-style>
+.stx-settings-item-badge {
+  flex: none;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--stx-mac-well);
+  color: var(--stx-mac-ink-secondary);
+  font-size: var(--stx-mac-font-size-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+  letter-spacing: 0;
+  text-align: center;
+}
+.stx-settings-item[aria-selected="true"] .stx-settings-item-badge {
+  background: color-mix(in srgb, var(--stx-settings-selection-ink) 22%, transparent);
+  color: var(--stx-settings-selection-ink);
+}
+:where([data-stx-window-active="false"]) .stx-settings-item[aria-selected="true"] .stx-settings-item-badge,
+:root[data-craft-window-active='false'] .stx-settings-item[aria-selected="true"] .stx-settings-item-badge {
+  background: var(--stx-mac-well);
+  color: var(--stx-mac-ink-secondary);
+}
+</style>

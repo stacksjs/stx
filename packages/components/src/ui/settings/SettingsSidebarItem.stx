@@ -13,6 +13,11 @@ import { SETTINGS_NATIVE, SETTINGS_NATIVE_TONES, settingsNativeGlyph } from './n
  * (`gearshape.fill`): an Iconify class is CSS, which a native host has none
  * of. `icon` stays the web's. The selected row is the blue pill, drawn from
  * `aria-selected`, which the window sets on the row and on what is inside it.
+ *
+ * Most rows have no badge, and this one stays scriptless for them: a client
+ * script would put a wrapper and a copy of the props on every row of the
+ * sidebar. A row given a badge, or one bound to client state
+ * (`:badge="unread()"`), is drawn by <SettingsSidebarBadgeItem> instead.
  */
 const TONES = ['grey', 'blue', 'red', 'orange', 'yellow', 'green', 'indigo', 'purple', 'pink', 'ink']
 export const paneId = $props.id || ''
@@ -20,6 +25,7 @@ export const label = $props.label || ''
 export const icon = $props.icon || ''
 export const tone = TONES.includes($props.tone) ? $props.tone : 'grey'
 export const badge = $props.badge == null || $props.badge === false ? '' : String($props.badge)
+export const badged = badge !== '' || $bound.includes('badge')
 /* Words a search should find this item by, beyond its label. */
 export const keywords = $props.keywords || ''
 export const className = $props.className || ''
@@ -29,11 +35,9 @@ export const tileFill = SETTINGS_NATIVE_TONES[tone]
 export const glyphInk = settingsNativeGlyph(tone)
 </script>
 
-<script client>
-const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null || v === false ? '' : String(v)) })
-</script>
-
-@if($native)
+@if(badged)
+<SettingsSidebarBadgeItem :id="paneId" :label="label" :icon="icon" :symbol="symbol" :tone="tone" :badge="badge" :keywords="keywords" :className="className" />
+@elseif($native)
 <div
   data-native="Pressable"
   role="tab"
@@ -49,7 +53,6 @@ const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null
     <div class="{{ T.itemTile }} {{ tileFill }}" data-settings-tile="{{ tone }}"><span data-native="Icon" symbol="{{ symbol }}" class="{{ T.itemGlyph }} {{ glyphInk }}"></span></div>
   @endif
   <span class="{{ T.itemLabel }}" numberOfLines="1" data-settings-item-label>{{ label }}</span>
-  <span :show="Boolean(liveBadge())" :text="liveBadge()" class="{{ T.itemBadge }}" data-settings-item-badge>{{ badge }}</span>
 </div>
 @else
 <button
@@ -65,7 +68,6 @@ const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null
     <span class="stx-settings-tile" data-tone="{{ tone }}" aria-hidden="true"><span class="{{ icon }}"></span></span>
   @endif
   <span class="stx-settings-item-label">{{ label }}</span>
-  <span :show="Boolean(liveBadge())" :text="liveBadge()" class="stx-settings-item-badge">{{ badge }}</span>
 </button>
 @endif
 
@@ -119,21 +121,6 @@ const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null
 .stx-settings-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stx-settings-item:focus-visible { box-shadow: var(--stx-mac-focus-ring); }
 
-.stx-settings-item-badge {
-  flex: none;
-  min-width: 19px;
-  height: 19px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: var(--stx-mac-well);
-  color: var(--stx-mac-ink-secondary);
-  font-size: var(--stx-mac-font-size-small);
-  font-variant-numeric: tabular-nums;
-  line-height: 19px;
-  letter-spacing: 0;
-  text-align: center;
-}
-
 /* ---------- The tile ---------- */
 .stx-settings-tile {
   --stx-settings-tile: #8e8e93;
@@ -170,10 +157,6 @@ const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null
      says which row is chosen, and a heavier label would shift its width. */
   font-weight: var(--stx-settings-selection-weight, inherit);
 }
-.stx-settings-item[aria-selected="true"] .stx-settings-item-badge {
-  background: color-mix(in srgb, var(--stx-settings-selection-ink) 22%, transparent);
-  color: var(--stx-settings-selection-ink);
-}
 .stx-settings-item[aria-selected="true"]:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--stx-settings-selection) 45%, transparent);
 }
@@ -186,11 +169,6 @@ const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null
 :root[data-craft-window-active='false'] .stx-settings-item[aria-selected="true"] {
   background: var(--stx-mac-selection-inactive);
   color: var(--stx-mac-ink);
-}
-:where([data-stx-window-active="false"]) .stx-settings-item[aria-selected="true"] .stx-settings-item-badge,
-:root[data-craft-window-active='false'] .stx-settings-item[aria-selected="true"] .stx-settings-item-badge {
-  background: var(--stx-mac-well);
-  color: var(--stx-mac-ink-secondary);
 }
 :where([data-stx-window-active="false"]) .stx-settings-tile,
 :root[data-craft-window-active='false'] .stx-settings-tile { filter: saturate(var(--stx-settings-tile-inactive-saturation)); }
