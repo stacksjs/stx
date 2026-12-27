@@ -6,6 +6,7 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   regionchangecomplete: 'onRegionChangeComplete',
   click: 'onPress',
   press: 'onPress',
+  tap: 'onPress',
   'press-in': 'onPressIn',
   pressin: 'onPressIn',
   'press-out': 'onPressOut',

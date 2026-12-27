@@ -44,7 +44,7 @@ export const unavailableText = $props.unavailableText || 'This device cannot dra
 <script client>
 import { claimCanvasSurface, renderSurfaceHost } from './render-surface'
 
-const emit = defineEmits(['ready', 'resize', 'lost', 'restored', 'error'])
+const emit = defineEmits(['ready', 'resize', 'lost', 'restored', 'error', 'press', 'tap', 'longpress', 'pan', 'pinch'])
 const name = {{ surface }}
 const filter = {{ filter }}
 const opaque = {{ opaque }}
@@ -54,6 +54,7 @@ const unavailable = state(false)
 let claim = null
 let observer = null
 let sized = false
+let detachPointer = null
 
 // A host event carries its payload as nativeEvent; the shared runtime may
 // also hand it over as it is.
@@ -64,6 +65,27 @@ function payload(event) {
 function metrics(event) {
   const m = payload(event)
   return { surface: name, width: m.width, height: m.height, scale: m.scale, pixelWidth: m.pixelWidth, pixelHeight: m.pixelHeight }
+}
+
+function gestureDetail(event) {
+  const g = payload(event)
+  return {
+    surface: name,
+    x: Number(g.x || 0),
+    y: Number(g.y || 0),
+    nx: Number(g.nx || 0),
+    ny: Number(g.ny || 0),
+    pixelX: Number(g.pixelX || 0),
+    pixelY: Number(g.pixelY || 0),
+    width: Number(g.width || 0),
+    height: Number(g.height || 0),
+    scale: Number(g.scale || 1),
+    dx: g.dx !== undefined ? Number(g.dx) : undefined,
+    dy: g.dy !== undefined ? Number(g.dy) : undefined,
+    pinchScale: g.pinchScale !== undefined ? Number(g.pinchScale) : undefined,
+    deltaScale: g.deltaScale !== undefined ? Number(g.deltaScale) : undefined,
+    phase: g.phase,
+  }
 }
 
 function fail(error) {
@@ -78,6 +100,10 @@ function hostResize(event) { emit('resize', metrics(event)) }
 function hostLost(event) { emit('lost', { surface: name, reason: String(payload(event).reason || 'background') }) }
 function hostRestored(event) { emit('restored', metrics(event)) }
 function hostError(event) { fail(payload(event)) }
+function hostPress(event) { const d = gestureDetail(event); emit('press', d); emit('tap', d) }
+function hostLongPress(event) { emit('longpress', gestureDetail(event)) }
+function hostPan(event) { emit('pan', gestureDetail(event)) }
+function hostPinch(event) { emit('pinch', gestureDetail(event)) }
 
 // A browser has no surface events of its own. The canvas's size stands in
 // for them: its first size is `ready`, each change after it `resize`.
@@ -90,6 +116,68 @@ function measure() {
   const detail = { surface: name, width: box.width, height: box.height, scale, pixelWidth: Math.round(box.width * scale), pixelHeight: Math.round(box.height * scale) }
   emit(sized ? 'resize' : 'ready', detail)
   sized = true
+}
+
+function attachBrowserGestures(canvas) {
+  let down = null
+  let dragged = false
+  let holdTimer = null
+  const pointOf = (e) => {
+    const box = canvas.getBoundingClientRect()
+    const w = Math.max(1, box.width), h = Math.max(1, box.height)
+    const scale = window.devicePixelRatio || 1
+    const x = e.clientX - box.left, y = e.clientY - box.top
+    return { surface: name, x, y, nx: x / w, ny: y / h, pixelX: x * scale, pixelY: y * scale, width: box.width, height: box.height, scale }
+  }
+  const onDown = (e) => {
+    if (e.button && e.button !== 0) return
+    const p = pointOf(e)
+    down = { x: p.x, y: p.y, lastX: p.x, lastY: p.y, pointerId: e.pointerId }
+    dragged = false
+    if (holdTimer) clearTimeout(holdTimer)
+    holdTimer = setTimeout(() => {
+      if (down && !dragged) emit('longpress', { ...pointOf(e), phase: 'began' })
+    }, 450)
+  }
+  const onMove = (e) => {
+    if (!down || e.pointerId !== down.pointerId) return
+    const p = pointOf(e)
+    const dx = p.x - down.lastX, dy = p.y - down.lastY
+    if (!dragged && Math.hypot(p.x - down.x, p.y - down.y) >= 6) {
+      dragged = true
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null }
+      emit('pan', { ...p, dx, dy, phase: 'began' })
+    }
+    else if (dragged) {
+      emit('pan', { ...p, dx, dy, phase: 'changed' })
+    }
+    down.lastX = p.x; down.lastY = p.y
+  }
+  const onUp = (e) => {
+    if (!down || e.pointerId !== down.pointerId) return
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null }
+    const p = pointOf(e)
+    if (dragged) emit('pan', { ...p, dx: 0, dy: 0, phase: 'ended' })
+    else { emit('press', p); emit('tap', p) }
+    down = null; dragged = false
+  }
+  const onWheel = (e) => {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    const deltaScale = e.deltaY < 0 ? 1.1 : 0.9
+    emit('pinch', { ...pointOf(e), pinchScale: deltaScale, deltaScale, phase: 'changed' })
+  }
+  canvas.addEventListener('pointerdown', onDown)
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  canvas.addEventListener('wheel', onWheel, { passive: false })
+  return () => {
+    if (holdTimer) clearTimeout(holdTimer)
+    canvas.removeEventListener('pointerdown', onDown)
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    canvas.removeEventListener('wheel', onWheel)
+  }
 }
 
 onMount(() => {
@@ -107,6 +195,7 @@ onMount(() => {
   canvas.style.imageRendering = filter === 'nearest' ? 'pixelated' : 'auto'
   claim = claimCanvasSurface(name, canvas, { opaque })
   if (claim.error) { fail(claim.error); return }
+  detachPointer = attachBrowserGestures(canvas)
   // The observer's first answer, after layout, is the ready. Measured here
   // instead, a surface mounted again under an :if said ready before the
   // page's listener was back on it, and the page never heard.
@@ -119,6 +208,8 @@ onMount(() => {
 
 onDestroy(() => {
   sized = false
+  if (detachPointer) detachPointer()
+  detachPointer = null
   if (observer) observer.disconnect()
   observer = null
   if (claim && claim.release) claim.release()
@@ -132,6 +223,6 @@ defineExpose({ surface: name, unavailable })
      this root is a real box there, and an unsized one left the surface 0
      points wide in a row: the host never said ready. --}}
 <div class="relative flex flex-col min-h-0 min-w-0 {{ className }}" data-render-surface data-stx-layout-root>
-  <canvas data-native="RenderSurface" ref="canvasRef" surface="{{ surface }}" filter="{{ filter }}" :opaque="{{ opaque }}" role="img" @if(label) aria-label="{{ label }}" @endif class="flex-1 block w-full min-h-0 min-w-0" @ready="hostReady($event)" @resize="hostResize($event)" @lost="hostLost($event)" @restored="hostRestored($event)" @error="hostError($event)"></canvas>
+  <canvas data-native="RenderSurface" ref="canvasRef" surface="{{ surface }}" filter="{{ filter }}" :opaque="{{ opaque }}" role="img" @if(label) aria-label="{{ label }}" @endif class="flex-1 block w-full min-h-0 min-w-0" @ready="hostReady($event)" @resize="hostResize($event)" @lost="hostLost($event)" @restored="hostRestored($event)" @error="hostError($event)" @press="hostPress($event)" @longpress="hostLongPress($event)" @pan="hostPan($event)" @pinch="hostPinch($event)"></canvas>
   <div :show="unavailable()" role="status" class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-muted">{{ unavailableText }}</div>
 </div>
