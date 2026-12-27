@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1090...v0.2.1091)
+
+## 🐛 Bug Fixes
+
+- **components**: load shared macos theme stylesheet in SettingsSidebarBadgeItem ([788ad4d](https://github.com/stacksjs/stx/commit/788ad4d)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ✅ Tests
+
+- **bun-plugin**: expect SVG mesh placeholder in serve-shared-assets ([a456ce5](https://github.com/stacksjs/stx/commit/a456ce5)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1091 ([da71c62](https://github.com/stacksjs/stx/commit/da71c62)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1089...v0.2.1090)
 
 ## 🐛 Bug Fixes
