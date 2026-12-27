@@ -26,6 +26,7 @@ export const showSpaceSwitcher = $bool($props.showSpaceSwitcher, true)
 export const showSpaceAdd = $bool($props.showSpaceAdd)
 export const spaceAddLabel = $props.spaceAddLabel || 'New space'
 export const spacePersistKey = $props.spacePersistKey || ''
+export const spaceRestore = $bool($props.spaceRestore, true)
 
 // `theme` is the new name; `variant` is accepted for backwards compatibility.
 export const theme = $props.theme || $props.variant || (hasSpaces ? 'arc' : 'plain')
@@ -459,6 +460,7 @@ defineExpose({ collapsed, toggle: toggleCollapse, syncRouteSelection })
         :showAdd="showSpaceAdd"
         :addLabel="spaceAddLabel"
         :persistKey="spacePersistKey"
+        :restore="spaceRestore"
       />
     </div>
   @else

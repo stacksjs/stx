@@ -26,6 +26,8 @@ export const showSwitcher = $bool($props.showSwitcher, true)
 export const showAdd = $bool($props.showAdd)
 export const addLabel = $props.addLabel || 'New space'
 export const persistKey = $props.persistKey || ''
+// False when the page itself says which space to open, so the saved one waits.
+export const restore = $bool($props.restore, true)
 
 // One panel is `100 / n` percent of the track, so the server-rendered
 // transform matches exactly what the controller computes on the client and the
@@ -45,6 +47,7 @@ export const initialShift = activeIndex * (100 / panelCount)
 // swipe repaints.
 export const config = JSON.stringify({
   persistKey,
+  restore,
   index: activeIndex,
   spaces: spaceList.map(space => ({
     id: space.id,
@@ -188,14 +191,17 @@ function markCurrent(position) {
   })
 }
 
-function restoreSpace(key, initial) {
+function restoreSpace(key, initial, restore) {
   if (!key) return -1
   try {
     savedSpace = useLocalStorage(key, ids[initial], {
       listenToStorageChanges: false,
       serializer: { read: value => value, write: value => value },
     })
-    return ids.indexOf(savedSpace())
+    if (restore) return ids.indexOf(savedSpace())
+    // The page chose this one, so it is also where the next visit resumes.
+    savedSpace.set(ids[initial])
+    return initial
   }
   catch { return -1 }
 }
@@ -489,7 +495,7 @@ onMount(() => {
   publishTiming()
 
   const startIndex = clampIndex(config.index || 0, ids.length)
-  const saved = restoreSpace(config.persistKey, startIndex)
+  const saved = restoreSpace(config.persistKey, startIndex, config.restore !== false)
   const initial = saved === -1 ? startIndex : saved
   index.set(initial)
   paint(initial, false)

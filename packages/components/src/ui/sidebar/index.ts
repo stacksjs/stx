@@ -43,6 +43,8 @@ export interface SidebarProps {
   spaceAddLabel?: string
   /** localStorage key that remembers the last space. */
   spacePersistKey?: string
+  /** Open on the remembered space. Pass `false` when the page's own address names one. Defaults to `true`. */
+  spaceRestore?: boolean
   onSpaceChange?: (event: SidebarSpaceChangeEvent) => void
   onSpaceAdd?: () => void
   /** Visual theme. Defaults to `macos`. */

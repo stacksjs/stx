@@ -152,6 +152,7 @@ On `<Sidebar>`:
 | `showSpaceAdd` | `false` | Trailing `+` in the rail. |
 | `spaceAddLabel` | `'New space'` | |
 | `spacePersistKey` | — | `localStorage` key remembering the last space. |
+| `spaceRestore` | `true` | Open on the remembered space instead of `space`. Pass `false` when the page's address names a space; that one is then remembered. |
 
 On a space:
 
