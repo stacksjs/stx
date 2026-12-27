@@ -112,6 +112,9 @@ it('uses fresh server data with a shared setup across full-document router swaps
     for (let attempt = 0; attempt < 100 && await view.evaluate('document.querySelector("#slow")?.textContent') !== 'Ready'; attempt++)
       await Bun.sleep(25)
     expect(await view.evaluate('document.querySelector("#slow")?.textContent')).toBe('Ready')
+    // A hidden view runs its timers late, so the page's own check can land after this one.
+    for (let attempt = 0; attempt < 100 && await view.evaluate('window.slowSetupLoaded') === undefined; attempt++)
+      await Bun.sleep(25)
     expect(await view.evaluate('window.slowSetupLoaded')).toBe(true)
     expect(await view.evaluate('window.leftCounter')).toBe(1)
   }
