@@ -103,7 +103,7 @@ describe('serve shared STX assets', () => {
     const generatedUrl = html.match(/\/(?:_stx\/images\/[^" ]+\.(?:avif|webp|png))/)?.[0]
 
     expect(html).toContain('<picture>')
-    expect(html).toContain('background-image:url(data:image/bmp;base64,')
+    expect(html).toContain('background-image:url(data:image/svg+xml;base64,')
     expect(generatedUrl).toBeTruthy()
 
     const response = await fetch(`${BASE}${generatedUrl}`)
