@@ -1214,11 +1214,18 @@ export function collectServerDataBindings(code: string, serverData?: Record<stri
     try {
       json = JSON.stringify(value)
     }
-    catch {
+    catch (error) {
+      if (declaredPayload)
+        console.warn(`[stx] defineClientPayload cannot publish "${name}", so it is undefined in the browser: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    if (json === undefined) {
+      // A declared name is a contract that it exists in the browser. JSON has
+      // no undefined, and leaving the name out made the first line that read
+      // an unset optional value throw, so the whole page never hydrated.
+      if (declaredPayload)
+        bindings.push({ name, json: 'undefined' })
       continue
     }
-    if (json === undefined)
-      continue
     warnAboutBridgedValue(name, json)
     // Escape `<` so a value containing markup (e.g. `</script>`) can't break out
     // of the surrounding tag, AND so the generated text never contains a literal

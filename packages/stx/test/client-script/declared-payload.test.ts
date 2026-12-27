@@ -16,7 +16,7 @@
  * Scraping is untouched when nothing is declared — every existing page relies
  * on it, so the declaration is opt-in and the two are tested side by side.
  */
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import { extractBridgeData, generateServerDataBridge } from '../../src/client-script'
 
 /** What actually reaches the page for a given context + client source. */
@@ -153,6 +153,28 @@ describe('declared payload (#1868)', () => {
       'if (ok) /\\{/.test(s)\nfunction later() {\n  const range = "7d"\n  return range\n}\nuse(range)',
     )
     expect(out).not.toContain('var range')
+  })
+
+  it('publishes a declared name whose value is unset', () => {
+    // Left out, the first read of an optional value threw and the page never hydrated.
+    const out = bridge(
+      { limit: undefined, n: 2, __stxClientPayload: { limit: undefined, n: 2 } },
+      'use(limit)',
+    )
+    // eslint-disable-next-line no-new-func
+    expect(new Function(`${out}; return [typeof limit, n]`)()).toEqual(['undefined', 2])
+    expect(out).toContain('var limit = undefined')
+  })
+
+  it('says which declared value cannot be sent and still declares it', () => {
+    const loop: Record<string, unknown> = {}
+    loop.self = loop
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(bridge({ loop, __stxClientPayload: { loop } }, 'use(loop)')).toContain('var loop = undefined')
+      expect(String(warn.mock.calls[0]?.[0])).toContain('cannot publish "loop"')
+    }
+    finally { warn.mockRestore() }
   })
 
   it('drops a function from the declared set', () => {
