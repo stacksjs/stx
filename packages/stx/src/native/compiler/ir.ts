@@ -457,6 +457,7 @@ export type STXEventType =
   | 'onPressIn'
   | 'onPressOut'
   | 'onLongPress'
+  | 'onDoubleTap'
   | 'onShow'
   | 'onDismiss'
   | 'onDismissComplete'

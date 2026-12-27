@@ -194,19 +194,21 @@ describe('the shared component on a native screen', () => {
 const gestures = []
 window.gestures = gestures
 </script>
-<RenderSurface surface="battlefield" class="flex-1" @tap="gestures.push(['tap', $event])" @pan="gestures.push(['pan', $event])" @pinch="gestures.push(['pinch', $event])" @longpress="gestures.push(['longpress', $event])" />`)
+<RenderSurface surface="battlefield" class="flex-1" @tap="gestures.push(['tap', $event])" @doubletap="gestures.push(['doubletap', $event])" @pan="gestures.push(['pan', $event])" @pinch="gestures.push(['pinch', $event])" @longpress="gestures.push(['longpress', $event])" />`)
     const phone = mountNativeScreen(code, 'Screen', { platform: 'ios', capabilities: ['renderSurface'], craft: { renderSurface: hostWithSurfaces().renderSurface } })
     await phone.settle()
     const surface = surfaces(phone)[0]
     phone.press(surface, 'onPress', { x: 120, y: 80, nx: 0.5, ny: 0.4, pixelX: 240, pixelY: 160, width: 240, height: 200, scale: 2 })
+    phone.press(surface, 'onDoubleTap', { x: 100, y: 90, nx: 0.42, ny: 0.45, pixelX: 200, pixelY: 180, width: 240, height: 200, scale: 2 })
     phone.press(surface, 'onPan', { x: 132, y: 90, nx: 0.55, ny: 0.45, pixelX: 264, pixelY: 180, width: 240, height: 200, scale: 2, dx: 12, dy: 10, phase: 'changed' })
     phone.press(surface, 'onPinch', { x: 120, y: 80, nx: 0.5, ny: 0.4, pixelX: 240, pixelY: 160, width: 240, height: 200, scale: 2, pinchScale: 1.5, deltaScale: 1.1, phase: 'changed' })
     phone.press(surface, 'onLongPress', { x: 60, y: 40, nx: 0.25, ny: 0.2, pixelX: 120, pixelY: 80, width: 240, height: 200, scale: 2, phase: 'began' })
     await phone.settle()
-    expect(phone.context.gestures.map((g: [string, any]) => g[0])).toEqual(['tap', 'pan', 'pinch', 'longpress'])
+    expect(phone.context.gestures.map((g: [string, any]) => g[0])).toEqual(['tap', 'doubletap', 'pan', 'pinch', 'longpress'])
     expect(phone.context.gestures[0][1]).toMatchObject({ surface: 'battlefield', x: 120, y: 80, nx: 0.5, ny: 0.4 })
-    expect(phone.context.gestures[1][1]).toMatchObject({ surface: 'battlefield', dx: 12, dy: 10, phase: 'changed' })
-    expect(phone.context.gestures[2][1]).toMatchObject({ surface: 'battlefield', pinchScale: 1.5, deltaScale: 1.1 })
-    expect(phone.context.gestures[3][1]).toMatchObject({ surface: 'battlefield', phase: 'began' })
+    expect(phone.context.gestures[1][1]).toMatchObject({ surface: 'battlefield', x: 100, y: 90, nx: 0.42, ny: 0.45 })
+    expect(phone.context.gestures[2][1]).toMatchObject({ surface: 'battlefield', dx: 12, dy: 10, phase: 'changed' })
+    expect(phone.context.gestures[3][1]).toMatchObject({ surface: 'battlefield', pinchScale: 1.5, deltaScale: 1.1 })
+    expect(phone.context.gestures[4][1]).toMatchObject({ surface: 'battlefield', phase: 'began' })
   })
 })

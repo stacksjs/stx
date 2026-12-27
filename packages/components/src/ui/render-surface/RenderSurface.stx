@@ -44,7 +44,7 @@ export const unavailableText = $props.unavailableText || 'This device cannot dra
 <script client>
 import { claimCanvasSurface, renderSurfaceHost } from './render-surface'
 
-const emit = defineEmits(['ready', 'resize', 'lost', 'restored', 'error', 'press', 'tap', 'longpress', 'pan', 'pinch'])
+const emit = defineEmits(['ready', 'resize', 'lost', 'restored', 'error', 'press', 'tap', 'doubletap', 'longpress', 'pan', 'pinch'])
 const name = {{ surface }}
 const filter = {{ filter }}
 const opaque = {{ opaque }}
@@ -101,6 +101,7 @@ function hostLost(event) { emit('lost', { surface: name, reason: String(payload(
 function hostRestored(event) { emit('restored', metrics(event)) }
 function hostError(event) { fail(payload(event)) }
 function hostPress(event) { const d = gestureDetail(event); emit('press', d); emit('tap', d) }
+function hostDoubleTap(event) { emit('doubletap', gestureDetail(event)) }
 function hostLongPress(event) { emit('longpress', gestureDetail(event)) }
 function hostPan(event) { emit('pan', gestureDetail(event)) }
 function hostPinch(event) { emit('pinch', gestureDetail(event)) }
@@ -167,16 +168,21 @@ function attachBrowserGestures(canvas) {
     const deltaScale = e.deltaY < 0 ? 1.1 : 0.9
     emit('pinch', { ...pointOf(e), pinchScale: deltaScale, deltaScale, phase: 'changed' })
   }
+  const onDblClick = (e) => {
+    emit('doubletap', pointOf(e))
+  }
   canvas.addEventListener('pointerdown', onDown)
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
   canvas.addEventListener('wheel', onWheel, { passive: false })
+  canvas.addEventListener('dblclick', onDblClick)
   return () => {
     if (holdTimer) clearTimeout(holdTimer)
     canvas.removeEventListener('pointerdown', onDown)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     canvas.removeEventListener('wheel', onWheel)
+    canvas.removeEventListener('dblclick', onDblClick)
   }
 }
 
@@ -223,6 +229,6 @@ defineExpose({ surface: name, unavailable })
      this root is a real box there, and an unsized one left the surface 0
      points wide in a row: the host never said ready. --}}
 <div class="relative flex flex-col min-h-0 min-w-0 {{ className }}" data-render-surface data-stx-layout-root>
-  <canvas data-native="RenderSurface" ref="canvasRef" surface="{{ surface }}" filter="{{ filter }}" :opaque="{{ opaque }}" role="img" @if(label) aria-label="{{ label }}" @endif class="flex-1 block w-full min-h-0 min-w-0" @ready="hostReady($event)" @resize="hostResize($event)" @lost="hostLost($event)" @restored="hostRestored($event)" @error="hostError($event)" @press="hostPress($event)" @longpress="hostLongPress($event)" @pan="hostPan($event)" @pinch="hostPinch($event)"></canvas>
+  <canvas data-native="RenderSurface" ref="canvasRef" surface="{{ surface }}" filter="{{ filter }}" :opaque="{{ opaque }}" role="img" @if(label) aria-label="{{ label }}" @endif class="flex-1 block w-full min-h-0 min-w-0" @ready="hostReady($event)" @resize="hostResize($event)" @lost="hostLost($event)" @restored="hostRestored($event)" @error="hostError($event)" @press="hostPress($event)" @doubletap="hostDoubleTap($event)" @longpress="hostLongPress($event)" @pan="hostPan($event)" @pinch="hostPinch($event)"></canvas>
   <div :show="unavailable()" role="status" class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-muted">{{ unavailableText }}</div>
 </div>

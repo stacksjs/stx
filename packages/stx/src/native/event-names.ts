@@ -13,6 +13,9 @@ export const NATIVE_EVENT_NAMES: Readonly<Record<string, string>> = {
   pressout: 'onPressOut',
   'long-press': 'onLongPress',
   longpress: 'onLongPress',
+  'double-tap': 'onDoubleTap',
+  doubletap: 'onDoubleTap',
+  dblclick: 'onDoubleTap',
   swipe: 'onSwipe',
   // An interactive row swipe coming to rest ({ open }), under `swipeReveal`.
   'swipe-settle': 'onSwipeSettle',
