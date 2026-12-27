@@ -516,3 +516,11 @@ export { useAmbientSound, type AmbientGenre, type AmbientSound } from './use-amb
 
 export { useAnimationFrame, type AnimationFrameOptions, type AnimationFrameControls } from './use-animation-frame'
 export { useHaptics, type HapticsControls, type HapticImpactStyle, type HapticNotificationStyle } from './use-haptics'
+export {
+  useKineticCamera,
+  type KineticCameraControls,
+  type KineticCameraOptions,
+  type KineticCameraState,
+  type KineticPanEvent,
+  type KineticPinchEvent,
+} from './use-kinetic-camera'
