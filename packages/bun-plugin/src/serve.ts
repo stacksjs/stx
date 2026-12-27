@@ -1046,6 +1046,36 @@ export function pageExcluder(exclude: readonly string[] | undefined, cwd: string
 /** The Bun server `serve()` started - handed to `onRequest` beside each request. */
 export type ServeServer = ReturnType<typeof bunServe>
 
+type SocketPeer = ReturnType<ServeServer['requestIP']>
+
+/** The socket peer of each request stx rebuilt, which Bun's `server.requestIP()` does not know. */
+const rewrittenPeers = new WeakMap<Request, SocketPeer>()
+
+const rewrittenServers = new WeakMap<ServeServer, ServeServer>()
+
+/**
+ * `server`, whose `requestIP()` also names the peer of a rebuilt request.
+ *
+ * One for each server, not one for each request: a host may keep the server it
+ * is handed to ask it for a peer later, as bun-router does. With a new one each
+ * time it kept every request it had ever answered.
+ */
+function serverForRewritten(server: ServeServer): ServeServer {
+  let proxy = rewrittenServers.get(server)
+  if (!proxy) {
+    proxy = new Proxy(server, {
+      get(target, prop, receiver) {
+        if (prop === 'requestIP')
+          return (candidate: Request) => target.requestIP(candidate) ?? rewrittenPeers.get(candidate) ?? null
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    rewrittenServers.set(server, proxy)
+  }
+  return proxy
+}
+
 export interface ServeOptions extends RenderAdmissionOptions {
   patterns: string[]
   /**
@@ -4838,30 +4868,14 @@ function __stxOverlay(errs){
           // `server.requestIP()` only recognizes the original Request instance.
           let requestServer: ServeServer = server
           const originalReq = req
-          let capturedPeer: ReturnType<ServeServer['requestIP']> | undefined
           const withPreservedPeer = (rewrittenReq: Request): ServeServer => {
-            if (capturedPeer === undefined) {
-              try {
-                capturedPeer = server.requestIP(originalReq)
-              }
-              catch {
-                capturedPeer = null
-              }
+            let peer: SocketPeer = null
+            try {
+              peer = server.requestIP(originalReq)
             }
-            return new Proxy(server, {
-              get(target, prop, receiver) {
-                if (prop === 'requestIP') {
-                  return (candidate: Request) => {
-                    const direct = target.requestIP(candidate)
-                    if (direct)
-                      return direct
-                    return candidate === rewrittenReq ? (capturedPeer ?? null) : null
-                  }
-                }
-                const value = Reflect.get(target, prop, receiver)
-                return typeof value === 'function' ? value.bind(target) : value
-              },
-            })
+            catch {}
+            rewrittenPeers.set(rewrittenReq, peer)
+            return serverForRewritten(server)
           }
 
           let i18nLocale: string | null = null

@@ -127,6 +127,7 @@ describe('serve onRequest', () => {
       await Bun.write(path.join(i18nDir, 'locales', 'en.yml'), 'hello: Hello\n')
       await Bun.write(path.join(i18nDir, 'locales', 'es.yml'), 'hello: Hola\n')
       await Bun.write(path.join(i18nDir, 'driver.ts'), `import { serve } from ${JSON.stringify(SERVE_SRC)}
+const servers = new Set()
 serve({
   patterns: ['views'],
   port: ${i18nPort},
@@ -137,12 +138,16 @@ serve({
     translationsDir: 'locales',
   },
   async onRequest(req, server) {
+    servers.add(server)
     const pathname = new URL(req.url).pathname
     if (pathname !== '/__peer')
       return null
     return Response.json({
       peer: server.requestIP(req)?.address ?? null,
+      // The peer of a request is its own: a request that never came in has none.
+      stranger: server.requestIP(new Request('http://127.0.0.1/'))?.address ?? null,
       locale: req.headers.get('x-stx-locale'),
+      servers: servers.size,
     })
   },
 })
@@ -170,6 +175,12 @@ serve({
       const prefixedBody = await prefixedRes.json() as { peer: string | null, locale: string | null }
       expect(prefixedBody.locale).toBe('es')
       expect(prefixedBody.peer).toMatch(/^(?:127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/)
+
+      // One server however many requests: a host that keeps the servers it is given, to ask them for
+      // the peer later, kept one more for every request, and the request with it.
+      const last = await (await fetch(`http://127.0.0.1:${i18nPort}/__peer`)).json() as { stranger: string | null, servers: number }
+      expect(last.servers).toBe(1)
+      expect(last.stranger).toBeNull()
     }
     finally {
       i18nProc?.kill()
