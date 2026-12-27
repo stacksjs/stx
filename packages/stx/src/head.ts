@@ -44,6 +44,8 @@ export interface MetaTag {
   content: string
   httpEquiv?: string
   charset?: string
+  /** The media query this tag applies to, as with a `theme-color` per color scheme. */
+  media?: string
 }
 
 export interface LinkTag {
@@ -276,12 +278,42 @@ function mergeHeadTags<T>(base: T[] | undefined, override: T[] | undefined, iden
   return merged
 }
 
+/**
+ * A page's metas replace the ones the app set under the same name.
+ *
+ * `media` narrows that: two `theme-color` metas for light and dark are two
+ * tags. A tag without `media` replaces every one of its name, because a
+ * browser uses the first that matches and would go on using the app's.
+ *
+ * Tags that repeat a name within one call (`article:tag`, several `og:image`)
+ * are a list the page wrote, so all of them stay.
+ */
+function mergeMetaTags(base: MetaTag[] = [], override: MetaTag[] = []): MetaTag[] {
+  const nameOf = (tag: MetaTag): string | undefined => tag.name || tag.property || (tag.httpEquiv ? `http:${tag.httpEquiv}` : undefined)
+  const pending = new Set(override)
+  const merged: MetaTag[] = []
+  for (const tag of base) {
+    const name = nameOf(tag)
+    const replacements = name
+      ? override.filter(other => nameOf(other) === name && (!other.media || !tag.media || other.media === tag.media))
+      : []
+    if (replacements.length === 0)
+      merged.push(tag)
+    // The first tag replaced gives its place to all of its replacements.
+    for (const replacement of replacements) {
+      if (pending.delete(replacement))
+        merged.push(replacement)
+    }
+  }
+  return [...merged, ...pending]
+}
+
 export function mergeHeadConfigs(base: HeadConfig, override: HeadConfig): HeadConfig {
   return {
     title: override.title ?? base.title,
     titleTemplate: override.titleTemplate ?? base.titleTemplate,
     base: override.base ?? base.base,
-    meta: mergeHeadTags(base.meta, override.meta, tag => tag.name || tag.property || (tag.httpEquiv ? `http:${tag.httpEquiv}` : undefined)),
+    meta: mergeMetaTags(base.meta, override.meta),
     link: mergeHeadTags(base.link, override.link, tag => ['icon', 'apple-touch-icon', 'canonical'].includes(tag.rel || '') ? [tag.rel, tag.type, tag.media, tag.sizes].join(':') : undefined),
     script: [...(base.script || []), ...(override.script || [])],
     style: [...(base.style || []), ...(override.style || [])],
@@ -645,11 +677,13 @@ export function applyHead(config: HeadConfig = currentHead): void {
         : null
 
     if (selector) {
-      let el = document.querySelector(selector)
+      const media = meta.media || ''
+      let el: Element | undefined = [...document.querySelectorAll(selector)].find(tag => (tag.getAttribute('media') || '') === media)
       if (!el) {
         el = document.createElement('meta')
         if (meta.name) el.setAttribute('name', meta.name)
         if (meta.property) el.setAttribute('property', meta.property)
+        if (media) el.setAttribute('media', media)
         document.head.appendChild(el)
       }
       el.setAttribute('content', meta.content)

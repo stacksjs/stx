@@ -16,13 +16,16 @@ export function signalsHeadRuntime(opts: { head?: boolean, seoMeta?: boolean } =
         var m = metas[i];
         if (!m.name && !m.property) continue;
         var selector = m.name ? 'meta[name="' + m.name + '"]' : 'meta[property="' + m.property + '"]';
-        var el = document.querySelector(selector);
+        // A tag per media query (theme-color for light and dark) is its own tag.
+        var media = m.media || '';
+        var el = Array.from(document.querySelectorAll(selector)).find(function(tag) { return (tag.getAttribute('media') || '') === media; });
         if (el) {
           el.setAttribute('content', m.content || '');
         } else {
           el = document.createElement('meta');
           if (m.name) el.setAttribute('name', m.name);
           if (m.property) el.setAttribute('property', m.property);
+          if (media) el.setAttribute('media', media);
           el.setAttribute('content', m.content || '');
           document.head.appendChild(el);
         }
