@@ -1,5 +1,26 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1089...v0.2.1090)
+
+## 🐛 Bug Fixes
+
+- **native**: honor style and borderColor in Divider primitive ([86a658f](https://github.com/stacksjs/stx/commit/86a658f)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **signals**: minify bundled and merged setup scripts in production ([d4babc2](https://github.com/stacksjs/stx/commit/d4babc2)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **image**: prefer compact SVG mesh placeholder over raster delivery bitmap ([dedbafe](https://github.com/stacksjs/stx/commit/dedbafe)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: draw Settings sidebar rows without a badge as plain HTML ([2239a67](https://github.com/stacksjs/stx/commit/2239a67)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1090 ([ad0ef3e](https://github.com/stacksjs/stx/commit/ad0ef3e)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1088...v0.2.1089)
 
 ## ✨ Features
