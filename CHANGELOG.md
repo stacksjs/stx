@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1092...v0.2.1093)
+
+## ✨ Features
+
+- **components**: let a page's address choose the open sidebar space ([7cd26c5](https://github.com/stacksjs/stx/commit/7cd26c5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1093 ([8138dae](https://github.com/stacksjs/stx/commit/8138dae)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1091...v0.2.1092)
 
 ## 🐛 Bug Fixes
