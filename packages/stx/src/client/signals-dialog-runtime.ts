@@ -22,6 +22,19 @@ export function signalsDialogRuntime(opts: { alert?: boolean, confirm?: boolean 
       return false;
     }
   }
+  /**
+   * A page can open its own window with showModal(). The browser then keeps
+   * everything outside that window behind it and unclickable, whatever the
+   * z-index, so a dialog opened from there has to be a modal window too.
+   */
+  function _dialogOverModal() {
+    try {
+      return typeof HTMLDialogElement !== 'undefined' && !!document.querySelector('dialog:modal');
+    }
+    catch (_e) {
+      return false;
+    }
+  }
   function _dialogIcon(type) {
     var k = _uiColors[type] ? type : 'info';
     return _uiSvg(24, _uiColors[k], _uiPaths[k]);
@@ -67,7 +80,8 @@ export function signalsDialogRuntime(opts: { alert?: boolean, confirm?: boolean 
       var fade = still ? '' : 'transition:opacity 0.2s ease;';
       var scale = still ? '' : 'transition:transform 0.2s ease;';
 
-      var backdrop = _dlgEl('div', 'position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);backdrop-filter:blur(2px);opacity:' + (still ? '1' : '0') + ';' + fade + 'font-family:system-ui,-apple-system,sans-serif', id);
+      var modal = _dialogOverModal();
+      var backdrop = _dlgEl(modal ? 'dialog' : 'div', (modal ? 'width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;outline:0;' : '') + 'position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);backdrop-filter:blur(2px);opacity:' + (still ? '1' : '0') + ';' + fade + 'font-family:system-ui,-apple-system,sans-serif', id);
       backdrop.setAttribute('role', 'alertdialog');
       backdrop.setAttribute('aria-modal', 'true');
 
@@ -112,7 +126,15 @@ export function signalsDialogRuntime(opts: { alert?: boolean, confirm?: boolean 
         backdrop.style.pointerEvents = 'none';
         backdrop.style.opacity = '0';
         if (!still) panel.style.transform = 'scale(0.95)';
-        setTimeout(function() { backdrop.remove(); }, still ? 0 : 200);
+        // A modal window holds the rest of the page inert until it closes, so it
+        // cannot stay to fade.
+        if (modal) {
+          backdrop.close();
+          backdrop.remove();
+        }
+        else {
+          setTimeout(function() { backdrop.remove(); }, still ? 0 : 200);
+        }
 
         // Out of the stack BEFORE resolving, so a caller that opens another
         // dialog the moment this one answers does not land under a backdrop
@@ -142,6 +164,11 @@ export function signalsDialogRuntime(opts: { alert?: boolean, confirm?: boolean 
       panel.appendChild(btnRow);
       backdrop.appendChild(panel);
       document.body.appendChild(backdrop);
+      if (modal) {
+        // Escape is answered by the overlay stack below, once.
+        backdrop.oncancel = function(e) { e.preventDefault(); cleanup(isConfirm ? false : undefined); };
+        backdrop.showModal();
+      }
 
       // Animate in
       if (!still) {
