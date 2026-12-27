@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readAt, sourceAlpha, webpHeaderHasAlpha } from './image-alpha'
+import { getImagePlaceholder } from './image-placeholder'
 import { runImageTask, WORKER_UNAVAILABLE } from './image-worker'
 
 export { webpHeaderHasAlpha }
@@ -501,7 +502,7 @@ export function deliveredImage(src: string): DeliveredImage | undefined {
     sources: efficientDeliverySources(delivery).map(({ format, srcset }) => ({ type: `image/${format}`, srcset })),
     width: delivery.source.width,
     height: delivery.source.height,
-    placeholder: isTransparentImage(src) ? undefined : delivery.placeholder?.dataUrl,
+    placeholder: isTransparentImage(src) ? undefined : (getImagePlaceholder(src)?.dataUrl ?? delivery.placeholder?.dataUrl),
   }
 }
 

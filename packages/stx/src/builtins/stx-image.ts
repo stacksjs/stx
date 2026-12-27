@@ -298,9 +298,11 @@ export const StxImageBuiltin: BuiltinComponentDef = {
 
     // See `transparent` above: nothing solid goes behind a transparent image.
     if (derivedPlaceholder && !transparent) {
-      const derived = delivery?.placeholder
-        ? { dataUrl: delivery.placeholder.dataUrl, color: placeholderColor }
-        : getImagePlaceholder(src)
+      // Prefer the compact ~400-byte blurred SVG mesh from `image-placeholder`
+      // (which also carries the photo's real average background color) over
+      // `delivery.placeholder.dataUrl` (a ~4 KB raster bitmap from ts-images).
+      const derived = getImagePlaceholder(src)
+        ?? (delivery?.placeholder ? { dataUrl: delivery.placeholder.dataUrl, color: placeholderColor } : undefined)
 
       if (derived && placeholder === 'color') {
         styles.push(`background-color:${derived.color}`)
