@@ -64,6 +64,7 @@ const liveBadge = useReactiveProp('badge', {{ badge }}, { parse: v => (v == null
 </button>
 @endif
 
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
 <style data-native-exclude data-stx-public-style>
 .stx-settings-item-badge {
   flex: none;
