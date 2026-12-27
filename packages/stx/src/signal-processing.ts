@@ -13,6 +13,7 @@ import type { VendorCssImport } from './client-script'
 import path from 'node:path'
 import type { StxOptions } from './types'
 import { collectServerDataBindings, extractAndStripCssImports, injectBrowserCoreAutoImports, renderBundledCssTags, renderVendorStyleTags, serverDataBridge } from './client-script'
+import { isProduction, minifyClassicScript } from './env'
 import { findIfBlocks } from './parser'
 import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRuntime } from './runtime-globals'
 import { escapeScriptBody } from './script-emit'
@@ -1791,7 +1792,7 @@ function sharedPageFactory(setup: PreparedClientSetup, names: string[]) {
   let parameter = '__stxPageData'
   while (setup.source.includes(parameter)) parameter += '_'
   const readValues = names.map((name, index) => `  var ${name} = ${parameter}[${index}];`).join('\n')
-  const factory = `function (${parameter}) {
+  const rawFactory = `function (${parameter}) {
   return function () {
   ${setup.runtimeGlobals}
 ${readValues}
@@ -1799,6 +1800,7 @@ ${escapeScriptBody(setup.source)}
   return ${withBridgedNames(setup.scope, names)};
   };
 }`
+  const factory = isProduction() ? minifyClassicScript(`(${rawFactory})`).replace(/^\(([\s\S]*)\);?$/, '$1') : rawFactory
   const key = `__stx_page_factory_${Bun.hash(factory).toString(36)}`
   const shared = { bindings, key, code: `window.${key}=${factory};\n` }
   sharedPageFactories.set(setup, shared)
@@ -1996,6 +1998,7 @@ async function planScriptSetup(
       // and subscriptions, disconnected from the components using it.
       scriptContent = await bundleClientScript(scriptContent, filePath || '', {
         projectRoot: process.cwd(),
+        minify: isProduction(),
         collectCss: bundledCss,
       })
     }
@@ -2035,15 +2038,17 @@ async function planScriptSetup(
   const external = isShareableSource && signalScripts.every(script => isShareableSource(script.authoredBody))
     && supportsSharedPageSetup(setup.source)
   const bridged = external ? [] : collectServerDataBindings(setup.source, serverData)
-  const setupCode = external ? await servePageSetup(setupFnName, setup, serverData) : `
-<script data-stx-scoped data-stx-page-setup>
-function ${setupFnName}() {
+  const rawInlineSetup = `function ${setupFnName}() {
   ${setup.runtimeGlobals}
 ${escapeScriptBody(`${serverDataBridge(bridged)}${setup.source}`)}
   return ${withBridgedNames(setup.scope, bridged.map(({ name }) => name))};
 }
 window.__stx_latestSetup=${setupFnName};
-if(window.stx)window.stx._latestSetup=${setupFnName};
+if(window.stx)window.stx._latestSetup=${setupFnName};`
+  const inlineSetup = isProduction() ? minifyClassicScript(rawInlineSetup) : rawInlineSetup
+  const setupCode = external ? await servePageSetup(setupFnName, setup, serverData) : `
+<script data-stx-scoped data-stx-page-setup>
+${inlineSetup}
 </script>`
 
   const markerAt = findSetupMarkerInsertion(template)
