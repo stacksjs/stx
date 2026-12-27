@@ -515,3 +515,4 @@ export {
 export { useAmbientSound, type AmbientGenre, type AmbientSound } from './use-ambient-sound'
 
 export { useAnimationFrame, type AnimationFrameOptions, type AnimationFrameControls } from './use-animation-frame'
+export { useHaptics, type HapticsControls, type HapticImpactStyle, type HapticNotificationStyle } from './use-haptics'
