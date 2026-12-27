@@ -74,7 +74,7 @@ export { bundleCacheDir }
  * key alike. Both spellings of the root: the path it was reached by and the
  * real one, which differ through a symlink (macOS's /var -> /private/var).
  */
-function withoutProjectRoot(text: string, projectRoot: string): string {
+export function withoutProjectRoot(text: string, projectRoot: string): string {
   let result = text
   for (const root of projectRootSpellings(projectRoot)) {
     if (root !== path.sep)

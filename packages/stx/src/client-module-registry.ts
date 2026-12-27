@@ -387,7 +387,11 @@ export async function buildModuleRegistryScript(
   const { transformStoreImports } = await import('./store-imports')
   code = transformStoreImports(autoImports.code)
 
-  const bundleKey = JSON.stringify(new Bun.CryptoHasher('md5').update(entry).digest('hex').slice(0, 12))
+  // The entry imports by absolute path. With the project's folder in the key, every
+  // release directory gave the same modules a new bundle, and a page rendered just
+  // before a deploy asked the next release for a script it did not know.
+  const { withoutProjectRoot } = await import('./client-script-bundler')
+  const bundleKey = JSON.stringify(new Bun.CryptoHasher('md5').update(withoutProjectRoot(entry, root)).digest('hex').slice(0, 12))
   const asynchronous = requiresAsyncBody(code)
   const wrapped = [
     asynchronous ? ';await (async function() {' : ';(function() {',

@@ -33,11 +33,12 @@ const total = formatPrice(20)
 </script>`,
 }
 
-const original = { cwd: process.cwd(), cache: process.env.STX_BUNDLE_CACHE_DIR }
+const original = { cwd: process.cwd(), cache: process.env.STX_BUNDLE_CACHE_DIR, env: process.env.NODE_ENV }
 const dirs: string[] = []
 
 afterEach(() => {
   process.chdir(original.cwd)
+  process.env.NODE_ENV = original.env
   if (original.cache === undefined)
     delete process.env.STX_BUNDLE_CACHE_DIR
   else
@@ -94,5 +95,17 @@ describe('rendering from another copy of the project', () => {
 
     await render(release())
     expect(cacheEntries(cache)).toEqual(built)
+  })
+
+  // The link is a hash of the bundle's content. A page rendered just before a
+  // deploy asks the next release for it, which knows only what it builds itself.
+  it('links the module bundle under the same name', async () => {
+    // A readable build names its temporary entry file in a comment.
+    process.env.NODE_ENV = 'production'
+    const links = (html: string) => [...html.matchAll(/\/_stx\/modules\.[0-9a-f]{16}\.js/g)].map(match => match[0])
+    const first = links(await render(release()))
+    const second = links(await render(release()))
+    expect(first.length).toBeGreaterThan(0)
+    expect(second).toEqual(first)
   })
 })
