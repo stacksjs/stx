@@ -15,7 +15,7 @@ async function afterReload(restore: string) {
     expect(await page.run(`return localStorage.getItem('restore-${restore}')`)).toBe('home')
     // The page asks for "work" again.
     await page.run('window.beforeReload = true; location.reload()')
-    expect(await page.until(`window.beforeReload === undefined && document.documentElement.dataset.stxReady !== 'false' && localStorage.getItem('restore-${restore}') === '${restore === 'true' ? 'home' : 'work'}' && ${open(restore === 'true' ? 'home' : 'work')}`)).toBe(true)
+    expect(await page.until(`window.beforeReload === undefined && document.documentElement?.dataset.stxReady !== 'false' && localStorage.getItem('restore-${restore}') === '${restore === 'true' ? 'home' : 'work'}' && ${open(restore === 'true' ? 'home' : 'work')}`)).toBe(true)
     expect(await page.errors()).toEqual([])
   }
   finally { page.close() }
