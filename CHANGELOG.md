@@ -1,5 +1,25 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1091...v0.2.1092)
+
+## 🐛 Bug Fixes
+
+- **components**: keep script advice about installed packages out of app logs ([956bbf5](https://github.com/stacksjs/stx/commit/956bbf5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **signals**: open alerts and confirms above a native modal window ([7732456](https://github.com/stacksjs/stx/commit/7732456)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **client**: publish declared payload names whose value is unset ([ebbcbaa](https://github.com/stacksjs/stx/commit/ebbcbaa)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **router**: wait for the page's own timer in a hidden view ([28824d7](https://github.com/stacksjs/stx/commit/28824d7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1092 ([a10a2f0](https://github.com/stacksjs/stx/commit/a10a2f0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1090...v0.2.1091)
 
 ## 🐛 Bug Fixes
