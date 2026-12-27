@@ -165,6 +165,10 @@ function validateComponentClientScripts(
   componentFilePath: string,
   strict?: StxOptions['strict'],
 ): void {
+  // The rules are advice for whoever can edit the file. An installed package is
+  // checked in its own repository, and an app could only read about it.
+  if (/[\\/]node_modules[\\/]/.test(componentFilePath))
+    return
   const strictKey = typeof strict === 'object' && strict !== null ? JSON.stringify(strict) : (strict ? '1' : '0')
   const validationKey = `${meta.contentHash}\0${componentFilePath}\0${strictKey}`
   if (validatedComponentScripts.get(validationKey))
