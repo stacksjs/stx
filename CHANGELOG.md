@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1093...v0.2.1094)
+
+## ✅ Tests
+
+- **components**: wait for the reloaded page to have a document ([1c5c26e](https://github.com/stacksjs/stx/commit/1c5c26e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1094 ([018f5c8](https://github.com/stacksjs/stx/commit/018f5c8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1092...v0.2.1093)
 
 ## ✨ Features
