@@ -1,241 +1,141 @@
-/**
- * useShare - Web Share API wrapper
- *
- * Share content using the native share dialog on supported devices.
- *
- * @example
- * ```ts
- * const { isSupported, share, canShare } = useShare()
- *
- * // Share text
- * await share({ title: 'Check this out!', text: 'Amazing content', url: 'https://example.com' })
- *
- * // Share files
- * await share({ files: [imageFile] })
- *
- * // Check if specific content can be shared
- * if (canShare({ files: [pdfFile] })) {
- *   await share({ files: [pdfFile] })
- * }
- * ```
- */
-
-export interface ShareData {
-  /** Title of the shared content */
+export interface SharePayload {
   title?: string
-  /** Text/description to share */
   text?: string
-  /** URL to share */
   url?: string
-  /** Files to share (images, documents, etc.) */
-  files?: File[]
+  /** Optional PNG/JPEG Blob or File to share on supporting Web Share Level 2 / Craft native hosts. */
+  image?: Blob | File | null
+  /** Filename used when wrapping a Blob into a File or downloading as fallback. */
+  filename?: string
 }
 
-export interface ShareResult {
-  /** Whether the share was successful */
-  success: boolean
-  /** Error if share failed */
-  error?: Error
-  /** Whether user cancelled the share */
-  cancelled?: boolean
+export type ShareOutcome = 'native' | 'web-share' | 'clipboard' | 'downloaded' | 'cancelled' | 'unsupported'
+
+export interface ShareControls {
+  /** Whether a native Craft share sheet or Web Share API is available. */
+  readonly supported: boolean
+  /** Present the native Craft or browser OS share sheet, falling back cleanly to clipboard copy. */
+  share: (payload: SharePayload) => Promise<ShareOutcome>
+  /** Copy a PNG image blob directly to the system clipboard when supported. */
+  copyImage: (blob: Blob) => Promise<boolean>
+  /** Build a pre-filled social platform intent URL for X, Bluesky, Reddit, or WhatsApp. */
+  intentUrl: (platform: 'x' | 'bluesky' | 'reddit' | 'whatsapp', payload: Pick<SharePayload, 'title' | 'text' | 'url'>) => string
 }
 
-export interface ShareRef {
-  /** Check if Web Share API is supported */
-  isSupported: () => boolean
-  /** Check if file sharing is supported */
-  isFileShareSupported: () => boolean
-  /** Check if specific data can be shared */
-  canShare: (data?: ShareData) => boolean
-  /** Share content using native dialog */
-  share: (data: ShareData) => Promise<ShareResult>
-}
-
-/**
- * Check if Web Share API is supported
- */
-function isShareSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'share' in navigator
-}
-
-/**
- * Check if file sharing is supported
- */
-function isFileShareSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'canShare' in navigator
-}
-
-/**
- * Reactive share composable
- */
-export function useShare(): ShareRef {
-  const supported = isShareSupported()
-  const fileSupported = isFileShareSupported()
-
-  const canShare = (data?: ShareData): boolean => {
-    if (!supported) return false
-    if (!data) return true
-
-    // If files are included, check with canShare
-    if (data.files && data.files.length > 0) {
-      if (!fileSupported) return false
-      try {
-        return navigator.canShare(data as globalThis.ShareData)
-      }
-catch {
-        return false
-      }
+interface CraftShareBridge {
+  craft?: {
+    share?: {
+      present?: (payload: { title?: string, text?: string, url?: string, imageBase64?: string, filename?: string }) => Promise<boolean> | boolean
     }
+  }
+}
 
-    // Basic share data is always supported if API exists
-    return !!(data.title || data.text || data.url)
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return typeof btoa === 'function' ? btoa(binary) : Buffer.from(bytes).toString('base64')
+}
+
+/**
+ * Cross-platform sharing composable for STX web and native Craft screens.
+ * Uses `globalThis.craft.share.present` on native iOS/macOS/Android hosts,
+ * Web Share API (Level 2 files when supported) in browsers, and graceful
+ * clipboard/download fallbacks everywhere else.
+ */
+export function useShare(): ShareControls {
+  const craftShare = () => (globalThis as unknown as CraftShareBridge).craft?.share
+  const hasWebShare = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+  function intentUrl(platform: 'x' | 'bluesky' | 'reddit' | 'whatsapp', payload: Pick<SharePayload, 'title' | 'text' | 'url'>): string {
+    const text = (payload.text ?? payload.title ?? '').trim()
+    const url = (payload.url ?? '').trim()
+    const combined = [text, url].filter(Boolean).join(' ')
+    if (platform === 'x') {
+      const q = new URLSearchParams()
+      if (text) q.set('text', text)
+      if (url) q.set('url', url)
+      return `https://twitter.com/intent/tweet?${q.toString()}`
+    }
+    if (platform === 'bluesky') {
+      return `https://bsky.app/intent/compose?text=${encodeURIComponent(combined)}`
+    }
+    if (platform === 'reddit') {
+      const q = new URLSearchParams()
+      if (url) q.set('url', url)
+      if (payload.title || text) q.set('title', payload.title || text)
+      return `https://www.reddit.com/submit?${q.toString()}`
+    }
+    return `https://wa.me/?text=${encodeURIComponent(combined)}`
   }
 
-  const share = async (data: ShareData): Promise<ShareResult> => {
-    if (!supported) {
-      return {
-        success: false,
-        error: new Error('Web Share API is not supported'),
-      }
-    }
-
-    // Validate data
-    if (!data.title && !data.text && !data.url && (!data.files || data.files.length === 0)) {
-      return {
-        success: false,
-        error: new Error('Share data must include at least one of: title, text, url, or files'),
-      }
-    }
-
-    // Check if this specific data can be shared
-    if (!canShare(data)) {
-      return {
-        success: false,
-        error: new Error('This content cannot be shared on this device'),
-      }
-    }
-
+  async function copyImage(blob: Blob): Promise<boolean> {
+    if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.write !== 'function') return false
+    const ItemCtor = (globalThis as unknown as { ClipboardItem?: new (items: Record<string, Blob>) => ClipboardItem }).ClipboardItem
+    if (!ItemCtor) return false
     try {
-      await navigator.share(data as globalThis.ShareData)
-      return { success: true }
+      await navigator.clipboard.write([new ItemCtor({ [blob.type || 'image/png']: blob })])
+      return true
     }
-catch (err) {
-      // User cancelled
-      if (err instanceof Error && err.name === 'AbortError') {
-        return { success: false, cancelled: true }
+    catch {
+      return false
+    }
+  }
+
+  async function share(payload: SharePayload): Promise<ShareOutcome> {
+    const filename = payload.filename || 'share-card.png'
+    const native = craftShare()
+    if (native?.present) {
+      try {
+        const imageBase64 = payload.image ? await blobToBase64(payload.image) : undefined
+        const ok = await native.present({ title: payload.title, text: payload.text, url: payload.url, imageBase64, filename })
+        return ok === false ? 'cancelled' : 'native'
       }
-      return {
-        success: false,
-        error: err instanceof Error ? err : new Error(String(err)),
+      catch { /* fall through to Web Share / clipboard */ }
+    }
+
+    if (hasWebShare()) {
+      try {
+        const data: ShareData = {}
+        if (payload.title) data.title = payload.title
+        if (payload.text) data.text = payload.text
+        if (payload.url) data.url = payload.url
+        if (payload.image && typeof File !== 'undefined') {
+          const file = payload.image instanceof File
+            ? payload.image
+            : new File([payload.image], filename, { type: payload.image.type || 'image/png' })
+          if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+            data.files = [file]
+          }
+        }
+        await navigator.share(data)
+        return 'web-share'
+      }
+      catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled'
       }
     }
+
+    const fallbackText = [payload.text ?? payload.title, payload.url].filter(Boolean).join('\n')
+    if (fallbackText && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(fallbackText)
+        return 'clipboard'
+      }
+      catch { /* continue */ }
+    }
+
+    return 'unsupported'
   }
 
   return {
-    isSupported: () => supported,
-    isFileShareSupported: () => fileSupported,
-    canShare,
+    get supported(): boolean {
+      return !!(craftShare()?.present || hasWebShare())
+    },
     share,
-  }
-}
-
-/**
- * Simple share helper
- */
-export async function share(data: ShareData): Promise<ShareResult> {
-  return useShare().share(data)
-}
-
-/**
- * Share a URL with optional title and text
- */
-export async function shareURL(
-  url: string,
-  title?: string,
-  text?: string
-): Promise<ShareResult> {
-  return share({ url, title, text })
-}
-
-/**
- * Share text content
- */
-export async function shareText(text: string, title?: string): Promise<ShareResult> {
-  return share({ text, title })
-}
-
-/**
- * Share files
- */
-export async function shareFiles(
-  files: File[],
-  title?: string,
-  text?: string
-): Promise<ShareResult> {
-  return share({ files, title, text })
-}
-
-/**
- * Create a shareable file from a blob
- */
-export function createShareableFile(
-  blob: Blob,
-  filename: string,
-  mimeType?: string
-): File {
-  return new File([blob], filename, { type: mimeType || blob.type })
-}
-
-/**
- * Share current page
- */
-export async function shareCurrentPage(text?: string): Promise<ShareResult> {
-  if (typeof document === 'undefined' || typeof location === 'undefined') {
-    return { success: false, error: new Error('Not in browser environment') }
-  }
-
-  return share({
-    title: document.title,
-    url: location.href,
-    text,
-  })
-}
-
-/**
- * Copy to clipboard as fallback when share is not supported
- */
-export async function shareWithFallback(
-  data: ShareData,
-  fallbackMessage?: string
-): Promise<ShareResult & { usedFallback?: boolean }> {
-  const sharer = useShare()
-
-  // Try native share first
-  if (sharer.isSupported() && sharer.canShare(data)) {
-    const result = await sharer.share(data)
-    if (result.success || result.cancelled) {
-      return result
-    }
-  }
-
-  // Fallback to clipboard
-  const textToCopy = data.url || data.text || data.title || ''
-  if (!textToCopy) {
-    return { success: false, error: new Error('Nothing to copy') }
-  }
-
-  try {
-    await navigator.clipboard.writeText(textToCopy)
-    if (fallbackMessage) {
-      alert(fallbackMessage)
-    }
-    return { success: true, usedFallback: true }
-  }
-catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err : new Error(String(err)),
-      usedFallback: true,
-    }
+    copyImage,
+    intentUrl,
   }
 }

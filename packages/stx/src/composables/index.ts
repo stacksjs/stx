@@ -524,3 +524,9 @@ export {
   type KineticPanEvent,
   type KineticPinchEvent,
 } from './use-kinetic-camera'
+export {
+  useShare,
+  type ShareControls,
+  type ShareOutcome,
+  type SharePayload,
+} from './use-share'
