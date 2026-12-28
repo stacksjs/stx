@@ -172,10 +172,28 @@ describe('attributes', () => {
   })
 
   it('does not let an SVG animation write what could not be written directly', () => {
-    const options = { allowedTags: ['svg', 'a', 'set', 'animate'], allowedAttributes: ['attributeName', 'to', 'values'] }
+    const options = { allowedTags: ['svg', 'a', 'set', 'animate', 'svg:set'], allowedAttributes: ['attributeName', 'to', 'values'] }
     expect(sanitize('<svg><a><set attributeName="href" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
     expect(sanitize('<animate attributeName="xlink&colon;href" values="javascript:alert(1)">', options)).not.toContain('attributeName')
+    // SMIL extra-colon QName bypasses (CVE-2026-145156 / GHSA-8g6g-w2rq-xcmc) and obfuscated/prefixed targets
+    expect(sanitize('<svg><a><set attributeName="xlink:href:x" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><set attributeName="href:x" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><set attributeName="xlink:&#x09;href" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><set attributeName="href\x00" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><set attributeName="svg:onbegin" to="alert(1)"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><set attributeName="srcdoc" to="<script>alert(1)</script>"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><set attributeName="formaction" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
+    expect(sanitize('<svg><a><svg:set attributeName="xlink:href:x" to="javascript:alert(1)"/></a></svg>', options)).not.toContain('attributeName')
     expect(sanitize('<animate attributeName="opacity" values="0;1">', options)).toContain('attributeName="opacity"')
+    expect(sanitize('<animate attributeName="xml:space" values="preserve">', options)).toContain('attributeName="xml:space"')
+  })
+
+  it('blocks namespaced event handlers and extra-colon URL attributes even under permissive allowlists', () => {
+    const permissive = { allowedTags: ['svg', 'a'], allowedAttributes: ['xlink:href', 'xlink:href:x', 'foo:href', 'svg:onclick'] }
+    expect(sanitize('<svg><a xlink:href:x="javascript:alert(1)">go</a></svg>', permissive)).not.toContain('javascript:')
+    expect(sanitize('<svg><a foo:href="javascript:alert(1)">go</a></svg>', permissive)).not.toContain('javascript:')
+    expect(sanitize('<svg><a svg:onclick="alert(1)">go</a></svg>', permissive)).not.toContain('onclick')
+    expect(sanitize('<svg><a xlink:href="https://example.com">go</a></svg>', permissive)).toContain('xlink:href="https://example.com"')
   })
 })
 

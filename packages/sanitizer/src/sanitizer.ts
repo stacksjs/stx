@@ -96,7 +96,8 @@ const TAG_NAME_REGEX = /^[a-z][\w:.-]*$/i
 const ATTRIBUTE_NAME_REGEX = /^[^\s"'<>/=]+$/
 const PREFIXED_ATTRIBUTE_REGEX = /^(?:data|aria)-[\w:.-]+$/
 const SVG_ANIMATION_REGEX = /^(?:set|animate\w*)$/
-const SCRIPTABLE_TARGET_REGEX = /^on|(?:^|:)href$/
+// eslint-disable-next-line no-control-regex
+const ANIMATION_TARGET_STRIP_REGEX = /[\s\x00-\x1F\x7F]+/g
 
 // How many unterminated tags are looked at one by one. Each costs a scan to the
 // end of the input; past this many, the rest is escaped as text in one go.
@@ -368,16 +369,48 @@ function toRecord(attributes: AttributeToken[]): Record<string, string> {
 }
 
 /**
+ * Whether an SVG SMIL `attributeName` target is free of scriptable or URL-bearing
+ * attributes. Rejects malformed multi-colon QNames (e.g. `xlink:href:x`,
+ * CVE-2026-145156 / GHSA-8g6g-w2rq-xcmc), empty segments, embedded control
+ * characters, event handlers, `srcdoc`, and URL attributes in any segment.
+ */
+function isSafeAnimationTarget(value: string): boolean {
+  const decoded = decodeEntities(value).replace(ANIMATION_TARGET_STRIP_REGEX, '').toLowerCase()
+  if (!decoded)
+    return true
+  if (URL_ATTRIBUTES.has(decoded))
+    return false
+  const parts = decoded.split(':')
+  if (parts.length > 2)
+    return false
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!
+    if (!part || part.startsWith('on') || part === 'srcdoc' || URL_ATTRIBUTES.has(part))
+      return false
+  }
+  return true
+}
+
+/**
  * Whether an attribute is free of script, whoever asked for it
  */
 function isAttributeSafe(lowerName: string, value: string, tag: string, compiled: CompiledSanitizerOptions): boolean {
-  if (lowerName.startsWith('on') || lowerName === 'srcdoc')
+  const colon = lowerName.lastIndexOf(':')
+  const localAttr = colon === -1 ? lowerName : lowerName.slice(colon + 1)
+  if (lowerName.startsWith('on') || localAttr.startsWith('on') || lowerName === 'srcdoc' || localAttr === 'srcdoc')
     return false
-  if (URL_ATTRIBUTES.has(lowerName))
+  if (
+    URL_ATTRIBUTES.has(lowerName)
+      || URL_ATTRIBUTES.has(localAttr)
+      || (colon !== -1 && lowerName.split(':').some(part => URL_ATTRIBUTES.has(part)))
+  ) {
     return isUrlSafe(value, tag, lowerName, compiled)
+  }
   // <set attributeName="href" to="javascript:..."> writes the URL afterwards
-  if (lowerName === 'attributename' && SVG_ANIMATION_REGEX.test(tag))
-    return !SCRIPTABLE_TARGET_REGEX.test(decodeEntities(value).trim().toLowerCase())
+  const tagColon = tag.lastIndexOf(':')
+  const localTag = tagColon === -1 ? tag : tag.slice(tagColon + 1)
+  if (localAttr === 'attributename' && SVG_ANIMATION_REGEX.test(localTag))
+    return isSafeAnimationTarget(value)
   return true
 }
 
