@@ -25,6 +25,12 @@ test.skipIf(process.platform !== 'darwin')('compiled native backends inherit the
       'com.apple.security.app-sandbox': true,
       'com.apple.security.inherit': true,
     })
+    const parent = Bun.spawnSync(['/usr/bin/codesign', '-d', '--entitlements', ':-', app])
+    expect(JSON.parse(Bun.spawnSync(['/usr/bin/plutil', '-convert', 'json', '-o', '-', '-'], { stdin: parent.stdout }).stdout.toString())).toEqual({
+      'com.apple.security.cs.allow-jit': true,
+      'com.apple.security.app-sandbox': true,
+      'com.apple.security.network.server': true,
+    })
     expect(Bun.spawnSync(['/usr/bin/codesign', '--verify', '--deep', '--strict', app]).exitCode).toBe(0)
   }
   finally { rmSync(work, { recursive: true, force: true }) }

@@ -33,33 +33,45 @@ export function embedMacOSProvisioningProfile(source: string, bundle: string): v
   chmodSync(embedded, 0o644)
 }
 
+/** An entitlements plist as an object. */
+function readEntitlements(path: string): Record<string, unknown> {
+  const read = Bun.spawnSync(['/usr/bin/plutil', '-convert', 'json', '-o', '-', path])
+  if (read.exitCode !== 0) throw new Error('Could not read the app entitlements plist.')
+  return JSON.parse(read.stdout.toString())
+}
+
+/** Write an entitlements plist where codesign can read it. */
+function writeEntitlements(path: string, entitlements: Record<string, unknown>): string {
+  writeFileSync(path, JSON.stringify(entitlements))
+  if (Bun.spawnSync(['/usr/bin/plutil', '-convert', 'xml1', path]).exitCode !== 0) throw new Error('Could not generate the app entitlements.')
+  return path
+}
+
 export async function signMacOSBundle(bundle: string, nestedExecutables: string[] = [], options: MacOSSigningOptions = {}): Promise<void> {
   if (process.platform !== 'darwin') return
   let signingEntitlements = options.entitlements
   let temporary: string | undefined
   try {
+    if (options.hardenedRuntime) {
+      // The app runs its screens in JavaScriptCore, which the hardened runtime
+      // leaves interpreting every line, about three times slower, without this.
+      temporary = mkdtempSync(join(tmpdir(), 'stx-entitlements-'))
+      const requested = options.entitlements ? readEntitlements(options.entitlements) : {}
+      signingEntitlements = writeEntitlements(join(temporary, 'app.plist'), { 'com.apple.security.cs.allow-jit': true, ...requested })
+    }
     if (options.provisioningProfile) {
       if (!options.identity || options.identity === '-') throw new Error('A provisioning profile requires a signing identity.')
       const decoded = Bun.spawnSync(['/usr/bin/security', 'cms', '-D', '-i', options.provisioningProfile])
       if (decoded.exitCode !== 0) throw new Error('Could not decode the macOS provisioning profile.')
       const profileEntitlements = parseMacOSProfileEntitlements(decoded.stdout)
-      let entitlements: Record<string, unknown> = {}
-      if (options.entitlements) {
-        const requested = Bun.spawnSync(['/usr/bin/plutil', '-convert', 'json', '-o', '-', options.entitlements])
-        if (requested.exitCode !== 0) throw new Error('Could not read the app entitlements plist.')
-        entitlements = JSON.parse(requested.stdout.toString())
-      }
+      const entitlements = signingEntitlements ? readEntitlements(signingEntitlements) : {}
       // These bind the main executable to the profile. Do not copy unrelated
       // permissions (such as wildcard keychain groups) into the application.
       for (const key of ['com.apple.application-identifier', 'com.apple.developer.team-identifier']) {
         if (profileEntitlements[key]) entitlements[key] = profileEntitlements[key]
       }
-      temporary = mkdtempSync(join(tmpdir(), 'stx-entitlements-'))
-      signingEntitlements = join(temporary, 'entitlements.plist')
-      writeFileSync(signingEntitlements, JSON.stringify(entitlements))
-      if (Bun.spawnSync(['/usr/bin/plutil', '-convert', 'xml1', signingEntitlements]).exitCode !== 0) {
-        throw new Error('Could not generate the provisioned app entitlements.')
-      }
+      temporary ??= mkdtempSync(join(tmpdir(), 'stx-entitlements-'))
+      signingEntitlements = writeEntitlements(join(temporary, 'entitlements.plist'), entitlements)
       embedMacOSProvisioningProfile(options.provisioningProfile, bundle)
     }
     let helperEntitlements: string | undefined
