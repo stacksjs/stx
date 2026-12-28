@@ -298,6 +298,18 @@ export function hostScopeModule(chain: readonly TemplateHost[], read: (file: str
     const own = [...new Set([...collectBlockDeclarations(code), ...valueImportNames(code)])]
     const input = keys.filter(key => !own.includes(key))
     const body = lifted.body.replace(/^[ \t]*export[ \t]+(?=(?:const|let|var|function|async|class|interface|type|enum)\b)/gm, '')
+    // Preserve declared union types on top-level `let x: Foo | null = null` so
+    // TypeScript control-flow narrowing inside `read()` does not collapse `x` to
+    // `null` or `undefined` when partials read `x?.prop` (which would narrow to `never`).
+    const annotatedLets = new Map<string, string>()
+    for (const match of body.matchAll(/^[ \t]*(?:let|var)\s+([A-Za-z_$][\w$]*)\s*:\s*([^=\n;]+?)\s*(?:=|;|$)/gm)) {
+      const name = match[1]
+      const typeText = match[2].trim()
+      if (name && typeText && own.includes(name) && !typeText.includes('{') && !typeText.includes('}')) {
+        annotatedLets.set(name, typeText)
+      }
+    }
+    const returnProps = own.map(name => annotatedLets.has(name) ? `${name}: ${name} as (${annotatedLets.get(name)})` : name)
     const data = edge.kind === 'include' && edge.args ? edge.args : ''
     declarations.push(
       `type ${id}Parent = ${parentType};`,
@@ -306,7 +318,7 @@ export function hostScopeModule(chain: readonly TemplateHost[], read: (file: str
       `export async function read(__stxParent: ${id}Parent) {`,
       input.length > 0 ? `const { ${input.join(', ')} } = __stxParent;` : '',
       body,
-      `;return { ...__stxParent${own.length > 0 ? `, ${own.join(', ')}` : ''}${data ? `, ...(${data})` : ''} };`,
+      `;return { ...__stxParent${returnProps.length > 0 ? `, ${returnProps.join(', ')}` : ''}${data ? `, ...(${data})` : ''} };`,
       '}',
       '}',
     )

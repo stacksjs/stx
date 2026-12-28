@@ -65,6 +65,11 @@ export {
   copyToClipboard,
   type ClipboardRef,
 } from './use-clipboard'
+export {
+  useClipboardImage,
+  type ClipboardImageControls,
+  type ClipboardImageResult,
+} from './use-clipboard-image'
 
 // Media Queries
 export {

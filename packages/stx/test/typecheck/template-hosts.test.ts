@@ -224,4 +224,23 @@ const copy: ReplayCopy = current
     expect(result.diagnostics.filter(d => d.category === 'error')).toEqual([])
     expect(result.diagnostics.filter(d => d.message.includes('could not be read as one scope'))).toEqual([])
   })
+
+  it('preserves annotated let union types assigned inside callbacks for included partials', async () => {
+    const { path } = await project('annotated-let-union', {
+      'views/play.stx': `<script client>
+interface Controller { pause: () => void }
+let game: Controller | null = null
+setTimeout(() => { game = { pause() {} } }, 0)
+</script>
+@include('../partials/controls')
+`,
+      'partials/controls.stx': '<button @click="game?.pause()">Pause</button>',
+    })
+    const result = await typecheckStxFiles([path('views/play.stx'), path('partials/controls.stx')], {
+      partialsDir: path('partials'),
+      layoutsDir: path('views/layouts'),
+    })
+    expect(result.failure).toBeUndefined()
+    expect(result.diagnostics.filter(d => d.category === 'error')).toEqual([])
+  })
 })
