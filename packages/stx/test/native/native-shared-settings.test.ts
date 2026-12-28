@@ -220,6 +220,7 @@ window.probe = { unread }
 
     // The controls inside are the host's own: an NSSwitch and an NSPopUpButton fed its choices.
     const toggle = mac.ofType('Switch')[0]!
+    expect(toggle.props.accessibilityLabel).toBe('Open at login')
     expect(toggle.props.value).toBe(true)
     mac.press(toggle, 'onValueChange', { value: false })
     await mac.settle()

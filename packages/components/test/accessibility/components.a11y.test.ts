@@ -368,8 +368,20 @@ describe('Component Accessibility Tests', () => {
       expect(issues.filter(i => i.severity === 'error')).toHaveLength(0)
     })
 
-    it('Switch has a fallback accessible name when no label is provided', async () => {
-      expect(markup(await render('<Switch />'))).toMatch(/<button\b[^>]*\baria-label="Toggle switch"/)
+    it('Switch accepts aria-label / accessibilityLabel without drawing visible text and stays unnamed otherwise (#2358)', async () => {
+      const bare = markup(await render('<Switch />'))
+      expect(bare).toMatch(/<button\b[^>]*\brole="switch"/)
+      expect(bare).not.toMatch(/<button\b[^>]*\saria-label="/)
+
+      const withAria = markup(await render('<Switch aria-label="Airplane mode" />'))
+      expect(withAria).toMatch(/<button\b[^>]*\saria-label="Airplane mode"/)
+      expect(withAria).not.toMatch(/<label\b[^>]*\saria-label=/)
+      expect(withAria).not.toMatch(/<span\b[^>]*>\s*Airplane mode\s*<\/span>/)
+
+      const withNative = markup(await render('<Switch accessibilityLabel="Focus mode" />'))
+      expect(withNative).toMatch(/<button\b[^>]*\saria-label="Focus mode"/)
+      expect(withNative).not.toMatch(/<label\b[^>]*\saccessibilityLabel=/)
+      expect(withNative).not.toMatch(/<span\b[^>]*>\s*Focus mode\s*<\/span>/)
     })
 
     it('Progress announces its value', async () => {
