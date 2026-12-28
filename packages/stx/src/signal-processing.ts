@@ -1754,29 +1754,33 @@ function rebuildSetupOwner(
   return chunks.join('')
 }
 
-interface PreparedClientSetup {
+export interface PreparedClientSetup {
   source: string
   runtimeGlobals: string
   scope: string
   bytes: number
 }
 
+// Room for a few large pages: a setup over the whole budget is not kept at all,
+// and then every request prepares and minifies it again.
 const preparedClientSetups = renderMemo<PreparedClientSetup>(32, {
-  maxBytes: 2 * 1024 * 1024,
+  maxBytes: 16 * 1024 * 1024,
   sizeOf: setup => setup.bytes,
 })
 
-function prepareClientSetup(mergedSource: string): PreparedClientSetup {
-  const cached = preparedClientSetups.get(mergedSource)
+/** @internal Exported for its test. */
+export function prepareClientSetup(mergedSource: string): PreparedClientSetup {
+  const key = contentKey(mergedSource)
+  const cached = preparedClientSetups.get(key)
   if (cached) return cached
 
   const source = dedupeTopLevelDeclarations(mergedSource)
   const names = extractExports(source).split(',').map(name => name.trim()).filter(Boolean)
   const runtimeGlobals = buildRuntimeGlobalsDestructure('const', names)
   const scope = scopeObject(source, names)
-  const bytes = 2 * (mergedSource.length + source.length + runtimeGlobals.length + scope.length)
+  const bytes = 2 * (source.length + runtimeGlobals.length + scope.length)
   const setup = { source, runtimeGlobals, scope, bytes }
-  preparedClientSetups.set(mergedSource, setup)
+  preparedClientSetups.set(key, setup)
   return setup
 }
 

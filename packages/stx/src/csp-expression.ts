@@ -8,8 +8,11 @@ interface CachedCspParts {
   bytes: number
 }
 
-const compiledCspExpressions = new LRUCache<string, CachedCspParts>(2048, {
-  maxBytes: 2 * 1024 * 1024,
+// A render reads a page's expressions in the same order every time, so a cache
+// smaller than the page drops each one just before it is wanted again and never
+// hits. A large workspace page has about 3,600.
+const compiledCspExpressions = new LRUCache<string, CachedCspParts>(16384, {
+  maxBytes: 8 * 1024 * 1024,
   sizeOf: entry => entry.bytes,
 })
 

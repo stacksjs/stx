@@ -7,9 +7,11 @@
  * place, so the two cannot disagree about what a page does.
  */
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
-import { LRUCache } from './performance-utils'
+import { contentKey, renderMemo } from './render-memo'
 
-const declarationsByScript = new LRUCache<string, { names: ReadonlySet<string>, bytes: number }>(32, {
+// Keyed by the script's hash. Holding the script itself counted it against the
+// budget, and one over 512K characters was never remembered.
+const declarationsByScript = renderMemo<{ names: ReadonlySet<string>, bytes: number }>(32, {
   maxBytes: 1024 * 1024,
   sizeOf: result => result.bytes,
 })
@@ -55,7 +57,8 @@ function collectDestructuredBindings(pattern: string, objectPattern: boolean, bi
  * `const` inside a message cannot claim ownership of anything.
  */
 export function clientDeclaredIdentifiers(code: string): ReadonlySet<string> {
-  const cached = declarationsByScript.get(code)
+  const key = contentKey(code)
+  const cached = declarationsByScript.get(key)
   if (cached) return cached.names
 
   const stripped = stripCommentsAndLiterals(code)
@@ -84,9 +87,9 @@ export function clientDeclaredIdentifiers(code: string): ReadonlySet<string> {
     if (atTopLevel(match.index))
       collectDestructuredBindings(match[1], false, names)
   }
-  let bytes = code.length * 2
+  let bytes = 32
   for (const name of names) bytes += name.length * 2 + 32
-  declarationsByScript.set(code, { names, bytes })
+  declarationsByScript.set(key, { names, bytes })
   return names
 }
 
