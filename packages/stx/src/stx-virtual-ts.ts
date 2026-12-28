@@ -559,24 +559,27 @@ export function typeScopeImports(code: string, prefix: string): { imports: strin
   let moduleIndex = 0
   for (const statement of imports.split(/\n(?=import\b)/)) {
     if (!statement.trim()) continue
-    const from = /^import\s+(?:type\s+)?([\s\S]+?)\s+from\s*(['"][^'"]+['"])/.exec(statement)
+    const from = /^import\s+(type\s+)?([\s\S]+?)\s+from\s*(['"][^'"]+['"])/.exec(statement)
     if (!from) { hoisted.push(statement); continue }
+    const isStatementType = Boolean(from[1])
     const module = `${prefix}Module${moduleIndex++}`
-    hoisted.push(`import * as ${module} from ${from[2]}`)
-    const clause = from[1]
+    hoisted.push(`import * as ${module} from ${from[3]}`)
+    const clause = from[2]
     const named = /\{([\s\S]*?)\}/.exec(clause)
     for (const entry of named?.[1].split(',') ?? []) {
-      const [imported, local = imported] = entry.trim().replace(/^type\s+/, '').split(/\s+as\s+/)
-      if (imported === 'default') aliases.push(`const ${local} = ${module}.default; type ${local} = import(${from[2]}).default`)
-      else if (imported) aliases.push(`import ${local} = ${module}.${imported}`)
+      const trimmed = entry.trim()
+      const isEntryType = isStatementType || /^type\s+/.test(trimmed)
+      const [imported, local = imported] = trimmed.replace(/^type\s+/, '').split(/\s+as\s+/)
+      if (imported === 'default') aliases.push(isEntryType ? `type ${local} = import(${from[3]}).default` : `const ${local} = ${module}.default; type ${local} = import(${from[3]}).default`)
+      else if (imported) aliases.push(isEntryType ? `type ${local} = ${module}.${imported}` : `import ${local} = ${module}.${imported}`)
     }
     const rest = clause.replace(/\{[\s\S]*?\}/, '')
     const namespace = /\*\s+as\s+(\w+)/.exec(rest)
-    if (namespace) aliases.push(`import ${namespace[1]} = ${module}`)
+    if (namespace) aliases.push(isStatementType ? `type ${namespace[1]} = typeof ${module}` : `import ${namespace[1]} = ${module}`)
     const defaultName = /^\s*([\w$]+)/.exec(rest)?.[1]
     // `default` is not legal in an import-equals entity name. Preserve its
     // separate value/type sides (the original server block checks their use).
-    if (defaultName) aliases.push(`const ${defaultName} = ${module}.default; type ${defaultName} = import(${from[2]}).default`)
+    if (defaultName) aliases.push(isStatementType ? `type ${defaultName} = import(${from[3]}).default` : `const ${defaultName} = ${module}.default; type ${defaultName} = import(${from[3]}).default`)
   }
   return { imports: hoisted, aliases, body }
 }

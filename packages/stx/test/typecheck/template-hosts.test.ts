@@ -201,4 +201,27 @@ describe('layout hosts in published framework views', () => {
     const errors = await errorsIn(dir, [path('views/cart.stx'), path('partials/title.stx')])
     expect(errors.some(error => error.message.includes('Inherited context target cannot be resolved: layouts/missing'))).toBe(true)
   })
+
+  it('checks partials included from a host that imports re-exported types via import type or inline type', async () => {
+    const { dir, path } = await project('reexported-types', {
+      'lib/types.ts': 'export interface Replay { ticks: number }\nexport const VERSION = 3\n',
+      'lib/barrel.ts': "export { VERSION } from './types'\nexport type { Replay } from './types'\n",
+      'views/play.stx': `<script client>
+import { VERSION, type Replay } from '../lib/barrel'
+import type { Replay as ReplayCopy } from '../lib/barrel'
+const current: Replay = { ticks: VERSION }
+const copy: ReplayCopy = current
+</script>
+@include('../partials/hud')
+`,
+      'partials/hud.stx': '<p>{{ current.ticks + copy.ticks }}</p>',
+    })
+    const result = await typecheckStxFiles([path('views/play.stx'), path('partials/hud.stx')], {
+      partialsDir: path('partials'),
+      layoutsDir: path('views/layouts'),
+    })
+    expect(result.failure).toBeUndefined()
+    expect(result.diagnostics.filter(d => d.category === 'error')).toEqual([])
+    expect(result.diagnostics.filter(d => d.message.includes('could not be read as one scope'))).toEqual([])
+  })
 })
