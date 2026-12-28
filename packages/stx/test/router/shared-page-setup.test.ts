@@ -124,3 +124,82 @@ it('uses fresh server data with a shared setup across full-document router swaps
     rmSync(dir, { recursive: true, force: true })
   }
 }, 30_000)
+
+it('emits a valid minified shared page factory under NODE_ENV=production (#2366)', async () => {
+  const dir = createTempDir('stx-shared-page-setup-prod-')
+  const view = new WebView({ headless: true, backend: isolatedBrowserBackend() })
+  const prevNodeEnv = process.env.NODE_ENV
+  let server: ReturnType<typeof Bun.serve> | undefined
+  try {
+    process.env.NODE_ENV = 'production'
+    const template = `<script server>defineClientPayload({ initialCount })</script>
+    <!doctype html><html><head></head><body><main>
+      <output id="count">{{ label() }}</output>
+      <script client>
+        // Production comment that minification should strip without dropping the factory
+        const padding = "${'prod-shared-setup-'.repeat(300)}"
+        const count = state(initialCount)
+        const label = derived(() => 'Prod: ' + count() + ' (' + padding.length + ')')
+      </script>
+    </main></body></html>`
+
+    const html = await processDirectives(
+      template,
+      { initialCount: 42 },
+      join(dir, 'prod.stx'),
+      { buildMode: 'serve', externalizePageSetup: true, cache: false },
+      new Set(),
+    )
+
+    const factorySrc = /data-stx-page-factory src="([^"]+)"/.exec(html)?.[1]
+    expect(factorySrc).toBeDefined()
+    const hash = /^\/_stx\/modules\.([0-9a-f]{16})\.js$/.exec(factorySrc!)?.[1]
+    expect(hash).toBeDefined()
+
+    const bundle = getServeModuleBundle(hash!)
+    expect(bundle).toBeDefined()
+    expect(bundle).not.toMatch(/window\.__stx_page_factory_\w+\s*=\s*;/)
+    expect(bundle).toMatch(/^window\.__stx_page_factory_\w+=function\([^)]*\)\{/)
+    expect(bundle).not.toContain('Production comment that minification should strip')
+    // Must parse cleanly as classic JS without throwing SyntaxError.
+    // eslint-disable-next-line no-new-func
+    expect(() => new Function(bundle!)).not.toThrow()
+
+    server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const pathname = new URL(request.url).pathname
+        if (pathname === '/')
+          return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+        const match = /^\/_stx\/(modules|runtime|css)\.([0-9a-f]{16})\.(js|css)$/.exec(pathname)
+        if (match) {
+          const [, kind, assetHash] = match
+          const content = kind === 'modules' ? getServeModuleBundle(assetHash)
+            : kind === 'css' ? getCssServeAsset(assetHash)
+            : (await getServeClientAsset('runtime')).content
+          if (content !== undefined)
+            return new Response(content, { headers: { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript' } })
+        }
+        return new Response(null, { status: 404 })
+      },
+    })
+
+    await view.navigate(`http://localhost:${server.port}/`)
+    const expected = `Prod: 42 (${'prod-shared-setup-'.repeat(300).length})`
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await view.evaluate('document.querySelector("#count")?.textContent') === expected)
+        break
+      await Bun.sleep(25)
+    }
+    expect(await view.evaluate('document.querySelector("#count")?.textContent')).toBe(expected)
+  }
+  finally {
+    if (prevNodeEnv === undefined)
+      delete process.env.NODE_ENV
+    else
+      process.env.NODE_ENV = prevNodeEnv
+    view.close()
+    server?.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 30_000)

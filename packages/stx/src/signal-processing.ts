@@ -1785,11 +1785,13 @@ export function prepareClientSetup(mergedSource: string): PreparedClientSetup {
 }
 
 // One factory per prepared setup. Its lifetime follows the byte-bounded
-// prepared-code cache above. Only binding names cross into the factory.
+// prepared-code cache above. Only binding names and production minification
+// state cross into the factory.
 const sharedPageFactories = new WeakMap<PreparedClientSetup, { bindings: string, key: string, code: string }>()
 
 function sharedPageFactory(setup: PreparedClientSetup, names: string[]) {
-  const bindings = names.join('\0')
+  const production = isProduction()
+  const bindings = `${production ? '1' : '0'}\0${names.join('\0')}`
   const remembered = sharedPageFactories.get(setup)
   if (remembered?.bindings === bindings) return remembered
 
@@ -1804,9 +1806,14 @@ ${escapeScriptBody(setup.source)}
   return ${withBridgedNames(setup.scope, names)};
   };
 }`
-  const factory = isProduction() ? minifyClassicScript(`(${rawFactory})`).replace(/^\(([\s\S]*)\);?$/, '$1') : rawFactory
-  const key = `__stx_page_factory_${Bun.hash(factory).toString(36)}`
-  const shared = { bindings, key, code: `window.${key}=${factory};\n` }
+  const key = `__stx_page_factory_${Bun.hash(rawFactory).toString(36)}`
+  const rawCode = `window.${key}=${rawFactory};\n`
+  // Minify the full assignment statement rather than a bare parenthesized
+  // function expression (`(${rawFactory})`): Bun's transpiler dead-code-eliminates
+  // an unused expression statement to "" in production (stacksjs/stx#2366).
+  const minified = production ? minifyClassicScript(rawCode) : ''
+  const code = minified ? `${minified}\n` : rawCode
+  const shared = { bindings, key, code }
   sharedPageFactories.set(setup, shared)
   return shared
 }
