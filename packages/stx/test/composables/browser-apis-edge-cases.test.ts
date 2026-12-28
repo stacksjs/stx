@@ -1541,6 +1541,80 @@ describe('device & platform browser API composables', () => {
     unsubAuto()
   })
 
+  it('shares through a Craft host, and copies where there is no share sheet', async () => {
+    trackRestore(patchProp(navigator, 'share', undefined, true))
+    trackRestore(patchProp(navigator, 'canShare', undefined, true))
+    let copied = ''
+    trackRestore(patchProp(navigator, 'clipboard', {
+      writeText: async (text: string) => { copied = text },
+    }))
+
+    const sharer = useShare()
+    expect(sharer.supported).toBe(false)
+    expect(await sharer.shareOrCopy({ text: 'Score 9', url: 'https://stx.dev' })).toBe('clipboard')
+    expect(copied).toBe('Score 9\nhttps://stx.dev')
+    expect(await sharer.shareOrCopy({})).toBe('unsupported')
+
+    const presented: Record<string, unknown>[] = []
+    let answer = true
+    trackRestore(patchProp(globalThis, 'craft', {
+      share: { present: async (payload: Record<string, unknown>) => { presented.push(payload); return answer } },
+    }))
+    expect(sharer.supported).toBe(true)
+    expect(sharer.isSupported()).toBe(true)
+    expect(await sharer.shareOrCopy({ text: 'Hi', image: new Blob(['abc']), filename: 'card.png' })).toBe('native')
+    expect(presented[0]).toMatchObject({ text: 'Hi', imageBase64: btoa('abc'), filename: 'card.png' })
+    expect(await sharer.share({ text: 'Hi' })).toEqual({ success: true })
+
+    answer = false
+    expect(await sharer.shareOrCopy({ text: 'Hi' })).toBe('cancelled')
+    expect(await sharer.share({ text: 'Hi' })).toEqual({ success: false, cancelled: true })
+  })
+
+  it('reports what the browser share sheet did, and builds intent URLs', async () => {
+    let shared: { files?: File[] } = {}
+    trackRestore(patchProp(navigator, 'share', async (data: { files?: File[] }) => { shared = data }))
+    trackRestore(patchProp(navigator, 'canShare', () => true))
+
+    const sharer = useShare()
+    expect(await sharer.shareOrCopy({ text: 'Hi', image: new Blob(['abc'], { type: 'image/png' }) })).toBe('web-share')
+    expect(shared.files?.[0]?.name).toBe('share-card.png')
+
+    const post = { text: 'Hi there', url: 'https://stx.dev' }
+    expect(sharer.intentUrl('x', post)).toBe('https://twitter.com/intent/tweet?text=Hi+there&url=https%3A%2F%2Fstx.dev')
+    expect(sharer.intentUrl('bluesky', post)).toBe('https://bsky.app/intent/compose?text=Hi%20there%20https%3A%2F%2Fstx.dev')
+    expect(sharer.intentUrl('reddit', post)).toBe('https://www.reddit.com/submit?url=https%3A%2F%2Fstx.dev&title=Hi+there')
+    expect(sharer.intentUrl('whatsapp', post)).toBe('https://wa.me/?text=Hi%20there%20https%3A%2F%2Fstx.dev')
+  })
+
+  it('keeps the display awake through a Craft host, with live getters on every wake lock', async () => {
+    trackRestore(patchProp(navigator, 'wakeLock', undefined, true))
+    const calls: boolean[] = []
+    trackRestore(patchProp(globalThis, 'craft', {
+      display: { keepAwake: (enabled: boolean) => { calls.push(enabled); return true } },
+    }))
+
+    expect(isWakeLockSupported()).toBe(true)
+    let wanted = true
+    const lock = useConditionalWakeLock(() => wanted)
+    expect(lock.supported).toBe(true)
+    expect(lock.active).toBe(false)
+    await lock.check()
+    expect(lock.active).toBe(true)
+    expect(lock.get().type).toBe('screen')
+    wanted = false
+    await lock.check()
+    expect(lock.active).toBe(false)
+    expect(calls).toEqual([true, false])
+
+    const auto = useAutoWakeLock()
+    await wait(5)
+    expect(auto.active).toBe(true)
+    auto.subscribe(() => {})()
+    await wait(5)
+    expect(auto.active).toBe(false)
+  })
+
   it('handles useDeviceOrientation, useDeviceMotion, permissions, and useParallax', async () => {
     trackRestore(patchProp(window, 'DeviceOrientationEvent', undefined, true))
     trackRestore(patchProp(window, 'DeviceMotionEvent', undefined, true))

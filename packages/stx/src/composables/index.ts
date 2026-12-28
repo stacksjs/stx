@@ -225,9 +225,13 @@ export {
   shareCurrentPage,
   shareWithFallback,
   createShareableFile,
+  type ShareControls,
   type ShareData,
-  type ShareResult,
+  type ShareOutcome,
+  type SharePayload,
+  type SharePlatform,
   type ShareRef,
+  type ShareResult,
 } from './use-share'
 
 // Permissions
@@ -383,6 +387,7 @@ export {
   useAutoWakeLock,
   useConditionalWakeLock,
   isWakeLockSupported,
+  type WakeLockControls,
   type WakeLockState,
   type WakeLockRef,
 } from './use-wake-lock'
@@ -524,13 +529,3 @@ export {
   type KineticPanEvent,
   type KineticPinchEvent,
 } from './use-kinetic-camera'
-export {
-  useShare,
-  type ShareControls,
-  type ShareOutcome,
-  type SharePayload,
-} from './use-share'
-export {
-  useWakeLock,
-  type WakeLockControls,
-} from './use-wake-lock'
