@@ -2117,29 +2117,31 @@ export async function renderComponentWithSlot(
      * own pass runs over the expanded output afterwards and finds no tags left
      * in the slot region, so nothing is done twice.
      */
-    if (/<[A-Z][\w.-]*[\s/>]/.test(callerSlotContent)) {
-      const { processComponents } = await importOnce('stx/component-renderer', () => import('./component-renderer'))
-      const slotComponentContext: Record<string, unknown> = { ...parentContext, __processedComponents: components, ...callerLoopScope }
-      callerSlotContent = await processComponents(
-        callerSlotContent,
-        slotComponentContext,
-        parentFilePath,
-        options,
-        dependencies,
-      )
-      // What those components left as `{{ }}` for the client was recorded on
-      // this copy. Handed back, so the caller's pass below and every pass
-      // after it leave them alone: otherwise a component inside another's
-      // slot had its `{{ title() }}` evaluated in the caller's scope, where
-      // the name is undefined, and rendered empty. On a native screen every
-      // element is a component (View, Text), so that was every component's
-      // text binding.
-      const recorded = slotComponentContext.__stx_preserved_client_expressions
-      if (Array.isArray(recorded) && recorded.length > 0) {
-        parentContext.__stx_preserved_client_expressions = [...new Set([
-          ...(Array.isArray(parentContext.__stx_preserved_client_expressions) ? parentContext.__stx_preserved_client_expressions as string[] : []),
-          ...recorded as string[],
-        ])]
+    if (callerSlotContent.includes('<')) {
+      const { hasPotentialComponentTag, processComponents } = await importOnce('stx/component-renderer', () => import('./component-renderer'))
+      if (hasPotentialComponentTag(callerSlotContent)) {
+        const slotComponentContext: Record<string, unknown> = { ...parentContext, __processedComponents: components, ...callerLoopScope }
+        callerSlotContent = await processComponents(
+          callerSlotContent,
+          slotComponentContext,
+          parentFilePath,
+          options,
+          dependencies,
+        )
+        // What those components left as `{{ }}` for the client was recorded on
+        // this copy. Handed back, so the caller's pass below and every pass
+        // after it leave them alone: otherwise a component inside another's
+        // slot had its `{{ title() }}` evaluated in the caller's scope, where
+        // the name is undefined, and rendered empty. On a native screen every
+        // element is a component (View, Text), so that was every component's
+        // text binding.
+        const recorded = slotComponentContext.__stx_preserved_client_expressions
+        if (Array.isArray(recorded) && recorded.length > 0) {
+          parentContext.__stx_preserved_client_expressions = [...new Set([
+            ...(Array.isArray(parentContext.__stx_preserved_client_expressions) ? parentContext.__stx_preserved_client_expressions as string[] : []),
+            ...recorded as string[],
+          ])]
+        }
       }
     }
 

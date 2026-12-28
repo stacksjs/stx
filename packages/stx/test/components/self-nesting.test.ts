@@ -20,6 +20,7 @@ import type { StxOptions } from '../../src/types'
 import { describe, expect, it } from 'bun:test'
 import path from 'node:path'
 import { defaultConfig } from '../../src/config'
+import { compileNativeScreen, mountNativeScreen } from '../../src/native/testing'
 import { processDirectives } from '../../src/process'
 
 const options = {
@@ -58,6 +59,61 @@ describe('a component inside itself', () => {
     expect((html.match(/class="box"/g) ?? []).length).toBe(2)
     expect(html).toContain('<h3>Mid</h3>')
   })
+
+  it('nests lowercase and kebab-case components through slots (#2365)', async () => {
+    const lower = await render('<box><box><em>deep</em></box></box>')
+    expect(lower).not.toContain('Circular component reference')
+    expect(lower).toContain('<div class="box"><div class="box"><em>deep</em></div></div>')
+
+    const titled = await render('<titled heading="Outer"><titled heading="Inner"><p>body</p></titled></titled>')
+    expect(titled).not.toContain('Circular component reference')
+    expect(titled).toContain('<h3>Outer</h3>')
+    expect(titled).toContain('<h3>Inner</h3>')
+    expect(titled).toContain('<p>body</p>')
+  })
+
+  it('nests native <scroll-view horizontal> inside an outer <scroll-view> without circular reference (#2365)', async () => {
+    const template = `<scroll-view class="flex-1">
+  <scroll-view horizontal class="py-1">
+    <view><text>Child</text></view>
+  </scroll-view>
+</scroll-view>`
+    const { code } = await compileNativeScreen(template)
+    const screen = mountNativeScreen(code)
+    try {
+      await screen.settle()
+      const scrolls = screen.ofType('ScrollView')
+      expect(scrolls).toHaveLength(2)
+      expect(scrolls[0]!.props.horizontal).toBeUndefined()
+      expect(scrolls[1]!.props.horizontal).toBe(true)
+      const texts = screen.ofType('Text')
+      expect(texts.some(node => node.children.includes('Child'))).toBe(true)
+      expect(texts.some(node => node.children.some(c => typeof c === 'string' && c.includes('Circular component reference')))).toBe(false)
+    }
+    finally {
+      screen.unmount()
+    }
+  })
+
+  it('nests mixed PascalCase <ScrollView> and kebab-case <scroll-view> across three levels (#2365)', async () => {
+    const template = `<ScrollView class="flex-1">
+  <scroll-view horizontal class="py-1">
+    <scroll-view class="px-2">
+      <view><text>Deep child</text></view>
+    </scroll-view>
+  </scroll-view>
+</ScrollView>`
+    const { code } = await compileNativeScreen(template)
+    const screen = mountNativeScreen(code)
+    try {
+      await screen.settle()
+      expect(screen.ofType('ScrollView')).toHaveLength(3)
+      expect(screen.ofType('Text').some(node => node.children.includes('Deep child'))).toBe(true)
+    }
+    finally {
+      screen.unmount()
+    }
+  })
 })
 
 describe('what the guard is actually for', () => {
@@ -71,5 +127,7 @@ describe('what the guard is actually for', () => {
     // the distinction the fix turns on.
     const html = await render('<SelfSlot />')
     expect(html).toContain('Circular component reference: self-slot')
+    const kebab = await render('<self-slot />')
+    expect(kebab).toContain('Circular component reference: self-slot')
   })
 })
