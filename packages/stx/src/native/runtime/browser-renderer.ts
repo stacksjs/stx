@@ -2,6 +2,7 @@ import type { NativeMutationOperation, NativeMutationPayload } from '../bridge/p
 import { LUCIDE_TO_SF } from '../compiler/icons'
 import { parseNativeStyle } from '../compiler/inline-style'
 import type { STXNode } from '../compiler/ir'
+import type { TextSpan } from '../components/primitives'
 
 // Several icons share a symbol (apple, salad and leaf are all `leaf`): a bare
 // symbol draws the icon of its own name, else the first that maps to it.
@@ -465,10 +466,42 @@ export class BrowserScreenRenderer {
       css.webkitMask = css.mask
       element.setAttribute('aria-hidden', props.accessibilityLabel ? 'false' : 'true')
     }
+    if (type === 'Text') this.drawSpans(record)
     if (type === 'Text' && props.numberOfLines) { css.overflow = 'hidden'; css.display = '-webkit-box'; css.webkitBoxOrient = 'vertical'; css.webkitLineClamp = String(props.numberOfLines) }
     if (SVG[type]) for (const [key, value] of Object.entries(props)) { if (['geometry', 'frames', 'frameTimes', 'duration', 'testID', 'accessibilityLabel'].includes(key)) continue; const name = SVG_PROPS[key] ?? key; if (value == null) element.removeAttribute(name); else element.setAttribute(name, Array.isArray(value) ? value.join(' ') : String(value)) }
     if (props.scrollTarget && typeof props.scrollTarget === 'object') { const target = props.scrollTarget as { id?: string, key?: unknown, animated?: boolean }; const signature = JSON.stringify(target); if (element.getAttribute('data-scroll-target') !== signature) { element.setAttribute('data-scroll-target', signature); queueMicrotask(() => { for (const candidate of this.nodes.values()) if (candidate.props.testID === target.id) candidate.element.scrollIntoView?.({ behavior: target.animated === false ? 'instant' : 'smooth', block: 'start' }) }) } }
     this.syncLayoutObserver(record)
+  }
+
+  /** A `Text`'s `spans`, or its words when it has none the hosts would draw. */
+  private drawSpans(record: RecordNode): void {
+    const { element, props } = record
+    const spans = Array.isArray(props.spans) && props.spans.length > 0 && props.spans.every(span => typeof span?.text === 'string')
+      ? props.spans as TextSpan[]
+      : null
+    if (!spans) {
+      if (element.hasAttribute('data-stx-spans')) {
+        element.removeAttribute('data-stx-spans')
+        element.textContent = record.text ?? ''
+      }
+      return
+    }
+    element.setAttribute('data-stx-spans', '')
+    element.replaceChildren(...spans.map((span) => {
+      // As on a phone, only a web address is a link, and only in selectable text.
+      const link = props.selectable && /^https?:\/\//i.test(span.href ?? '')
+      const node = element.ownerDocument.createElement(link ? 'a' : 'span')
+      if (link) {
+        node.setAttribute('href', span.href!)
+        node.setAttribute('target', '_blank')
+        node.setAttribute('rel', 'noopener noreferrer')
+      }
+      node.textContent = span.text
+      for (const key of ['fontWeight', 'fontStyle', 'fontFamily', 'color', 'textDecorationLine'] as const) {
+        if (span[key] !== undefined) node.style[key] = String(span[key])
+      }
+      return node
+    }))
   }
 
   private syncLayoutObserver(record: RecordNode): void {

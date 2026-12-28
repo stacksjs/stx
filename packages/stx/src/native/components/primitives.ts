@@ -200,7 +200,21 @@ export interface KeyboardAvoidingViewProps extends ViewProps {
 // Text Components
 // ============================================================================
 
+/** Part of a `Text`. It takes the `Text`'s own style and changes only what it names. */
+export interface TextSpan {
+  text: string
+  fontWeight?: string | number
+  fontStyle?: 'normal' | 'italic'
+  fontFamily?: string
+  color?: string
+  textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through'
+  /** An `http` or `https` address. It opens when the `Text` is `selectable`. */
+  href?: string
+}
+
 export interface TextProps extends BaseProps {
+  /** One paragraph in several styles, drawn in place of the children (craft-native/craft#689). */
+  spans?: readonly TextSpan[]
   /** Number of lines before truncating */
   numberOfLines?: number
   /** Ellipsize mode */

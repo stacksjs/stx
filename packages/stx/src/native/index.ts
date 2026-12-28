@@ -60,6 +60,7 @@ export type {
 export type {
   ViewProps,
   TextProps,
+  TextSpan,
   ButtonProps,
   LinkProps,
   ImageProps,

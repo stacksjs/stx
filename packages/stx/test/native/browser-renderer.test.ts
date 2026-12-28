@@ -25,6 +25,20 @@ describe('the browser peer of the native screen renderer', () => {
     expect(summary.hasAttribute('aria-hidden')).toBe(false)
   })
 
+  it('draws a Text in several styles, and its own words once the spans go', () => {
+    const { renderer, container, node } = fixture()
+    const spans = [{ text: 'Run ' }, { text: 'bun', fontFamily: 'monospace', fontWeight: '700' }, { text: 'docs', href: 'https://bun.sh' }, { text: 'no', href: 'javascript:alert(1)' }]
+    renderer.render(node('root', 'Text', ['Plain'], { spans, selectable: true }))
+    const text = container.querySelector<HTMLElement>('[data-stx-node="root"]')!
+    expect([...text.children].map(child => [child.tagName, child.textContent, child.getAttribute('href')]))
+      .toEqual([['SPAN', 'Run ', null], ['SPAN', 'bun', null], ['A', 'docs', 'https://bun.sh'], ['SPAN', 'no', null]])
+    expect((text.children[1] as HTMLElement).style.fontWeight).toBe('700')
+    renderer.mutate({ version: 1, batchId: 'not-selectable', baseRevision: 0, revision: 1, operations: [{ op: 'updateNode', id: 'root', patch: { props: { selectable: false } } }] })
+    expect(text.querySelector('a')).toBeNull()
+    renderer.mutate({ version: 1, batchId: 'plain', baseRevision: 1, revision: 2, operations: [{ op: 'updateNode', id: 'root', patch: { props: { spans: [] } } }] })
+    expect(text.innerHTML).toBe('Plain')
+  })
+
   it('adds safe-area env insets to authored padding and honors selected edges', () => {
     const { renderer, container, node } = fixture()
     const safeRoot = node('root', 'SafeAreaView', [node('content', 'View')], { edges: ['top', 'bottom'] })
