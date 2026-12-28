@@ -1991,15 +1991,19 @@ export async function renderComponentWithSlot(
     if (renderMetadata) {
       for (const propName of new Set([...Object.keys(props), ...renderMetadata.reactiveProps ?? []])) {
         const normalized = propName.toLowerCase()
-        if (normalized.startsWith('aria-') || normalized.startsWith('data-'))
-          continue
+        const isAriaOrData = normalized.startsWith('aria-') || normalized.startsWith('data-')
         let check = sourceMeta.propChecks.get(propName)
         if (!check) {
           const escaped = propName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          const consumed = new RegExp(`\\$props\\s*(?:\\.\\s*${escaped}\\b|\\[\\s*['"]${escaped}['"]\\s*\\])`).test(componentContent)
+            || new RegExp(`\\buseReactiveProp\\s*\\(\\s*['"]${escaped}['"]`).test(componentContent)
           check = {
-            declared: new RegExp(`\\b${escaped}\\b`).test(componentContent),
-            consumed: new RegExp(`\\$props\\s*(?:\\.\\s*${escaped}\\b|\\[\\s*['"]${escaped}['"]\\s*\\])`).test(componentContent)
-              || new RegExp(`\\buseReactiveProp\\s*\\(\\s*['"]${escaped}['"]`).test(componentContent),
+            // aria-*/data-* fall through to the root by default even when the
+            // template writes them on inner elements; only an explicit prop
+            // read ($props['aria-...'] / useReactiveProp('aria-...')) claims
+            // them as component-consumed API (#2358).
+            declared: isAriaOrData ? consumed : new RegExp(`\\b${escaped}\\b`).test(componentContent),
+            consumed,
           }
           sourceMeta.propChecks.set(propName, check)
         }

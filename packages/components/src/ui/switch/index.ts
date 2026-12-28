@@ -10,4 +10,8 @@ export interface SwitchProps {
   className?: string
   onChange?: (checked: boolean) => void
   label?: string
+  /** Accessible name spoken to assistive technology without drawing a visible label. */
+  'aria-label'?: string
+  /** Native accessible name spoken to assistive technology without drawing a visible label. */
+  accessibilityLabel?: string
 }

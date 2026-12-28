@@ -22,6 +22,15 @@ export const size = $props.size || 'md'
 export const className = $props.className || ''
 export const label = $props.label || ''
 /*
+ * Accessible name: explicit `accessibilityLabel` or `aria-label` names the
+ * switch without drawing a visible label beside it; otherwise the visible
+ * `label` names it. When none is given, leave the control unnamed so an
+ * enclosing `<SettingsRow>` can name it (stacksjs/stx#2358).
+ */
+export const ariaLabel = $props['aria-label'] || ''
+export const accessibilityLabel = $props.accessibilityLabel || ''
+export const accessibleName = accessibilityLabel || ariaLabel || label
+/*
  * `variant="mac"` draws the switch System Settings draws: a 36x20 capsule with
  * a pill for a knob, green when on (never the accent), and 26x15 at
  * `size="mini"`. It is the same button, the same hidden input and the same
@@ -51,6 +60,11 @@ export const thumbBaseClasses = 'pointer-events-none inline-block transform roun
 const emit = defineEmits(['change'])
 const isDisabled = useReactiveProp('disabled', {{ disabled }})
 const currentLabel = useReactiveProp('label', {{ label }}, { parse: value => value ?? '' })
+const currentAriaLabel = useReactiveProp('aria-label', {{ ariaLabel }}, { parse: value => value ?? '' })
+const currentAccessibilityLabel = useReactiveProp('accessibilityLabel', {{ accessibilityLabel }}, { parse: value => value ?? '' })
+function currentAccessibleName() {
+  return currentAccessibilityLabel() || currentAriaLabel() || currentLabel() || null
+}
 const config = {{ config }}
 const trackBase = {{ trackBaseClasses }}
 const trackDisabled = {{ trackDisabledClasses }}
@@ -118,8 +132,8 @@ defineExpose({ isChecked, toggle })
     role="switch"
     value="{{ checked ? 'true' : 'false' }}"
     :value="!!isChecked()"
-    aria-label="{{ label || 'Toggle switch' }}"
-    :aria-label="currentLabel() || 'Toggle switch'"
+    @if(accessibleName)aria-label="{{ accessibleName }}"@endif
+    :aria-label="currentAccessibleName()"
     :aria-checked="isChecked() ? 'true' : 'false'"
     @if(disabled)disabled@endif
     :disabled="isDisabled()"
@@ -151,8 +165,8 @@ defineExpose({ isChecked, toggle })
     data-stx-native-host-root
     type="button"
     role="switch"
-    aria-label="{{ label || 'Toggle switch' }}"
-    :aria-label="currentLabel() || 'Toggle switch'"
+    @if(accessibleName)aria-label="{{ accessibleName }}"@endif
+    :aria-label="currentAccessibleName()"
     aria-checked="{{ checked ? 'true' : 'false' }}"
     :aria-checked="isChecked() ? 'true' : 'false'"
     class="stx-mac-switch {{ className }}"
@@ -191,8 +205,8 @@ defineExpose({ isChecked, toggle })
     data-stx-native-host-root
     type="button"
     role="switch"
-    aria-label="{{ label || 'Toggle switch' }}"
-    :aria-label="currentLabel() || 'Toggle switch'"
+    @if(accessibleName)aria-label="{{ accessibleName }}"@endif
+    :aria-label="currentAccessibleName()"
     :aria-checked="isChecked() ? 'true' : 'false'"
     :class="trackClasses()"
     @if(disabled)disabled aria-disabled="true"@endif

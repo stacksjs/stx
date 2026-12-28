@@ -95,17 +95,65 @@ function isNamed(control) {
   if (PLACEHOLDER_NAMES.includes(control.getAttribute('aria-label') || '') && !control.hasAttribute('aria-labelledby')) return false
   if ((control.getAttribute('aria-label') || '').trim() !== '') return true
   if (control.hasAttribute('aria-labelledby')) return true
-  if (control.labels && control.labels.length > 0) return true
+  if (control.labels && Array.from(control.labels).some(l => (l.textContent || '').trim() !== '')) return true
   // A push button says what it does in its own words.
   return control.tagName === 'BUTTON' && !control.hasAttribute('role') && control.textContent.trim() !== ''
 }
 
+const NATIVE_CONTROL_ROLES = ['radiogroup', 'group', 'switch', 'slider', 'combobox', 'checkbox', 'listbox', 'textbox', 'spinbutton', 'button']
+const NATIVE_CONTROL_TAGS = ['SWITCH', 'CHECKBOX', 'PICKER', 'SLIDER', 'TEXTINPUT', 'SELECT', 'TEXTAREA', 'BUTTON']
+let namedNativeControl = null
+let namedNativeValue = ''
+
+function isNativeControl(node, host) {
+  const role = (host.getAttribute(node, 'role') || '').trim()
+  if (role && NATIVE_CONTROL_ROLES.includes(role)) return true
+  const tag = String(node && node.tagName || '').toUpperCase()
+  if (tag === 'INPUT') return host.getAttribute(node, 'type') !== 'hidden'
+  return NATIVE_CONTROL_TAGS.includes(tag)
+}
+
+function isNativeNamed(control, host) {
+  const aria = (host.getAttribute(control, 'aria-label') || '').trim()
+  if (aria && !PLACEHOLDER_NAMES.includes(aria)) return true
+  const nativeLabel = (host.getAttribute(control, 'accessibilityLabel') || host.getAttribute(control, 'accessibility-label') || '').trim()
+  if (nativeLabel && !PLACEHOLDER_NAMES.includes(nativeLabel)) return true
+  const tag = String(control && control.tagName || '').toUpperCase()
+  if (tag === 'BUTTON' && !host.getAttribute(control, 'role')) {
+    if ((host.getAttribute(control, 'title') || '').trim() !== '') return true
+  }
+  return false
+}
+
 /** Name the slot's first control after the row, unless it has a name. */
 function nameControl() {
-  // A native host has no elements to query: its controls carry their own names.
-  if ({{ $native }}) return null
   const row = rowRef()
-  const slot = row ? row.querySelector('.stx-settings-row-control') : null
+  if (!row) return null
+  if ({{ $native }}) {
+    const host = typeof window !== 'undefined' && window.stx && window.stx._host
+    if (!host || !host.descendants) return null
+    const slot = host.descendants(row).find(node => host.getAttribute(node, 'data-settings-row-control') !== null)
+    if (!slot) return null
+    const control = host.descendants(slot).find(node => isNativeControl(node, host))
+    if (!control) return null
+    const title = String(heading() || '').trim()
+    const currentAria = (host.getAttribute(control, 'aria-label') || '').trim()
+    const ownsName = control === namedNativeControl && currentAria === namedNativeValue
+    if (!isNativeNamed(control, host) || ownsName) {
+      if (title) {
+        namedNativeControl = control
+        namedNativeValue = title
+        host.setAttribute(control, 'aria-label', title)
+      }
+      else if (ownsName) {
+        namedNativeControl = null
+        namedNativeValue = ''
+        host.removeAttribute(control, 'aria-label')
+      }
+    }
+    return control
+  }
+  const slot = row.querySelector('.stx-settings-row-control')
   const control = slot ? slot.querySelector(CONTROLS) : null
   if (!control) return null
   if (!isNamed(control)) control.setAttribute('aria-labelledby', labelId)
@@ -124,6 +172,7 @@ onMount(() => {
   mounted = true
   nameControl()
   effect(() => {
+    heading()
     detail()
     if (mounted) nameControl()
   })
