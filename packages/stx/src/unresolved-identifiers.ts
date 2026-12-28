@@ -40,7 +40,7 @@ export const SERVER_ONLY_COMPOSABLES: readonly string[] = [
   'requestOrientationPermission', 'setCookie', 'share', 'shareCurrentPage', 'shareFiles',
   'shareText', 'shareURL', 'shareWithFallback', 'speak', 'stopSpeaking', 'toggleFullscreen',
   'useAmbientSound', 'useAnimationFrame', 'useAttributeObserver', 'useAutoLogout', 'useAutoWakeLock', 'useBattery',
-  'useBreakpoint', 'useBreathPacer', 'useBroadcastChannel', 'useChannel', 'useChildListObserver', 'useClipboard',
+  'useBreakpoint', 'useBreathPacer', 'useBroadcastChannel', 'useChannel', 'useChildListObserver', 'useClipboard', 'useClipboardImage',
   'useColorHistory', 'useCompletion', 'useConditionalWakeLock', 'useCookies', 'useCopySelection',
   'useDeviceMotion', 'useDeviceOrientation', 'useElementSize', 'useElementTextSelection',
   'useElementVisibility', 'useEyeDropper', 'useFavicon', 'useForm', 'useFullscreen',
