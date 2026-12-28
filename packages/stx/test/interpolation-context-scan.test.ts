@@ -32,6 +32,7 @@ function document(seed: number): string {
     '<a ', '<div class="', '" ', '<input value=\'', '\' ', '>', '</p>', 'text ', ' title="a > b" ',
     '{{ x }}', '{{ "a>b" }}', '{{ \'q\' }}', '{{ a ? "<" : ">" }}', '{{ { a: 1 } }}', '{{', '}}',
     '<', ' href=', 'onclick=\'f("x")\' ', '<!DOCTYPE html>', '<br/>', '\n', '<img src={{ s }} ', '/>',
+    ` class="${'flex items-center '.repeat(6)}"`, ` title='${'say "hi" '.repeat(9)}{{ y }}'`, '{',
   ]
   let out = ''
   for (let i = 0, n = 20 + next(60); i < n; i++)
@@ -100,6 +101,14 @@ describe('classifyHtmlInterpolation', () => {
     for (const offset of offsets)
       classifyHtmlInterpolation(source, offset)
     // 9000 interpolations over ~250 KB. Rescanning from the start took seconds.
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it('stays linear across a long stretch of tags without an interpolation', () => {
+    const source = `${'<p class="text-sm">plain</p>\n'.repeat(60000)}<a href="{{ url }}">`
+    const started = performance.now()
+    expect(classifyHtmlInterpolation(source, offsetsOf(source)[0])).toEqual({ kind: 'attribute', name: 'href', quote: '"', valuePrefix: '' })
+    // Every tag used to search the rest of the page for the next expression.
     expect(performance.now() - started).toBeLessThan(1000)
   })
 })

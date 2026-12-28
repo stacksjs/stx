@@ -139,6 +139,17 @@ function createDocumentScanner(source: string): DocumentScanner {
   let quote = 0
   // Where an expression that never closes begins: everything after it is text.
   let neverClosed = -1
+  // The first `{{` at or after `braceFrom`, kept: searching for it again from
+  // every tag in a long stretch without one was quadratic.
+  let braceFrom = -1
+  let braceAt = -1
+  const nextBraceFrom = (from: number): number => {
+    if (braceFrom < 0 || from < braceFrom || (braceAt >= 0 && from > braceAt)) {
+      braceFrom = from
+      braceAt = source.indexOf('{{', from)
+    }
+    return braceAt
+  }
 
   const findOpeningTagClose = (start: number, limit: number): number => {
     let tagQuote = 0
@@ -194,7 +205,7 @@ function createDocumentScanner(source: string): DocumentScanner {
       while (pos < offset) {
         if (curOpenTag < 0 && offset - pos > 64) {
           const nextLt = source.indexOf('<', pos)
-          const nextBrace = neverClosed < 0 ? source.indexOf('{{', pos) : -1
+          const nextBrace = neverClosed < 0 ? nextBraceFrom(pos) : -1
           let next = offset
           if (nextLt !== -1 && nextLt < next) next = nextLt
           if (nextBrace !== -1 && nextBrace < next) next = nextBrace
@@ -218,9 +229,17 @@ function createDocumentScanner(source: string): DocumentScanner {
           }
         }
         if (curQuote !== 0) {
-          if (code === curQuote)
+          if (code === curQuote) {
             curQuote = 0
-          pos++
+            pos++
+            continue
+          }
+          // Straight to the closing quote, or to an expression before it.
+          let next = source.indexOf(curQuote === 34 ? '"' : '\'', pos + 1)
+          if (next === -1 || next > offset) next = offset
+          const nextBrace = neverClosed < 0 ? nextBraceFrom(pos + 1) : -1
+          if (nextBrace !== -1 && nextBrace < next) next = nextBrace
+          pos = next
           continue
         }
         if (curOpenTag >= 0) {
