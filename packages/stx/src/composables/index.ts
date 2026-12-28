@@ -530,3 +530,7 @@ export {
   type ShareOutcome,
   type SharePayload,
 } from './use-share'
+export {
+  useWakeLock,
+  type WakeLockControls,
+} from './use-wake-lock'
