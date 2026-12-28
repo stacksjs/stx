@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1095...v0.2.1096)
+
+## ⚡ Performance Improvements
+
+- **stx**: keep what a large page compiles between renders ([ea98803](https://github.com/stacksjs/stx/commit/ea98803)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **stx**: find a page's next expression once, not from every tag ([a8bb43b](https://github.com/stacksjs/stx/commit/a8bb43b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1096 ([fb15a73](https://github.com/stacksjs/stx/commit/fb15a73)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1094...v0.2.1095)
 
 ## ✨ Features
