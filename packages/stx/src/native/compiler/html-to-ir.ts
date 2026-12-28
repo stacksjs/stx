@@ -61,6 +61,7 @@ const DATA_NATIVE_EXCLUDE_ATTR_RE = /\sdata-native-exclude(?=[\s=/>])/i
 const FOCUSABLE_NATIVE_TYPES = new Set(['TextInput', 'Pressable', 'Button', 'Link', 'TouchableOpacity', 'TouchableHighlight'])
 const NON_FOCUSABLE_INPUT_TYPES = new Set(['checkbox', 'radio', 'hidden'])
 const STRUCTURAL_FOR_ATTRS = new Set([':for', 'x-for', '@for'])
+const CONDITION_ATTR_RE = /^@(if|else-if|elseif|else)$/
 const WRAPPER_CONTAINER_TYPES = new Set(['View', 'SafeAreaView', 'KeyboardAvoidingView'])
 const SCROLLING_VIEWPORT_TYPES = new Set(['ScrollView', 'FlatList', 'SectionList'])
 
@@ -446,6 +447,14 @@ function readAttributes(
     }
     if (name === 'x-cloak')
       continue
+
+    // `@if` over a signal or a row reaches here as an attribute, and is `:if`.
+    // Read as an event it was dropped, and every branch drew.
+    const condition = CONDITION_ATTR_RE.exec(name)?.[1]
+    if (condition) {
+      bindings[condition === 'elseif' ? 'else-if' : condition] = stripNativeTsNonNull(decodeEntities(value))
+      continue
+    }
 
     if (name.startsWith('@') || name.startsWith('v-on:')) {
       const spelling = name.startsWith('@') ? name.slice(1) : name.slice(5)
