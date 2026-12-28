@@ -1,5 +1,45 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1094...v0.2.1095)
+
+## ✨ Features
+
+- **native**: type a Text's spans and draw them in the browser preview ([77f808a](https://github.com/stacksjs/stx/commit/77f808a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([craft-native/craft#689](https://github.com/craft-native/craft/issues/689))
+- **stx**: add useClipboardImage composable and preserve annotated let union types in host scopes ([08e3a1b](https://github.com/stacksjs/stx/commit/08e3a1b)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: add cross-platform useWakeLock composable for Web Screen Wake Lock and Craft display.keepAwake ([35864bc](https://github.com/stacksjs/stx/commit/35864bc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: add cross-platform useShare composable for web Share API, Craft native share, and social intents ([8b35f01](https://github.com/stacksjs/stx/commit/8b35f01)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: add cross-platform useKineticCamera composable for web canvas and Craft RenderSurface ([cfb472f](https://github.com/stacksjs/stx/commit/cfb472f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: add cross-platform useHaptics composable for Craft native and web ([6d6bd43](https://github.com/stacksjs/stx/commit/6d6bd43)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: add @doubletap gesture support to RenderSurface and native event compiler ([2efdbda](https://github.com/stacksjs/stx/commit/2efdbda)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: forward tap, pan, pinch, and longpress gestures on RenderSurface ([42aa508](https://github.com/stacksjs/stx/commit/42aa508)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **composables**: bundle useClipboardImage into the pages that use it ([16c63e9](https://github.com/stacksjs/stx/commit/16c63e9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **native**: keep the condition of an @if that stx wraps in a template ([28c5db8](https://github.com/stacksjs/stx/commit/28c5db8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **typecheck**: emit type aliases for import-type host scope bindings ([35a85cc](https://github.com/stacksjs/stx/commit/35a85cc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: export useShare and useWakeLock once, with their published API ([5d77668](https://github.com/stacksjs/stx/commit/5d77668)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **switch**: accept aria-label and accessibilityLabel without drawing a label (#2358) ([49841d9](https://github.com/stacksjs/stx/commit/49841d9)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2358](https://github.com/stacksjs/stx/issues/2358))
+- **components**: expand lowercase and kebab-case component tags in caller slots (#2365) ([46fa057](https://github.com/stacksjs/stx/commit/46fa057)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2365](https://github.com/stacksjs/stx/issues/2365))
+- **native**: let signed Mac apps compile their screens ([06d1602](https://github.com/stacksjs/stx/commit/06d1602)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **composables**: make useHaptics and useKineticCamera reachable from client scripts ([69082fe](https://github.com/stacksjs/stx/commit/69082fe)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **head**: keep a meta tag per media query and every tag of a list ([908fe57](https://github.com/stacksjs/stx/commit/908fe57)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_ ([#2364](https://github.com/stacksjs/stx/issues/2364))
+- **serve**: give a page's module bundle one name in every release directory ([2226610](https://github.com/stacksjs/stx/commit/2226610)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **serve**: hand out one server for all requests with a locale ([0829611](https://github.com/stacksjs/stx/commit/0829611)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **switch**: verify accessible name without visible label and SettingsRow naming (#2358) ([c271e60](https://github.com/stacksjs/stx/commit/c271e60)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2358](https://github.com/stacksjs/stx/issues/2358))
+
+## 🔧 Chores
+
+- release v0.2.1095 ([1a52b63](https://github.com/stacksjs/stx/commit/1a52b63)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1093...v0.2.1094)
 
 ## ✅ Tests
