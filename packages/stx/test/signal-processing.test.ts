@@ -309,6 +309,38 @@ describe('convertSignalLoopsToAttributes — server-data detection', () => {
     expect(output).not.toContain('@foreach')
     expect(output).not.toContain('@endforeach')
   })
+
+  it('wraps same-tag multi-root @foreach bodies in <template @for> instead of attaching @for to the first root only (#2371)', () => {
+    const sameTag = `
+      @foreach(groups() as group)
+        <view><text :text="group.header"></text></view>
+        <view><text :text="group.sub"></text></view>
+      @endforeach
+    `
+    const outSame = convertSignalLoopsToAttributes(sameTag, {})
+    expect(outSame).toContain('<template @for="group in groups()">')
+    expect(outSame).not.toContain('<view @for=')
+
+    const selfClosingFirst = `
+      @foreach(groups() as group)
+        <view />
+        <view><text :text="group.sub"></text></view>
+      @endforeach
+    `
+    const outSelfClosing = convertSignalLoopsToAttributes(selfClosingFirst, {})
+    expect(outSelfClosing).toContain('<template @for="group in groups()">')
+    expect(outSelfClosing).not.toContain('<view / @for=')
+
+    const nestedSelfClosing = `
+      @foreach(groups() as group)
+        <view><view /></view>
+        <view><text :text="group.sub"></text></view>
+      @endforeach
+    `
+    const outNested = convertSignalLoopsToAttributes(nestedSelfClosing, {})
+    expect(outNested).toContain('<template @for="group in groups()">')
+    expect(outNested).not.toContain('<view @for=')
+  })
 })
 
 /**

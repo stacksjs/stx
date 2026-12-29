@@ -556,7 +556,7 @@ function isComponentTagName(tag: string): boolean {
  * If so, SINGLE_ELEMENT_RE matched across sibling elements rather than one root.
  */
 function isBalancedForTag(inner: string, tag: string): boolean {
-  if (!inner.includes('</'))
+  if (!inner.includes('<'))
     return true
   const key = tag.toLowerCase()
   let tokenRe = balancedTagReCache.get(key)
@@ -565,7 +565,7 @@ function isBalancedForTag(inner: string, tag: string): boolean {
       const oldest = balancedTagReCache.keys().next().value
       if (oldest !== undefined) balancedTagReCache.delete(oldest)
     }
-    tokenRe = new RegExp(`<(/)?${key}(?=[\\s/>])`, 'gi')
+    tokenRe = new RegExp(`<(/)?${key}(?=[\\s/>])(${TAG_ATTR_RUN})>`, 'gi')
     balancedTagReCache.set(key, tokenRe)
   }
   tokenRe.lastIndex = 0
@@ -577,11 +577,11 @@ function isBalancedForTag(inner: string, tag: string): boolean {
       if (depth < 0)
         return false // an unmatched close → siblings, not a single root
     }
-    else {
-      depth++ // opening <tag ...>
+    else if (!m[2].trimEnd().endsWith('/')) {
+      depth++ // non-self-closing opening <tag ...>
     }
   }
-  return true
+  return depth === 0
 }
 
 /**
@@ -1514,11 +1514,15 @@ export function convertSignalLoopsToAttributes(template: string, context?: Recor
     const convertedContent = bindLoopInterpolations(convertSignalLoopsToAttributes(content, nestedContext))
 
     // Check for single root element
-    // Handle > in attribute values by matching quoted attrs properly
+    // Handle > in attribute values by matching quoted attrs properly.
+    // SINGLE_ELEMENT_RE greedily matches up to the last </tag>, so same-tag
+    // siblings (`<view>a</view><view>b</view>` or `<view /><view>b</view>`)
+    // falsely look like one root and would attach `@for` only to the first
+    // element, dropping the loop variable on every later root (#2371).
     const singleElementMatch = convertedContent.match(SINGLE_ELEMENT_RE)
 
     let replacement: string
-    if (singleElementMatch) {
+    if (singleElementMatch && !singleElementMatch[2].trimEnd().endsWith('/') && isBalancedForTag(singleElementMatch[3], singleElementMatch[1])) {
       const [, tag, attrs, innerContent] = singleElementMatch
       replacement = `<${tag}${attrs} @for="${expr}">${innerContent}</${tag}>`
     }

@@ -27,3 +27,29 @@ window.fragmentProbe = { rows, taps: [] }
   }
   finally { phone.unmount() }
 }, 30_000)
+
+it('preserves loop variables across every root of a multi-root @foreach body, including same-tag siblings (#2371)', async () => {
+  const { code } = await compileNativeScreen(`<script client>
+const groups = state([
+  { header: 'Warm', swatches: [{ name: 'Red' }, { name: 'Amber' }] },
+  { header: 'Cool', swatches: [{ name: 'Blue' }] },
+])
+</script>
+<view testID="root">
+  @foreach(groups() as group)
+    <view><text :text="group.header"></text></view>
+    <view>
+      @foreach(group.swatches as sw)
+        <text :text="sw.name"></text>
+      @endforeach
+    </view>
+  @endforeach
+</view>`)
+  const phone = mountNativeScreen(code)
+  try {
+    await phone.settle()
+    expect(phone.texts()).toEqual(['Warm', 'Red', 'Amber', 'Cool', 'Blue'])
+    expect(phone.mutationErrors).toEqual([])
+  }
+  finally { phone.unmount() }
+}, 30_000)
