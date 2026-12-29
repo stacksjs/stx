@@ -26,6 +26,8 @@ export interface BrowserPage {
   json: <T = any>(body: string) => Promise<T>
   /** Wait until an expression is truthy in the page. */
   until: (expression: string, attempts?: number) => Promise<boolean>
+  /** Reload the page and wait for the navigation to finish before evaluating again. */
+  reload: () => Promise<void>
   /** Script errors the page has raised since it loaded. */
   errors: () => Promise<string[]>
   close: () => void
@@ -91,6 +93,9 @@ export async function openBrowserPage(options: BrowserPageOptions): Promise<Brow
     run,
     json,
     until,
+    reload: async () => {
+      await view.navigate(server.url.href)
+    },
     errors: () => json<string[]>('return window.__errors'),
     close: () => {
       view.close()
