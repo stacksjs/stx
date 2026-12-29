@@ -431,7 +431,7 @@ describe('what is deliberately dropped', () => {
 
     expect(root.children).toHaveLength(2)
     const elseBranch = root.children[1] as STXNode
-    expect(elseBranch.props['data-stx-native-template']).toBe(true)
+    expect(elseBranch.type).toBe('View')
     expect(elseBranch.bindingId).toBe(1)
     expect(elseBranch.bindings).toEqual({ else: '' })
     const row = elseBranch.children[0] as STXNode

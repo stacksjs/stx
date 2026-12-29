@@ -61,13 +61,6 @@ const DATA_NATIVE_EXCLUDE_ATTR_RE = /\sdata-native-exclude(?=[\s=/>])/i
 const FOCUSABLE_NATIVE_TYPES = new Set(['TextInput', 'Pressable', 'Button', 'Link', 'TouchableOpacity', 'TouchableHighlight'])
 const NON_FOCUSABLE_INPUT_TYPES = new Set(['checkbox', 'radio', 'hidden'])
 const STRUCTURAL_FOR_ATTRS = new Set([':for', 'x-for', '@for'])
-const STRUCTURAL_TEMPLATE_ATTRS = new Set([
-  ...STRUCTURAL_FOR_ATTRS,
-  ':if', 'x-if', '@if',
-  ':else-if', 'x-else-if', '@else-if',
-  ':elseif', 'x-elseif', '@elseif',
-  ':else', 'x-else', '@else',
-])
 const CONDITION_ATTR_RE = /^@(if|else-if|elseif|else)$/
 const WRAPPER_CONTAINER_TYPES = new Set(['View', 'SafeAreaView', 'KeyboardAvoidingView'])
 const SCROLLING_VIEWPORT_TYPES = new Set(['ScrollView', 'FlatList', 'SectionList'])
@@ -749,8 +742,20 @@ export async function translateHtmlToIR(
     if (frame.node.bindings && Object.keys(frame.node.bindings).length > 0) {
       const children = frame.node.children
       const elements = children.filter((child): child is STXNode => typeof child !== 'string')
-      const target = elements.length === 1 && elements.length === children.length
-        ? elements[0]
+      const onlyElement = elements.length === 1 && elements.length === children.length ? elements[0] : null
+      // Never merge a conditional/wrapper `<template>`'s bindings onto a single
+      // child that already owns a structural directive (`for`, `if`, `else-if`,
+      // `else`) or a native `<template>` loop boundary: doing so overwrote the
+      // loop node's binding with `else` and prevented it from looping (#2373).
+      const childOwnsStructure = Boolean(
+        onlyElement
+        && (
+          onlyElement.props['data-stx-native-template']
+          || (onlyElement.bindings && ('for' in onlyElement.bindings || 'if' in onlyElement.bindings || 'else-if' in onlyElement.bindings || 'else' in onlyElement.bindings))
+        ),
+      )
+      const target = onlyElement && !childOwnsStructure
+        ? onlyElement
         : createNode('View', {}, {}, {}, children)
       target.bindings = { ...frame.node.bindings, ...target.bindings }
       if (target.bindingId === undefined && frame.node.bindingId !== undefined)
@@ -789,13 +794,8 @@ export async function translateHtmlToIR(
 
     // A primitive component names its own native type, since the HTML tag it
     // emits cannot carry the distinction.
-    // Structural `<template>` wrappers (`@for`, `@if`, `@else-if`, `@else`, and
-    // their `:` / `x-` forms) stay separate template nodes instead of unwrapping
-    // and merging onto a single child — unwrapping `<template @else>` onto a
-    // direct `<view @for>` merged `else` onto the loop node and lost its loop
-    // boundary (#2373).
     const declared = props['data-native']
-    const structuralTemplate = tag === 'template' && attributes.some(([name]) => STRUCTURAL_TEMPLATE_ATTRS.has(name))
+    const structuralTemplate = tag === 'template' && attributes.some(([name]) => STRUCTURAL_FOR_ATTRS.has(name))
     let type: string
     if (structuralTemplate) {
       type = 'View'
