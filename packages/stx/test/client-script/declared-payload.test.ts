@@ -143,14 +143,14 @@ describe('declared payload (#1868)', () => {
   })
 
   it('falls back to withholding when depth is still untrustworthy', () => {
-    // A regex straight after `if (x)` reads as division, so its brace is
+    // A slash after a call expression reads as division, so a brace after it is
     // counted and the brackets no longer balance. Rather than act on that,
     // ownership falls back to the pre-#1953 textual rule and withholds -- the
     // conservative side, since a wrong "not declared" would emit a duplicate
     // binding (#1959).
     const out = bridge(
       { range: '30d', __stxClientPayload: { range: '30d' } },
-      'if (ok) /\\{/.test(s)\nfunction later() {\n  const range = "7d"\n  return range\n}\nuse(range)',
+      'fn()\n/\\{/.test(s)\nfunction later() {\n  const range = "7d"\n  return range\n}\nuse(range)',
     )
     expect(out).not.toContain('var range')
   })
