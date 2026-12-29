@@ -310,6 +310,19 @@ describe('convertSignalLoopsToAttributes — server-data detection', () => {
     expect(output).not.toContain('@endforeach')
   })
 
+  it('keeps an element carrying :for inside <template @else> instead of merging @else onto the loop element (#2373)', () => {
+    const input = `<script client>const items = state([])</script>
+      @if(items().length === 0)
+        <text>Empty</text>
+      @else
+        <view :for="item in items()"><text :text="item.title"></text></view>
+      @endif
+    `
+    const output = convertSignalDirectivesToAttributes(input, {})
+    expect(output).toContain('<template @else><view :for="item in items()">')
+    expect(output).not.toContain('<view :for="item in items()" @else>')
+  })
+
   it('wraps same-tag multi-root @foreach bodies in <template @for> instead of attaching @for to the first root only (#2371)', () => {
     const sameTag = `
       @foreach(groups() as group)

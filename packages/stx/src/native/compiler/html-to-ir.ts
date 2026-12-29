@@ -61,6 +61,13 @@ const DATA_NATIVE_EXCLUDE_ATTR_RE = /\sdata-native-exclude(?=[\s=/>])/i
 const FOCUSABLE_NATIVE_TYPES = new Set(['TextInput', 'Pressable', 'Button', 'Link', 'TouchableOpacity', 'TouchableHighlight'])
 const NON_FOCUSABLE_INPUT_TYPES = new Set(['checkbox', 'radio', 'hidden'])
 const STRUCTURAL_FOR_ATTRS = new Set([':for', 'x-for', '@for'])
+const STRUCTURAL_TEMPLATE_ATTRS = new Set([
+  ...STRUCTURAL_FOR_ATTRS,
+  ':if', 'x-if', '@if',
+  ':else-if', 'x-else-if', '@else-if',
+  ':elseif', 'x-elseif', '@elseif',
+  ':else', 'x-else', '@else',
+])
 const CONDITION_ATTR_RE = /^@(if|else-if|elseif|else)$/
 const WRAPPER_CONTAINER_TYPES = new Set(['View', 'SafeAreaView', 'KeyboardAvoidingView'])
 const SCROLLING_VIEWPORT_TYPES = new Set(['ScrollView', 'FlatList', 'SectionList'])
@@ -448,6 +455,12 @@ function readAttributes(
     if (name === 'x-cloak')
       continue
 
+    // `@for` from `@foreach` reaches here as an attribute alongside `:for`/`x-for`.
+    if (name === '@for') {
+      bindings.for = stripNativeTsNonNull(decodeEntities(value))
+      continue
+    }
+
     // `@if` over a signal or a row reaches here as an attribute, and is `:if`.
     // Read as an event it was dropped, and every branch drew.
     const condition = CONDITION_ATTR_RE.exec(name)?.[1]
@@ -776,8 +789,13 @@ export async function translateHtmlToIR(
 
     // A primitive component names its own native type, since the HTML tag it
     // emits cannot carry the distinction.
+    // Structural `<template>` wrappers (`@for`, `@if`, `@else-if`, `@else`, and
+    // their `:` / `x-` forms) stay separate template nodes instead of unwrapping
+    // and merging onto a single child — unwrapping `<template @else>` onto a
+    // direct `<view @for>` merged `else` onto the loop node and lost its loop
+    // boundary (#2373).
     const declared = props['data-native']
-    const structuralTemplate = tag === 'template' && attributes.some(([name]) => STRUCTURAL_FOR_ATTRS.has(name))
+    const structuralTemplate = tag === 'template' && attributes.some(([name]) => STRUCTURAL_TEMPLATE_ATTRS.has(name))
     let type: string
     if (structuralTemplate) {
       type = 'View'

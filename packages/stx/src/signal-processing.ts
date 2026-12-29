@@ -522,6 +522,8 @@ function conditionIsClientReactive(
  * boolean attributes (`@else`). Double quotes in the value are escaped so they
  * don't break the attribute.
  */
+const STRUCTURAL_ELEMENT_ATTR_RE = /(?:^|\s)(?::|@|x-|v-)(?:for|if|else-if|elseif|else)(?=[\s=]|$)/i
+
 function branchToAttrElement(content: string, attrName: string, attrValue?: string): string {
   const attr = attrValue === undefined
     ? ` ${attrName}`
@@ -538,7 +540,16 @@ function branchToAttrElement(content: string, attrName: string, attrValue?: stri
   // listens for. The condition placed there became a listener for an event named
   // `if`, so every branch of the chain showed at once. A component branch keeps
   // its condition on a wrapper the component is rendered inside.
-  if (singleElementMatch && !isComponentTagName(singleElementMatch[1]) && isBalancedForTag(singleElementMatch[3], singleElementMatch[1])) {
+  // An element already carrying a structural directive (`:for`, `@for`, `:if`, ...)
+  // also stays inside `<template>` so conditional branch toggling never merges
+  // onto or leaks rows created by the inner directive (#2373).
+  if (
+    singleElementMatch
+    && !isComponentTagName(singleElementMatch[1])
+    && !singleElementMatch[2].trimEnd().endsWith('/')
+    && !STRUCTURAL_ELEMENT_ATTR_RE.test(singleElementMatch[2])
+    && isBalancedForTag(singleElementMatch[3], singleElementMatch[1])
+  ) {
     const [, tag, attrs, innerContent] = singleElementMatch
     return `<${tag}${attrs}${attr}>${innerContent}</${tag}>`
   }

@@ -53,3 +53,44 @@ const groups = state([
   }
   finally { phone.unmount() }
 }, 30_000)
+
+it('renders and toggles @foreach placed directly under @else without merging bindings (#2373)', async () => {
+  const { code } = await compileNativeScreen(`<script client>
+const loading = state(false)
+const items = state([{ title: 'First' }, { title: 'Second' }])
+function toggleLoading() { loading.set(!loading()) }
+function clearItems() { items.set([]) }
+function restoreItems() { items.set([{ title: 'Third' }]) }
+</script>
+<view testID="root">
+  <button @press="toggleLoading()" testID="toggle">Toggle</button>
+  <button @press="clearItems()" testID="clear">Clear</button>
+  <button @press="restoreItems()" testID="restore">Restore</button>
+  @if(loading() || items().length === 0)
+    <text>Nothing here</text>
+  @else
+    @foreach(items() as item)
+      <view><text :text="item.title"></text></view>
+    @endforeach
+  @endif
+</view>`, { minify: true })
+  const phone = mountNativeScreen(code)
+  try {
+    await phone.settle()
+    expect(phone.texts()).toEqual(['Toggle', 'Clear', 'Restore', 'First', 'Second'])
+    phone.press(phone.byTestID('toggle')!)
+    await phone.settle()
+    expect(phone.texts()).toEqual(['Toggle', 'Clear', 'Restore', 'Nothing here'])
+    phone.press(phone.byTestID('toggle')!)
+    await phone.settle()
+    expect(phone.texts()).toEqual(['Toggle', 'Clear', 'Restore', 'First', 'Second'])
+    phone.press(phone.byTestID('clear')!)
+    await phone.settle()
+    expect(phone.texts()).toEqual(['Toggle', 'Clear', 'Restore', 'Nothing here'])
+    phone.press(phone.byTestID('restore')!)
+    await phone.settle()
+    expect(phone.texts()).toEqual(['Toggle', 'Clear', 'Restore', 'Third'])
+    expect(phone.mutationErrors).toEqual([])
+  }
+  finally { phone.unmount() }
+}, 30_000)

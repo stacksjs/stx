@@ -424,6 +424,21 @@ describe('what is deliberately dropped', () => {
     })
   })
 
+  it('keeps conditional <template @else> separate from a direct @for child (#2373)', async () => {
+    const { root } = await translateHtmlToIR(
+      '<view><text @if="items().length === 0" data-stx-b="0">Empty</text><template @else data-stx-b="1"><view @for="item in items()" data-stx-b="2"><text :text="item.title" data-stx-b="3"></text></view></template></view>',
+    )
+
+    expect(root.children).toHaveLength(2)
+    const elseBranch = root.children[1] as STXNode
+    expect(elseBranch.props['data-stx-native-template']).toBe(true)
+    expect(elseBranch.bindingId).toBe(1)
+    expect(elseBranch.bindings).toEqual({ else: '' })
+    const row = elseBranch.children[0] as STXNode
+    expect(row.bindingId).toBe(2)
+    expect(row.bindings).toEqual({ for: 'item in items()' })
+  })
+
   it('sees through a document body too', async () => {
     const { root } = await translateHtmlToIR('<body><div class="p-1"><span>a</span></div></body>')
     expect(root.type).toBe('View')
