@@ -197,9 +197,10 @@ and set the second from `shell.fromMessage(message)`. Each returns null for a
 message that is not its own, so no choice made in Settings is missed.
 
 `appearance.selectAppearanceMode('light')` also pins the app itself through
-`craft.desktop.appearance`, which Craft keeps across launches. AppKit's own text and
-every `dark:` class then follow the app's choice, so a light pane stays readable while
-macOS is dark. A Light or Dark choice saved before that is sent once when a window
+`craft.desktop.appearance` on macOS, `craft.app.setAppearance` on iOS, or
+`craft.window.setAppearance` in a Craft webview. Native chrome and every `dark:`
+class then follow the app's choice, so a light pane stays readable while the host
+is dark. A Light or Dark choice saved before that is sent once when a window
 opens; System never overrides a pin. Pass `hostAppearance: null` to leave the host alone.
 
 `DesktopNavItem` draws one link as a sidebar row, or as a tab with `variant="tab"`.

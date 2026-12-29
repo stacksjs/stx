@@ -486,8 +486,10 @@ export function installCraftBridge(
     craft.browser = { open: (url: string) => request('Linking', 'openURL', [url]).then(ok => ({ ok: Boolean(ok), url })) }
 
   // The app itself: its site (where the API and its web pages are, so a
-  // screen needs no page to have told it), version and build.
+  // screen needs no page to have told it), version and build. Preserve any
+  // host-installed methods (such as iOS's `craft.app.setAppearance`, #2372).
   craft.app = {
+    ...(craft.app && typeof craft.app === 'object' ? craft.app : {}),
     url: typeof nativeBridge.appURL === 'string' ? nativeBridge.appURL : '',
     version: typeof nativeBridge.appVersion === 'string' ? nativeBridge.appVersion : '',
     build: typeof nativeBridge.appBuild === 'string' ? nativeBridge.appBuild : '',

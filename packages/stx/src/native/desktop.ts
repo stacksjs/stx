@@ -237,8 +237,10 @@ export interface DesktopSidebarBadgeOptions {
 }
 
 /**
- * The native host's app-wide appearance, such as Craft's `craft.desktop.appearance`.
- * Pinning it makes AppKit's own colors, and every `dark:` class, follow the app.
+ * The native host's app-wide appearance, such as Craft's `craft.desktop.appearance`,
+ * iOS's `craft.app.setAppearance`, or web's `craft.window.setAppearance`.
+ * Pinning it makes native chrome (AppKit / UIKit tab bar, status bar, keyboard, sheets)
+ * and every `dark:` class follow the app.
  */
 export interface DesktopHostAppearance {
   set: (mode: DesktopAppearanceMode) => unknown
@@ -249,7 +251,8 @@ export interface DesktopAppearanceOptions {
   storagePrefix: string
   /**
    * Where a chosen System, Light or Dark mode is pinned natively. Default: Craft's
-   * `craft.desktop.appearance` when the window has one. Pass `null` to leave the host alone.
+   * `craft.desktop.appearance`, `craft.app.setAppearance`, or `craft.window.setAppearance`
+   * when present on the host. Pass `null` to leave the host alone.
    */
   hostAppearance?: DesktopHostAppearance | null
   /** Distinct light and dark default Rex palette IDs for this product. */
@@ -984,10 +987,27 @@ function defaultReadStorage(key: string): string | null {
   return null
 }
 
-/** Craft's app-wide appearance, looked up per call because a window installs `craft` after modules load. */
+/**
+ * Craft's host appearance, looked up per call because a window installs `craft` after
+ * modules load. Prefers `craft.desktop.appearance.set` on macOS desktop, then
+ * `craft.app.setAppearance` on native iOS, then `craft.window.setAppearance` on web (#2372).
+ */
 function craftHostAppearance(): DesktopHostAppearance | null {
-  const appearance = (globalThis as { craft?: { desktop?: { appearance?: Partial<DesktopHostAppearance> } } }).craft?.desktop?.appearance
-  return appearance && typeof appearance.set === 'function' ? appearance as DesktopHostAppearance : null
+  const craft = (globalThis as {
+    craft?: {
+      desktop?: { appearance?: Partial<DesktopHostAppearance> }
+      app?: { setAppearance?: (mode: DesktopAppearanceMode) => unknown }
+      window?: { setAppearance?: (mode: DesktopAppearanceMode) => unknown }
+    }
+  }).craft
+  const appearance = craft?.desktop?.appearance
+  if (appearance && typeof appearance.set === 'function')
+    return appearance as DesktopHostAppearance
+  if (craft?.app && typeof craft.app.setAppearance === 'function')
+    return { set: mode => craft.app!.setAppearance!(mode) }
+  if (craft?.window && typeof craft.window.setAppearance === 'function')
+    return { set: mode => craft.window!.setAppearance!(mode) }
+  return null
 }
 
 function defaultWriteStorage(key: string, value: string): void {

@@ -256,6 +256,52 @@ describe('pinning the native host appearance', () => {
     }
   })
 
+  it('falls back to craft.app.setAppearance on iOS and craft.window.setAppearance on web (#2372)', () => {
+    const target = globalThis as { craft?: unknown }
+    const had = 'craft' in target
+    const previous = target.craft
+    const appModes: string[] = []
+    const windowModes: string[] = []
+    const desktopModes: string[] = []
+    try {
+      // iOS host: craft.app.setAppearance applies stored mode at launch and forwards updates
+      target.craft = { app: { setAppearance: (mode: string) => { appModes.push(mode) } } }
+      const iosStore = new Map<string, string>([['hq.desktop.appearanceMode', 'dark']])
+      const iosAppearance = createDesktopAppearance({
+        storagePrefix: 'hq',
+        defaults: { light: 'coastal-linen', dark: 'petrol-lagoon' },
+        readStorage: key => iosStore.get(key) ?? null,
+        writeStorage: (key, value) => { iosStore.set(key, value) },
+      })
+      expect(appModes).toEqual(['dark'])
+      iosAppearance.selectAppearanceMode('light')
+      iosAppearance.selectAppearanceMode('system')
+      expect(appModes).toEqual(['dark', 'light', 'system'])
+
+      // Webview host: craft.window.setAppearance when neither desktop.appearance nor app.setAppearance exists
+      target.craft = { window: { setAppearance: (mode: string) => { windowModes.push(mode) } } }
+      iosAppearance.selectAppearanceMode('dark')
+      expect(windowModes).toEqual(['dark'])
+
+      // Priority: desktop.appearance wins when multiple hooks exist
+      target.craft = {
+        desktop: { appearance: { set: (mode: string) => { desktopModes.push(mode) } } },
+        app: { setAppearance: (mode: string) => { appModes.push(mode) } },
+        window: { setAppearance: (mode: string) => { windowModes.push(mode) } },
+      }
+      iosAppearance.selectAppearanceMode('light')
+      expect(desktopModes).toEqual(['light'])
+      expect(appModes).toEqual(['dark', 'light', 'system'])
+      expect(windowModes).toEqual(['dark'])
+    }
+    finally {
+      if (had)
+        target.craft = previous
+      else
+        delete target.craft
+    }
+  })
+
   it('still saves the choice when the host is turned off, throws or rejects', async () => {
     const off = setup(undefined, null)
     expect(off.appearance.selectAppearanceMode('light')).toBe('light')
