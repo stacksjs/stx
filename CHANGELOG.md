@@ -1,5 +1,33 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1098...v0.2.1099)
+
+## 🐛 Bug Fixes
+
+- **router**: preserve useRoute().params when deferScripts externalizes route params ([9117fee](https://github.com/stacksjs/stx/commit/9117fee)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **components**: wait for reload navigation in sidebar space restore test ([5db671d](https://github.com/stacksjs/stx/commit/5db671d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- **native**: only wrap hoisted conditional templates when child owns a structural directive (#2373) ([36988bd](https://github.com/stacksjs/stx/commit/36988bd)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2373](https://github.com/stacksjs/stx/issues/2373))
+- **ssg**: scan Crosswind content globs so unrendered branches and dynamic routes receive CSS (#2369) ([b108667](https://github.com/stacksjs/stx/commit/b108667)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2369](https://github.com/stacksjs/stx/issues/2369))
+- **build**: merge and deduplicate inner rules across matching @media and @supports blocks (#2374) ([8af0137](https://github.com/stacksjs/stx/commit/8af0137)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2374](https://github.com/stacksjs/stx/issues/2374))
+- **native**: keep conditional template wrappers separate from direct @foreach children (#2373) ([6162df1](https://github.com/stacksjs/stx/commit/6162df1)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2373](https://github.com/stacksjs/stx/issues/2373))
+- **native**: wrap multi-root same-tag @foreach bodies in template so all roots keep loop scope (#2371) ([5ee35d8](https://github.com/stacksjs/stx/commit/5ee35d8)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2371](https://github.com/stacksjs/stx/issues/2371))
+- **native**: sync desktop appearance mode to iOS craft.app and web craft.window hosts (#2372) ([e38a891](https://github.com/stacksjs/stx/commit/e38a891)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2372](https://github.com/stacksjs/stx/issues/2372))
+- **native**: ensure desktop caption and sidebarText meet 4.5:1 contrast across all Rex palettes (#2368) ([cc14fa5](https://github.com/stacksjs/stx/commit/cc14fa5)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2368](https://github.com/stacksjs/stx/issues/2368))
+- **components**: hide duplicate native picker-icon on mac Select (#2370) ([c75cd4a](https://github.com/stacksjs/stx/commit/c75cd4a)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2370](https://github.com/stacksjs/stx/issues/2370))
+- **signals**: scan regex literals when deduping top-level declarations (#2367) ([0f34d19](https://github.com/stacksjs/stx/commit/0f34d19)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2367](https://github.com/stacksjs/stx/issues/2367))
+
+## ✅ Tests
+
+- **client-script**: update depth-fallback fixture after control-paren regex fix (#2367) ([56d1ffb](https://github.com/stacksjs/stx/commit/56d1ffb)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2367](https://github.com/stacksjs/stx/issues/2367))
+
+## 🔧 Chores
+
+- release v0.2.1099 ([9a0b1c2](https://github.com/stacksjs/stx/commit/9a0b1c2)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1097...v0.2.1098)
 
 ## 🐛 Bug Fixes
