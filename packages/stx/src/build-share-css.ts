@@ -229,16 +229,149 @@ function keepAfterShared(
   return kept
 }
 
+const CONDITIONAL_AT_RULE_RE = /^@(?:media|supports)(?=[\s(])/i
+
+/**
+ * Parse a top-level `@media` or `@supports` block into its normalized prelude
+ * and trimmed body, or return `null` for any other rule/at-rule (such as
+ * `@keyframes`, `@layer`, `@font-face`, or a rule with a leading comment).
+ */
+function parseConditionalAtRule(chunk: string): { prelude: string, body: string } | null {
+  if (!CONDITIONAL_AT_RULE_RE.test(chunk) || !chunk.endsWith('}'))
+    return null
+  const len = chunk.length
+  let i = 0
+  let openBrace = -1
+  let depth = 0
+  while (i < len) {
+    const code = chunk.charCodeAt(i)
+    if (code === 47 && i + 1 < len && chunk.charCodeAt(i + 1) === 42) {
+      const close = chunk.indexOf('*/', i + 2)
+      if (close < 0) return null
+      i = close + 2
+      continue
+    }
+    if (code === 34 || code === 39) {
+      i++
+      while (i < len) {
+        const q = chunk.charCodeAt(i)
+        if (q === 92) {
+          i += 2
+          continue
+        }
+        if (q === code) break
+        i++
+      }
+      i++
+      continue
+    }
+    if (code === 123) { // '{'
+      if (depth === 0) openBrace = i
+      depth++
+    }
+    else if (code === 125) { // '}'
+      depth--
+      if (depth === 0) {
+        if (i !== len - 1) return null
+        break
+      }
+    }
+    i++
+  }
+  if (openBrace < 0 || depth !== 0)
+    return null
+  const prelude = chunk.slice(0, openBrace).replace(/\s+/g, ' ').trim()
+  const body = chunk.slice(openBrace + 1, len - 1).trim()
+  return prelude && body ? { prelude, body } : null
+}
+
+function conditionalPrelude(chunk: string): string | null {
+  return parseConditionalAtRule(chunk)?.prelude ?? null
+}
+
+function expandConditionalCssChunk(chunk: string): string[] {
+  const parsed = parseConditionalAtRule(chunk)
+  if (!parsed)
+    return [chunk]
+  const inner = splitTopLevelCss(parsed.body)
+  if (inner.length === 0 || inner.some(statement => !statement.includes('{')))
+    return [chunk]
+  const expanded: string[] = []
+  for (const statement of inner) {
+    for (const unit of expandConditionalCssChunk(statement))
+      expanded.push(`${parsed.prelude} { ${unit} }`)
+  }
+  return expanded
+}
+
+/**
+ * Split `@media` and `@supports` blocks into single-rule conditional statements
+ * so identical inner utilities deduplicate across pages that use different
+ * subsets of a breakpoint or feature query (#2374).
+ */
+export function expandConditionalCssChunks(chunks: readonly string[]): string[] {
+  const out: string[] = []
+  for (const chunk of chunks) {
+    for (const unit of expandConditionalCssChunk(chunk))
+      out.push(unit)
+  }
+  return out
+}
+
+/**
+ * Re-group adjacent `@media` / `@supports` chunks that share the exact same
+ * prelude without reordering across intervening rules (#2374).
+ */
+export function compactConditionalCssChunks(chunks: readonly string[]): string[] {
+  const out: string[] = []
+  let activePrelude: string | null = null
+  let activeBodies: string[] = []
+
+  const flush = (): void => {
+    if (activePrelude === null) return
+    if (activeBodies.length === 1) {
+      out.push(`${activePrelude} { ${activeBodies[0]} }`)
+    }
+    else {
+      const merged = compactConditionalCssChunks(activeBodies)
+      out.push(`${activePrelude} {\n${merged.join('\n')}\n}`)
+    }
+    activePrelude = null
+    activeBodies = []
+  }
+
+  for (const chunk of chunks) {
+    const parsed = parseConditionalAtRule(chunk)
+    if (!parsed) {
+      flush()
+      out.push(chunk)
+      continue
+    }
+    if (parsed.prelude === activePrelude) {
+      activeBodies.push(parsed.body)
+    }
+    else {
+      flush()
+      activePrelude = parsed.prelude
+      activeBodies = [parsed.body]
+    }
+  }
+  flush()
+  return out
+}
+
 /**
  * Keep a request's additional CSS after an existing public base. The known
  * rules must still occur in the same order. Rules that affect the ordering
  * of entire sheets or layers cannot be added after a prebuilt base.
  */
 export function planCssRemainder(base: readonly string[], sheet: readonly string[]): string[] | null {
-  const positions = new Map(base.map((chunk, index) => [chunk, index]))
+  const expandedBase = expandConditionalCssChunks(base)
+  const expandedSheet = expandConditionalCssChunks(sheet)
+  const positions = new Map(expandedBase.map((chunk, index) => [chunk, index]))
   let previous = -1
   let matches = false
-  for (const chunk of sheet) {
+  for (const chunk of expandedSheet) {
     const index = positions.get(chunk)
     if (index === undefined) {
       const rule = chunk.replace(/^(?:\s*\/\*[\s\S]*?\*\/)*\s*/, '')
@@ -249,7 +382,9 @@ export function planCssRemainder(base: readonly string[], sheet: readonly string
     matches = true
     previous = index
   }
-  return matches ? keepAfterShared(sheet, chunk => positions.has(chunk), propertyFamilies) : null
+  return matches
+    ? compactConditionalCssChunks(keepAfterShared(expandedSheet, chunk => positions.has(chunk), propertyFamilies))
+    : null
 }
 
 /** Default sharing only moves rules every receiving page already uses. */
@@ -267,8 +402,9 @@ export function planSharedCss(sheets: readonly string[][], threshold = sharedThr
   if (sheets.some(sheet => sheet.some(chunk => /^@(?:import|charset)\b/i.test(chunk))))
     return null
 
+  const expandedSheets = sheets.map(expandConditionalCssChunks)
   const pagesWith = new Map<string, number>()
-  for (const sheet of sheets) {
+  for (const sheet of expandedSheets) {
     for (const chunk of new Set(sheet))
       pagesWith.set(chunk, (pagesWith.get(chunk) ?? 0) + 1)
   }
@@ -278,7 +414,7 @@ export function planSharedCss(sheets: readonly string[][], threshold = sharedThr
 
   // One order for the shared sheet that every page agrees with: the pages'
   // shared rules merged, refusing when two pages order a pair differently.
-  const shared = mergeCssOrders(sheets.map(sheet => sheet.filter(isShared)))
+  const shared = mergeCssOrders(expandedSheets.map(sheet => sheet.filter(isShared)))
   if (!shared)
     return null
 
@@ -289,22 +425,28 @@ export function planSharedCss(sheets: readonly string[][], threshold = sharedThr
     return found
   }
 
-  const pages = sheets.map(sheet => keepAfterShared(sheet, isShared, familiesOf))
+  const pages = expandedSheets.map(sheet => compactConditionalCssChunks(keepAfterShared(sheet, isShared, familiesOf)))
 
-  return { shared, pages }
+  return { shared: compactConditionalCssChunks(shared), pages }
 }
 
 /**
  * Merge sequences that each list some of the same items into one order all of
- * them respect, or null if two disagree. Ties go to the item seen first.
+ * them respect, or null if two disagree. Ties prefer continuing the active
+ * `@media`/`@supports` prelude so unconstrained rules stay grouped, then fall
+ * back to the item seen first.
  */
 export function mergeCssOrders(sequences: readonly string[][]): string[] | null {
   const after = new Map<string, Set<string>>()
   const incoming = new Map<string, number>()
   const firstSeen = new Map<string, number>()
+  const preludes = new Map<string, string | null>()
   for (const sequence of sequences) {
     sequence.forEach((item, index) => {
-      if (!firstSeen.has(item)) firstSeen.set(item, firstSeen.size)
+      if (!firstSeen.has(item)) {
+        firstSeen.set(item, firstSeen.size)
+        preludes.set(item, conditionalPrelude(item))
+      }
       if (!incoming.has(item)) incoming.set(item, 0)
       if (index === 0) return
       const before = sequence[index - 1]!
@@ -318,10 +460,19 @@ export function mergeCssOrders(sequences: readonly string[][]): string[] | null 
   }
   const ready = [...incoming].filter(([, count]) => count === 0).map(([item]) => item)
   const order: string[] = []
+  let lastPrelude: string | null = null
   while (ready.length) {
-    ready.sort((a, b) => firstSeen.get(a)! - firstSeen.get(b)!)
+    ready.sort((a, b) => {
+      if (lastPrelude !== null) {
+        const aMatches = preludes.get(a) === lastPrelude ? 0 : 1
+        const bMatches = preludes.get(b) === lastPrelude ? 0 : 1
+        if (aMatches !== bMatches) return aMatches - bMatches
+      }
+      return firstSeen.get(a)! - firstSeen.get(b)!
+    })
     const item = ready.shift()!
     order.push(item)
+    lastPrelude = preludes.get(item) ?? null
     for (const next of after.get(item) ?? []) {
       const left = incoming.get(next)! - 1
       incoming.set(next, left)
@@ -510,8 +661,9 @@ export function diagnoseSharedCssFailure(
     }
   }
 
+  const expandedSheets = sheets.map(expandConditionalCssChunks)
   const pagesWith = new Map<string, number>()
-  for (const sheet of sheets) {
+  for (const sheet of expandedSheets) {
     for (const chunk of new Set(sheet))
       pagesWith.set(chunk, (pagesWith.get(chunk) ?? 0) + 1)
   }
@@ -523,7 +675,7 @@ export function diagnoseSharedCssFailure(
     }
   }
 
-  const conflict = diagnoseCssOrderConflict(sheets.map(sheet => sheet.filter(isShared)), labels)
+  const conflict = diagnoseCssOrderConflict(expandedSheets.map(sheet => sheet.filter(isShared)), labels)
   if (conflict) {
     return {
       reason: conflict.message,

@@ -218,3 +218,32 @@ it('emits actionable diagnostics identifying the page and conflict when a named 
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
+
+it('merges and deduplicates identical utilities across @media and @supports blocks in named bundles (#2374)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stx-css-bundle-media-'))
+  try {
+    const files = ['inbox.html', 'campaigns.html', 'settings.html', 'analytics.html'].map(name => join(root, name))
+    const pageUniqueSm = ['.sm\\:gap-2 { gap: .5rem; }', '.sm\\:gap-4 { gap: 1rem; }', '.sm\\:px-8 { padding-left: 2rem; }', '.sm\\:mt-4 { margin-top: 1rem; }']
+    const pageUniqueLg = ['.lg\\:gap-6 { gap: 1.5rem; }', '.lg\\:grid { display: grid; }', '.lg\\:px-10 { padding-left: 2.5rem; }', '.lg\\:py-8 { padding-top: 2rem; }']
+    await Promise.all(files.map((file, i) => Bun.write(file, html(generated(`
+      .p-4 { padding: 1rem; }
+      @media (min-width: 640px) { .sm\\:p-6 { padding: 1.5rem; } ${pageUniqueSm[i]} }
+      @media (min-width: 1024px) { .lg\\:block { display: block; } .lg\\:flex { display: flex; } ${pageUniqueLg[i]} }
+      @supports (color: color(display-p3 0 0 0)) { .tone { color: color(display-p3 0.2 0.4 0.8); } .p-${i} { color: color(display-p3 0.${i + 1} 0.2 0.3); } }
+    `)))))
+
+    expect(await bundleNamedCssGroups(root, files)).toBe(4)
+    const outHtml = await Bun.file(files[0]!).text()
+    const [baseHref] = linksOf(outHtml)
+    const css = await Bun.file(join(root, baseHref!)).text()
+
+    expect(css.match(/@media\s*\(min-width:\s*640px\)/g)).toHaveLength(1)
+    expect(css.match(/@media\s*\(min-width:\s*1024px\)/g)).toHaveLength(1)
+    expect(css.match(/@supports\s*\(color:\s*color\(display-p3 0 0 0\)\)/g)).toHaveLength(1)
+    expect(css.match(/\.sm\\:p-6/g)).toHaveLength(1)
+    expect(css.match(/\.lg\\:block/g)).toHaveLength(1)
+    expect(css.match(/\.lg\\:flex/g)).toHaveLength(1)
+    expect(css.match(/\.tone\{/g)).toHaveLength(1)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})

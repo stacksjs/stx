@@ -91,6 +91,67 @@ describe('planSharedCss', () => {
     expect(planSharedCss(plans, 1)?.shared).toEqual([base, settings, charts])
   })
 
+  it('deduplicates inner rules across matching @media and @supports blocks while preserving order (#2374)', () => {
+    const page1 = splitTopLevelCss(`
+      :root { --c: red; }
+      @media (min-width: 640px) { .sm\\:p-6 { padding: 1.5rem; } .sm\\:gap-4 { gap: 1rem; } }
+      @media (min-width: 1024px) { .lg\\:block { display: block; } .lg\\:flex { display: flex; } }
+      @supports (color: lab(0% 0 0)) { .a { color: lab(50% 20 10); } .b { color: lab(40% 10 5); } }
+    `)
+    const page2 = splitTopLevelCss(`
+      :root { --c: red; }
+      @media (min-width: 640px) { .sm\\:p-6 { padding: 1.5rem; } .sm\\:px-8 { padding-left: 2rem; } }
+      @media (min-width: 1024px) { .lg\\:block { display: block; } .lg\\:inline { display: inline; } }
+      @supports (color: lab(0% 0 0)) { .a { color: lab(50% 20 10); } .c { color: lab(30% 5 2); } }
+    `)
+    const page3 = splitTopLevelCss(`
+      :root { --c: red; }
+      @media (min-width: 640px) { .sm\\:mt-2 { margin-top: .5rem; } }
+      @media (min-width: 1024px) { .lg\\:size-8 { width: 2rem; height: 2rem; } }
+    `)
+
+    const groupPlan = planSharedCss([page1, page2, page3], 1)!
+    expect(groupPlan).not.toBeNull()
+    const merged = groupPlan.shared.join('\n')
+    expect(merged.match(/@media \(min-width: 640px\)/g)).toHaveLength(1)
+    expect(merged.match(/@media \(min-width: 1024px\)/g)).toHaveLength(1)
+    expect(merged.match(/@supports \(color: lab\(0% 0 0\)\)/g)).toHaveLength(1)
+    expect(merged.match(/\.sm\\:p-6/g)).toHaveLength(1)
+    expect(merged.match(/\.lg\\:block/g)).toHaveLength(1)
+    expect(merged.match(/\.a \{/g)).toHaveLength(1)
+    // Order between breakpoints stays intact: 640px before 1024px
+    expect(merged.indexOf('@media (min-width: 640px)')).toBeLessThan(merged.indexOf('@media (min-width: 1024px)'))
+
+    // Automatic sharing (threshold = 2) also shares overlapping rules inside @media
+    const splitPlan = planSharedCss([page1, page2], 2)!
+    expect(splitPlan).not.toBeNull()
+    const sharedCss = splitPlan.shared.join('\n')
+    expect(sharedCss).toContain('.sm\\:p-6')
+    expect(sharedCss).toContain('.lg\\:block')
+    expect(sharedCss).not.toContain('.sm\\:gap-4')
+    expect(splitPlan.pages[0]!.join('\n')).not.toContain('.sm\\:p-6')
+    expect(splitPlan.pages[1]!.join('\n')).not.toContain('.sm\\:p-6')
+
+    // Live remainder matching understands subsets inside merged @media blocks
+    expect(planCssRemainder(groupPlan.shared, page2)).toEqual([])
+  })
+
+  it('preserves cascade order when an intervening rule separates two blocks of the same @media query (#2374)', () => {
+    const p1 = splitTopLevelCss(`
+      @media (min-width: 640px) { .a { color: red; } }
+      .mid { color: green; }
+      @media (min-width: 640px) { .b { color: blue; } }
+    `)
+    const p2 = splitTopLevelCss(`
+      @media (min-width: 640px) { .a { color: red; } }
+      .mid { color: green; }
+    `)
+    const plan = planSharedCss([p1, p2], 1)!
+    const joined = plan.shared.join('\n')
+    expect(joined.indexOf('.a { color: red; }')).toBeLessThan(joined.indexOf('.mid { color: green; }'))
+    expect(joined.indexOf('.mid { color: green; }')).toBeLessThan(joined.indexOf('.b { color: blue; }'))
+  })
+
   /*
    * The invariant, over random sites: on every page, any two rules that can
    * compete (they share a property family) end up with the later one in
