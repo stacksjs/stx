@@ -149,3 +149,86 @@ describe('shared Rex desktop theme catalog', () => {
     expect(theme.pane.backgroundColor).toBe('#10151ce0')
   })
 })
+
+describe('pinning the native host appearance', () => {
+  const setup = (saved?: string, hostAppearance?: { set: (mode: string) => unknown } | null) => {
+    const store = new Map<string, string>(saved ? [['hqsupport.desktop.appearanceMode', saved]] : [])
+    const pinned: string[] = []
+    const host = hostAppearance === undefined ? { set: (mode: string) => { pinned.push(mode) } } : hostAppearance
+    const appearance = createDesktopAppearance({
+      storagePrefix: 'hqsupport',
+      defaults: { light: 'coastal-linen', dark: 'petrol-lagoon' },
+      readStorage: key => store.get(key) ?? null,
+      writeStorage: (key, value) => { store.set(key, value) },
+      hostAppearance: host,
+    })
+    return { appearance, pinned, store }
+  }
+
+  it('pins the host to System, Light and Dark as each is chosen', () => {
+    const { appearance, pinned, store } = setup()
+    expect(pinned).toEqual([])
+    appearance.selectAppearanceMode('light')
+    appearance.selectAppearanceMode('dark')
+    appearance.selectAppearanceMode('system')
+    expect(pinned).toEqual(['light', 'dark', 'system'])
+    expect(store.get('hqsupport.desktop.appearanceMode')).toBe('system')
+  })
+
+  it('pins an unknown mode as System, the mode it is saved as', () => {
+    const { appearance, pinned } = setup()
+    expect(appearance.selectAppearanceMode('sepia')).toBe('system')
+    expect(pinned).toEqual(['system'])
+  })
+
+  it('carries a saved Light or Dark choice to the host when a window opens', () => {
+    expect(setup('light').pinned).toEqual(['light'])
+    expect(setup('dark').pinned).toEqual(['dark'])
+  })
+
+  it('leaves a host pinned on its own alone when the saved choice is System or missing', () => {
+    expect(setup('system').pinned).toEqual([])
+    expect(setup().pinned).toEqual([])
+  })
+
+  it('uses Craft\'s craft.desktop.appearance by default, looked up when it is needed', () => {
+    const target = globalThis as { craft?: unknown }
+    const had = 'craft' in target
+    const previous = target.craft
+    const pinned: string[] = []
+    try {
+      delete target.craft
+      const appearance = createDesktopAppearance({
+        storagePrefix: 'hqsupport',
+        defaults: { light: 'coastal-linen', dark: 'petrol-lagoon' },
+        readStorage: () => null,
+        writeStorage: () => {},
+      })
+      expect(appearance.selectAppearanceMode('light')).toBe('light')
+      target.craft = { desktop: { appearance: { set: async (mode: string) => { pinned.push(mode); return mode } } } }
+      appearance.selectAppearanceMode('dark')
+      expect(pinned).toEqual(['dark'])
+    }
+    finally {
+      if (had)
+        target.craft = previous
+      else
+        delete target.craft
+    }
+  })
+
+  it('still saves the choice when the host is turned off, throws or rejects', async () => {
+    const off = setup(undefined, null)
+    expect(off.appearance.selectAppearanceMode('light')).toBe('light')
+    expect(off.pinned).toEqual([])
+
+    const throwing = setup('dark', { set: () => { throw new Error('no window') } })
+    expect(throwing.appearance.selectAppearanceMode('light')).toBe('light')
+    expect(throwing.store.get('hqsupport.desktop.appearanceMode')).toBe('light')
+
+    const rejecting = setup(undefined, { set: () => Promise.reject(new Error('host gone')) })
+    expect(rejecting.appearance.selectAppearanceMode('dark')).toBe('dark')
+    await Bun.sleep(0)
+    expect(rejecting.appearance.selectedAppearanceMode()).toBe('dark')
+  })
+})

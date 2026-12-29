@@ -236,9 +236,22 @@ export interface DesktopSidebarBadgeOptions {
   strokeWidth?: number
 }
 
+/**
+ * The native host's app-wide appearance, such as Craft's `craft.desktop.appearance`.
+ * Pinning it makes AppKit's own colors, and every `dark:` class, follow the app.
+ */
+export interface DesktopHostAppearance {
+  set: (mode: DesktopAppearanceMode) => unknown
+}
+
 export interface DesktopAppearanceOptions {
   /** Storage key prefix, e.g. `'bughq'` -> `'bughq.desktop.theme.light'`. */
   storagePrefix: string
+  /**
+   * Where a chosen System, Light or Dark mode is pinned natively. Default: Craft's
+   * `craft.desktop.appearance` when the window has one. Pass `null` to leave the host alone.
+   */
+  hostAppearance?: DesktopHostAppearance | null
   /** Distinct light and dark default Rex palette IDs for this product. */
   defaults: DesktopPaletteDefaults
   /** Broadcast message type sent when a window changes theme. Default: `${storagePrefix}:theme`. */
@@ -871,6 +884,12 @@ function defaultReadStorage(key: string): string | null {
   return null
 }
 
+/** Craft's app-wide appearance, looked up per call because a window installs `craft` after modules load. */
+function craftHostAppearance(): DesktopHostAppearance | null {
+  const appearance = (globalThis as { craft?: { desktop?: { appearance?: Partial<DesktopHostAppearance> } } }).craft?.desktop?.appearance
+  return appearance && typeof appearance.set === 'function' ? appearance as DesktopHostAppearance : null
+}
+
 function defaultWriteStorage(key: string, value: string): void {
   try {
     if (typeof localStorage !== 'undefined')
@@ -909,6 +928,27 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     value === 'rex-green' || value === 'monochrome' || value === 'theme' ? value : defaultIconMode
   const normalizeAppearanceMode = (value: string | null | undefined): DesktopAppearanceMode =>
     value === 'light' || value === 'dark' || value === 'system' ? value : 'system'
+
+  // AppKit draws its own text, and resolves every `dark:` class, by the host's
+  // appearance rather than by the theme a window paints. Pinning the host keeps a
+  // light pane from getting dark mode's white ink while macOS itself is dark.
+  const pinHost = (mode: DesktopAppearanceMode): void => {
+    const host = options.hostAppearance === undefined ? craftHostAppearance() : options.hostAppearance
+    if (!host)
+      return
+    try {
+      const pending = host.set(mode)
+      if (pending instanceof Promise)
+        pending.catch(() => {})
+    }
+    catch {}
+  }
+  // A Light or Dark choice saved before the host was pinned still has to reach it.
+  // System is never pushed here, so a host pinned on its own keeps that pin.
+  const savedMode = readStorage(appearanceModeKey)
+  if (savedMode === 'light' || savedMode === 'dark')
+    pinHost(savedMode)
+
   const normalizeShortcutHintMode = (value: string | null | undefined): DesktopShortcutHintMode =>
     value === 'always' || value === 'never' || value === 'command' ? value : 'command'
   const normalizeSidebarPosition = (value: string | null | undefined): DesktopSidebarPosition =>
@@ -997,6 +1037,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     selectAppearanceMode(mode: DesktopAppearanceMode | string): DesktopAppearanceMode {
       const next = normalizeAppearanceMode(mode)
       writeStorage(appearanceModeKey, next)
+      pinHost(next)
       const activeScheme: DesktopScheme = next === 'dark' ? 'dark' : 'light'
       broadcast(activeScheme, resolvePalette(activeScheme, readStorage(storageKey(activeScheme))).id, { appearanceMode: next })
       return next
