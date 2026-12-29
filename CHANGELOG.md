@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1097...v0.2.1098)
+
+## 🐛 Bug Fixes
+
+- **native**: pin the host appearance when a desktop mode is chosen ([bbfc18f](https://github.com/stacksjs/stx/commit/bbfc18f)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1098 ([eae5325](https://github.com/stacksjs/stx/commit/eae5325)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1096...v0.2.1097)
 
 ## 🐛 Bug Fixes
