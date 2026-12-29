@@ -22,7 +22,7 @@ import { emitStaticFragments } from '../static-fragments'
 import { externalizeRepeatedAssets } from '../build-externalize-repeated'
 import { fingerprintBuiltPages } from '../public-asset-fingerprints'
 import { stxPlugin } from '../bun-plugin'
-import { injectCss } from '../dev-server/ts-css'
+import { injectCss, scanCssContentGlobs } from '../dev-server/ts-css'
 import { injectSeo } from './seo'
 import { generateSitemap, type SitemapEntry } from './sitemap'
 import { generateRobots } from './robots'
@@ -139,6 +139,8 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
   // matches one of these paths gets the current locale's prefix in
   // non-default-locale builds, so navigation stays within the locale.
   const knownPaths = new Set(htmlFiles.map(pathFromFile))
+  const contentScan = await scanCssContentGlobs(process.cwd(), { excludeDirs: [outDir] }).catch(() => null)
+  const extraCssClasses = contentScan && contentScan.classes.length > 0 ? contentScan.classes : undefined
 
   for (const file of htmlFiles) {
     const fullPath = join(outDir, file)
@@ -158,7 +160,7 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
       if (i18n)
         html = applyTranslations(html, i18n, locale)
 
-      html = await injectCss(html, process.cwd())
+      html = await injectCss(html, process.cwd(), false, false, 0, undefined, extraCssClasses)
       html = injectSeo(html, options, options.pages?.[basePath], basePath)
 
       if (i18n) {

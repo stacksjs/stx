@@ -769,6 +769,7 @@ async function renderPage(
   options: SSGConfig,
   stxConfig: Record<string, unknown>,
   emitIslandChunks = false,
+  extraCssClasses?: readonly string[],
 ): Promise<{ html: string, dependencies: string[], includeFailures: string[], serverScriptFailures: string[] }> {
   const content = await Bun.file(route.filePath).text()
 
@@ -824,6 +825,7 @@ async function renderPage(
     // Explicit overrides beat the loaded config, matching every other key here.
     ...(options.partialsDir ? { partialsDir: options.partialsDir } : {}),
     ...(options.componentsDir ? { componentsDir: options.componentsDir } : {}),
+    ...(extraCssClasses?.length ? { _extraCssClasses: extraCssClasses } : {}),
     debug: false,
     cache: false,
     autoShell: true,
@@ -913,10 +915,9 @@ async function renderPage(
   html = await injectRouterScript(html, { router: options.router })
 
   // Belt-and-suspenders: ensure Css CSS is injected even if a race
-  // condition inside processDirectives' parallel chunks skipped it. The
-  // function early-returns if <style data-css="generated"> is already
-  // present, so this is a no-op for pages that already have it.
-  html = await injectCss(html)
+  // condition inside processDirectives' parallel chunks skipped it. Also
+  // merges pre-scanned `content` glob classes (#2369) with rendered HTML.
+  html = await injectCss(html, undefined, false, false, 0, undefined, extraCssClasses)
 
   // Minify if enabled
   if (options.minify !== false) {
@@ -1281,6 +1282,22 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
       cacheSalt = [cacheSalt, imageDelivery.fingerprint].filter(Boolean).join(':')
     }
 
+    // Scan configured Crosswind / ts-css `content` globs once for the build so
+    // utilities in unrendered @if branches, gated pages, and dynamic routes
+    // without getStaticPaths still receive CSS rules in dist/ (#2369).
+    let contentScan: Awaited<ReturnType<typeof import('./dev-server/ts-css').scanCssContentGlobs>> = null
+    try {
+      const { scanCssContentGlobs } = await import('./dev-server/ts-css')
+      contentScan = await scanCssContentGlobs(process.cwd(), { excludeDirs: [cfg.outputDir] })
+      if (contentScan && contentScan.classes.length > 0) {
+        cacheSalt = [cacheSalt, contentScan.fingerprint].filter(Boolean).join(':')
+      }
+    }
+    catch {
+      // If CSS engine isn't installed, proceed without content scanning
+    }
+    const extraCssClasses = contentScan && contentScan.classes.length > 0 ? contentScan.classes : undefined
+
     // These render options affect the cached markup even when no page changed.
     const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp, chunkIslands: cfg.chunkIslands || undefined, publicEnv: publicEnvFingerprint() || undefined })).toString(16)
     const buildCache = new BuildCache(cfg.cacheDir, [cacheSalt, markupSalt].filter(Boolean).join(':'))
@@ -1295,7 +1312,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
     // CSS, causing random pages to ship without styles.
     try {
       const { generateCss: warmCss } = await import('./dev-server/ts-css')
-      await warmCss('<div class="bg-black"></div>')
+      await warmCss('<div class="bg-black"></div>', undefined, undefined, extraCssClasses)
     }
     catch {
       // If Css isn't installed, proceed without pre-warming
@@ -1454,7 +1471,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
           // actual deps collected during processDirectives, which we hand to
           // buildCache.set() so the next build can revalidate against them.
           if (!html) {
-            const rendered = await renderPage(route, params, props, cfg, stxConfig as unknown as Record<string, unknown>, cfg.chunkIslands)
+            const rendered = await renderPage(route, params, props, cfg, stxConfig as unknown as Record<string, unknown>, cfg.chunkIslands, extraCssClasses)
             html = rendered.html
 
             /*
@@ -1618,7 +1635,7 @@ catch (error) {
         // title, robots metadata and html[lang] was written as its body alone,
         // with no <html>, <head> or <title> (#2277).
         const notFoundRoute = { pattern: '/404', regex: /^\/404$/, params: [], filePath: notFoundPath, isDynamic: false }
-        const rendered = await renderPage(notFoundRoute, {}, {}, cfg, stxConfig as unknown as Record<string, unknown>)
+        const rendered = await renderPage(notFoundRoute, {}, {}, cfg, stxConfig as unknown as Record<string, unknown>, false, extraCssClasses)
         const html = await emitStaticFragments(rendered.html, cfg.outputDir)
         await Bun.write(path.join(cfg.outputDir, '404.html'), html)
       }
@@ -1655,7 +1672,13 @@ else {
       const errorPagePath = path.join(cfg.pagesDir, `${errorCode}.stx`)
       if (await Bun.file(errorPagePath).exists()) {
         const errorDeps = new Set<string>()
-        const errorOptions = { ...stxConfig, minifyClient: true, debug: false, cache: false }
+        const errorOptions = {
+          ...stxConfig,
+          ...(extraCssClasses ? { _extraCssClasses: extraCssClasses } : {}),
+          minifyClient: true,
+          debug: false,
+          cache: false,
+        }
         const html = await processDirectives(
           await Bun.file(errorPagePath).text(),
           {},

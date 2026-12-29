@@ -772,13 +772,176 @@ function cssPageCacheKey(
  * CSS string on a cache hit, or `undefined` when an async `generateCss` call
  * is required.
  */
+const extraClassesKeyCache = new WeakMap<readonly string[], string>()
+
+function fingerprintExtraClasses(extraClasses?: readonly string[]): string {
+  if (!extraClasses || extraClasses.length === 0)
+    return ''
+  let cached = extraClassesKeyCache.get(extraClasses)
+  if (cached === undefined) {
+    cached = `${extraClasses.length}:${shortHash(extraClasses.join('\0'))}`
+    extraClassesKeyCache.set(extraClasses, cached)
+  }
+  return cached
+}
+
+const BINARY_CONTENT_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|heic|ico|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|tar|gz|br|mp4|webm|mov|mp3|wav|ogg|m4a|wasm|bin|exe|dmg|dylib|so|dll)$/i
+const MAX_CONTENT_SCAN_BYTES = 2 * 1024 * 1024
+
+export interface CssContentScanResult {
+  /** Candidate utility classes extracted from configured `content` globs, sorted. */
+  classes: string[]
+  /** Stable digest of the scanned class set for build cache invalidation. */
+  fingerprint: string
+  /** Number of unique files matched by the configured `content` globs. */
+  files: number
+}
+
+function toPosixPath(value: string): string {
+  return value.replaceAll('\\', '/')
+}
+
+function normalizeRelativeDir(root: string, dir: string): string | null {
+  const rel = toPosixPath(path.relative(root, path.resolve(root, dir))).replace(/\/+$/, '')
+  if (!rel || rel === '.' || rel.startsWith('../') || rel === '..')
+    return null
+  return rel
+}
+
+function splitAbsoluteGlob(pattern: string): { cwd: string, glob: string } {
+  const normalized = toPosixPath(pattern)
+  const metaIndex = normalized.search(/[*?[{]/)
+  if (metaIndex === -1)
+    return { cwd: path.dirname(pattern), glob: path.basename(pattern) }
+  const slashBefore = normalized.lastIndexOf('/', metaIndex)
+  const cwd = slashBefore <= 0 ? '/' : normalized.slice(0, slashBefore)
+  const glob = normalized.slice(slashBefore + 1)
+  return { cwd, glob }
+}
+
+/**
+ * Scan the project's configured Crosswind / ts-css `content` globs and return
+ * the sorted union of utility classes found in those source files (#2369).
+ *
+ * Static builds call this once before rendering pages so utilities that only
+ * appear in unrendered `@if` branches, gated views, or dynamic routes without
+ * `getStaticPaths` still receive CSS rules in `dist/`.
+ */
+export async function scanCssContentGlobs(
+  appDir?: string,
+  options?: { excludeDirs?: readonly string[] },
+): Promise<CssContentScanResult | null> {
+  const resolveRoot = appDir ? path.resolve(appDir) : process.cwd()
+  const rootConfig = await loadRootCssConfig(resolveRoot)
+  const rawPatterns = rootConfig.config?.content
+  if (!Array.isArray(rawPatterns) || rawPatterns.length === 0)
+    return null
+
+  const hw = await loadCssEngine()
+  if (!hw)
+    return null
+
+  const positive: string[] = []
+  const negativeGlobs: InstanceType<typeof Bun.Glob>[] = []
+  for (const entry of rawPatterns) {
+    if (typeof entry !== 'string')
+      continue
+    const trimmed = entry.trim()
+    if (!trimmed)
+      continue
+    if (trimmed.startsWith('!')) {
+      const neg = toPosixPath(trimmed.slice(1)).replace(/^\.\//, '')
+      if (neg)
+        negativeGlobs.push(new Bun.Glob(neg))
+    }
+    else {
+      positive.push(trimmed)
+    }
+  }
+  if (positive.length === 0)
+    return null
+
+  const defaultExcluded = ['node_modules', '.git']
+  for (const dir of options?.excludeDirs ?? []) {
+    const rel = normalizeRelativeDir(resolveRoot, dir)
+    if (rel && !defaultExcluded.includes(rel))
+      defaultExcluded.push(rel)
+  }
+
+  const matchedFiles = new Set<string>()
+  for (const raw of positive) {
+    const isAbs = path.isAbsolute(raw)
+    const cleanRel = isAbs ? '' : toPosixPath(raw).replace(/^\.\//, '')
+    const directCandidate = isAbs ? raw : path.resolve(resolveRoot, cleanRel)
+    try {
+      if (fs.existsSync(directCandidate) && fs.statSync(directCandidate).isFile()) {
+        matchedFiles.add(directCandidate)
+        continue
+      }
+    }
+    catch {}
+
+    const activeExcludes = isAbs
+      ? defaultExcluded
+      : defaultExcluded.filter(dir => cleanRel !== dir && !cleanRel.startsWith(`${dir}/`))
+
+    try {
+      const { cwd, glob } = isAbs ? splitAbsoluteGlob(raw) : { cwd: resolveRoot, glob: cleanRel }
+      if (!glob || !fs.existsSync(cwd))
+        continue
+      for (const relMatch of new Bun.Glob(glob).scanSync({ cwd, onlyFiles: true })) {
+        const full = path.resolve(cwd, relMatch)
+        const relFromRoot = toPosixPath(path.relative(resolveRoot, full))
+        if (activeExcludes.some(dir => relFromRoot === dir || relFromRoot.startsWith(`${dir}/`) || relFromRoot.includes(`/${dir}/`)))
+          continue
+        if (negativeGlobs.some(neg => neg.match(relFromRoot)))
+          continue
+        if (BINARY_CONTENT_EXT_RE.test(full))
+          continue
+        matchedFiles.add(full)
+      }
+    }
+    catch {
+      // Ignore invalid glob syntax or missing base directories cleanly.
+    }
+  }
+
+  const extract = (source: string) => typeof hw.extractClasses === 'function'
+    ? hw.extractClasses(source)
+    : extractClassNames(source)
+  const classSet = new Set<string>()
+  const sortedFiles = [...matchedFiles].sort()
+  for (const file of sortedFiles) {
+    try {
+      const stat = fs.statSync(file)
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_CONTENT_SCAN_BYTES)
+        continue
+      const source = await fs.promises.readFile(file, 'utf8')
+      for (const cls of extractHtmlUtilityClasses(source, extract))
+        classSet.add(cls)
+    }
+    catch {
+      // Unreadable file should not abort the build.
+    }
+  }
+
+  const classes = [...classSet].sort()
+  return {
+    classes,
+    fingerprint: shortHash(classes.join('\0')),
+    files: sortedFiles.length,
+  }
+}
+
 export function getCachedGeneratedCss(
   htmlContent: string,
   appDir?: string,
   extraSources?: readonly string[],
+  extraClasses?: readonly string[],
 ): string | undefined {
   if (
     (!extraSources || extraSources.length === 0)
+    && (!extraClasses || extraClasses.length === 0)
     && !htmlContent.includes('=')
     && !htmlContent.includes('class')
     && !htmlContent.includes('<script')
@@ -787,9 +950,11 @@ export function getCachedGeneratedCss(
     return ''
   }
   const rootFingerprint = configByRoot.get(appDir ? path.resolve(appDir) : process.cwd())?.fingerprint ?? null
-  const extraKey = extraSources && extraSources.length > 0
+  const extraSourceKey = extraSources && extraSources.length > 0
     ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
     : ''
+  const extraClassKey = fingerprintExtraClasses(extraClasses)
+  const extraKey = extraClassKey ? `${extraSourceKey}|${extraClassKey}` : extraSourceKey
   return cssByPage.get(cssPageCacheKey(htmlContent, appDir, rootFingerprint, extraKey))
 }
 
@@ -797,12 +962,14 @@ export async function generateCss(
   htmlContent: string,
   appDir?: string,
   extraSources?: readonly string[],
+  extraClasses?: readonly string[],
 ): Promise<string> {
   // Fast exit for plain text or attribute-free markup (no class, no attributes,
   // no scripts, no linked bundles, no extra sources) — avoids hashing and
   // scanning on every render since empty CSS is intentionally not memoized.
   if (
     (!extraSources || extraSources.length === 0)
+    && (!extraClasses || extraClasses.length === 0)
     && !htmlContent.includes('=')
     && !htmlContent.includes('class')
     && !htmlContent.includes('<script')
@@ -812,14 +979,16 @@ export async function generateCss(
   }
   const resolvedAppDir = appDir ? path.resolve(appDir) : process.cwd()
   const initialFingerprint = configByRoot.get(resolvedAppDir)?.fingerprint ?? null
-  const extraKey = extraSources && extraSources.length > 0
+  const extraSourceKey = extraSources && extraSources.length > 0
     ? extraSources.map(source => `${source.length}:${Bun.hash(source)}`).join(',')
     : ''
+  const extraClassKey = fingerprintExtraClasses(extraClasses)
+  const extraKey = extraClassKey ? `${extraSourceKey}|${extraClassKey}` : extraSourceKey
   const initialKey = cssPageCacheKey(htmlContent, appDir, initialFingerprint, extraKey)
   const remembered = cssByPage.get(initialKey)
   if (remembered !== undefined)
     return remembered
-  const css = await generateCssUncached(htmlContent, appDir, extraSources)
+  const css = await generateCssUncached(htmlContent, appDir, extraSources, extraClasses)
   // Cache every successful generation result (including valid `''` on pages
   // with zero matching utilities), while never caching `null` failures (engine
   // unavailable or generator threw) so transient errors still retry cleanly.
@@ -959,6 +1128,7 @@ async function generateCssUncached(
   htmlContent: string,
   appDir?: string,
   extraSources?: readonly string[],
+  extraClasses?: readonly string[],
 ): Promise<string | null> {
   try {
     // Load css module
@@ -1000,6 +1170,12 @@ async function generateCssUncached(
         for (const className of extractHtmlUtilityClasses(extra, extract))
           classes.add(className)
         scanLinkedBundles(extra)
+      }
+    }
+    if (extraClasses) {
+      for (const className of extraClasses) {
+        if (className)
+          classes.add(className)
       }
     }
 
@@ -1428,6 +1604,7 @@ export async function injectCss(
   dedupeRenderedScopedStyles = false,
   inlineGeneratedCssBytes = 0,
   hoistStyles?: InjectCssHoistOptions,
+  extraClasses?: readonly string[],
 ): Promise<string> {
   // Generate CSS for ALL utility classes in the (possibly shell-composed)
   // content. We must NOT early-return just because a `data-css="generated"`
@@ -1439,7 +1616,7 @@ export async function injectCss(
   // content and REPLACE the existing style, so the single emitted stylesheet
   // covers the union of shell + page classes — with exactly one Preflight reset.
   // See stacksjs/stx#1749.
-  const css = await generateCss(htmlContent, appDir)
+  const css = await generateCss(htmlContent, appDir, undefined, extraClasses)
   return injectCssWithPrecomputed(htmlContent, css, serveMode, dedupeRenderedScopedStyles, inlineGeneratedCssBytes, hoistStyles)
 }
 
@@ -1456,6 +1633,7 @@ export interface PlanCssAndDocumentStylesOptions {
   inlineGeneratedCssBytes?: number
   hoistStyles?: InjectCssHoistOptions
   extraSources?: readonly string[]
+  extraClasses?: readonly string[]
 }
 
 /**
@@ -1479,9 +1657,10 @@ export async function planCssAndDocumentStylesEdits(
     inlineGeneratedCssBytes = 0,
     hoistStyles,
     extraSources,
+    extraClasses,
   } = options
 
-  const css = await generateCss(html, appDir, extraSources)
+  const css = await generateCss(html, appDir, extraSources, extraClasses)
   if (!css) {
     const duplicateScoped = dedupeScoped ? findDuplicateScopedStyleRanges(html) : []
     const hoistPlan = hoistStyles

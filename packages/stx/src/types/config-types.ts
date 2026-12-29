@@ -1110,6 +1110,9 @@ export interface StxConfig {
   /** Internal: build-owned groups handle generated CSS before it becomes a served asset. */
   _serveCssGroupNames?: ReadonlySet<string>
 
+  /** Internal: pre-scanned utility classes from configured CSS `content` globs (#2369). */
+  _extraCssClasses?: readonly string[]
+
   /** Minify client scripts independently of asset emission mode. Static builds enable this. */
   minifyClient?: boolean
 

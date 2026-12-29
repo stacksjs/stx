@@ -1498,7 +1498,7 @@ function renderPureFastPath(
         rendered = afterHead
       }
       else {
-        cachedCss = getCachedGeneratedCss(afterHead)
+        cachedCss = getCachedGeneratedCss(afterHead, undefined, undefined, options._extraCssClasses)
         if (cachedCss === '') {
           // Pure templates never contain scoped or body `<style>` tags, so an
           // empty cached stylesheet requires no document-style pass.
@@ -1544,6 +1544,7 @@ function renderPureFastPath(
         !preservesFragmentStyles,
         options.inlineGeneratedCssBytes,
         { deferFragments: deferredStyles },
+        options._extraCssClasses,
       )
     })
   }
@@ -1579,6 +1580,7 @@ function renderPureFastPath(
           !preservesFragmentStyles,
           options.inlineGeneratedCssBytes,
           { deferFragments: deferredStyles },
+          options._extraCssClasses,
         )
       }
 
@@ -1966,6 +1968,7 @@ async function renderDirectives(
               inlineGeneratedCssBytes: options.inlineGeneratedCssBytes,
               hoistStyles: { deferFragments: deferredStyles },
               extraSources,
+              extraClasses: options._extraCssClasses,
             })
             if (cssEdits !== null) {
               const fused = injectDeferredSignalsRuntimeWithHeadInjections(result, runtimeTag, afterRuntime, resolvedHead, cssEdits)
@@ -2101,6 +2104,7 @@ async function renderDirectives(
           !preservesFragmentStyles,
           options.inlineGeneratedCssBytes,
           { deferFragments: deferredStyles },
+          options._extraCssClasses,
         )
       }
       else if (!cssHandled && isTopLevel && result.includes('<style')) {
