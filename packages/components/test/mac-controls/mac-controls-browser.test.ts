@@ -221,14 +221,18 @@ describe('the pop-up button', () => {
     const drawn = await page.json(on(`
       const select = within('popup', 'select'), disc = within('popup', '.stx-mac-popup-disc')
       const s = look(select), d = look(disc)
-      return { height: box(select).h, border: s.borderTopWidth, fill: s.backgroundColor, align: s.textAlign, appearance: s.appearance || s.webkitAppearance, gap: Number.parseFloat(s.paddingRight) - box(disc).w, disc: box(disc), discRadius: d.borderRadius, discFill: d.backgroundColor, flush: Math.round(box(disc).x + box(disc).w - box(select).x - box(select).w), chevrons: [look(disc, '::before').borderTopWidth, look(disc, '::after').borderTopWidth], through: d.pointerEvents }
+      const styleText = Array.from(document.querySelectorAll('style')).map(el => el.textContent || '').join('\\n')
+      return { height: box(select).h, border: s.borderTopWidth, fill: s.backgroundColor, align: s.textAlign, alignItems: s.alignItems, alignContent: s.alignContent, appearance: s.appearance || s.webkitAppearance, hidesPickerIcon: /\\.stx-mac-popup-select::picker-icon\\s*\\{[^}]*display\\s*:\\s*none/.test(styleText), gap: Number.parseFloat(s.paddingRight) - box(disc).w, disc: box(disc), discRadius: d.borderRadius, discFill: d.backgroundColor, flush: Math.round(box(disc).x + box(disc).w - box(select).x - box(select).w), chevrons: [look(disc, '::before').borderTopWidth, look(disc, '::after').borderTopWidth], through: d.pointerEvents }
     `))
 
     expect(drawn.height).toBe(20)
     expect(drawn.border).toBe('0px')
     expect(drawn.fill).toBe(CLEAR)
     expect(drawn.align).toBe('right')
+    expect(drawn.alignItems).toBe('center')
+    expect(drawn.alignContent).toBe('center')
     expect(drawn.appearance).toBe('none')
+    expect(drawn.hidesPickerIcon).toBe(true)
     expect(drawn.gap).toBe(8)
     expect([drawn.disc.w, drawn.disc.h]).toEqual([20, 20])
     expect(drawn.discRadius).toBe('50%')

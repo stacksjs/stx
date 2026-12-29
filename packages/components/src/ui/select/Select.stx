@@ -500,11 +500,17 @@ defineExpose({ value: selectedValue, options: optionList })
   letter-spacing: inherit;
   text-align: right;
   text-align-last: right;
+  align-items: center;
+  align-content: center;
   field-sizing: content;
   -webkit-appearance: none;
   appearance: none;
   cursor: default;
   outline: none;
+}
+
+.stx-mac-popup-select::picker-icon {
+  display: none;
 }
 
 .stx-mac-popup-select:focus-visible {
