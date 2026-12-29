@@ -150,6 +150,9 @@ function startsRegex(lastSig: string, lastWord: string): boolean {
 
 /** Stands for "a literal just ended" in `lastSig`, which is never source text. */
 const LITERAL_END = '\u0000'
+/** Stands for the `)` of `if (...)`, `while (...)`, `for (...)`, `with (...)`, which can precede a regex literal. */
+const CONTROL_PAREN_END = '\u0001'
+const CONTROL_PAREN_KEYWORD = new Set(['if', 'while', 'for', 'with'])
 
 /**
  * Index just past the regex literal whose `/` is at `start`, or -1 if what
@@ -246,13 +249,17 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
   let lastSig = ''
   let lastWordStart = -1
   let lastWordEnd = -1
+  const parenIsControl: boolean[] = []
 
   while (i < code.length) {
     const unit = code.charCodeAt(i)
     if (isWordCode(unit)) {
       const start = i
       do { i++ } while (isWordCode(code.charCodeAt(i)))
-      if (lastWordStart === -1) {
+      if (lastSig === '.') {
+        lastWordStart = -2
+      }
+      else if (lastWordStart === -1) {
         lastWordStart = start
         lastWordEnd = i
       }
@@ -415,6 +422,19 @@ function stripLiterals(code: string, bindingBoundaries: boolean, completion?: { 
       lastSig = LITERAL_END
       lastWordStart = -1
       continue
+    }
+
+    if (ch === '(') {
+      const word = lastWordStart >= 0 ? code.slice(lastWordStart, lastWordEnd) : ''
+      parenIsControl.push(CONTROL_PAREN_KEYWORD.has(word))
+    }
+    else if (ch === ')') {
+      if (parenIsControl.pop()) {
+        i++
+        lastSig = CONTROL_PAREN_END
+        lastWordStart = -1
+        continue
+      }
     }
 
     i++

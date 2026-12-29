@@ -48,6 +48,8 @@ describe('stripCommentsAndLiterals and regex literals', () => {
     expect(stripCommentsAndLiterals('const half = total / 2 / count')).toBe('const half = total / 2 / count')
     expect(stripCommentsAndLiterals('const r = (a) / (b)')).toBe('const r = (a) / (b)')
     expect(stripCommentsAndLiterals('if (x) return /ab/.test(s)')).toBe('if (x) return /  /.test(s)')
+    expect(stripCommentsAndLiterals('if (x) /^image\\//.test(s)')).toBe('if (x) /        /.test(s)')
+    expect(stripCommentsAndLiterals('const ratio = obj.return / 2 / count')).toBe('const ratio = obj.return / 2 / count')
     expect(stripCommentsAndLiterals('f(/a"b/)')).toBe('f(/   /)')
   })
 

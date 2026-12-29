@@ -25,7 +25,7 @@ import { findFirstScriptTag } from './first-script-tag'
 import { evictOldest, getRenderScriptTagCache, matchScriptElement, matchStyleElement, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
-import { stripCommentsAndLiterals } from './strip-literals'
+import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 import { isMemberDot } from './member-dot'
 import { extractExports, scopeObject, withBridgedNames } from './client-scope-bindings'
 import { requiresAsyncBody } from './module-syntax'
@@ -1562,116 +1562,48 @@ export function convertSignalLoopsToAttributes(template: string, context?: Recor
 // signal scripts (layout + page), the same name can be declared twice — e.g.
 // both calling useStore('favorites'). We keep the first occurrence and
 // replace later duplicates with a marker comment so `const` doesn't clash.
-// The scanner walks brace depth (so `const x` inside a function body isn't
-// counted as top-level), tracks string literals, and skips entire statements
-// it has already seen at top level.
+// Uses the shared position-preserving lexer (`stripCommentsAndLiterals` +
+// `bracketDepths`) so comments, strings, template literals, and regex literals
+// like `/^image\//` or `/\{/` cannot skew nesting depth or swallow `{` (#2367).
 function dedupeTopLevelDeclarations(code: string): string {
+  const stripped = stripCommentsAndLiterals(code)
+  const { depths, balanced } = bracketDepths(stripped)
+  if (!balanced)
+    return code
+
   const seen = new Set<string>()
   const out: string[] = []
   const declaration = /(?:const|let|var)\s+([a-zA-Z_$][\w$]*)\s*=/y
 
   let i = 0
   let copiedThrough = 0
-  let depth = 0 // brace depth — top-level means depth === 0
-  const len = code.length
+  const len = stripped.length
 
-  const skipString = (quote: string): number => {
-    let j = i + 1
-    while (j < len) {
-      const ch = code[j]
-      if (ch === '\\') { j += 2; continue }
-      if (ch === quote) return j + 1
-      j++
-    }
-    return len
-  }
-
-  const skipLineComment = (): number => {
-    let j = i + 2
-    while (j < len && code[j] !== '\n') j++
-    return j
-  }
-
-  const skipBlockComment = (): number => {
-    let j = i + 2
-    while (j < len - 1) {
-      if (code[j] === '*' && code[j + 1] === '/') return j + 2
-      j++
-    }
-    return len
-  }
-
-  // Finds the end of a statement starting at `i` (just past the declarator
-  // keyword). Walks until a top-level `;` or a newline that looks safe —
-  // matching braces/brackets/parens and skipping strings and comments along
-  // the way so function expressions and object literals inside the value
-  // don't fool us.
+  // Finds the end of a top-level statement starting at `start` (just past `=`).
+  // Walks until a top-level `;` (depths[j] === 0) on the stripped source so
+  // strings, comments, regex literals, and nested blocks/expressions cannot
+  // fool us.
   const findStatementEnd = (start: number): number => {
     let j = start
-    let d = 0 // local depth for (), [], {}
     while (j < len) {
-      const ch = code[j]
-      if (ch === '/' && code[j + 1] === '/') {
-        let k = j + 2
-        while (k < len && code[k] !== '\n') k++
-        j = k; continue
-      }
-      if (ch === '/' && code[j + 1] === '*') {
-        let k = j + 2
-        while (k < len - 1 && !(code[k] === '*' && code[k + 1] === '/')) k++
-        j = k + 2; continue
-      }
-      if (ch === '"' || ch === '\'' || ch === '`') {
-        let k = j + 1
-        while (k < len) {
-          if (code[k] === '\\') { k += 2; continue }
-          if (code[k] === ch) { k++; break }
-          k++
-        }
-        j = k; continue
-      }
-      if (ch === '(' || ch === '[' || ch === '{') { d++; j++; continue }
-      if (ch === ')' || ch === ']' || ch === '}') { d--; j++; continue }
-      if (ch === ';' && d === 0) return j + 1
-      // Avoid false-positives on newlines — the statement might span lines
-      // (e.g. a multi-line object literal). Only terminate on ';' at d === 0.
+      if (stripped[j] === ';' && depths[j] === 0) return j + 1
       j++
     }
     return len
   }
 
   while (i < len) {
-    const ch = code[i]
-
-    // Comments
-    if (ch === '/' && code[i + 1] === '/') {
-      i = skipLineComment()
-      continue
-    }
-    if (ch === '/' && code[i + 1] === '*') {
-      i = skipBlockComment()
-      continue
-    }
-
-    // Strings — treat as opaque so `const x = "foo"` doesn't get confused.
-    if (ch === '"' || ch === '\'' || ch === '`') {
-      i = skipString(ch)
-      continue
-    }
-
-    // Brace depth
-    if (ch === '{') { depth++; i++; continue }
-    if (ch === '}') { depth--; i++; continue }
+    const ch = stripped[i]
 
     // Only handle declarators at top level.
-    if (depth === 0 && (ch === 'c' || ch === 'l' || ch === 'v')) {
-      const prev = i > 0 ? code[i - 1] : ''
+    if (depths[i] === 0 && (ch === 'c' || ch === 'l' || ch === 'v')) {
+      const prev = i > 0 ? stripped[i - 1] : ''
       const atBoundary = prev === '' || /\s/.test(prev) || prev === ';' || prev === '}' || prev === '{'
 
       if (atBoundary) {
         // Match at the cursor without creating a suffix for every candidate.
         declaration.lastIndex = i
-        const m = declaration.exec(code)
+        const m = declaration.exec(stripped)
         if (m) {
           const name = m[1]
           const stmtEnd = findStatementEnd(declaration.lastIndex)

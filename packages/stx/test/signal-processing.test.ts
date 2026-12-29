@@ -840,6 +840,60 @@ describe('processScriptSetup — multi-script merge', () => {
     expect(code).toContain('const step = state(1)')
   })
 
+  it('does not treat // or braces inside regex literals as comments when deduping declarations (#2367)', async () => {
+    const template = `<body><script client>
+      const count = state(0)
+      async function a(file) {
+        if (!/^image\\//.test(file.type)) {
+          return;
+        }
+        if (/^https?:\\/\\//.test(file.name)) {
+          return;
+        }
+        if (/[{"]/.test(file.name)) {
+          return;
+        }
+        if (file.ok) /^image\\//.test(file.type);
+      }
+      async function b() {
+        const d = await f(1);
+        return d;
+      }
+      async function c() {
+        const d = await f(2);
+        return d;
+      }
+    </script><main></main></body>`
+
+    const result = await processScriptSetup(template)
+    const code = result.setupCode!
+
+    expect(code).not.toContain('stx: deduped const d')
+    const localDecls = code.match(/const\s+d\s*=/g) || []
+    expect(localDecls.length).toBe(2)
+  })
+
+  it('dedupes top-level declarations whose regex initializers contain semicolons or // (#2367)', async () => {
+    const template = `<body>
+      <script client>
+        const urlRe = /^https?:\\/\\/[^;}]+/;
+        const count = state(0);
+      </script>
+      <script client>
+        const urlRe = /^https?:\\/\\/[^;}]+/;
+        const after = state(1);
+      </script>
+      <main></main>
+    </body>`
+
+    const result = await processScriptSetup(template)
+    const code = result.setupCode!
+
+    expect(code).toContain('stx: deduped const urlRe')
+    expect((code.match(/const\s+urlRe\s*=/g) || []).length).toBe(1)
+    expect(code).toContain('const after = state(1)')
+  })
+
   it('does nothing when no scripts use signal APIs', async () => {
     const template = `<body><script client>console.log('just logging')</script></body>`
     const result = await processScriptSetup(template)
