@@ -96,4 +96,19 @@ describe('scope views', () => {
     buttons[2].dispatchEvent(new window.Event('click', { bubbles: true }))
     expect(calls).toEqual([20, 30])
   })
+
+  it('runs a handler without copying the page it is on', async () => {
+    let reads = 0
+    const hits: string[] = []
+    const scope: Record<string, unknown> = { pick: (n: number, el: { className: string }) => hits.push(`${n} ${el.className}`), count: window.stx.state(0) }
+    Object.defineProperty(scope, 'unmentioned', { enumerable: true, configurable: true, get: () => { reads++; return 1 } })
+    await hydrate('<div><button class="a" @click="pick(3, $el)">a</button><button class="b" @click="count++">b</button><b :text="count"></b></div>', scope)
+    reads = 0
+    document.querySelector('button.a').dispatchEvent(new window.Event('click', { bubbles: true }))
+    document.querySelector('button.b').dispatchEvent(new window.Event('click', { bubbles: true }))
+    await settle()
+    expect(hits).toEqual(['3 a'])
+    expect(document.querySelector('b').textContent).toBe('1')
+    expect(reads).toBe(0)
+  })
 })

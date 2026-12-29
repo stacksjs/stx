@@ -729,8 +729,10 @@ else {
         // \`selectedPackage.trainer_id\` was undefined with nothing said.
         // Only the names the handler mentions. A page's scope holds
         // hundreds; reading, testing and declaring every one of them on
-        // each click or hover cost far more than the handler itself.
-        var handlerScope = Object.assign({}, eventCapturedScope, {
+        // each click or hover cost far more than the handler itself. A view
+        // for the same reason: copying a page's thousand names into a new
+        // object took longer than everything a click then did with them.
+        var handlerScope = layerTemplateScopes(eventCapturedScope, {
           $el: el,
           $dispatch: function(evtName, detail, opts) {
             var init = Object.assign({ bubbles: true, composed: true, cancelable: true, detail: detail }, opts || {});
