@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1096...v0.2.1097)
+
+## 🐛 Bug Fixes
+
+- **stx**: let a page that owns its color mode keep it ([1f75b5a](https://github.com/stacksjs/stx/commit/1f75b5a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **signals**: minify sharedPageFactory assignment statement in production (#2366) ([dc6e192](https://github.com/stacksjs/stx/commit/dc6e192)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2366](https://github.com/stacksjs/stx/issues/2366))
+- **deps**: update sanitize-html and patch vulnerable workspace dependencies (#2356) ([9782f70](https://github.com/stacksjs/stx/commit/9782f70)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2356](https://github.com/stacksjs/stx/issues/2356))
+- **sanitizer**: block SMIL multi-colon attributeName and namespaced XSS bypasses ([9b26eb1](https://github.com/stacksjs/stx/commit/9b26eb1)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1097 ([25bc4d9](https://github.com/stacksjs/stx/commit/25bc4d9)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1095...v0.2.1096)
 
 ## ⚡ Performance Improvements
