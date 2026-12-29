@@ -21,6 +21,7 @@ import { buildRuntimeAsset, buildRouterAsset, type BuiltAsset } from './build-as
 import { analyzeBuiltSiteFeatures } from './build-features'
 import { compileTemplate, type CompiledTemplate } from './template-compiler'
 import { generateManifest, writeManifest, type ManifestRoute, type ManifestAssets } from './manifest'
+import { pageOwnsColorMode } from './appearance-bootstrap'
 import { injectColorModeBootScript } from './color-mode-boot'
 import { applyHtmlAttrs, ensureDocumentShell } from './document-shell'
 import { extractContainerContent } from './app-shell'
@@ -259,9 +260,10 @@ export async function buildForProduction(options: ProductionBuildOptions = {}): 
 
       // Wrap in document shell with router script reference.
       // Uses the head config loaded once at the top of the build (from stx.config.ts).
+      const siteColorMode = pageOwnsColorMode(compiled.html) ? undefined : colorModeConfig
       compiled.html = ensureDocumentShell(compiled.html, headConfigDefault, {
         bodyScripts: [`<script src="/__stx/${routerAsset.filename}"></script>`],
-        ...(colorModeConfig && { colorMode: colorModeConfig }),
+        ...(siteColorMode && { colorMode: siteColorMode }),
       })
 
       // A page that brought its own <html><head> makes ensureDocumentShell a
@@ -269,8 +271,8 @@ export async function buildForProduction(options: ProductionBuildOptions = {}): 
       // Idempotent, so this is a no-op when the shell above already placed it.
       // Statically built pages are where a theme flash is most visible — there
       // is no dev server to blame it on. (#1794)
-      if (colorModeConfig)
-        compiled.html = injectColorModeBootScript(compiled.html, colorModeConfig)
+      if (siteColorMode)
+        compiled.html = injectColorModeBootScript(compiled.html, siteColorMode)
 
       // Same for `app.head.htmlAttrs` — the shell only writes them onto an
       // <html> tag it generated itself (#1798). Idempotent (class unions,

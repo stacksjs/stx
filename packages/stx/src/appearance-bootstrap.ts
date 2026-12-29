@@ -440,6 +440,20 @@ function findClosingParenthesis(source: string, openIndex: number): number {
   return -1
 }
 
+const OWNS_COLOR_MODE = /<script\b[^>]*\bdata-stx-appearance-bootstrap\b[^>]*>\(function\(\)\{"use strict";const config=\{[^<]*?"colorMode":\{/
+
+/**
+ * Whether the page's own `@appearanceBootstrap` handles light and dark.
+ *
+ * Such a page takes no `app.colorMode` boot script. Both write `data-theme`
+ * and the `dark` class, from different storage keys, and the site-wide one
+ * writes again on `pageshow` and whenever the tab comes back into view, so an
+ * admin panel set to dark turned light under a site that follows the system.
+ */
+export function pageOwnsColorMode(html: string): boolean {
+  return html.includes('data-stx-appearance-bootstrap') && OWNS_COLOR_MODE.test(html)
+}
+
 /**
  * Transform every `@appearanceBootstrap({...})` directive in a template.
  */

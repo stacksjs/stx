@@ -40,7 +40,7 @@ import { processAuthDirectives, processConditionals, processEnvDirective, proces
 import { addNonceToInlineContent, injectCspMetaTag, processCspDirectives } from './csp'
 import { processCsrfDirectives } from './csrf'
 import { processCustomDirectives } from './custom-directives'
-import { processAppearanceBootstrapDirective } from './appearance-bootstrap'
+import { pageOwnsColorMode, processAppearanceBootstrapDirective } from './appearance-bootstrap'
 import { devHelpers, errorLogger, errorRecovery, safeExecuteAsync, StxRuntimeError, StxValidationError } from './error-handling'
 // Use static import for head module so we share the same currentHead instance
 // with variable-extractor.ts. Dynamic await import() can resolve to a separate
@@ -1811,7 +1811,7 @@ async function renderDirectives(
         const alreadyShelled = hasDocumentShell(result)
         result = ensureDocumentShell(result, headConfig, {
           ...(titleIsHtml && { titleIsHtml: true }),
-          ...((options as any).app?.colorMode && { colorMode: (options as any).app.colorMode }),
+          ...((options as any).app?.colorMode && !pageOwnsColorMode(result) && { colorMode: (options as any).app.colorMode }),
         }, alreadyShelled)
         if (alreadyShelled) {
           result = injectConfigHeadTags(result, baseHeadConfig)
@@ -1918,7 +1918,7 @@ async function renderDirectives(
             headInjections.beforeClose.push(generateOfflineRegisterScript(offline))
         }
 
-        const colorModeConfig = (options as any).app?.colorMode
+        const colorModeConfig = pageOwnsColorMode(result) ? undefined : (options as any).app?.colorMode
         const resolvedHead = !colorModeConfig ? resolveHeadInjections(result, headInjections) : null
         const deferredRuntimePending = context.__stx_pending_signals_runtime === true
         context.__stx_pending_signals_runtime = false

@@ -356,6 +356,35 @@ describe('wiring through processDirectives', () => {
     expect(result).not.toContain(COLOR_MODE_BOOT_MARKER)
   })
 
+  // Both scripts write data-theme and the dark class. The site's writes again
+  // on pageshow and on return to the tab, so it undid the page's own choice.
+  const own = (options: string) => `@appearanceBootstrap(${options})<h1>Panel</h1>`
+  const documents = {
+    'a page stx wraps': (body: string) => body,
+    'a page with its own head': (body: string) => `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>${body}</body></html>`,
+  }
+  for (const [name, wrap] of Object.entries(documents)) {
+    it(`leaves light and dark to ${name} when it handles them itself`, async () => {
+      const result = await processDirectives(wrap(own(`{ storageKey: 'panel', colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' } }`)), {}, '/test.stx', {
+        ...base,
+        app: { colorMode: { storageKey: 'theme' } },
+      } as any, new Set<string>())
+
+      expect(result).toContain('data-stx-appearance-bootstrap')
+      expect(result).not.toContain(COLOR_MODE_BOOT_MARKER)
+    })
+
+    it(`still injects into ${name} when its directive only keeps a flag`, async () => {
+      const result = await processDirectives(wrap(own(`{ flags: [{ key: 'compact', attribute: 'compact', storageKey: 'panel-compact' }] }`)), {}, '/test.stx', {
+        ...base,
+        app: { colorMode: { storageKey: 'theme' } },
+      } as any, new Set<string>())
+
+      expect(result).toContain('data-stx-appearance-bootstrap')
+      expect(result).toContain(COLOR_MODE_BOOT_MARKER)
+    })
+  }
+
   it('stays ahead of the signals runtime and every other injected script (#1803)', async () => {
     // The boot script is inserted first, then overtaken. placeSignalsRuntimeBeforeScripts
     // moves the runtime before the first <script> on the page — which is the
