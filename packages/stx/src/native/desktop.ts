@@ -334,6 +334,99 @@ function blend(color: string, opacity: number): string {
   return color.replace(/\)$/, ` / ${opacity})`)
 }
 
+interface ParsedColorChannels {
+  r: number
+  g: number
+  b: number
+  space: 'p3' | 'srgb'
+}
+
+const DISPLAY_P3_RE = /^color\(display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+)?\)$/i
+const HEX_COLOR_RE = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i
+
+function parseColorChannels(color: string): ParsedColorChannels | null {
+  const p3 = DISPLAY_P3_RE.exec(color.trim())
+  if (p3) {
+    return {
+      r: Number.parseFloat(p3[1]!),
+      g: Number.parseFloat(p3[2]!),
+      b: Number.parseFloat(p3[3]!),
+      space: 'p3',
+    }
+  }
+  const hex = HEX_COLOR_RE.exec(color.trim())
+  if (hex) {
+    const n = Number.parseInt(hex[1]!, 16)
+    return {
+      r: ((n >> 16) & 255) / 255,
+      g: ((n >> 8) & 255) / 255,
+      b: (n & 255) / 255,
+      space: 'srgb',
+    }
+  }
+  return null
+}
+
+function linearizeChannel(channel: number): number {
+  const c = Math.max(0, Math.min(1, channel))
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+}
+
+function relativeLuminance(r: number, g: number, b: number, space: 'p3' | 'srgb'): number {
+  const lr = linearizeChannel(r)
+  const lg = linearizeChannel(g)
+  const lb = linearizeChannel(b)
+  return space === 'p3'
+    ? 0.2289745640697488 * lr + 0.6917385218365064 * lg + 0.079286914093745 * lb
+    : 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
+}
+
+function contrastOverSurface(fg: ParsedColorChannels, bg: ParsedColorChannels, alpha: number): number {
+  const r = fg.r * alpha + bg.r * (1 - alpha)
+  const g = fg.g * alpha + bg.g * (1 - alpha)
+  const b = fg.b * alpha + bg.b * (1 - alpha)
+  const l1 = relativeLuminance(r, g, b, fg.space)
+  const l2 = relativeLuminance(bg.r, bg.g, bg.b, bg.space)
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}
+
+/**
+ * Pick the lowest opacity at or above `floor` that keeps `foreground` at least
+ * `minRatio` (default WCAG AA 4.5:1) against every surface it sits on (#2368).
+ */
+function minContrastAlpha(
+  foreground: string,
+  surfaces: readonly string[],
+  floor: number,
+  minRatio = 4.5,
+): number {
+  const fg = parseColorChannels(foreground)
+  if (!fg)
+    return floor
+  const parsedSurfaces: ParsedColorChannels[] = []
+  for (const surface of surfaces) {
+    const bg = parseColorChannels(surface)
+    if (!bg || bg.space !== fg.space)
+      return floor
+    parsedSurfaces.push(bg)
+  }
+  const passes = (alpha: number) => parsedSurfaces.every(bg => contrastOverSurface(fg, bg, alpha) >= minRatio)
+  if (passes(floor))
+    return floor
+  if (!passes(1))
+    return 1
+  let lo = floor
+  let hi = 1
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2
+    if (passes(mid))
+      hi = mid
+    else
+      lo = mid
+  }
+  return Math.min(1, Math.ceil(hi * 100) / 100)
+}
+
 /** Look up a Rex palette for `scheme`, falling back cleanly to `defaults[scheme]`. */
 export function paletteFor(
   scheme: DesktopScheme,
@@ -437,8 +530,8 @@ export function createDesktopTheme(scheme: DesktopScheme, p: DesktopPalette): De
     plain: { hoverStyle: { backgroundColor: p.controlHover }, pressStyle: { backgroundColor: p.controlPressed }, backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: [] },
     text: { color: p.content },
     secondary: { color: p.contentSecondary },
-    sidebarText: { color: blend(p.content, dark ? 0.62 : 0.68) },
-    caption: { color: blend(p.content, dark ? 0.56 : 0.54) },
+    sidebarText: { color: blend(p.content, minContrastAlpha(p.content, [sidebarBase, paneBase], dark ? 0.62 : 0.68)) },
+    caption: { color: blend(p.content, minContrastAlpha(p.content, [sidebarBase, paneBase], dark ? 0.56 : 0.54)) },
   }
 }
 
@@ -762,6 +855,7 @@ export function brandDesktopTheme(theme: DesktopSurfaceTheme, scheme: DesktopSch
   const sidebarBackground = colors.sidebarBackground ?? theme.sidebarBackground
   const paneBackground = colors.paneBackground ?? theme.paneBackground
   const dark = scheme === 'dark'
+  const surfacesChanged = Boolean(colors.sidebarBackground || colors.paneBackground)
   return {
     ...theme,
     accent,
@@ -773,6 +867,12 @@ export function brandDesktopTheme(theme: DesktopSurfaceTheme, scheme: DesktopSch
     paneBackground,
     canvas: colors.sidebarBackground ? { backgroundColor: blend(sidebarBackground, dark ? 0.72 : 0.9) } : theme.canvas,
     pane: colors.paneBackground ? { ...theme.pane, backgroundColor: blend(paneBackground, dark ? 0.88 : 0.96) } : theme.pane,
+    sidebarText: surfacesChanged
+      ? { color: blend(theme.content, minContrastAlpha(theme.content, [sidebarBackground, paneBackground], dark ? 0.62 : 0.68)) }
+      : theme.sidebarText,
+    caption: surfacesChanged
+      ? { color: blend(theme.content, minContrastAlpha(theme.content, [sidebarBackground, paneBackground], dark ? 0.56 : 0.54)) }
+      : theme.caption,
     primary: { backgroundColor: accentSolid, borderColor: accentSolid },
     onPrimary: { color: accentOnSolid },
     link: { color: accent },

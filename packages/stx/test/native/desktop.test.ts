@@ -136,6 +136,45 @@ describe('shared Rex desktop theme catalog', () => {
     expect(vars['--stx-desktop-canvas']).toContain('/ 0.72)')
   })
 
+  it('keeps caption and sidebarText at >= 4.5:1 WCAG contrast on canvas and pane across all 41 Rex palettes (#2368)', () => {
+    const parseP3 = (color: string): [number, number, number, number] => {
+      const m = /^color\(display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/.exec(color)
+      expect(m).not.toBeNull()
+      return [Number(m![1]), Number(m![2]), Number(m![3]), m![4] === undefined ? 1 : Number(m![4])]
+    }
+    const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    const lum = ([r, g, b]: [number, number, number]) =>
+      0.2289745640697488 * lin(r) + 0.6917385218365064 * lin(g) + 0.079286914093745 * lin(b)
+    const composite = (fg: [number, number, number, number], bg: [number, number, number]): [number, number, number] => [
+      fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+      fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+      fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+    ]
+    const contrast = (fg: [number, number, number, number], bg: [number, number, number]) => {
+      const l1 = lum(composite(fg, bg))
+      const l2 = lum(bg)
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+    }
+
+    for (const p of DESKTOP_PALETTES) {
+      const theme = createDesktopTheme(p.appearance, p)
+      const canvasRaw = parseP3(theme.canvas.backgroundColor)
+      const paneRaw = parseP3(theme.pane.backgroundColor)
+      const canvasSurface: [number, number, number] = [canvasRaw[0], canvasRaw[1], canvasRaw[2]]
+      const paneSurface: [number, number, number] = [paneRaw[0], paneRaw[1], paneRaw[2]]
+      const caption = parseP3(theme.caption.color)
+      const sidebarText = parseP3(theme.sidebarText.color)
+
+      expect(contrast(caption, canvasSurface)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(caption, paneSurface)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(sidebarText, canvasSurface)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(sidebarText, paneSurface)).toBeGreaterThanOrEqual(4.5)
+      // Keeps the faded translucent look rather than collapsing to opaque ink.
+      expect(caption[3]).toBeLessThan(1)
+      expect(sidebarText[3]).toBeLessThan(1)
+    }
+  })
+
   it('keeps createDesktopTheme backward compatible with custom 6-color palettes', () => {
     const theme = createDesktopTheme('dark', {
       terminalBackground: '#10151c',
