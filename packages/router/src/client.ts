@@ -1388,13 +1388,13 @@ ${progressBlock}
     var el=source;
     if(typeof source==='string')el=new DOMParser().parseFromString('<scr'+'ipt '+source+'></scr'+'ipt>','text/html').querySelector('script');
     var attrs={};
-    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group','data-stx-runtime-ext','data-stx-scoped','data-stx-modules','data-stx-messages','data-stx-stores','data-stx-composables','data-stx-framework-composables'].forEach(function(name){
+    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-route-params','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group','data-stx-runtime-ext','data-stx-scoped','data-stx-modules','data-stx-messages','data-stx-stores','data-stx-composables','data-stx-framework-composables'].forEach(function(name){
       if(hasAttr(el,name))attrs[name]=name==='nonce'?(el.nonce||readAttr(el,name)||''):(readAttr(el,name)||'');
     });
     return attrs;
   }
   function isRoutedSetupScript(attrs){
-    return attrs&&('data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always')||('data-stx-scoped' in attrs&&!('data-stx-modules' in attrs||'data-stx-messages' in attrs||'data-stx-stores' in attrs||'data-stx-composables' in attrs||'data-stx-framework-composables' in attrs)));
+    return attrs&&('data-stx-route-params' in attrs||'data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always')||('data-stx-scoped' in attrs&&!('data-stx-modules' in attrs||'data-stx-messages' in attrs||'data-stx-stores' in attrs||'data-stx-composables' in attrs||'data-stx-framework-composables' in attrs)));
   }
   function loadExternalScript(src,base,attrs){
     var key=externalScriptKey(src,base);
@@ -1494,12 +1494,13 @@ ${progressBlock}
       .then(function(){if(failed)recoverUnbound(url,ctx);else run()},run);
   }
   function runRouteExternalScripts(scripts,base,url,ctx,run){
-    var shared=[],setups=[];
+    var shared=[],routeParams=[],setups=[];
     // A route that superseded a swap must clear the old setup only after
     // the scripts already inserted by that swap have settled.
     if(pendingRoutedSetups)shared.push({src:'',promise:pendingRoutedSetups});
     scripts.forEach(function(script){
-      if(isRoutedSetupScript(script.attrs))setups.push(script);
+      if(script.attrs&&'data-stx-route-params' in script.attrs)routeParams.push(script);
+      else if(isRoutedSetupScript(script.attrs))setups.push(script);
       else {
         var pending=loadExternalScript(script.src,base,script.attrs);
         if(pending)shared.push({src:script.src,promise:pending});
@@ -1511,7 +1512,7 @@ ${progressBlock}
       // for this route runs. A route with neither must not reuse the old one.
       if(window.stx)window.stx._latestSetup=null;
       var pendingSetups=[];
-      setups.forEach(function(script){
+      routeParams.concat(setups).forEach(function(script){
         var pending=loadExternalScript(script.src,base,script.attrs);
         if(pending)pendingSetups.push({src:script.src,promise:pending});
       });
@@ -2897,7 +2898,7 @@ else {
       // A factory group can start in the layout and include incoming scopes.
       // Its per-owner check still leaves the retained roots alone.
       var outsideExternalScripts=[];
-      doc.querySelectorAll('head script[src],body script[data-stx-runtime-ext][src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
+      doc.querySelectorAll('head script[src],body script[data-stx-runtime-ext][src],body script[data-stx-route-params][src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
         if(hasAttr(s,'data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
