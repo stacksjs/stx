@@ -694,7 +694,8 @@ else {
       // this frame. A click whose target is inside the revealed subtree is
       // a real interaction and must not be discarded, especially for
       // async lists whose controls are usable as soon as they render.
-      if (eventName === 'click') {
+      // Native hosts dispatch targeted control events without DOM bubbling.
+      if (eventName === 'click' && !stxHost.isNative) {
         var ancestor = el;
         while (ancestor) {
           if (ancestor.__stx_shown_at

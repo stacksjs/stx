@@ -118,4 +118,36 @@ window.probe = { first, extra, present, note }
     phone.unmount()
     expect(errors).toEqual([])
   }, 30_000)
+
+  it('excludes display:none subtrees from texts() and delivers immediate clicks inside revealed :show views', async () => {
+    const root = createTempDir('stx-show-visible-')
+    await Bun.write(join(root, 'stx.config.ts'), 'export default {}')
+    const file = join(root, 'Screen.stx')
+    await Bun.write(file, `
+<script client>
+const open = state(false)
+const hits = state(0)
+</script>
+<View>
+  <Button testID="reveal" title="Reveal" @click="open.set(true)" />
+  <View :show="open()" testID="panel">
+    <Text text="Hidden Until Open" />
+    <Button testID="act" title="Act" @click="hits.set(hits() + 1)" />
+  </View>
+  <Text :text="'Hits:' + hits()" />
+</View>
+`)
+    const { code } = await compileSharedScreenBundle(file, { root, minify })
+    const phone = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+    await phone.settle()
+    expect(phone.texts()).not.toContain('Hidden Until Open')
+    phone.press(phone.byTestID('reveal')!)
+    await phone.settle()
+    expect(phone.texts()).toContain('Hidden Until Open')
+    // Press immediately (< 50ms) after revealing the :show panel
+    phone.press(phone.byTestID('act')!)
+    await phone.settle()
+    expect(phone.texts()).toContain('Hits:1')
+    phone.unmount()
+  }, 20_000)
 })
