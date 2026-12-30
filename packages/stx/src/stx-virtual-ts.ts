@@ -2850,10 +2850,8 @@ export function buildVirtualTypeScript(
 /** Offsets at which each 1-based line starts. */
 export function lineStarts(text: string): number[] {
   const starts = [0]
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 10)
-      starts.push(i + 1)
-  }
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1))
+    starts.push(i + 1)
   return starts
 }
 

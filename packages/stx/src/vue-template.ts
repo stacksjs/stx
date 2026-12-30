@@ -24,6 +24,7 @@
  */
 
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
+import { contentKey, renderMemo } from './render-memo'
 import { isRuntimeOwnedColonAttr } from './runtime-globals'
 import { scriptAttributes, scriptContainsCode } from './script-attributes'
 import { stripCommentsAndLiterals } from './strip-literals'
@@ -905,10 +906,29 @@ function transformVSlot(html: string): string {
  */
 export function processVueTemplate(template: string): string {
   // Quick check - skip processing if no Vue syntax found
-  if (!hasVueTemplateSyntax(template)) {
-    return template
-  }
+  if (template.length < TRANSFORM_MEMO_MIN_LENGTH)
+    return hasVueTemplateSyntax(template) ? transformVueTemplate(template) : template
 
+  // This runs before any value is written into the page, so a large view comes
+  // in with the same text on every request.
+  const key = contentKey(template)
+  const known = transformedTemplates.get(key)
+  if (known !== undefined)
+    return known.text ?? template
+  const text = hasVueTemplateSyntax(template) ? transformVueTemplate(template) : template
+  transformedTemplates.set(key, { text: text === template ? null : text })
+  return text
+}
+
+const TRANSFORM_MEMO_MIN_LENGTH = 16 * 1024
+
+/** What large templates were transformed to; null for one that stayed as it was. */
+const transformedTemplates = renderMemo<{ text: string | null }>(256, {
+  maxBytes: 8 * 1024 * 1024,
+  sizeOf: ({ text }) => 64 + (text?.length ?? 0) * 2,
+})
+
+function transformVueTemplate(template: string): string {
   let result = expandSameNameBindings(template)
 
   // Order matters:
