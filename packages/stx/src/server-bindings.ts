@@ -99,7 +99,7 @@ export function reactiveLoopRanges(template: string): Array<[number, number]> {
  */
 export function reactiveLoopScopes(template: string): ReactiveLoopScope[] {
   return hasLoopAssignment(template)
-    ? collectReactiveLoopScopes(scanHtmlTags(template, undefined, (html, start, end) => rangeHasServerBindingOrLoop(html, start, end, true, false)))
+    ? collectReactiveLoopScopes(scanHtmlTags(template, undefined, bindingRanges(template, true, false)))
     : []
 }
 
@@ -210,6 +210,29 @@ function rangeHasServerBindingOrLoop(
     }
   }
   return false
+}
+
+/**
+ * {@link rangeHasServerBindingOrLoop} for the tags of one page, asked in order.
+ * One search over the page finds where a binding could start, so only the few
+ * tags around those places are read character by character.
+ */
+function bindingRanges(
+  template: string,
+  checkLoops: boolean,
+  checkColonBindings: boolean,
+): (html: string, start: number, end: number) => boolean {
+  const candidates = checkColonBindings ? /[\x00-\x20](?::[\w-]|@for|[xv]-for)/g : /[\x00-\x20](?::|@|[xv]-)for/g
+  let next = -2
+  return (html, start, end) => {
+    if (next !== -1 && next < start) {
+      candidates.lastIndex = start
+      next = candidates.exec(template)?.index ?? -1
+    }
+    // An attribute can also follow the tag's name without a space.
+    if ((next === -1 || next >= end) && html.charCodeAt(start) <= 32) return false
+    return rangeHasServerBindingOrLoop(html, start, end, checkLoops, checkColonBindings)
+  }
 }
 
 function rangeHasAscii(html: string, needle: string, start: number, end: number): boolean {
@@ -360,7 +383,7 @@ export function processServerBindings(
   const tags = scanHtmlTags(
     template,
     undefined,
-    (html, start, end) => rangeHasServerBindingOrLoop(html, start, end, hasLoops, true),
+    bindingRanges(template, hasLoops, true),
   )
   const protectedRanges: Array<[number, number]> = []
   if (hasLoops) {
