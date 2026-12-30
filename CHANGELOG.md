@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1106...v0.2.1107)
+
+## ⚡ Performance Improvements
+
+- **native**: eliminate startup hydration, style-cache, and reactive-eval overhead ([c8cd492](https://github.com/stacksjs/stx/commit/c8cd492)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1107 ([493381a](https://github.com/stacksjs/stx/commit/493381a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1105...v0.2.1106)
 
 ## 🐛 Bug Fixes
