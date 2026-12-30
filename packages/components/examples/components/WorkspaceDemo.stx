@@ -1,0 +1,97 @@
+<script client>
+import { rankItems } from '../../src/ui/workspace/workspace'
+import { componentApi } from '../../src/utils/component-api'
+
+const TABLE = 'i-hugeicons-layout-table-01'
+const VIEW = 'i-hugeicons-view'
+const words = ['customer', 'order', 'invoice', 'payment', 'refund', 'product', 'shipment', 'coupon', 'review', 'session']
+const names = Array.from({ length: 5000 }, (_, i) => words[i % words.length] + '_' + words[Math.floor(i / words.length) % words.length] + '_' + i)
+
+const tables = names.map((name, i) => ({ id: name, label: name, icon: TABLE, count: (i * 7919) % 500000 }))
+const views = ['daily_revenue', 'open_orders'].map(name => ({ id: name, label: name, icon: VIEW, hint: 'view' }))
+const groups = [
+  { id: 'databases', label: 'Databases', items: [{ id: 'shop', label: 'shop', icon: 'i-hugeicons-database', expanded: false, children: [{ id: 'shop.main', label: 'main' }, { id: 'shop.audit', label: 'audit', muted: true }] }] },
+  { id: 'views', label: 'Views', items: views },
+  { id: 'tables', label: 'Tables', items: tables },
+]
+const everything = [...views, ...tables]
+
+const tabs = state([
+  { id: 'query-1', title: 'Query 1', icon: 'i-hugeicons-source-code', unsaved: true },
+  { id: 'open_orders', title: 'open_orders', icon: VIEW },
+])
+const active = state('open_orders')
+const filter = state('')
+
+// A look replaces the look before it. A tab that was kept stays.
+function open(item, keep) {
+  const list = tabs()
+  if (list.some(tab => tab.id === item.id)) {
+    if (keep) tabs.set(list.map(tab => (tab.id === item.id ? { ...tab, preview: false } : tab)))
+  }
+  else {
+    const tab = { id: item.id, title: item.label, icon: item.icon, preview: !keep }
+    const look = list.findIndex(entry => entry.preview)
+    tabs.set(look < 0 || keep ? [...list, tab] : list.map((entry, index) => (index === look ? tab : entry)))
+  }
+  active.set(item.id)
+}
+function close(id) {
+  const list = tabs()
+  const at = list.findIndex(tab => tab.id === id)
+  const left = list.filter(tab => tab.id !== id)
+  tabs.set(left)
+  if (active() === id) active.set(left[Math.min(at, left.length - 1)]?.id ?? '')
+}
+function keep(id) {
+  tabs.set(tabs().map(tab => (tab.id === id ? { ...tab, preview: false } : tab)))
+}
+function reorder(ids) {
+  tabs.set(ids.map(id => tabs().find(tab => tab.id === id)))
+}
+
+function find() { componentApi('demo-palette')?.open() }
+function toggleSidebar() { componentApi('demo-shell')?.toggleSidebar() }
+
+// A slow search, whose answers come back in any order.
+function look(query) {
+  const palette = componentApi('demo-palette')
+  palette.setBusy(true)
+  setTimeout(() => {
+    const items = rankItems(query, everything, { limit: 50 }).map(({ item, matches }) => ({ ...item, matches, detail: item.hint || 'table' }))
+    if (palette.setResults([{ id: 'found', label: 'Tables and views', items }], { query })) palette.setBusy(false)
+  }, 100 + Math.random() * 400)
+}
+
+onMount(() => {
+  componentApi('demo-tree')?.setGroups(groups)
+  const onKey = (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+      event.preventDefault()
+      find()
+    }
+  }
+  addEventListener('keydown', onKey)
+  onDestroy(() => removeEventListener('keydown', onKey))
+})
+</script>
+
+<WorkspaceShell id="demo-shell">
+  <button slot="sidebar-strip" type="button" class="text-xs text-fg-muted" @click="toggleSidebar()">Hide</button>
+  <div slot="sidebar-top" class="flex flex-col gap-2 px-1 pb-2">
+    <button type="button" class="h-8 px-3 rounded-lg text-left text-sm text-fg-muted border border-line" @click="find()">Search (Cmd or Ctrl+K)</button>
+    <input type="text" aria-label="Filter the list" placeholder="Filter" class="h-8 px-3 rounded-lg text-sm text-fg border border-line bg-transparent" :value="filter()" @input="filter.set($event.target.value)">
+  </div>
+  <SidebarTree slot="sidebar" id="demo-tree" label="Tables and views" :selected="active()" :filter="filter()" @open="open($event.item, $event.keep)" />
+
+  <header class="flex items-center gap-3 text-sm text-fg" style="height: 46px; padding: 0 16px 0 var(--stx-workspace-bar-inset)" data-craft-drag>
+    <button type="button" class="text-xs text-fg-muted" @click="toggleSidebar()">Sidebar</button>
+    <strong :text="active() || 'Nothing open'"></strong>
+  </header>
+  <DocumentTabs id="demo-tabs" panelId="demo-document" :tabs="tabs()" :active="active()" @select="active.set($event.id)" @close="close($event.id)" @keep="keep($event.id)" @reorder="reorder($event.ids)" />
+  <div id="demo-document" role="tabpanel" aria-label="Document" class="flex-1 min-h-0 overflow-auto p-6 text-sm text-fg-muted">
+    <p>Click a table for a look at it, double click to keep it. Drag the tabs, or move one with Alt and an arrow key.</p>
+    <p>The search answers late and out of order on purpose.</p>
+  </div>
+</WorkspaceShell>
+<QuickPalette id="demo-palette" label="Find a table or view" placeholder="Find a table or view" @query="look($event.query)" @pick="open($event.item, $event.modifiers.mod)" />

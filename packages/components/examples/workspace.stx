@@ -1,0 +1,9 @@
+{{-- The playground for WorkspaceShell, SidebarTree, DocumentTabs and QuickPalette.
+
+     Run it from this package:
+
+       bun ../stx/bin/cli.ts dev examples/workspace.stx
+
+     One component, as in split-pane.stx: the single-file dev server compiles a
+     component's client script and leaves a page's own alone. --}}
+<WorkspaceDemo />
