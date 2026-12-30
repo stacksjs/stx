@@ -17,7 +17,6 @@ import { createTempDir } from '../../stx/src/temp-dir'
 setDefaultTimeout(60_000)
 
 const PORT = freePort()
-const API_PORT = freePort()
 const BASE = `http://127.0.0.1:${PORT}`
 const SERVE_SRC = path.join(import.meta.dir, '..', 'src', 'serve.ts')
 
@@ -30,8 +29,9 @@ beforeAll(async () => {
   await Bun.write(path.join(dir, 'views', 'index.stx'), '<h1>home</h1>')
   await Bun.write(path.join(dir, 'driver.ts'), `import { serve } from ${JSON.stringify(SERVE_SRC)}
 
-Bun.serve({
-  port: ${API_PORT},
+const apiServer = Bun.serve({
+  port: 0,
+  hostname: '127.0.0.1',
   fetch(request) {
     if (request.headers.get('origin') !== 'https://lsu.example')
       return new Response('Origin refused', { status: 403 })
@@ -49,7 +49,7 @@ serve({
   hostname: '127.0.0.1',
   async onRequest(req, server) {
     if (new URL(req.url).pathname.startsWith('/api/'))
-      return fetch('http://127.0.0.1:${API_PORT}' + new URL(req.url).pathname, { method: req.method, headers: req.headers })
+      return fetch('http://127.0.0.1:' + apiServer.port + new URL(req.url).pathname, { method: req.method, headers: req.headers })
     if (new URL(req.url).pathname !== '/__peer')
       return null
     return Response.json({ peer: server.requestIP(req)?.address ?? null, hostname: server.hostname })

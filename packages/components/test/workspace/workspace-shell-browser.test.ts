@@ -21,7 +21,14 @@ const HELPERS = `
   const separator = part('separator')
   // What the page has of its window: less than was asked for where the browser keeps some for itself.
   const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight }
-  const settle = () => new Promise(done => setTimeout(done, 320))
+  const settle = () => new Promise(done => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const running = [part('sidebar'), part('separator'), part('card')].flatMap(el => el.getAnimations())
+      if (running.length === 0)
+        return done()
+      Promise.allSettled(running.map(a => a.finished)).then(() => requestAnimationFrame(() => done()))
+    }))
+  })
   const drag = (dx, end = true) => { const c = centre(separator); pointer(separator, 'pointerdown', c.x, c.y); pointer(separator, 'pointermove', c.x + dx, c.y); if (end) pointer(separator, 'pointerup', c.x + dx, c.y) }
 `
 const on = (body: string): string => `${HELPERS}\n${body}`
