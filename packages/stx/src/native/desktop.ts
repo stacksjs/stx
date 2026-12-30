@@ -336,6 +336,67 @@ export interface DesktopAppearance {
    * and CSS variables (e.g. during launch splash) so opening Settings feels instant.
    */
   warm: (schemes?: readonly DesktopScheme[]) => void
+  /** Phone theme styles (`:style` objects) with WCAG-readable status colors (#2383). */
+  mobileAppearance: (schemeOrDark: DesktopScheme | boolean, id?: string | null) => MobileAppearanceTheme
+  /**
+   * Subscribe to appearance changes (local `select*` calls and iOS
+   * `craft.navigation.onAppear` storage re-reads). Returns an unsubscribe function.
+   */
+  onAppearanceChange: (listener: (look: DesktopLook) => void) => () => void
+  /** Re-read saved appearance choices from storage and notify listeners if anything changed. */
+  refreshLook: () => DesktopLook
+}
+
+export interface MobileStatusColors {
+  success: string
+  warning: string
+  danger: string
+  info: string
+}
+
+/**
+ * Mobile / phone native surface theme built from any of the 41 Rex palettes,
+ * ready to bind directly with `:style` on iOS and Android screens (#2383).
+ */
+export interface MobileAppearanceTheme {
+  readonly id: string
+  readonly name: string
+  readonly scheme: DesktopScheme
+  readonly dark: boolean
+  readonly palette: RexDesktopPalette
+  /** Contrast-checked status colors (>= 4.6:1 over canvas, card, subtle, and tinted pill surfaces). */
+  readonly statusColors: MobileStatusColors
+  canvas: { backgroundColor: string }
+  card: { backgroundColor: string, borderColor: string }
+  subtle: { backgroundColor: string }
+  field: { backgroundColor: string, borderColor: string, color: string }
+  chip: { backgroundColor: string, borderColor: string }
+  chipSelected: { backgroundColor: string, borderColor: string }
+  button: { backgroundColor: string, borderColor: string }
+  primary: { backgroundColor: string, borderColor: string }
+  onPrimary: { color: string }
+  text: { color: string }
+  secondary: { color: string }
+  line: { borderColor: string }
+  hairline: string
+  link: { color: string }
+  selected: { backgroundColor: string, borderColor: string }
+  successTint: { backgroundColor: string, borderColor: string }
+  warningTint: { backgroundColor: string, borderColor: string }
+  dangerTint: { backgroundColor: string, borderColor: string }
+  infoTint: { backgroundColor: string, borderColor: string }
+  successText: { color: string }
+  warningText: { color: string }
+  dangerText: { color: string }
+  infoText: { color: string }
+  good: { color: string }
+  caution: { color: string }
+  alert: { color: string }
+  dotMuted: { backgroundColor: string }
+  dotSuccess: { backgroundColor: string }
+  dotWarning: { backgroundColor: string }
+  dotDanger: { backgroundColor: string }
+  dotInfo: { backgroundColor: string }
 }
 
 export const DEFAULT_DESKTOP_PALETTES: Readonly<DesktopPaletteDefaults> = {
@@ -354,11 +415,12 @@ interface ParsedColorChannels {
   r: number
   g: number
   b: number
+  a: number
   space: 'p3' | 'srgb'
 }
 
-const DISPLAY_P3_RE = /^color\(display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+)?\)$/i
-const HEX_COLOR_RE = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i
+const DISPLAY_P3_RE = /^color\(display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/i
+const HEX_COLOR_RE = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i
 
 function parseColorChannels(color: string): ParsedColorChannels | null {
   const p3 = DISPLAY_P3_RE.exec(color.trim())
@@ -367,20 +429,145 @@ function parseColorChannels(color: string): ParsedColorChannels | null {
       r: Number.parseFloat(p3[1]!),
       g: Number.parseFloat(p3[2]!),
       b: Number.parseFloat(p3[3]!),
+      a: p3[4] === undefined ? 1 : Math.max(0, Math.min(1, Number.parseFloat(p3[4]))),
       space: 'p3',
     }
   }
   const hex = HEX_COLOR_RE.exec(color.trim())
   if (hex) {
     const n = Number.parseInt(hex[1]!, 16)
+    const alpha = hex[2] ? Number.parseInt(hex[2], 16) / 255 : 1
     return {
       r: ((n >> 16) & 255) / 255,
       g: ((n >> 8) & 255) / 255,
       b: (n & 255) / 255,
+      a: alpha,
       space: 'srgb',
     }
   }
   return null
+}
+
+function formatColorChannels(r: number, g: number, b: number, space: 'p3' | 'srgb'): string {
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+  if (space === 'p3') {
+    const fmt = (v: number) => Number(clamp01(v).toFixed(4)).toString()
+    return `color(display-p3 ${fmt(r)} ${fmt(g)} ${fmt(b)})`
+  }
+  const byte = (v: number) => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0')
+  return `#${byte(r)}${byte(g)}${byte(b)}`
+}
+
+function compositeChannels(fg: ParsedColorChannels, bg: ParsedColorChannels): ParsedColorChannels {
+  const a = fg.a
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+    a: 1,
+    space: bg.space,
+  }
+}
+
+const statusColorCache = new Map<string, string>()
+
+/**
+ * Move a palette's semantic status color (`success`, `warning`, `danger`,
+ * `info`) toward `ink` only as far as needed so it achieves at least
+ * `minRatio` (default 4.6:1) contrast against every background surface and an
+ * optional tinted pill `container` (#2383).
+ */
+export function ensureReadableStatusColor(
+  color: string,
+  ink: string,
+  surfaces: readonly string[],
+  container?: string,
+  minRatio = 4.6,
+): string {
+  const cacheKey = `${color}|${ink}|${surfaces.join(',')}|${container ?? ''}|${minRatio}`
+  const cached = statusColorCache.get(cacheKey)
+  if (cached !== undefined)
+    return cached
+
+  const fg = parseColorChannels(color)
+  const target = parseColorChannels(ink)
+  if (!fg || !target || fg.space !== target.space)
+    return color
+
+  const baseSurfaces: ParsedColorChannels[] = []
+  for (const surface of surfaces) {
+    const parsed = parseColorChannels(surface)
+    if (!parsed || parsed.space !== fg.space)
+      continue
+    if (parsed.a < 1 && baseSurfaces.length > 0)
+      baseSurfaces.push(compositeChannels(parsed, baseSurfaces[0]!))
+    else
+      baseSurfaces.push({ ...parsed, a: 1 })
+  }
+  if (baseSurfaces.length === 0)
+    return color
+
+  const backgrounds: ParsedColorChannels[] = [...baseSurfaces]
+  if (container) {
+    const pill = parseColorChannels(container)
+    if (pill && pill.space === fg.space) {
+      if (pill.a < 1) {
+        for (const base of baseSurfaces)
+          backgrounds.push(compositeChannels(pill, base))
+      }
+      else {
+        backgrounds.push({ ...pill, a: 1 })
+      }
+    }
+  }
+
+  const contrastAt = (t: number): number => {
+    const r = fg.r + (target.r - fg.r) * t
+    const g = fg.g + (target.g - fg.g) * t
+    const b = fg.b + (target.b - fg.b) * t
+    const mixed: ParsedColorChannels = { r, g, b, a: fg.a, space: fg.space }
+    let lowest = Number.POSITIVE_INFINITY
+    for (const bg of backgrounds) {
+      const ratio = contrastOverSurface(mixed, bg, fg.a)
+      if (ratio < lowest)
+        lowest = ratio
+    }
+    return lowest
+  }
+
+  let resolved: string
+  if (contrastAt(0) >= minRatio) {
+    resolved = color
+  }
+  else if (contrastAt(1) < minRatio) {
+    resolved = formatColorChannels(target.r, target.g, target.b, fg.space)
+  }
+  else {
+    let lo = 0
+    let hi = 1
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2
+      if (contrastAt(mid) >= minRatio)
+        hi = mid
+      else
+        lo = mid
+    }
+    const r = fg.r + (target.r - fg.r) * hi
+    const g = fg.g + (target.g - fg.g) * hi
+    const b = fg.b + (target.b - fg.b) * hi
+    resolved = formatColorChannels(r, g, b, fg.space)
+  }
+
+  if (statusColorCache.size >= 1024)
+    statusColorCache.clear()
+  statusColorCache.set(cacheKey, resolved)
+  return resolved
+}
+
+function normalizeSchemeInput(schemeOrDark: DesktopScheme | boolean): DesktopScheme {
+  if (typeof schemeOrDark === 'boolean')
+    return schemeOrDark ? 'dark' : 'light'
+  return schemeOrDark === 'dark' ? 'dark' : 'light'
 }
 
 function linearizeChannel(channel: number): number {
@@ -876,6 +1063,99 @@ export function createDesktopSurfaceTheme(scheme: DesktopScheme, p: RexDesktopPa
   }
 }
 
+/**
+ * Build a phone / mobile native surface theme from a Rex palette, ensuring all
+ * four semantic status colors (`success`, `warning`, `danger`, `info`) meet
+ * 4.6:1 WCAG contrast over the palette's surfaces and tinted status pills (#2383).
+ */
+export function createMobileAppearance(
+  schemeOrDark: DesktopScheme | boolean,
+  p: RexDesktopPalette,
+  brandColors?: DesktopBrandColors,
+): MobileAppearanceTheme {
+  const scheme = normalizeSchemeInput(schemeOrDark)
+  const dark = scheme === 'dark'
+  const accent = brandColors?.accent ?? p.accent
+  const accentSolid = brandColors?.accentSolid ?? p.accentSolid
+  const accentOnSolid = brandColors?.accentOnSolid ?? p.accentOnSolid
+  const accentContainer = brandColors?.accentContainer ?? p.accentContainer
+  const accentBorder = brandColors?.accentBorder ?? accent
+
+  const surfaces = [p.terminalBackground, p.surfaceRaised, p.surfaceSubtle]
+  const infoContainer = blend(p.info, dark ? 0.16 : 0.1)
+  const statusColors: MobileStatusColors = {
+    success: ensureReadableStatusColor(p.success, p.content, surfaces, p.successContainer),
+    warning: ensureReadableStatusColor(p.warning, p.content, surfaces, p.warningContainer),
+    danger: ensureReadableStatusColor(p.danger, p.content, surfaces, p.dangerContainer),
+    info: ensureReadableStatusColor(p.info, p.content, surfaces, infoContainer),
+  }
+
+  return {
+    id: p.id,
+    name: p.name,
+    scheme,
+    dark,
+    palette: p,
+    statusColors,
+    canvas: { backgroundColor: p.terminalBackground },
+    card: { backgroundColor: p.surfaceRaised, borderColor: p.strokeSubtle },
+    subtle: { backgroundColor: p.surfaceSubtle },
+    field: { backgroundColor: p.surfaceRaised, borderColor: p.stroke, color: p.content },
+    chip: { backgroundColor: p.surfaceSubtle, borderColor: p.strokeSubtle },
+    chipSelected: { backgroundColor: accentContainer, borderColor: accentBorder },
+    button: { backgroundColor: p.surfaceRaised, borderColor: p.stroke },
+    primary: { backgroundColor: accentSolid, borderColor: accentSolid },
+    onPrimary: { color: accentOnSolid },
+    text: { color: p.content },
+    secondary: { color: p.contentSecondary },
+    line: { borderColor: p.strokeSubtle },
+    hairline: p.strokeSubtle,
+    link: { color: accent },
+    selected: { backgroundColor: accentContainer, borderColor: accentBorder },
+    successTint: { backgroundColor: p.successContainer, borderColor: blend(p.success, dark ? 0.32 : 0.22) },
+    warningTint: { backgroundColor: p.warningContainer, borderColor: blend(p.warning, dark ? 0.34 : 0.24) },
+    dangerTint: { backgroundColor: p.dangerContainer, borderColor: blend(p.danger, dark ? 0.34 : 0.22) },
+    infoTint: { backgroundColor: infoContainer, borderColor: blend(p.info, dark ? 0.34 : 0.22) },
+    successText: { color: statusColors.success },
+    warningText: { color: statusColors.warning },
+    dangerText: { color: statusColors.danger },
+    infoText: { color: statusColors.info },
+    good: { color: statusColors.success },
+    caution: { color: statusColors.warning },
+    alert: { color: statusColors.danger },
+    dotMuted: { backgroundColor: p.contentSecondary },
+    dotSuccess: { backgroundColor: statusColors.success },
+    dotWarning: { backgroundColor: statusColors.warning },
+    dotDanger: { backgroundColor: statusColors.danger },
+    dotInfo: { backgroundColor: statusColors.info },
+  }
+}
+
+const standaloneMobileThemeCache = new Map<string, MobileAppearanceTheme>()
+
+/**
+ * Resolve a Rex palette for a phone screen into `:style`-ready canvas, card,
+ * field, chip, primary button, and readable status styles (#2383).
+ * Accepts either `(dark: boolean, themeId?)` or `(scheme: 'light' | 'dark', themeId?)`.
+ */
+export function mobileAppearance(
+  schemeOrDark: DesktopScheme | boolean,
+  id?: string | null,
+  defaults: DesktopPaletteDefaults = DEFAULT_DESKTOP_PALETTES,
+): MobileAppearanceTheme {
+  const scheme = normalizeSchemeInput(schemeOrDark)
+  const p = paletteFor(scheme, id, defaults)
+  const key = `${scheme}|${p.id}`
+  const cached = standaloneMobileThemeCache.get(key)
+  if (cached)
+    return cached
+  const built = createMobileAppearance(scheme, p)
+  if (standaloneMobileThemeCache.size >= 128)
+    standaloneMobileThemeCache.clear()
+  standaloneMobileThemeCache.set(key, built)
+  return built
+}
+
 type DesktopWashSurfaces = Pick<DesktopSurfaceTheme, 'card' | 'button' | 'track' | 'line' | 'selection'> & { field: Omit<DesktopSurfaceTheme['field'], 'color'> }
 
 function washSurfaces(dark: boolean): DesktopWashSurfaces {
@@ -1152,6 +1432,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
 
   // A window asks for its theme on every draw: build each one once.
   const themes = new Map<string, DesktopSurfaceTheme>()
+  const mobileThemes = new Map<string, MobileAppearanceTheme>()
   const cssVarsCache = new Map<string, Record<string, string>>()
   const themeFor = (scheme: DesktopScheme, id: string | null | undefined): DesktopSurfaceTheme => {
     const p = resolvePalette(scheme, id)
@@ -1168,6 +1449,18 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     themes.set(key, theme)
     return theme
   }
+  const mobileThemeFor = (schemeOrDark: DesktopScheme | boolean, id?: string | null): MobileAppearanceTheme => {
+    const scheme = normalizeSchemeInput(schemeOrDark)
+    const p = resolvePalette(scheme, id)
+    const key = `${scheme}|${p.id}`
+    const known = mobileThemes.get(key)
+    if (known)
+      return known
+    const colors = p.id === resolvePalette(scheme, null).id ? brand?.colors?.[scheme] : undefined
+    const built = createMobileAppearance(scheme, p, colors)
+    mobileThemes.set(key, built)
+    return built
+  }
   const cssVarsFor = (scheme: DesktopScheme, id: string | null | undefined): Record<string, string> => {
     const p = resolvePalette(scheme, id)
     const key = `${scheme}|${p.id}`
@@ -1177,6 +1470,80 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       cssVarsCache.set(key, vars)
     }
     return vars
+  }
+
+  const readLookSnapshot = (): DesktopLook => ({
+    appearanceMode: normalizeAppearanceMode(readStorage(appearanceModeKey)),
+    light: resolvePalette('light', readStorage(storageKey('light'))).id,
+    dark: resolvePalette('dark', readStorage(storageKey('dark'))).id,
+    iconMode: normalizeIconMode(readStorage(iconModeKey)),
+    shortcutHintMode: normalizeShortcutHintMode(readStorage(shortcutHintModeKey)),
+    compactSidebar: readBool(compactSidebarKey, false),
+    tintWindow: readBool(tintWindowKey, true),
+  })
+
+  const looksEqual = (a: DesktopLook, b: DesktopLook): boolean =>
+    a.appearanceMode === b.appearanceMode
+    && a.light === b.light
+    && a.dark === b.dark
+    && a.iconMode === b.iconMode
+    && a.shortcutHintMode === b.shortcutHintMode
+    && a.compactSidebar === b.compactSidebar
+    && a.tintWindow === b.tintWindow
+
+  const changeListeners = new Set<(next: DesktopLook) => void>()
+  let lastLook = readLookSnapshot()
+  let lookSignal: { (): DesktopLook, set: (next: DesktopLook) => void } | null = null
+  let hookedNav: unknown = null
+  let hookedNavUnsub: (() => void) | null = null
+
+  const ensureLookSignal = () => {
+    if (lookSignal)
+      return lookSignal
+    const g = globalThis as {
+      state?: <T>(initial: T) => { (): T, set: (next: T) => void }
+      stx?: { state?: <T>(initial: T) => { (): T, set: (next: T) => void } }
+    }
+    const createSignal = typeof g.state === 'function'
+      ? g.state
+      : typeof g.stx?.state === 'function'
+        ? g.stx.state
+        : null
+    if (createSignal)
+      lookSignal = createSignal<DesktopLook>(lastLook)
+    return lookSignal
+  }
+
+  const publishLook = (next: DesktopLook): void => {
+    lastLook = next
+    lookSignal?.set(next)
+    for (const listener of [...changeListeners]) {
+      try { listener(next) }
+      catch {}
+    }
+  }
+
+  const refreshLook = (): DesktopLook => {
+    const fresh = readLookSnapshot()
+    if (!looksEqual(lastLook, fresh))
+      publishLook(fresh)
+    return lastLook
+  }
+
+  const ensureNavAppearHook = (): void => {
+    const nav = (globalThis as {
+      craft?: { navigation?: { onAppear?: (cb: () => unknown) => (() => void) } }
+    }).craft?.navigation
+    if (!nav || typeof nav.onAppear !== 'function')
+      return
+    if (nav === hookedNav)
+      return
+    try { hookedNavUnsub?.() }
+    catch {}
+    hookedNav = nav
+    hookedNavUnsub = nav.onAppear(() => {
+      refreshLook()
+    })
   }
 
   const badgeScreens = new Map<DesktopBadgeTones, Record<string, unknown>>()
@@ -1219,6 +1586,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       const id = resolvePalette(scheme, value).id
       writeStorage(storageKey(scheme), id)
       broadcast(scheme, id)
+      refreshLook()
       return id
     },
     selectedSidebarIconMode(): DesktopSidebarIconMode {
@@ -1229,6 +1597,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       writeStorage(iconModeKey, next)
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
       broadcast('light', light, { iconMode: next })
+      refreshLook()
       return next
     },
     selectedAppearanceMode(): DesktopAppearanceMode {
@@ -1240,6 +1609,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       pinHost(next)
       const activeScheme: DesktopScheme = next === 'dark' ? 'dark' : 'light'
       broadcast(activeScheme, resolvePalette(activeScheme, readStorage(storageKey(activeScheme))).id, { appearanceMode: next })
+      refreshLook()
       return next
     },
     selectedExtendedPalette(): boolean {
@@ -1249,6 +1619,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       writeStorage(extendedPaletteKey, enabled ? '1' : '0')
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
       broadcast('light', light, { extendedPalette: enabled })
+      refreshLook()
       return enabled
     },
     selectedShortcutHintMode(): DesktopShortcutHintMode {
@@ -1259,6 +1630,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       writeStorage(shortcutHintModeKey, next)
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
       broadcast('light', light, { shortcutHintMode: next })
+      refreshLook()
       return next
     },
     selectedTintWindow(): boolean {
@@ -1268,6 +1640,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       writeStorage(tintWindowKey, enabled ? '1' : '0')
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
       broadcast('light', light, { tintWindow: enabled })
+      refreshLook()
       return enabled
     },
     selectedCompactSidebar(): boolean {
@@ -1277,6 +1650,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       writeStorage(compactSidebarKey, enabled ? '1' : '0')
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
       broadcast('light', light, { compactSidebar: enabled })
+      refreshLook()
       return enabled
     },
     selectedSidebarPosition(): DesktopSidebarPosition {
@@ -1287,6 +1661,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       writeStorage(sidebarPositionKey, next)
       const light = resolvePalette('light', readStorage(storageKey('light'))).id
       broadcast('light', light, { sidebarPosition: next })
+      refreshLook()
       return next
     },
     sidebarIconUri(
@@ -1302,20 +1677,31 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
     desktopTheme(scheme: DesktopScheme, id: string | null | undefined): DesktopSurfaceTheme {
       return themeFor(scheme, id)
     },
+    mobileAppearance(schemeOrDark: DesktopScheme | boolean, id?: string | null): MobileAppearanceTheme {
+      return mobileThemeFor(schemeOrDark, id)
+    },
     cssVariables(scheme: DesktopScheme, id: string | null | undefined): Record<string, string> {
       return cssVarsFor(scheme, id)
     },
     look(): DesktopLook {
-      return {
-        appearanceMode: normalizeAppearanceMode(readStorage(appearanceModeKey)),
-        light: resolvePalette('light', readStorage(storageKey('light'))).id,
-        dark: resolvePalette('dark', readStorage(storageKey('dark'))).id,
-        iconMode: normalizeIconMode(readStorage(iconModeKey)),
-        shortcutHintMode: normalizeShortcutHintMode(readStorage(shortcutHintModeKey)),
-        compactSidebar: readBool(compactSidebarKey, false),
-        tintWindow: readBool(tintWindowKey, true),
+      ensureNavAppearHook()
+      const sig = ensureLookSignal()
+      const fresh = readLookSnapshot()
+      if (!looksEqual(lastLook, fresh)) {
+        lastLook = fresh
+        if (sig)
+          sig.set(fresh)
+      }
+      return sig ? sig() : fresh
+    },
+    onAppearanceChange(listener: (look: DesktopLook) => void): () => void {
+      ensureNavAppearHook()
+      changeListeners.add(listener)
+      return () => {
+        changeListeners.delete(listener)
       }
     },
+    refreshLook,
     lookFromMessage(message: Record<string, unknown>): Partial<DesktopLook> | null {
       if (message.type !== messageType)
         return null
@@ -1347,6 +1733,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
         themeOptions(scheme)
         themeSwatches(scheme, defaults)
         themeFor(scheme, selectedId)
+        mobileThemeFor(scheme, selectedId)
         cssVarsFor(scheme, selectedId)
       }
     },
