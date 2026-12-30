@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { EXTERNALIZED_ASSET_DIR } from './build-externalize'
+import { dedupeIconMaskUrls } from './dev-server/ts-css'
 import {
   diagnoseCssOrderConflict,
   diagnoseSharedCssFailure,
@@ -176,6 +177,7 @@ export function replaceDocumentStyles(
 async function minifyCss(css: string): Promise<string> {
   if (!css.trim())
     return ''
+  const deduped = dedupeIconMaskUrls(css)
   const entry = 'stx-bundle-input.css'
   const build = await Bun.build({
     entrypoints: [entry],
@@ -186,7 +188,7 @@ async function minifyCss(css: string): Promise<string> {
       name: 'STX document styles',
       setup(builder) {
         builder.onResolve({ filter: /^stx-bundle-input\.css$/ }, () => ({ path: entry, namespace: 'stx-css' }))
-        builder.onLoad({ filter: /.*/, namespace: 'stx-css' }, () => ({ contents: css, loader: 'css' }))
+        builder.onLoad({ filter: /.*/, namespace: 'stx-css' }, () => ({ contents: deduped, loader: 'css' }))
       },
     }],
   })

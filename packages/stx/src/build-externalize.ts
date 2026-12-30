@@ -32,6 +32,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { analyzeBuiltSiteFeatures } from './build-features'
 import { deferScripts } from './build-defer-scripts'
+import { minifyCssText } from './dev-server/ts-css'
 import { isLegacyEs2019Target, type BrowserJsTarget } from './legacy-js-target'
 import {
   generateSignalsRuntime,
@@ -153,6 +154,8 @@ export interface ExternalizeSharedAssetsOptions {
   routerConfig?: Record<string, any>
   /** Browser JavaScript syntax target (`'esnext'`, `'es2019'`, or `'chrome74'`). */
   target?: BrowserJsTarget
+  /** Minify externalized generated CSS assets and deduplicate repeated icon masks (default: true). */
+  minifyCss?: boolean
 }
 
 export interface RuntimeExtensionTag {
@@ -169,6 +172,8 @@ export interface ExternalizeHtmlOptions {
   runtimeExtensions?: readonly RuntimeExtensionTag[]
   /** Replace inline runtime even when the override is not shorter (e.g., ES2019 downleveling). */
   forceRuntimeOverride?: boolean
+  /** Minify externalized generated CSS assets and deduplicate repeated icon masks. */
+  minifyCss?: boolean
 }
 
 function isRealProdSignalsRuntime(body: string): boolean {
@@ -186,7 +191,7 @@ function isRealProdRouterScript(body: string): boolean {
 export function externalizeHtml(
   html: string,
   basePath: string = `/${EXTERNALIZED_ASSET_DIR}`,
-  { scriptIntegrity = false, runtimeOverride, routerOverride, runtimeExtensions, forceRuntimeOverride = false }: ExternalizeHtmlOptions = {},
+  { scriptIntegrity = false, runtimeOverride, routerOverride, runtimeExtensions, forceRuntimeOverride = false, minifyCss = false }: ExternalizeHtmlOptions = {},
 ): ExternalizeHtmlResult {
   const assets: ExternalizedAsset[] = []
   const seen = new Set<string>()
@@ -204,6 +209,8 @@ export function externalizeHtml(
         finalBody = runtimeOverride
       else if (kind.prefix === 'router' && routerOverride && isRealProdRouterScript(body) && routerOverride.length < body.length)
         finalBody = routerOverride
+      else if (kind.prefix === 'css' && minifyCss)
+        finalBody = minifyCssText(body)
 
       const filename = `${kind.prefix}.${contentHash(finalBody)}.${kind.extension}`
       if (!seen.has(filename)) {
@@ -366,6 +373,7 @@ export function externalizeSharedAssets(outDir: string, options: ExternalizeShar
       routerOverride,
       runtimeExtensions: pageExts.length > 0 ? pageExts : undefined,
       forceRuntimeOverride: isLegacyEs2019Target(options.target),
+      minifyCss: options.minifyCss !== false,
     })
     const deferred = options.deferScripts ? deferScripts(shared.html) : undefined
     const html = deferred?.html ?? shared.html

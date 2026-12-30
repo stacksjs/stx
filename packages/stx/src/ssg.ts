@@ -61,7 +61,8 @@ import {
   type BrowserJsTarget,
 } from './legacy-js-target'
 import { formatNamedCssGroupFallback, type NamedCssGroupFallback, shareGeneratedCss } from './build-share-css'
-import { bundleNamedCssGroups, type NamedCssGroupPlan } from './build-css-bundles'
+import { bundleNamedCssGroups, namedCssGroup, type NamedCssGroupPlan } from './build-css-bundles'
+import { createSsgCssScope, type SsgCssScope } from './ssg-css-scope'
 import { writeServeCssGroups } from './serve-css-groups'
 import { finalizeStaticCsp } from './csp-build'
 import { clientBundleDependencies } from './client-script-bundler'
@@ -769,7 +770,7 @@ async function renderPage(
   options: SSGConfig,
   stxConfig: Record<string, unknown>,
   emitIslandChunks = false,
-  extraCssClasses?: readonly string[],
+  cssScope?: SsgCssScope | null,
 ): Promise<{ html: string, dependencies: string[], includeFailures: string[], serverScriptFailures: string[] }> {
   const content = await Bun.file(route.filePath).text()
 
@@ -800,6 +801,10 @@ async function renderPage(
   // bodyClass (e.g. `bg-black text-white`) never has a <body> to attach to
   // and pages render with default browser styles.
   const dependencies = new Set<string>()
+  const initialCssScope = cssScope ? await cssScope.resolveForPage(route.filePath) : null
+  const initialExtraCssClasses = initialCssScope && initialCssScope.classes.length > 0
+    ? initialCssScope.classes
+    : undefined
   /*
    * Include failures, collected rather than swallowed (stacksjs/stx#1921).
    *
@@ -825,7 +830,7 @@ async function renderPage(
     // Explicit overrides beat the loaded config, matching every other key here.
     ...(options.partialsDir ? { partialsDir: options.partialsDir } : {}),
     ...(options.componentsDir ? { componentsDir: options.componentsDir } : {}),
-    ...(extraCssClasses?.length ? { _extraCssClasses: extraCssClasses } : {}),
+    ...(initialExtraCssClasses?.length ? { _extraCssClasses: initialExtraCssClasses } : {}),
     debug: false,
     cache: false,
     autoShell: true,
@@ -916,8 +921,17 @@ async function renderPage(
 
   // Belt-and-suspenders: ensure Css CSS is injected even if a race
   // condition inside processDirectives' parallel chunks skipped it. Also
-  // merges pre-scanned `content` glob classes (#2369) with rendered HTML.
-  html = await injectCss(html, undefined, false, false, 0, undefined, extraCssClasses)
+  // merges page-scoped and group-scoped `content` glob classes (#2369, #2381)
+  // with rendered HTML while keeping cross-group and standalone pages isolated.
+  let pageExtraCssClasses = initialExtraCssClasses
+  if (cssScope) {
+    const renderedGroup = namedCssGroup(html)?.name ?? ''
+    const resolvedScope = await cssScope.resolveForPage(route.filePath, dependencies, renderedGroup)
+    for (const scannedFile of resolvedScope.files)
+      dependencies.add(scannedFile)
+    pageExtraCssClasses = resolvedScope.classes.length > 0 ? resolvedScope.classes : undefined
+  }
+  html = await injectCss(html, undefined, false, false, 0, undefined, pageExtraCssClasses)
 
   // Minify if enabled
   if (options.minify !== false) {
@@ -1282,29 +1296,6 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
       cacheSalt = [cacheSalt, imageDelivery.fingerprint].filter(Boolean).join(':')
     }
 
-    // Scan configured Crosswind / ts-css `content` globs once for the build so
-    // utilities in unrendered @if branches, gated pages, and dynamic routes
-    // without getStaticPaths still receive CSS rules in dist/ (#2369).
-    let contentScan: Awaited<ReturnType<typeof import('./dev-server/ts-css').scanCssContentGlobs>> = null
-    try {
-      const { scanCssContentGlobs } = await import('./dev-server/ts-css')
-      contentScan = await scanCssContentGlobs(process.cwd(), { excludeDirs: [cfg.outputDir] })
-      if (contentScan && contentScan.classes.length > 0) {
-        cacheSalt = [cacheSalt, contentScan.fingerprint].filter(Boolean).join(':')
-      }
-    }
-    catch {
-      // If CSS engine isn't installed, proceed without content scanning
-    }
-    const extraCssClasses = contentScan && contentScan.classes.length > 0 ? contentScan.classes : undefined
-
-    // These render options affect the cached markup even when no page changed.
-    const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp, chunkIslands: cfg.chunkIslands || undefined, publicEnv: publicEnvFingerprint() || undefined })).toString(16)
-    const buildCache = new BuildCache(cfg.cacheDir, [cacheSalt, markupSalt].filter(Boolean).join(':'))
-    if (cfg.cache) {
-      await buildCache.load()
-    }
-
     // Pre-warm Css config loading. We call generateCss once
     // on a minimal HTML snippet so its cachedConfig module state is populated
     // BEFORE the parallel page renders start. Without this, N parallel workers
@@ -1312,7 +1303,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
     // CSS, causing random pages to ship without styles.
     try {
       const { generateCss: warmCss } = await import('./dev-server/ts-css')
-      await warmCss('<div class="bg-black"></div>', undefined, undefined, extraCssClasses)
+      await warmCss('<div class="bg-black"></div>')
     }
     catch {
       // If Css isn't installed, proceed without pre-warming
@@ -1366,6 +1357,47 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
         await cfg.hooks.onError?.(failure, route.pattern)
         console.error(`Error discovering paths for ${route.pattern}:`, failure)
       }
+    }
+
+    // Index configured Crosswind / ts-css `content` globs and scope scanned
+    // classes per page dependency graph and `<meta name="stx-css-group">`
+    // boundary (#2369, #2381).
+    let cssScope: SsgCssScope | null = null
+    try {
+      const { indexCssContentGlobs } = await import('./dev-server/ts-css')
+      const contentIndex = await indexCssContentGlobs(process.cwd(), { excludeDirs: [cfg.outputDir] })
+      if (contentIndex) {
+        const renderedRouteFiles = new Set<string>(pagesToGenerate.map(page => path.resolve(page.route.filePath)))
+        for (const specialPage of ['404.stx', '500.stx', 'error.stx']) {
+          const specialPath = path.resolve(cfg.pagesDir, specialPage)
+          if (fs.existsSync(specialPath))
+            renderedRouteFiles.add(specialPath)
+        }
+        cssScope = createSsgCssScope({
+          projectRoot: process.cwd(),
+          pagesDir: cfg.pagesDir,
+          outputDir: cfg.outputDir,
+          layoutsDir: (stxConfig as any)?.layoutsDir,
+          partialsDir: cfg.partialsDir || undefined,
+          componentsDir: cfg.componentsDir || undefined,
+          defaultLayout: (stxConfig as any)?.defaultLayout,
+          contentIndex,
+          routes,
+          renderedRouteFiles,
+        })
+        if (cssScope.unrenderedFingerprint)
+          cacheSalt = [cacheSalt, cssScope.unrenderedFingerprint].filter(Boolean).join(':')
+      }
+    }
+    catch {
+      // If CSS engine isn't installed, proceed without content scanning
+    }
+
+    // These render options affect the cached markup even when no page changed.
+    const markupSalt = Bun.hash(JSON.stringify({ router: cfg.router, csp: stxConfig.csp, chunkIslands: cfg.chunkIslands || undefined, publicEnv: publicEnvFingerprint() || undefined })).toString(16)
+    const buildCache = new BuildCache(cfg.cacheDir, [cacheSalt, markupSalt].filter(Boolean).join(':'))
+    if (cfg.cache) {
+      await buildCache.load()
     }
 
     // A failed dynamic route has an unknown page count. Count its discovery
@@ -1471,7 +1503,7 @@ export async function generateStaticSite(options: SSGConfig = {}): Promise<SSGRe
           // actual deps collected during processDirectives, which we hand to
           // buildCache.set() so the next build can revalidate against them.
           if (!html) {
-            const rendered = await renderPage(route, params, props, cfg, stxConfig as unknown as Record<string, unknown>, cfg.chunkIslands, extraCssClasses)
+            const rendered = await renderPage(route, params, props, cfg, stxConfig as unknown as Record<string, unknown>, cfg.chunkIslands, cssScope)
             html = rendered.html
 
             /*
@@ -1635,7 +1667,7 @@ catch (error) {
         // title, robots metadata and html[lang] was written as its body alone,
         // with no <html>, <head> or <title> (#2277).
         const notFoundRoute = { pattern: '/404', regex: /^\/404$/, params: [], filePath: notFoundPath, isDynamic: false }
-        const rendered = await renderPage(notFoundRoute, {}, {}, cfg, stxConfig as unknown as Record<string, unknown>, false, extraCssClasses)
+        const rendered = await renderPage(notFoundRoute, {}, {}, cfg, stxConfig as unknown as Record<string, unknown>, false, cssScope)
         const html = await emitStaticFragments(rendered.html, cfg.outputDir)
         await Bun.write(path.join(cfg.outputDir, '404.html'), html)
       }
@@ -1672,9 +1704,10 @@ else {
       const errorPagePath = path.join(cfg.pagesDir, `${errorCode}.stx`)
       if (await Bun.file(errorPagePath).exists()) {
         const errorDeps = new Set<string>()
+        const errorScope = cssScope ? await cssScope.resolveForPage(errorPagePath) : null
         const errorOptions = {
           ...stxConfig,
-          ...(extraCssClasses ? { _extraCssClasses: extraCssClasses } : {}),
+          ...(errorScope?.classes.length ? { _extraCssClasses: errorScope.classes } : {}),
           minifyClient: true,
           debug: false,
           cache: false,
@@ -1797,6 +1830,7 @@ else {
       projectRoot: process.cwd(),
       routerConfig: cfg.router,
       target: cfg.target,
+      minifyCss: cfg.minify !== false,
     })
     if (externalized.assets > 0) {
       console.log(

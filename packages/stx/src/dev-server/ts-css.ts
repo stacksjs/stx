@@ -816,6 +816,21 @@ export interface CssContentScanResult {
   files: number
 }
 
+export interface CssContentGlobIndex {
+  /** Absolute paths matched by configured `content` globs, sorted. */
+  files: string[]
+  /** Fast membership set of matched absolute paths. */
+  fileSet: Set<string>
+  /** Extracted sorted unique utility classes per matched file. */
+  classesByFile: Map<string, string[]>
+  /** True when a path is excluded by a negation glob (`!...`) in `config/css.ts`. */
+  isExcluded: (filePath: string) => boolean
+  /** Read and cache extracted utility classes for a file (empty if excluded or unreadable). */
+  scanFile: (filePath: string) => Promise<readonly string[]>
+  /** Stable digest over the extracted classes of the provided files (or all matched files). */
+  fingerprintFiles: (files?: Iterable<string>) => string
+}
+
 function toPosixPath(value: string): string {
   return value.replaceAll('\\', '/')
 }
@@ -839,17 +854,14 @@ function splitAbsoluteGlob(pattern: string): { cwd: string, glob: string } {
 }
 
 /**
- * Scan the project's configured Crosswind / ts-css `content` globs and return
- * the sorted union of utility classes found in those source files (#2369).
- *
- * Static builds call this once before rendering pages so utilities that only
- * appear in unrendered `@if` branches, gated views, or dynamic routes without
- * `getStaticPaths` still receive CSS rules in `dist/`.
+ * Index the project's configured Crosswind / ts-css `content` globs into a
+ * per-file class map so static builds can scope class extraction to each page's
+ * own dependency graph and `<meta name="stx-css-group">` boundary (#2381).
  */
-export async function scanCssContentGlobs(
+export async function indexCssContentGlobs(
   appDir?: string,
   options?: { excludeDirs?: readonly string[] },
-): Promise<CssContentScanResult | null> {
+): Promise<CssContentGlobIndex | null> {
   const resolveRoot = appDir ? path.resolve(appDir) : process.cwd()
   const rootConfig = await loadRootCssConfig(resolveRoot)
   const rawPatterns = rootConfig.config?.content
@@ -887,6 +899,18 @@ export async function scanCssContentGlobs(
       defaultExcluded.push(rel)
   }
 
+  const isExcluded = (filePath: string): boolean => {
+    const abs = path.resolve(filePath)
+    if (BINARY_CONTENT_EXT_RE.test(abs))
+      return true
+    const relFromRoot = toPosixPath(path.relative(resolveRoot, abs))
+    if (relFromRoot.startsWith('../') || relFromRoot === '..')
+      return false
+    if (negativeGlobs.some(neg => neg.match(relFromRoot)))
+      return true
+    return false
+  }
+
   const matchedFiles = new Set<string>()
   for (const raw of positive) {
     const isAbs = path.isAbsolute(raw)
@@ -894,7 +918,8 @@ export async function scanCssContentGlobs(
     const directCandidate = isAbs ? raw : path.resolve(resolveRoot, cleanRel)
     try {
       if (fs.existsSync(directCandidate) && fs.statSync(directCandidate).isFile()) {
-        matchedFiles.add(directCandidate)
+        if (!isExcluded(directCandidate))
+          matchedFiles.add(path.resolve(directCandidate))
         continue
       }
     }
@@ -928,27 +953,86 @@ export async function scanCssContentGlobs(
   const extract = (source: string) => typeof hw.extractClasses === 'function'
     ? hw.extractClasses(source)
     : extractClassNames(source)
-  const classSet = new Set<string>()
-  const sortedFiles = [...matchedFiles].sort()
-  for (const file of sortedFiles) {
+
+  const classesByFile = new Map<string, string[]>()
+  const scanFile = async (filePath: string): Promise<readonly string[]> => {
+    const abs = path.resolve(filePath)
+    const existing = classesByFile.get(abs)
+    if (existing !== undefined)
+      return existing
+    if (isExcluded(abs)) {
+      classesByFile.set(abs, [])
+      return []
+    }
     try {
-      const stat = fs.statSync(file)
-      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_CONTENT_SCAN_BYTES)
-        continue
-      const source = await fs.promises.readFile(file, 'utf8')
-      for (const cls of extractHtmlUtilityClasses(source, extract))
-        classSet.add(cls)
+      const stat = fs.statSync(abs)
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_CONTENT_SCAN_BYTES) {
+        classesByFile.set(abs, [])
+        return []
+      }
+      const source = await fs.promises.readFile(abs, 'utf8')
+      const extracted = [...extractHtmlUtilityClasses(source, extract)].sort()
+      classesByFile.set(abs, extracted)
+      return extracted
     }
     catch {
-      // Unreadable file should not abort the build.
+      classesByFile.set(abs, [])
+      return []
     }
+  }
+
+  const sortedFiles = [...matchedFiles].sort()
+  for (const file of sortedFiles)
+    await scanFile(file)
+
+  const fingerprintFiles = (files?: Iterable<string>): string => {
+    const list = files ? [...new Set([...files].map(file => path.resolve(file)))].sort() : sortedFiles
+    if (list.length === 0)
+      return ''
+    const parts: string[] = []
+    for (const file of list) {
+      const classes = classesByFile.get(file)
+      if (classes && classes.length > 0)
+        parts.push(`${file}\0${classes.join(' ')}`)
+    }
+    if (parts.length === 0)
+      return ''
+    return shortHash(parts.join('\n'))
+  }
+
+  return {
+    files: sortedFiles,
+    fileSet: new Set(sortedFiles),
+    classesByFile,
+    isExcluded,
+    scanFile,
+    fingerprintFiles,
+  }
+}
+
+/**
+ * Scan the project's configured Crosswind / ts-css `content` globs and return
+ * the sorted union of utility classes found in those source files (#2369).
+ */
+export async function scanCssContentGlobs(
+  appDir?: string,
+  options?: { excludeDirs?: readonly string[] },
+): Promise<CssContentScanResult | null> {
+  const index = await indexCssContentGlobs(appDir, options)
+  if (!index)
+    return null
+
+  const classSet = new Set<string>()
+  for (const file of index.files) {
+    for (const cls of index.classesByFile.get(file) ?? [])
+      classSet.add(cls)
   }
 
   const classes = [...classSet].sort()
   return {
     classes,
     fingerprint: shortHash(classes.join('\0')),
-    files: sortedFiles.length,
+    files: index.files.length,
   }
 }
 
@@ -1410,30 +1494,247 @@ function isCssStripAfter(code: number): boolean {
   return code === 123 || code === 125 || code === 59 || code === 44 || code === 58 || code === 40
 }
 
+function extractSvgDataUrlToken(value: string): string | null {
+  const lower = value.toLowerCase()
+  const idx = lower.indexOf('url(')
+  if (idx === -1)
+    return null
+  let depth = 0
+  for (let i = idx + 3; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code === 34 || code === 39) {
+      const quote = code
+      i++
+      while (i < value.length) {
+        const qCode = value.charCodeAt(i)
+        if (qCode === 92) {
+          i += 2
+          continue
+        }
+        if (qCode === quote)
+          break
+        i++
+      }
+      continue
+    }
+    if (code === 40) {
+      depth++
+    }
+    else if (code === 41) {
+      depth--
+      if (depth === 0) {
+        const token = value.slice(idx, i + 1)
+        return token.toLowerCase().includes('data:image/svg+xml') ? token : null
+      }
+    }
+  }
+  return null
+}
+
+function splitCssDeclarations(blockBody: string): string[] {
+  const decls: string[] = []
+  let start = 0
+  let parenDepth = 0
+  for (let i = 0; i < blockBody.length; i++) {
+    const code = blockBody.charCodeAt(i)
+    if (code === 47 && i + 1 < blockBody.length && blockBody.charCodeAt(i + 1) === 42) {
+      const end = blockBody.indexOf('*/', i + 2)
+      i = end === -1 ? blockBody.length - 1 : end + 1
+      continue
+    }
+    if (code === 34 || code === 39) {
+      const quote = code
+      i++
+      while (i < blockBody.length) {
+        const qCode = blockBody.charCodeAt(i)
+        if (qCode === 92) {
+          i += 2
+          continue
+        }
+        if (qCode === quote)
+          break
+        i++
+      }
+      continue
+    }
+    if (code === 40) {
+      parenDepth++
+    }
+    else if (code === 41) {
+      if (parenDepth > 0)
+        parenDepth--
+    }
+    else if (code === 59 && parenDepth === 0) {
+      decls.push(blockBody.slice(start, i))
+      start = i + 1
+    }
+  }
+  if (start < blockBody.length)
+    decls.push(blockBody.slice(start))
+  return decls
+}
+
+function dedupeIconMaskBlock(blockBody: string): string | null {
+  if (!blockBody.includes('-webkit-mask') || !blockBody.includes('data:image/svg+xml') || blockBody.includes('--stx-icon'))
+    return null
+
+  const decls = splitCssDeclarations(blockBody)
+  interface ParsedDecl {
+    index: number
+    prop: string
+    colonOffset: number
+    url: string | null
+  }
+  const parsed: ParsedDecl[] = []
+  for (let i = 0; i < decls.length; i++) {
+    const raw = decls[i]!
+    // Strip leading comments when reading property name
+    let p = 0
+    while (p < raw.length) {
+      const code = raw.charCodeAt(p)
+      if (isCssSpace(code)) {
+        p++
+        continue
+      }
+      if (code === 47 && p + 1 < raw.length && raw.charCodeAt(p + 1) === 42) {
+        const end = raw.indexOf('*/', p + 2)
+        p = end === -1 ? raw.length : end + 2
+        continue
+      }
+      break
+    }
+    const colon = raw.indexOf(':', p)
+    if (colon === -1)
+      continue
+    const prop = raw.slice(p, colon).trim().toLowerCase()
+    if (prop === '-webkit-mask' || prop === 'mask' || prop === '-webkit-mask-image' || prop === 'mask-image') {
+      const value = raw.slice(colon + 1)
+      parsed.push({ index: i, prop, colonOffset: colon, url: extractSvgDataUrlToken(value) })
+    }
+  }
+
+  if (parsed.length < 2)
+    return null
+
+  const pairs: Array<[string, string]> = [
+    ['-webkit-mask', 'mask'],
+    ['-webkit-mask-image', 'mask-image'],
+  ]
+  for (const [webkitProp, stdProp] of pairs) {
+    const webkitDecl = parsed.find(entry => entry.prop === webkitProp && entry.url !== null)
+    const stdDecl = parsed.find(entry => entry.prop === stdProp && entry.url !== null)
+    if (!webkitDecl || !stdDecl || webkitDecl.url !== stdDecl.url)
+      continue
+
+    const sharedUrl = webkitDecl.url!
+    const nextDecls = decls.slice()
+    const rewrite = (entry: ParsedDecl): string => {
+      const raw = nextDecls[entry.index]!
+      const val = raw.slice(entry.colonOffset + 1)
+      const replacedVal = val.replace(sharedUrl, 'var(--stx-icon)')
+      return `${raw.slice(0, entry.colonOffset + 1)}${replacedVal}`
+    }
+    nextDecls[webkitDecl.index] = rewrite(webkitDecl)
+    nextDecls[stdDecl.index] = rewrite(stdDecl)
+
+    const insertAt = Math.min(webkitDecl.index, stdDecl.index)
+    nextDecls.splice(insertAt, 0, `--stx-icon:${sharedUrl}`)
+    return nextDecls.join(';')
+  }
+
+  return null
+}
+
+/**
+ * Deduplicate identical inline SVG data URIs repeated across `-webkit-mask`
+ * and `mask` (or `-webkit-mask-image` and `mask-image`) inside the same CSS
+ * rule block by hoisting the URI once into `--stx-icon` (#2381).
+ */
+export function dedupeIconMaskUrls(css: string): string {
+  if (!css || !css.includes('-webkit-mask') || !css.includes('data:image/svg+xml'))
+    return css
+
+  const edits: Array<{ start: number, end: number, replacement: string }> = []
+  const stack: Array<{ start: number, hasNested: boolean }> = []
+  const len = css.length
+
+  for (let i = 0; i < len; i++) {
+    const code = css.charCodeAt(i)
+    if (code === 47 && i + 1 < len && css.charCodeAt(i + 1) === 42) {
+      const end = css.indexOf('*/', i + 2)
+      i = end === -1 ? len - 1 : end + 1
+      continue
+    }
+    if (code === 34 || code === 39) {
+      const quote = code
+      i++
+      while (i < len) {
+        const qCode = css.charCodeAt(i)
+        if (qCode === 92) {
+          i += 2
+          continue
+        }
+        if (qCode === quote)
+          break
+        i++
+      }
+      continue
+    }
+    if (code === 123) {
+      if (stack.length > 0)
+        stack[stack.length - 1]!.hasNested = true
+      stack.push({ start: i, hasNested: false })
+    }
+    else if (code === 125 && stack.length > 0) {
+      const frame = stack.pop()!
+      if (!frame.hasNested) {
+        const body = css.slice(frame.start + 1, i)
+        const deduped = dedupeIconMaskBlock(body)
+        if (deduped !== null)
+          edits.push({ start: frame.start + 1, end: i, replacement: deduped })
+      }
+    }
+  }
+
+  if (edits.length === 0)
+    return css
+
+  const out: string[] = []
+  let cursor = 0
+  for (const edit of edits) {
+    out.push(css.slice(cursor, edit.start), edit.replacement)
+    cursor = edit.end
+  }
+  out.push(css.slice(cursor))
+  return out.join('')
+}
+
 /**
  * Safely minify generated CSS (including role token blocks and custom preflights).
  * Strips comments and redundant whitespace while preserving quoted strings,
  * calc()/clamp() operator spacing, descendant pseudo-selectors (`.a :hover`),
  * `@media (...)` spacing, and empty custom properties (`--tw-empty: ;`).
+ * Also deduplicates repeated Iconify SVG data URIs via `--stx-icon`.
  */
 export function minifyCssText(css: string): string {
   if (!css)
     return ''
 
+  const source = dedupeIconMaskUrls(css)
   const out: string[] = []
   let pendingSpace = false
   let lastNonSpace = 0
   let hasOutput = false
   let runStart = -1
-  const len = css.length
+  const len = source.length
 
   for (let i = 0; i < len; i++) {
-    const code = css.charCodeAt(i)
+    const code = source.charCodeAt(i)
 
     // Quoted string literal
     if (code === 34 || code === 39) {
       if (runStart !== -1) {
-        out.push(css.slice(runStart, i))
+        out.push(source.slice(runStart, i))
         runStart = -1
       }
       if (pendingSpace && hasOutput && !isCssStripAfter(lastNonSpace))
@@ -1443,7 +1744,7 @@ export function minifyCssText(css: string): string {
       const quote = code
       i++
       while (i < len) {
-        const qCode = css.charCodeAt(i)
+        const qCode = source.charCodeAt(i)
         if (qCode === 92) { // '\\'
           i += 2
           continue
@@ -1453,7 +1754,7 @@ export function minifyCssText(css: string): string {
         i++
       }
       const qEnd = i < len ? i + 1 : len
-      out.push(css.slice(qStart, qEnd))
+      out.push(source.slice(qStart, qEnd))
       hasOutput = true
       lastNonSpace = quote
       if (qEnd === len)
@@ -1462,12 +1763,12 @@ export function minifyCssText(css: string): string {
     }
 
     // Block comment /* ... */
-    if (code === 47 && i + 1 < len && css.charCodeAt(i + 1) === 42) {
+    if (code === 47 && i + 1 < len && source.charCodeAt(i + 1) === 42) {
       if (runStart !== -1) {
-        out.push(css.slice(runStart, i))
+        out.push(source.slice(runStart, i))
         runStart = -1
       }
-      const end = css.indexOf('*/', i + 2)
+      const end = source.indexOf('*/', i + 2)
       i = end === -1 ? len - 1 : end + 1
       pendingSpace = true
       continue
@@ -1476,7 +1777,7 @@ export function minifyCssText(css: string): string {
     // Whitespace
     if (isCssSpace(code)) {
       if (runStart !== -1) {
-        out.push(css.slice(runStart, i))
+        out.push(source.slice(runStart, i))
         runStart = -1
       }
       pendingSpace = true
@@ -1499,7 +1800,7 @@ export function minifyCssText(css: string): string {
     if (code === 125 && hasOutput && lastNonSpace === 59) {
       if (runStart !== -1) {
         if (i - 1 > runStart)
-          out.push(css.slice(runStart, i - 1))
+          out.push(source.slice(runStart, i - 1))
         runStart = i
       }
       else if (out.length > 0) {
@@ -1521,7 +1822,7 @@ export function minifyCssText(css: string): string {
   }
 
   if (runStart !== -1)
-    out.push(css.slice(runStart))
+    out.push(source.slice(runStart))
 
   return out.join('').trim()
 }

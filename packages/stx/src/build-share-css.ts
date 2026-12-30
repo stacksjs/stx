@@ -34,6 +34,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { EXTERNALIZED_ASSET_DIR } from './build-externalize'
+import { minifyCssText } from './dev-server/ts-css'
 import { tagAttributes } from './document-tags'
 import { headTags } from './page-head'
 
@@ -771,7 +772,9 @@ export function shareGeneratedCss(
       continue
     }
 
-    const sharedCss = `${plan.shared.join('\n\n')}\n`
+    const sharedCss = minifyCssText(plan.shared.join('\n'))
+    if (!sharedCss)
+      continue
     const shared = `css.${contentHash(sharedCss)}.css`
     if (!written.has(shared)) {
       fs.mkdirSync(assetDir, { recursive: true })
@@ -784,7 +787,7 @@ export function shareGeneratedCss(
     const link = `<link data-css="generated" rel="stylesheet" href="${basePath}/${shared}">`
     pages.forEach((page, index) => {
       const kept = plan.pages[index]!
-      const remainder = kept.length ? `${kept.join('\n\n')}\n` : ''
+      const remainder = kept.length ? minifyCssText(kept.join('\n')) : ''
       // The shared sheet where the page's sheet was, and what the page keeps
       // right after it: authored styles around them keep their places.
       const html = page.html.replace(GENERATED_STYLE, (_whole, attrs: string) =>

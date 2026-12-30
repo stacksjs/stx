@@ -3,7 +3,7 @@
  * (stacksjs/stx#2230), without changing which rule wins anywhere.
  */
 import { describe, expect, it } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -285,6 +285,56 @@ describe('named CSS group conflict diagnostics (#2314)', () => {
       expect(formatNamedCssGroupFallback(fallbacks[0]!)).toContain('group "workspace"')
       expect(formatNamedCssGroupFallback(fallbacks[0]!)).toContain('campaigns.html')
       expect(formatNamedCssGroupFallback(fallbacks[0]!)).toContain('settings.html')
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('minifies shared and remainder stylesheets and deduplicates icon mask URIs (#2381)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stx-share-css-minify-'))
+    try {
+      const sharedIconUrl = 'url("data:image/svg+xml;utf8,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\'%3E%3Cpath d=\'M2 2\'/%3E%3C/svg%3E")'
+      const sharedCss = `
+        /* Generated utility layer */
+        :root {
+          --bg: #ffffff;
+        }
+        .i-test-lock {
+          display: inline-block;
+          -webkit-mask: ${sharedIconUrl} no-repeat;
+          mask: ${sharedIconUrl} no-repeat;
+        }
+      `
+      const loginOnly = `
+        /* Login only */
+        .max-w-sm {
+          max-width: 24rem;
+        }
+      `
+      const signupOnly = `
+        /* Signup only */
+        .max-w-md {
+          max-width: 28rem;
+        }
+      `
+      writeFileSync(join(dir, 'login.html'), `<!doctype html><html><head><style data-css="generated">${sharedCss}\n${loginOnly}</style></head><body></body></html>`)
+      writeFileSync(join(dir, 'signup.html'), `<!doctype html><html><head><style data-css="generated">${sharedCss}\n${signupOnly}</style></head><body></body></html>`)
+
+      const res = shareGeneratedCss(dir)
+      expect(res.pages).toBe(2)
+      expect(res.shared).toBeDefined()
+
+      const emittedShared = readFileSync(join(dir, '_stx', res.shared!), 'utf8')
+      expect(emittedShared).not.toContain('/* Generated utility layer */')
+      expect(emittedShared).not.toContain('\n')
+      expect(emittedShared).toContain(':root{--bg:#ffffff}')
+      expect(emittedShared).toContain(`--stx-icon:${sharedIconUrl};-webkit-mask:var(--stx-icon) no-repeat;mask:var(--stx-icon) no-repeat`)
+      expect(emittedShared.split('data:image/svg+xml').length - 1).toBe(1)
+
+      const loginHtml = readFileSync(join(dir, 'login.html'), 'utf8')
+      expect(loginHtml).toContain('<style data-css="generated">.max-w-sm{max-width:24rem}</style>')
+      expect(loginHtml).not.toContain('/* Login only */')
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
