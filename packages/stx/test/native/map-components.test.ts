@@ -74,9 +74,10 @@ function updateMap() { tilted.set(false); pin.set('#2878c8'); route.set([37,-119
       const [map, button] = root.children
       const [line, marker] = map.children
       const operations = () => sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-      expect(operations()).toContainEqual(expect.objectContaining({ id: map.id, patch: { props: { pitchEnabled: true } } }))
-      expect(operations()).toContainEqual(expect.objectContaining({ id: marker.id, patch: { props: { pinColor: '#24724b' } } }))
-      const handler = operations().find(operation => operation.id === button.id && operation.patch?.events?.onPress).patch.events.onPress
+      expect(map.props.pitchEnabled).toBe(true)
+      expect(marker.props.pinColor).toBe('#24724b')
+      const handler = button.events.onPress
+      expect(handler).toBeTruthy()
       sent.length = 0
       receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: handler, nativeEvent: {} } }))
       await Bun.sleep(0)

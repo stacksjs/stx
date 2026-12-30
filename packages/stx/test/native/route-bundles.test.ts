@@ -142,9 +142,10 @@ const commentedScreenCount = state(1)
     expect(code).not.toContain('A comment that only the source has')
     expect(code).not.toContain('commentedScreenCount = state(1)')
     const { sent } = run(code, 'Commented', minified.runtime!)
-    expect(sent.some(message => message.type === 'RENDER')).toBe(true)
+    const render = sent.find(message => message.type === 'RENDER')
+    expect(render).toBeTruthy()
     // The binding still reads the setup's signal: the compiled code runs.
-    expect(JSON.stringify(sent.filter(message => message.type !== 'RENDER'))).toContain('"1"')
+    expect(JSON.stringify(render?.payload.document)).toContain('"1"')
   })
 
   it('still builds the one-file bundle beside the routes when outFile is given', async () => {

@@ -1,21 +1,7 @@
 import type { BindingManifest } from '../../binding-manifest'
 import type { NativeBridgeInterface } from '../bridge/protocol'
-import type { STXDocument, STXNode } from '../compiler/ir'
+import type { STXDocument } from '../compiler/ir'
 import { createNode } from '../compiler/ir'
-
-/** Strip compiler-only tables and per-node source metadata before sending RENDER over the native bridge. */
-function stripCompilerMetadata(node: STXNode): STXNode {
-  const out: STXNode = {
-    id: node.id,
-    type: node.type,
-    ...(node.key === undefined ? {} : { key: node.key }),
-    props: node.props,
-    style: node.style,
-    events: node.events,
-    children: node.children.map(child => typeof child === 'string' ? child : stripCompilerMetadata(child)),
-  }
-  return out
-}
 import { STXBridge } from '../bridge/protocol'
 import { materializeNativeBindingTree } from './binding-tree'
 import { createBindingDiagnostics } from './binding-diagnostics'
@@ -164,12 +150,13 @@ export function prepareSharedNativeScreen(
       // carries build metadata and scripts, but treating that envelope as a
       // node silently produces an empty fallback View in the UIKit host.
       dispose = runtime.hydrateHost(tree.root, setup, manifest, tree.nodes)
-      // Bindings must be installed before the first render reaches the host.
-      // Otherwise native lifecycle events see the source expression (for
-      // example `modalRequested()`) instead of the handler id registered by
-      // the shared runtime. Keep the initial render as the first bridge
-      // message, then flush the hydrated values and handler ids immediately.
-      protocol.render(toHost(stripCompilerMetadata(document.root)))
+      // Bindings must be installed before the first render reaches the host so
+      // hydrated values, real handler ids, and false `:if` exclusions land in
+      // that first RENDER message instead of shipping static template subtrees
+      // and removing them on the next mutation batch (#2384). `host.snapshot()`
+      // also clears the queued hydration mutations already reflected in the
+      // snapshot.
+      protocol.render(toHost(host.snapshot(tree.root)))
       rendered = true
       host.flush()
     },

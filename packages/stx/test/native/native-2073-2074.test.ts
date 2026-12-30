@@ -39,27 +39,24 @@ const flag = state(false)
 </View>`)
 
     const render = messages.find(message => message.type === 'RENDER')
-    const outsideIf = findNode(render?.payload.document, node => node.props?.testID === 'outside-if')
-    expect(outsideIf).not.toBeNull()
+    const document = render?.payload.document
+    expect(findNode(document, node => node.props?.testID === 'outside-if')).toBeNull()
+    expect(findNode(document, node => node.props?.testID === 'outside-show')?.style?.display).toBe('none')
+    expect(findNode(document, node => node.props?.testID === 'outside-show-true')?.style?.display).not.toBe('none')
 
-    const rowIfIds = new Set(
-      operations()
-        .filter(operation => operation.op === 'createNode' && operation.node?.props?.testID === 'inside-if')
-        .map(operation => operation.id),
-    )
-    expect(rowIfIds.size).toBe(2)
-
-    const hiddenIfIds = new Set(
-      operations()
-        .filter(operation => operation.op === 'updateNode' && operation.patch?.style?.display === 'none')
-        .map(operation => operation.id),
-    )
-    expect(hiddenIfIds).toContain(outsideIf.id)
-    expect([...rowIfIds].some(id => hiddenIfIds.has(id))).toBe(true)
+    const row1 = findNode(document, node => node.key === '1')
+    const row2 = findNode(document, node => node.key === '2')
+    expect(row1).not.toBeNull()
+    expect(row2).not.toBeNull()
+    expect(findNode(row1, node => node.props?.testID === 'inside-if')).not.toBeNull()
+    expect(findNode(row1, node => node.props?.testID === 'inside-show')?.style?.display).not.toBe('none')
+    expect(findNode(row2, node => node.props?.testID === 'inside-if')).toBeNull()
+    expect(findNode(row2, node => node.props?.testID === 'inside-show')?.style?.display).toBe('none')
+    expect(operations()).toEqual([])
   })
 
   it('sends dynamic MapPolyline geometry on mount and when the route changes', async () => {
-    const { scope, settle, operations } = await runBundle(`<script>
+    const { messages, scope, settle, operations } = await runBundle(`<script>
 const route = state([47, 11, 47.1, 11.2])
 globalThis.__replaceRoute = () => route.set([48, 12, 48.1, 12.2])
 </script>
@@ -67,8 +64,9 @@ globalThis.__replaceRoute = () => route.set([48, 12, 48.1, 12.2])
   <MapPolyline id="route" :geometry="route()" strokeColor="#111111" />
 </Map>`)
 
-    const initial = operations().find(operation => operation.op === 'updateNode' && operation.patch?.props?.geometry)
-    expect(initial?.patch.props.geometry).toEqual([47, 11, 47.1, 11.2])
+    const render = messages.find(message => message.type === 'RENDER')
+    const polyline = findNode(render?.payload.document, node => node.type === 'MapPolyline')
+    expect(polyline?.props?.geometry).toEqual([47, 11, 47.1, 11.2])
 
     scope.__replaceRoute()
     await settle()
