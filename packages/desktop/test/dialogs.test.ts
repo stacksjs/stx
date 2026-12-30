@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test'
-import { showConfirmDialog, showMessageBox, showOpenDialog } from '../src/dialogs'
+import { showConfirmDialog, showMessageBox, showOpenDialog, showSaveDialog } from '../src/dialogs'
 
 /**
  * The browser fallback for `showMessageBox`.
@@ -232,4 +232,22 @@ describe('showMessageBox against the bridge that actually ships', () => {
 it('reports native open-panel failure without substituting browser file names', async () => {
   ;(window as any).craft = { dialog: { showOpenDialog: async () => { throw new Error('Native panel unavailable') } } }
   await expect(showOpenDialog()).rejects.toThrow('Native panel unavailable')
+})
+
+describe('showSaveDialog in a window', () => {
+  it('suggests a name as a name and a folder as a folder', async () => {
+    const sent: object[] = []
+    ;(window as any).craft = { dialog: { showSaveDialog: async (options: object) => { sent.push(options); return { canceled: true } } } }
+    for (const defaultPath of ['orders.csv', '/Users/ada/Documents/orders.csv', 'C:\\Data\\orders.csv', '/Users/ada/Documents', '/Users/ada/', '/Users/ada/.config', undefined])
+      await showSaveDialog({ title: 'Export', defaultPath })
+    expect(sent).toEqual([
+      { title: 'Export', defaultName: 'orders.csv' },
+      { title: 'Export', defaultPath: '/Users/ada/Documents/', defaultName: 'orders.csv' },
+      { title: 'Export', defaultPath: 'C:\\Data\\', defaultName: 'orders.csv' },
+      { title: 'Export', defaultPath: '/Users/ada/Documents' },
+      { title: 'Export', defaultPath: '/Users/ada/' },
+      { title: 'Export', defaultPath: '/Users/ada/.config' },
+      { title: 'Export' },
+    ])
+  })
 })

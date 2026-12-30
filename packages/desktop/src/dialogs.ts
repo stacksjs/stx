@@ -91,7 +91,7 @@ function toCraftOpenOptions(options: OpenDialogOptions): OpenDialogOptions {
 export interface SaveDialogOptions {
   /** Dialog title */
   title?: string
-  /** Default path/filename */
+  /** A name to suggest, a folder to start in, or both: `report.pdf`, `/Users/ada/Documents/`, `/Users/ada/Documents/report.pdf` */
   defaultPath?: string
   /** Button label (e.g., "Save") */
   buttonLabel?: string
@@ -355,6 +355,19 @@ export async function showOpenDialog(options: OpenDialogOptions = {}): Promise<O
 }
 
 /**
+ * The folder and the name in a suggested path. macOS sets the two apart, and
+ * a name handed over as a folder left the field saying "Untitled". A full path
+ * whose end has no extension is read as a folder.
+ */
+function splitSuggestion(suggestion = ''): { folder: string, name: string } {
+  const end = Math.max(suggestion.lastIndexOf('/'), suggestion.lastIndexOf('\\')) + 1
+  const name = suggestion.slice(end)
+  if (end > 0 && !/.\./.test(name))
+    return { folder: suggestion, name: '' }
+  return { folder: suggestion.slice(0, end), name }
+}
+
+/**
  * Show a native file save dialog
  *
  * When running in Craft, uses the native OS save dialog.
@@ -381,7 +394,13 @@ export async function showSaveDialog(options: SaveDialogOptions = {}): Promise<S
     // Use Craft's native dialog
     const craftWindow = window as any
     try {
-      return await craftWindow.craft.dialog.showSaveDialog(options)
+      const { defaultPath, ...rest } = options
+      const { folder, name } = splitSuggestion(defaultPath)
+      return await craftWindow.craft.dialog.showSaveDialog({
+        ...rest,
+        ...(folder ? { defaultPath: folder } : {}),
+        ...(name ? { defaultName: name } : {}),
+      })
     }
     catch (error) {
       console.warn('[stx-dialog] Failed to show native save dialog:', error)
@@ -399,7 +418,7 @@ export async function showSaveDialog(options: SaveDialogOptions = {}): Promise<S
       }))
 
       const handle = await (window as any).showSaveFilePicker({
-        suggestedName: options.defaultPath,
+        suggestedName: splitSuggestion(options.defaultPath).name || undefined,
         types: fileTypes,
       })
 
