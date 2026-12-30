@@ -328,6 +328,20 @@ describe('from the page', () => {
     expect(result.nothing).toBe(false)
   })
 
+  it('stays open when a component announces its own blur, and closes with the window', async () => {
+    const result = await page.json(on(`
+      host('before').focus()
+      host('before').addEventListener('blur', () => host('before').dispatchEvent(new CustomEvent('blur', { bubbles: true })), { once: true })
+      api('files').open(host('before'), [{ label: 'One', id: 'one' }])
+      const opened = labels()
+      host('area').dispatchEvent(new CustomEvent('resize', { bubbles: true }))
+      const resized = labels()
+      window.dispatchEvent(new Event('blur'))
+      return { opened, resized, left: menus().length }
+    `))
+    expect(result).toEqual({ opened: ['One'], resized: ['One'], left: 0 })
+  })
+
   it('follows a change to its items', async () => {
     const labels = await page.json(on(`
       probe.fileItems.set([{ label: 'Only' }])

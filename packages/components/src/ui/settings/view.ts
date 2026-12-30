@@ -142,8 +142,13 @@ export class SettingsWindowView {
       this.listen(this.body, 'scroll', () => this.syncScrolled(), { passive: true })
     // A window that is not in front goes quiet. The shell cannot see AppKit's
     // key window, but it is told when the page gains and loses focus.
-    this.listen(window, 'focus', () => root.setAttribute('data-stx-window-active', 'true'))
-    this.listen(window, 'blur', () => root.setAttribute('data-stx-window-active', 'false'))
+    // A component inside the page announces its own focus and blur, which bubble.
+    for (const [type, active] of [['focus', 'true'], ['blur', 'false']] as const) {
+      this.listen(window, type, (event) => {
+        if (event.target === window)
+          root.setAttribute('data-stx-window-active', active)
+      })
+    }
 
     this.describe()
     const panes = this.panes()

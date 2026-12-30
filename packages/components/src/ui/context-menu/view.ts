@@ -333,8 +333,13 @@ export class ContextMenuView {
     // In the capture phase, so a page that stops the event still closes the menu.
     add(document, 'pointerdown', outside, { capture: true })
     add(document, 'scroll', outside, { capture: true, passive: true })
-    add(window, 'resize', () => this.close('blur'))
-    add(window, 'blur', () => this.close('blur'))
+    // Components announce events of these names too, and those bubble up here.
+    const windowOnly = (event: Event): void => {
+      if (event.target === window)
+        this.close('blur')
+    }
+    add(window, 'resize', windowOnly)
+    add(window, 'blur', windowOnly)
   }
 
   private stopListeningWhileOpen(): void {
