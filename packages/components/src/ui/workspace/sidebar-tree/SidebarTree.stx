@@ -1,0 +1,276 @@
+<script server>
+/*
+ * Groups written into the page as a plain prop. A bound list
+ * (`:groups="groups()"`) is read live by the client script, and a long one
+ * belongs in `setGroups()`.
+ */
+export const groups = Array.isArray($props.groups) ? $props.groups : []
+export const selected = $props.selected == null ? '' : String($props.selected)
+export const filter = typeof $props.filter === 'string' ? $props.filter : ''
+export const label = $props.label || 'Sidebar'
+export const noMatchesText = $props.noMatchesText || ''
+export const contextMenu = $bool($props.contextMenu)
+export const className = $props.className || ''
+export const treeId = $props.id || `sidebar-tree-${$uid}`
+</script>
+
+<script client>
+/*
+ * <SidebarTree>: groups of rows in a sidebar, thousands of them if need be.
+ *
+ * What is on show and how a key moves through it is in ./core, what is drawn
+ * in ./view; this is the wiring.
+ */
+import { registerComponentApi } from '../../../utils/component-api'
+import { SidebarTreeView } from './view'
+
+const emit = defineEmits(['open', 'toggle', 'context'])
+const treeId = {{ treeId }}
+
+function asList(value) {
+  if (Array.isArray(value)) return value
+  if (typeof value === 'string' && value.charAt(0) === '[') {
+    try { return JSON.parse(value) }
+    catch (e) { return [] }
+  }
+  return []
+}
+function asText(value) { return value == null ? '' : String(value) }
+
+const liveGroups = useReactiveProp('groups', {{ groups }}, { parse: asList })
+const liveSelected = useReactiveProp('selected', {{ selected }}, { parse: asText })
+const liveFilter = useReactiveProp('filter', {{ filter }}, { parse: asText })
+
+const rootRef = useRef('sidebar-tree')
+let tree = null
+let unregister = null
+// What the host set before the tree was there to take it.
+let early = null
+
+const api = {
+  setGroups: (next) => { if (tree) tree.setGroups(asList(next)); else early = asList(next) },
+  setFilter: (text) => { if (tree) tree.setFilter(asText(text)) },
+  setSelected: (id) => { if (tree) tree.setSelected(asText(id)) },
+  setExpanded: (id, expanded) => (tree ? tree.setExpanded(asText(id), expanded !== false) : false),
+  reveal: id => (tree ? tree.reveal(asText(id)) : false),
+  focus: () => { if (tree) tree.focus() },
+  tree: () => tree,
+}
+
+onMount(() => {
+  const root = rootRef()
+  if (!root) return
+
+  tree = new SidebarTreeView(root, {
+    groups: early || asList(liveGroups()),
+    selected: asText(liveSelected()) || null,
+    filter: asText(liveFilter()),
+    noMatchesText: {{ noMatchesText }},
+    contextMenu: {{ contextMenu }},
+  }, {
+    onOpen(detail) { emit('open', detail) },
+    onToggle(detail) { emit('toggle', detail) },
+    onContext(detail) { emit('context', detail) },
+  })
+  unregister = registerComponentApi(treeId, api)
+
+  // The first run finds what the tree was just built with.
+  let seen = asList(liveGroups())
+  effect(() => {
+    const next = asList(liveGroups())
+    if (next !== seen) tree.setGroups(next)
+    seen = next
+  })
+  effect(() => tree.setSelected(asText(liveSelected())))
+  let filterSeen = false
+  effect(() => {
+    const next = asText(liveFilter())
+    if (filterSeen) tree.setFilter(next)
+    filterSeen = true
+  })
+})
+
+onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
+  if (tree) tree.destroy()
+  tree = null
+})
+
+defineExpose(api)
+</script>
+
+<div ref="sidebar-tree" data-stx-sidebar-tree class="stx-tree {{ className }}">
+  {{-- The one scroll container, and the tree itself: focus stays here and the
+       row it is on is named, since the rows under it come and go. --}}
+  <div data-tree="scroller" id="{{ treeId }}" role="tree" tabindex="0" aria-label="{{ label }}" class="stx-tree-scroller">
+    <div data-tree="body" role="presentation" class="stx-tree-body"></div>
+  </div>
+  <div data-tree="status" role="status" aria-live="polite" class="stx-tree-status"></div>
+</div>
+
+<style>
+/*
+ * The names a host sets (`--stx-tree-…`) are read, never declared, so they
+ * work wherever they are set. What is left unset is a role token.
+ *
+ * Row heights are not among them: which rows exist is worked out from every
+ * row being exactly 30 pixels with one between, and every title 28.
+ */
+:where([data-stx-sidebar-tree]) {
+  --tree-fg: var(--stx-tree-fg, var(--stx-fg, #171717));
+  --tree-bg: var(--stx-tree-bg, var(--stx-workspace-window, var(--stx-surface, #fafafa)));
+  --tree-muted: var(--stx-tree-muted, var(--stx-fg-soft, #737373));
+  --tree-accent: var(--stx-tree-accent, var(--stx-workspace-accent, var(--stx-accent, #2563eb)));
+  --tree-hover: var(--stx-tree-hover, color-mix(in srgb, var(--tree-fg) 6.5%, transparent));
+  --tree-badge: var(--stx-tree-badge, var(--stx-accent-solid, #3b82f6));
+  --tree-badge-line: #ffffff;
+  --tree-badge-shadow: 0 0 0 .75px rgb(0 0 0 / .14), 0 1px 2px rgb(0 0 0 / .16), inset 0 .75px .5px rgb(255 255 255 / .45);
+  --tree-selected: var(--stx-tree-selected, rgb(255 255 255 / .88));
+  --tree-selected-shadow: var(--stx-tree-selected-shadow, 0 0 0 .5px rgb(0 0 0 / .09), 0 1px 5px rgb(0 0 0 / .08), inset 0 1px 1px #ffffff);
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  color: var(--tree-fg);
+  font-size: var(--stx-tree-font-size, 13px);
+  line-height: 1.45;
+}
+:where(.dark) :where([data-stx-sidebar-tree]) {
+  --tree-badge-line: color-mix(in srgb, var(--tree-fg) 10%, var(--tree-bg));
+  --tree-badge-shadow: 0 0 0 .75px rgb(255 255 255 / .26), 0 1px 2px rgb(0 0 0 / .5), inset 0 .75px .5px rgb(255 255 255 / .45);
+  --tree-selected: var(--stx-tree-selected, rgb(255 255 255 / .13));
+  --tree-selected-shadow: var(--stx-tree-selected-shadow, 0 0 0 .5px rgb(255 255 255 / .16), 0 1px 5px rgb(0 0 0 / .25), inset 0 1px 1px rgb(255 255 255 / .18));
+}
+
+[data-stx-sidebar-tree] .stx-tree-scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+  outline: none;
+  scrollbar-width: thin;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-stx-sidebar-tree] .stx-tree-body { position: relative; contain: layout style; }
+
+[data-stx-sidebar-tree] :is(.stx-tree-group, .stx-tree-row) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  contain: layout style;
+}
+[data-stx-sidebar-tree] .stx-tree-group {
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--tree-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+[data-stx-sidebar-tree] :is(.stx-tree-group-label, .stx-tree-label) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+[data-stx-sidebar-tree] .stx-tree-row {
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: 15px;
+  color: color-mix(in srgb, var(--tree-fg) 78%, var(--tree-bg));
+}
+[data-stx-sidebar-tree] .stx-tree-row:hover { background: var(--tree-hover); color: var(--tree-fg); }
+[data-stx-sidebar-tree] .stx-tree-row[aria-level="3"] { padding-left: 28px; }
+[data-stx-sidebar-tree] .stx-tree-row[data-muted] { color: var(--tree-muted); }
+[data-stx-sidebar-tree] .stx-tree-row[data-muted] .stx-tree-badge { opacity: .55; }
+[data-stx-sidebar-tree] .stx-tree-row[aria-selected="true"] {
+  background: var(--tree-selected);
+  box-shadow: var(--tree-selected-shadow);
+  color: var(--tree-fg);
+  font-weight: 500;
+}
+/* The row the keyboard is on, shown only to a keyboard. */
+[data-stx-sidebar-tree] .stx-tree-scroller:focus-visible [data-active] { outline: 2px solid var(--tree-accent); outline-offset: -2px; }
+[data-stx-sidebar-tree] .stx-tree-scroller:focus-visible .stx-tree-group[data-active] { border-radius: 8px; }
+
+[data-stx-sidebar-tree] .stx-tree-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 16px;
+  margin-right: 8px;
+  border: 1px solid var(--stx-tree-badge-line, var(--tree-badge-line));
+  border-radius: 5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tree-badge) 68%, white), var(--tree-badge) 55%, color-mix(in srgb, var(--tree-badge) 84%, black));
+  box-shadow: var(--stx-tree-badge-shadow, var(--tree-badge-shadow));
+  color: var(--stx-tree-badge-fg, #ffffff);
+}
+[data-stx-sidebar-tree] .stx-tree-badge > span { width: 10px; height: 10px; }
+html[data-craft-window-active="false"] [data-stx-sidebar-tree] .stx-tree-badge { filter: saturate(.25); }
+[data-stx-sidebar-tree] .stx-tree-label { flex: 1; min-width: 0; }
+[data-stx-sidebar-tree] :is(.stx-tree-hint, .stx-tree-count) {
+  flex: none;
+  margin-left: 6px;
+  color: var(--tree-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+[data-stx-sidebar-tree] .stx-tree-hint { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-stx-sidebar-tree] .stx-tree-count { font-weight: 500; }
+[data-stx-sidebar-tree] [hidden] { display: none; }
+
+[data-stx-sidebar-tree] mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--tree-accent) 22%, transparent);
+  color: inherit;
+}
+
+[data-stx-sidebar-tree] .stx-tree-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--tree-chevron) center / contain no-repeat;
+  mask: var(--tree-chevron) center / contain no-repeat;
+  --tree-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6l-6 6'/%3E%3C/svg%3E");
+}
+[data-stx-sidebar-tree] .stx-tree-row .stx-tree-chevron { margin: 0 -2px 0 6px; color: var(--tree-muted); }
+[data-stx-sidebar-tree] [aria-expanded="true"] > .stx-tree-chevron { transform: rotate(90deg); }
+[data-stx-sidebar-tree][data-toggling] .stx-tree-chevron { transition: transform 160ms ease-out; }
+
+/* Read out as the filter changes, and seen only when it left nothing. */
+[data-stx-sidebar-tree] .stx-tree-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+[data-stx-sidebar-tree][data-no-matches] .stx-tree-status {
+  inset: 0 0 auto;
+  width: auto;
+  height: auto;
+  padding: 12px 16px;
+  clip-path: none;
+  color: var(--tree-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-sidebar-tree][data-toggling] .stx-tree-chevron { transition: none; }
+}
+@media (forced-colors: active) {
+  [data-stx-sidebar-tree] .stx-tree-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  [data-stx-sidebar-tree] .stx-tree-chevron { background: CanvasText; }
+}
+</style>
