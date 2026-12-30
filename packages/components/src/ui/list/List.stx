@@ -15,11 +15,21 @@
  * areas belong to the host; contentContainerStyle supplies extra space for
  * an application-owned overlay. Content padding belongs here, not on a
  * viewport whose height could then exclude its last rows.
+ *
+ * pageScroll (web, vertical only) lets the page scroll instead of the list:
+ * the list grows to its rows with no height cap and no overflow of its own,
+ * and @end-reached watches the browser viewport (same 200px margin), so the
+ * next page loads as the end comes into view on the page. Use it for a
+ * phone-width page whose only content is the list. It is read when the list
+ * renders. Native hosts always own scrolling and row recycling, and a
+ * horizontal list keeps its own scroller, so both ignore it.
  */
 export const className = $props.className || $props.class || ''
 export const nativeHost = $native
 export const horizontal = $bool($props.horizontal)
-export const viewportClasses = horizontal ? 'min-h-0 min-w-0 overflow-x-auto' : 'flex-1 min-h-0 min-w-0 overflow-y-auto'
+export const pageScroll = !nativeHost && !horizontal && $bool($props.pageScroll)
+export const viewportClasses = horizontal ? 'min-h-0 min-w-0 overflow-x-auto' : pageScroll ? 'min-w-0' : 'flex-1 min-h-0 min-w-0 overflow-y-auto'
+export const scrollOwner = pageScroll ? 'page' : 'list'
 export const contentContainerStyle = $props.contentContainerStyle || { paddingBottom: 16 }
 export const loading = $bool($props.loading)
 export const hasMore = $bool($props.hasMore, true)
@@ -33,6 +43,7 @@ const contentStyle = useReactiveProp('contentContainerStyle', {{ contentContaine
 const loading = useReactiveProp('loading', {{ loading }})
 const hasMore = useReactiveProp('hasMore', {{ hasMore }})
 const horizontal = useReactiveProp('horizontal', {{ horizontal }})
+const pageScroll = {{ pageScroll }}
 const pendingEnd = state(false)
 function reachedEnd() { pendingEnd.set(true) }
 effect(() => {
@@ -50,9 +61,12 @@ const webPadding = derived(() => {
 })
 onMount(() => {
   if (nativeHost || typeof IntersectionObserver !== 'function') return
-  const root = listRef.value
+  const list = listRef.value
   const end = endRef.value
-  if (!root || !end) return
+  if (!list || !end) return
+  // With pageScroll the document scrolls, so the end is measured against the
+  // browser viewport rather than a list that never clips its rows.
+  const root = pageScroll && !horizontal() ? null : list
   let revision = 0
   let requestedRevision = -1
   const observer = new IntersectionObserver(entries => {
@@ -70,13 +84,13 @@ onMount(() => {
     revision++
     rearm()
   })
-  changes.observe(root, { childList: true })
+  changes.observe(list, { childList: true })
   const stop = watch(() => `${loading()}:${hasMore()}`, rearm)
   observer.observe(end)
   return () => { stop(); changes.disconnect(); observer.disconnect() }
 })
 </script>
-<div data-native="FlatList" ref="listRef" role="list" class="{{ viewportClasses }} {{ className }}" :horizontal="horizontal()" :contentContainerStyle="contentStyle()" :style="nativeHost ? {} : webPadding()" :data-stx-list-direction="horizontal() ? 'horizontal' : 'vertical'" data-stx-list data-stx-layout-root @end-reached="reachedEnd()" @refresh="emit('refresh')">
+<div data-native="FlatList" ref="listRef" role="list" class="{{ viewportClasses }} {{ className }}" :horizontal="horizontal()" :contentContainerStyle="contentStyle()" :style="nativeHost ? {} : webPadding()" :data-stx-list-direction="horizontal() ? 'horizontal' : 'vertical'" data-stx-list-scroll="{{ scrollOwner }}" data-stx-list data-stx-layout-root @end-reached="reachedEnd()" @refresh="emit('refresh')">
   <slot />
   @if(!nativeHost)
   <div ref="endRef" aria-hidden="true" style="height:1px;width:1px;flex-shrink:0"></div>
@@ -92,5 +106,7 @@ onMount(() => {
 /* A configured content gap uses flex layout; rows keep their authored sizes. */
 :where([data-stx-list] > *) { flex-shrink: 0; }
 :where([data-stx-list][data-stx-list-direction="horizontal"]) { max-height: none; }
+/* pageScroll: the document scrolls, so the list is as tall as its rows. */
+:where([data-stx-list][data-stx-list-scroll="page"]) { max-height: none; }
 </style>
 @endif

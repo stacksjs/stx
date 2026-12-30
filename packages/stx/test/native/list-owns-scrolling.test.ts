@@ -98,4 +98,19 @@ describe('the shared <List> under a scrolling main, mounted', () => {
     expect(phone.byTestID('main')!.type).toBe('View')
     expect(phone.texts()).toContain('Rappid')
   })
+  // pageScroll is a web option: a native host still scrolls and recycles
+  // the rows itself, so the list keeps its flex and its own viewport.
+  it('ignores pageScroll on a native host', async () => {
+    const source = `@import('List', '${ui}/list/List.stx')
+<div class="flex flex-1 flex-col" testID="screen">
+  <List pageScroll testID="collection"><div key="a"><p>Rappid</p></div></List>
+</div>`
+    const { code } = await compileNativeScreen(source)
+    const phone = mountNativeScreen(code, 'Screen', { platform: 'ios' })
+    await phone.settle()
+    const list = phone.byTestID('collection')!
+    expect(list.type).toBe('FlatList')
+    expect(Number(list.style.flex)).toBeGreaterThan(0)
+    expect(phone.texts()).toContain('Rappid')
+  })
 })
