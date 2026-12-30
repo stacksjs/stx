@@ -112,6 +112,11 @@
       "bun": "./dist/split-pane/split-pane.js",
       "import": "./dist/split-pane/split-pane.js"
     },
+    "./workspace": {
+      "types": "./dist/ui/workspace/workspace.d.ts",
+      "bun": "./dist/workspace/workspace.js",
+      "import": "./dist/workspace/workspace.js"
+    },
     "./overlays": {
       "types": "./dist/utils/overlays.d.ts",
       "bun": "./dist/overlays/overlays.js",

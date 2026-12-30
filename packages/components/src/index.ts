@@ -90,6 +90,8 @@ export * from './ui/transition'
 export * from './ui/video'
 export * from './ui/virtual-list'
 export * from './ui/virtual-table'
+// The window of a desktop app: its shell, sidebar tree, document tabs and quick palette.
+export * from './ui/workspace'
 export * from './utils/accessibility'
 export * from './utils/animation'
 // A component's exposed methods, from outside it.
