@@ -1,5 +1,53 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1099...v0.2.1100)
+
+## ✨ Features
+
+- **code-editor**: show several documents in one editor ([565b2a5](https://github.com/stacksjs/stx/commit/565b2a5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **workspace**: export the workspace components ([09a1555](https://github.com/stacksjs/stx/commit/09a1555)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **workspace**: add QuickPalette ([f2b6501](https://github.com/stacksjs/stx/commit/f2b6501)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **workspace**: add DocumentTabs ([d08060c](https://github.com/stacksjs/stx/commit/d08060c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **workspace**: add SidebarTree ([975c85b](https://github.com/stacksjs/stx/commit/975c85b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **workspace**: add WorkspaceShell ([169d92d](https://github.com/stacksjs/stx/commit/169d92d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **data-grid**: work a table larger than the page holds ([ee53f41](https://github.com/stacksjs/stx/commit/ee53f41)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **data-grid**: model rows in pages, arranged columns and cell ranges ([cb78678](https://github.com/stacksjs/stx/commit/cb78678)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **desktop**: suggest a file name in the native save dialog ([14d3e1f](https://github.com/stacksjs/stx/commit/14d3e1f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **context-menu**: only the window's own blur and resize close a menu ([ce49a11](https://github.com/stacksjs/stx/commit/ce49a11)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **data-grid**: fit a column to the font its cells are drawn in ([b25c3d9](https://github.com/stacksjs/stx/commit/b25c3d9)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **auto-imports**: a class field is not a use of the helper it is named after ([aa93bc3](https://github.com/stacksjs/stx/commit/aa93bc3)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **components**: fill a named slot from a self-closing component with signals ([3a690f0](https://github.com/stacksjs/stx/commit/3a690f0)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **vue**: transform a large template once ([117e443](https://github.com/stacksjs/stx/commit/117e443)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **bindings**: find a page's bindings with one search ([9aafffc](https://github.com/stacksjs/stx/commit/9aafffc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- read only the tags a loop or setup marker needs ([1ea5372](https://github.com/stacksjs/stx/commit/1ea5372)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- keep what a render worked out across restarts ([fcbf085](https://github.com/stacksjs/stx/commit/fcbf085)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **signals**: read a handler's scope through a view instead of copying it ([401e5d4](https://github.com/stacksjs/stx/commit/401e5d4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 📝 Documentation
+
+- **workspace**: add an example page ([59036b3](https://github.com/stacksjs/stx/commit/59036b3)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **data-grid**: describe paging, columns, ranges and cell kinds ([773f3b9](https://github.com/stacksjs/stx/commit/773f3b9)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **workspace**: measure the shell against the viewport it has ([a2ddf7b](https://github.com/stacksjs/stx/commit/a2ddf7b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **data-grid**: share what the browser tests work a grid with ([9f184c0](https://github.com/stacksjs/stx/commit/9f184c0)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1100 ([3b30a45](https://github.com/stacksjs/stx/commit/3b30a45)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1098...v0.2.1099)
 
 ## 🐛 Bug Fixes
