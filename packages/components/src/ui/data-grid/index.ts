@@ -29,6 +29,18 @@ export interface DataGridProps<Row = any> {
   fileName?: string
   /** Suppress the browser's menu on a right click, for a host that shows its own. */
   contextMenu?: boolean
+  /** The host sorts and filters: `@sort` and `@filter` say what was asked for, and the rows stay as given. Default false. */
+  manual?: boolean
+  /** What is selected: whole rows, or a rectangle of cells. Default `row`. */
+  selection?: 'row' | 'cell'
+  /** Columns can be moved, by dragging a header or from the keyboard. Default false. */
+  reorderable?: boolean
+  /** How many rows before the last loaded one `@end` is sent. Default 100. */
+  endThreshold?: number
+  /** How many rows there are in all, when more exist than are loaded. */
+  rowTotal?: number | null
+  /** What a null cell shows. Default `null`. */
+  nullLabel?: string
   id?: string
   className?: string
 }

@@ -13,6 +13,14 @@ export const filterable = $bool($props.filterable, true)
 export const exportable = $bool($props.exportable, true)
 export const selectable = $bool($props.selectable, true)
 export const contextMenu = $bool($props.contextMenu)
+/* The host sorts and filters, and the grid only says what was asked for. */
+export const manual = $bool($props.manual)
+export const reorderable = $bool($props.reorderable)
+export const selection = $props.selection === 'cell' ? 'cell' : 'row'
+export const endThreshold = $num($props.endThreshold, 100)
+/* -1 stands for not known, which a null written into the script could not. */
+export const rowTotal = $num($props.rowTotal, -1)
+export const nullLabel = $props.nullLabel || 'null'
 export const filter = typeof $props.filter === 'string' ? $props.filter : ''
 export const label = $props.label || 'Data'
 export const fileName = $props.fileName || 'data'
@@ -37,7 +45,7 @@ export const hasToolbar = filterable || exportable
 import { registerComponentApi } from '../../utils/component-api'
 import { DataGridView } from './view'
 
-const emit = defineEmits(['sort', 'filter', 'select', 'cell', 'activate', 'copy', 'export', 'context'])
+const emit = defineEmits(['sort', 'filter', 'select', 'cell', 'activate', 'copy', 'export', 'context', 'end', 'columns', 'range', 'follow'])
 const gridId = {{ gridId }}
 
 function asList(value) {
@@ -49,11 +57,16 @@ function asList(value) {
   return []
 }
 function asText(value) { return value == null ? '' : String(value) }
+function asTotal(value) {
+  const total = value == null || value === '' ? Number.NaN : Number(value)
+  return total >= 0 ? total : null
+}
 
 const liveRows = useReactiveProp('rows', {{ rows }}, { parse: asList })
 const liveColumns = useReactiveProp('columns', {{ columns }}, { parse: asList })
 const liveFilter = useReactiveProp('filter', {{ filter }}, { parse: asText })
 const liveFileName = useReactiveProp('fileName', {{ fileName }}, { parse: asText })
+const liveRowTotal = useReactiveProp('rowTotal', {{ rowTotal }}, { parse: asTotal })
 
 const rootRef = useRef('data-grid')
 let grid = null
@@ -61,7 +74,18 @@ let unregister = null
 
 const api = {
   setRows: (next) => { if (grid) grid.setRows(asList(next)) },
+  appendRows: (next) => { if (grid) grid.appendRows(asList(next)) },
+  setRowTotal: (total) => { if (grid) grid.setRowTotal(asTotal(total)) },
+  setLoading: (loading) => { if (grid) grid.setLoading(Boolean(loading)) },
+  setCellMeta: (read) => { if (grid) grid.setCellMeta(read) },
   setColumns: (next) => { if (grid) grid.setColumns(Array.isArray(next) && next.length ? next : null) },
+  getColumnState: () => (grid ? grid.getColumnState() : []),
+  setColumnState: (state) => { if (grid) grid.setColumnState(Array.isArray(state) ? state : null) },
+  moveColumn: (key, index) => { if (grid) grid.moveColumn(key, index) },
+  pinColumn: (key, pinned) => { if (grid) grid.pinColumn(key, pinned !== false) },
+  hideColumn: (key, hidden) => { if (grid) grid.hideColumn(key, hidden !== false) },
+  getRange: () => (grid ? grid.getRange() : null),
+  copySelection: header => (grid ? grid.copySelection(header === true) : ''),
   getView: () => (grid ? grid.getView() : []),
   getSelection: () => (grid ? grid.getSelection() : { rows: [], indices: [] }),
   clearSelection: () => { if (grid) grid.clearSelection() },
@@ -87,6 +111,12 @@ onMount(() => {
     headerHeight: {{ headerHeight }},
     selectable: {{ selectable }},
     contextMenu: {{ contextMenu }},
+    manual: {{ manual }},
+    reorderable: {{ reorderable }},
+    selection: {{ selection }},
+    endThreshold: {{ endThreshold }},
+    rowTotal: asTotal(liveRowTotal()),
+    nullLabel: {{ nullLabel }},
     filter: asText(liveFilter()),
     fileName: asText(liveFileName()),
   }, {
@@ -98,6 +128,10 @@ onMount(() => {
     onCopy(detail) { emit('copy', detail) },
     onExport(detail) { emit('export', detail) },
     onContext(detail) { emit('context', detail) },
+    onEnd(detail) { emit('end', detail) },
+    onColumns(state) { emit('columns', state) },
+    onRange(range) { emit('range', range) },
+    onFollow(detail) { emit('follow', detail) },
   })
   unregister = registerComponentApi(gridId, api)
 
@@ -124,6 +158,12 @@ onMount(() => {
     filterSeen = true
   })
   effect(() => grid.setFileName(asText(liveFileName())))
+  let totalSeen = false
+  effect(() => {
+    const next = asTotal(liveRowTotal())
+    if (totalSeen) grid.setRowTotal(next)
+    totalSeen = true
+  })
 })
 
 onDestroy(() => {
@@ -215,6 +255,17 @@ defineExpose(api)
   --stx-grid-accent: var(--stx-accent, #2563eb);
   --stx-grid-number: var(--stx-grid-fg);
   --stx-grid-boolean: var(--stx-info, #0891b2);
+  /*
+   * Pinned cells lie over the ones that scroll, so what is behind them must not
+   * show. The state colours are see-through and are laid over these two.
+   */
+  --stx-grid-pinned-bg: var(--stx-grid-bg);
+  --stx-grid-pinned-header-bg: var(--stx-grid-header-bg);
+  --stx-grid-pinned-line: color-mix(in srgb, var(--stx-fg, #171717) 24%, var(--stx-grid-line));
+  --stx-grid-range: color-mix(in srgb, var(--stx-accent, #2563eb) 14%, transparent);
+  --stx-grid-range-line: var(--stx-grid-accent);
+  --stx-grid-link: var(--stx-grid-accent);
+  --stx-grid-loading: var(--stx-grid-accent);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -331,6 +382,66 @@ defineExpose(api)
 }
 [data-stx-data-grid] .stx-dg-resize:hover,
 [data-stx-data-grid][data-resizing] .stx-dg-resize:hover { background: linear-gradient(to right, transparent 3px, var(--stx-grid-accent) 3px, var(--stx-grid-accent) 5px, transparent 5px); }
+/* The box pinned columns are in, in the header and in every row. The browser
+   keeps it at the left edge, so a sideways scroll moves nothing by script. */
+[data-stx-data-grid] .stx-dg-pins {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  height: 100%;
+  background: var(--stx-grid-pinned-bg);
+  box-shadow: 1px 0 0 var(--stx-grid-pinned-line);
+}
+/* They cover the left side of the grid's focus ring, so they draw it. */
+[data-stx-data-grid] .stx-dg-scroller:focus-visible .stx-dg-body .stx-dg-pins { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--stx-grid-accent) 55%, transparent), 1px 0 0 var(--stx-grid-pinned-line); }
+[data-stx-data-grid] .stx-dg-header .stx-dg-pins { z-index: 2; background: var(--stx-grid-pinned-header-bg); }
+[data-stx-data-grid] .stx-dg-row:hover .stx-dg-pins { background: linear-gradient(var(--stx-grid-hover), var(--stx-grid-hover)), var(--stx-grid-pinned-bg); }
+[data-stx-data-grid] .stx-dg-row[aria-selected="true"] .stx-dg-pins { background: linear-gradient(var(--stx-grid-selected), var(--stx-grid-selected)), var(--stx-grid-pinned-bg); }
+
+/* A column being moved, and the line where it would land. */
+[data-stx-data-grid][data-reordering] { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+[data-stx-data-grid][data-reordering] .stx-dg-head { cursor: grabbing; }
+[data-stx-data-grid] .stx-dg-head[data-moving] { opacity: 0.5; }
+[data-stx-data-grid] .stx-dg-drop {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+  background: var(--stx-grid-accent);
+  pointer-events: none;
+}
+
+/* More rows on their way: a line along the bottom of the header, as wide as
+   what is on screen. It moves only for a reader who has not asked for stillness. */
+[data-stx-data-grid] .stx-dg-loading {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  z-index: 3;
+  height: 2px;
+  pointer-events: none;
+}
+[data-stx-data-grid] .stx-dg-loading > div {
+  position: sticky;
+  left: 0;
+  height: 100%;
+  background: var(--stx-grid-loading);
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-stx-data-grid] .stx-dg-loading > div {
+    background: linear-gradient(to right, transparent, var(--stx-grid-loading), transparent) no-repeat 0 0 / 40% 100%;
+    opacity: 1;
+    animation: stx-dg-loading 1.1s ease-in-out infinite;
+  }
+}
+@keyframes stx-dg-loading {
+  from { background-position: -70% 0; }
+  to { background-position: 170% 0; }
+}
 [data-stx-data-grid][data-resizing] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 
 [data-stx-data-grid] .stx-dg-body { position: relative; min-width: 100%; }
@@ -367,6 +478,47 @@ defineExpose(api)
 [data-stx-data-grid] .stx-dg-cell[data-type="boolean"] { color: var(--stx-grid-boolean); }
 [data-stx-data-grid] .stx-dg-cell[data-type="json"] { font-family: var(--stx-grid-mono); font-size: 12px; }
 [data-stx-data-grid] .stx-dg-cell[data-empty] { color: var(--stx-grid-empty-fg); font-style: italic; }
+
+[data-stx-data-grid] .stx-dg-cell[data-kind="masked"] { color: var(--stx-grid-empty-fg); letter-spacing: 1px; }
+[data-stx-data-grid] .stx-dg-cell[data-kind="binary"] { color: var(--stx-grid-empty-fg); font-family: var(--stx-grid-mono); font-size: 12px; }
+/*
+ * The arrow of a link. The view finds a click on it by its place, so it has no
+ * element, and 24 pixels from the edge is a number both of them know. It lies on the side the
+ * text does not start from, and over the text, never beside it.
+ */
+[data-stx-data-grid] .stx-dg-cell[data-kind="link"]:is(:hover, [data-active])::after {
+  content: '\2192';
+  position: absolute;
+  /* Inside the outline of the active cell. */
+  inset: 2px 2px 2px auto;
+  width: 22px;
+  line-height: calc(var(--stx-grid-row-height) - 5px);
+  background: linear-gradient(to right, transparent, var(--stx-grid-pinned-bg) 6px);
+  color: var(--stx-grid-link);
+  font-family: var(--stx-grid-font);
+  font-style: normal;
+  text-align: center;
+  cursor: pointer;
+}
+[data-stx-data-grid] .stx-dg-cell[data-kind="link"][data-align="right"]:is(:hover, [data-active])::after {
+  inset: 2px auto 2px 2px;
+  background: linear-gradient(to left, transparent, var(--stx-grid-pinned-bg) 6px);
+}
+
+/* A rectangle of cells: a wash over each, and a line along the outside. */
+[data-stx-data-grid][data-selection="cell"] .stx-dg-body { user-select: none; -webkit-user-select: none; }
+[data-stx-data-grid] .stx-dg-cell[data-range] {
+  background: var(--stx-grid-range);
+  box-shadow:
+    inset 0 var(--stx-dg-top, 0) 0 var(--stx-grid-range-line),
+    inset 0 var(--stx-dg-bottom, 0) 0 var(--stx-grid-range-line),
+    inset var(--stx-dg-left, 0) 0 0 var(--stx-grid-range-line),
+    inset var(--stx-dg-right, 0) 0 0 var(--stx-grid-range-line);
+}
+[data-stx-data-grid] .stx-dg-cell[data-range~="top"] { --stx-dg-top: 1px; }
+[data-stx-data-grid] .stx-dg-cell[data-range~="bottom"] { --stx-dg-bottom: -1px; }
+[data-stx-data-grid] .stx-dg-cell[data-range~="left"] { --stx-dg-left: 1px; }
+[data-stx-data-grid] .stx-dg-cell[data-range~="right"] { --stx-dg-right: -1px; }
 
 /* The active cell is only marked while the grid has the keyboard. */
 [data-stx-data-grid] .stx-dg-scroller:focus :is(.stx-dg-cell, .stx-dg-head)[data-active] {
