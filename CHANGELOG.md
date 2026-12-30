@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1101...v0.2.1102)
+
+## 🐛 Bug Fixes
+
+- **ssg**: scope CSS content glob scanning per page and stx-css-group (#2381) ([4428e66](https://github.com/stacksjs/stx/commit/4428e66)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2381](https://github.com/stacksjs/stx/issues/2381))
+
+## ✅ Tests
+
+- fix WorkspaceShell transition settle race and serve-on-request port collision ([31751eb](https://github.com/stacksjs/stx/commit/31751eb)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1102 ([dedfdfc](https://github.com/stacksjs/stx/commit/dedfdfc)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1100...v0.2.1101)
 
 ## ✨ Features
