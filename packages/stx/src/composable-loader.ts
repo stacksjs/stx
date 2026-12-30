@@ -388,6 +388,8 @@ export async function getComposableScript(
    * code does (the stores it reads) reads these, not the built bundle.
    */
   collectInputs?: string[],
+  /** Minify the emitted composable script (defaults to `isProduction()`). */
+  minify: boolean = isProduction(),
 ): Promise<string | null> {
   const { key: resolvedDir, files: composableFiles } = await composableSources(composablesDir)
   if (!resolvedDir) return null
@@ -464,7 +466,7 @@ export async function getComposableScript(
     if (!collectInputs) return
     for (const file of includedFiles) collectInputs.push(file, ...clientBundleDependencies(file))
   }
-  const cacheKey = `${resolvedDir}\u0000${includedFiles.join('\u0000')}\u0000${moduleSubstitutionKey()}`
+  const cacheKey = `${resolvedDir}\u0000${includedFiles.join('\u0000')}\u0000${moduleSubstitutionKey()}\u0000${minify ? '1' : '0'}`
   const cached = readSigned(_cachedComposableScripts, cacheKey, signature)
   if (cached !== undefined) {
     reportInputs()
@@ -615,7 +617,7 @@ ${asynchronous ? `__resolveBundle();
 })();`
 
   // Production ships it minified, as one script.
-  const code = isProduction() ? minifyClassicScript(assembled) : assembled
+  const code = minify ? minifyClassicScript(assembled) : assembled
   // The wrapper awaits exactly when the chunks needed it, so the page's tag
   // builder need not analyse the whole bundle again to find that out.
   rememberAsyncBody(code, asynchronous)

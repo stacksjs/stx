@@ -36,6 +36,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { clientPayloadReference, type ClientPayload } from './client-payload'
+import { minifyClassicScript } from './env'
 import type { ParsedEvent, EventModifiers } from './events'
 import { asInvocableStatement, listensPassively } from './events'
 import { transformStoreImports } from './store-imports'
@@ -1782,16 +1783,18 @@ ${escapeScriptBody(`${autoImportCode}${code}\n${eventCode}`)}
       : ''
     const failureMessage = clientBlockFailureMessage(options.filePath)
 
-    return `${vendorStyleTags}<script data-stx-scoped data-stx-run="always"${instance}>
-window.stx.mount(function() {
+    const rawBody = `window.stx.mount(function() {
   'use strict';
   try {
-${escapeScriptBody(`${autoImportCode}${code}\n${eventCode}${returnStmt}`)}
+${autoImportCode}${code}\n${eventCode}${returnStmt}
   } catch (error) {
     console.error(${failureMessage}, error);
     return {};
   }
-})</script>`
+})`
+    const emittedBody = options.production ? minifyClassicScript(rawBody) : rawBody
+    return `${vendorStyleTags}<script data-stx-scoped data-stx-run="always"${instance}>
+${escapeScriptBody(emittedBody)}</script>`
   }
 
   // Don't double-wrap scripts that already call mount or are SFC-wrapped
@@ -1815,15 +1818,17 @@ ${escapeScriptBody(`${autoImportCode}${code}\n${eventCode}${returnStmt}`)}
   }
 
   // Fallback: legacy IIFE (no template bindings, or explicit mount, or SFC-wrapped)
-  return `${vendorStyleTags}<script data-stx-scoped data-stx-run="always"${instance}>
-;(function() {
+  const rawIife = `;(function() {
   'use strict';
   try {
-${escapeScriptBody(`${autoImportCode}${code}\n${eventCode}`)}
+${autoImportCode}${code}\n${eventCode}
   } catch (error) {
     console.error(${clientBlockFailureMessage(options.filePath)}, error);
   }
-})()</script>`
+})()`
+  const emittedIife = options.production ? minifyClassicScript(rawIife) : rawIife
+  return `${vendorStyleTags}<script data-stx-scoped data-stx-run="always"${instance}>
+${escapeScriptBody(emittedIife)}</script>`
 }
 
 /**

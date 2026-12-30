@@ -109,10 +109,12 @@ export async function buildStaticSite(options: BuildOptions): Promise<BuildResul
   // Note `result.success` is dead on Bun >= 1.2 — Bun.build THROWS by default,
   // so that branch never ran and the logs it would have printed (which carry
   // position) were never read.
+  const minifyClient = options.minify !== false
+  const treeShakeModules = options.spa === false || entrypoints.length === 1
   const isolated = await buildIsolatingFailures(entrypoints, subset => Bun.build({
     entrypoints: subset,
     outdir: outDir,
-    plugins: [stxPlugin({ ...componentOptions, emitStaticFragments: true })],
+    plugins: [stxPlugin({ ...componentOptions, emitStaticFragments: true, minifyClient, treeShakeModules })],
     naming: { entry: '[name].[ext]' },
   }))
 

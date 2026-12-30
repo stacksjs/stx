@@ -81,6 +81,8 @@ export interface SiteConfig {
    * just upgrades subsequent navigation. Default: true.
    */
   spa?: boolean
+  /** Minify built client scripts (module registry, stores, composables, component scripts). Default: true. */
+  minify?: boolean
   /** SPA router options (color, prefetch, cache, etc.) */
   router?: SiteRouterOptions
   /**

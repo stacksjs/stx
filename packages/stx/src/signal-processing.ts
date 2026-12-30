@@ -13,7 +13,7 @@ import type { VendorCssImport } from './client-script'
 import path from 'node:path'
 import type { StxOptions } from './types'
 import { collectServerDataBindings, extractAndStripCssImports, injectBrowserCoreAutoImports, renderBundledCssTags, renderVendorStyleTags, serverDataBridge } from './client-script'
-import { isProduction, minifyClassicScript } from './env'
+import { isProduction, minifiesClientCode, minifyClassicScript } from './env'
 import { findIfBlocks } from './parser'
 import { buildRuntimeGlobalsDestructure, templateNeedsRuntime, usesReactiveRuntime } from './runtime-globals'
 import { escapeScriptBody } from './script-emit'
@@ -1863,7 +1863,7 @@ async function planScriptSetup(
   template: string,
   filePath?: string,
   serverData?: Record<string, unknown>,
-  options: { forceClientSetup?: boolean, isShareableSource?: (source: string) => boolean } = {},
+  options: { forceClientSetup?: boolean, isShareableSource?: (source: string) => boolean, minify?: boolean } = {},
 ): Promise<PlannedScriptSetup> {
   // Walk the template like a browser: find each `<script>` opening tag, then
   // the FIRST `</script>` that closes it — don't re-scan for nested `<script`
@@ -1989,7 +1989,7 @@ async function planScriptSetup(
       // and subscriptions, disconnected from the components using it.
       scriptContent = await bundleClientScript(scriptContent, filePath || '', {
         projectRoot: process.cwd(),
-        minify: isProduction(),
+        minify: options.minify ?? isProduction(),
         collectCss: bundledCss,
       })
     }
@@ -2036,7 +2036,7 @@ ${escapeScriptBody(`${serverDataBridge(bridged)}${setup.source}`)}
 }
 window.__stx_latestSetup=${setupFnName};
 if(window.stx)window.stx._latestSetup=${setupFnName};`
-  const inlineSetup = isProduction() ? minifyClassicScript(rawInlineSetup) : rawInlineSetup
+  const inlineSetup = (options.minify ?? isProduction()) ? minifyClassicScript(rawInlineSetup) : rawInlineSetup
   const setupCode = external ? await servePageSetup(setupFnName, setup, serverData) : `
 <script data-stx-scoped data-stx-page-setup>
 ${inlineSetup}
@@ -2058,7 +2058,7 @@ export async function processScriptSetup(
   template: string,
   filePath?: string,
   serverData?: Record<string, unknown>,
-  options: { forceClientSetup?: boolean, isShareableSource?: (source: string) => boolean } = {},
+  options: { forceClientSetup?: boolean, isShareableSource?: (source: string) => boolean, minify?: boolean } = {},
 ): Promise<{ output: string, setupCode: string | null, sharedSource?: string }> {
   const plan = await planScriptSetup(template, filePath, serverData, options)
   if (!plan.setupCode || !plan.setupFnName)
@@ -2157,6 +2157,7 @@ export async function processSignals(
   // insertion can share a single forward rebuild (#1945).
   const plan = await planScriptSetup(template, filePath, serverData, {
     isShareableSource: sharedSetup && (source => sharedSetup.authoredBodies.has(source)),
+    minify: minifiesClientCode(options.buildMode, options.minifyClient),
   })
   if (plan.sharedSource)
     sharedSetup?.collectSource(plan.sharedSource)

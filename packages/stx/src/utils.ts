@@ -12,6 +12,7 @@
  */
 
 import type { StxOptions } from './types'
+import { minifiesClientCode } from './env'
 import { extractExports as scopeExports, scopePropertyDescriptor } from './client-scope-bindings'
 import { packageComponentDirs, pascalToKebab } from './component-resolution'
 import { layoutBase, nearestLayoutsDir } from './layout-paths'
@@ -2849,7 +2850,7 @@ export async function renderComponentWithSlot(
         const island = await buildComponentIsland(
           rawContent,
           componentFilePath,
-          options.buildMode === 'compile',
+          minifiesClientCode(options.buildMode, options.minifyClient),
         )
         // The compiled island is shared by script source, never by server
         // values. Bridge after that memo lookup, inside EACH invocation, so
@@ -2964,7 +2965,7 @@ else {
           if (!contentMatch) return fullScript
           // No scope root for data-stx-owner to name, so the instance is
           // named on its own (#1958; see ClientScriptOptions.instanceId).
-          return await processClientScript(contentMatch[1], { eventBindings, templateContent: output, filePath: componentFilePath, projectRoot: process.cwd(), serverData, instanceId: componentUid })
+          return await processClientScript(contentMatch[1], { eventBindings, templateContent: output, filePath: componentFilePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient), serverData, instanceId: componentUid })
         }))
         output += '\n' + transformedScripts.join('\n')
         // Clear bindings after use

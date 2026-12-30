@@ -1116,6 +1116,14 @@ export interface StxConfig {
   /** Minify client scripts independently of asset emission mode. Static builds enable this. */
   minifyClient?: boolean
 
+  /**
+   * Narrow `data-stx-modules` registrations to only the named exports read by
+   * the rendered page's scripts, letting Bun tree-shake unused exports from
+   * shared component/utility barrels. Safe when no unseen SPA page shares the
+   * registry (single-page builds or `spa: false`).
+   */
+  treeShakeModules?: boolean
+
   /** Omit redundant CSP setup factories for islands the static build emits as chunks. */
   emitIslandChunks?: boolean
 
