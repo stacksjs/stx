@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1103...v0.2.1104)
+
+## ✨ Features
+
+- **components**: let a List hand vertical scrolling to the page ([2ee540d](https://github.com/stacksjs/stx/commit/2ee540d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1102...v0.2.1103)
 
 ## ✨ Features
