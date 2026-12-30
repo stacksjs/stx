@@ -27,6 +27,8 @@
  * @module build-optimizer
  */
 
+import { collapseInterTagWhitespace } from './html-minify'
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -632,8 +634,8 @@ export function minifyHtml(template: string): string {
   // Remove HTML comments
   result = result.replace(/<!--[\s\S]*?-->/g, '')
 
-  // Collapse whitespace between tags
-  result = result.replace(/>\s+</g, '><')
+  // Collapse whitespace between tags safely (preserving inline/sibling spacing)
+  result = collapseInterTagWhitespace(result)
 
   // Remove leading/trailing whitespace from lines
   result = result.replace(/^\s+/gm, '')
