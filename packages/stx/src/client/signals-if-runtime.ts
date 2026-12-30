@@ -42,7 +42,7 @@ ${transition ? `
 
   function bindIf(el, passedScope = componentScope, attrName = '@if') {
     // Guard: prevent double-binding on the same element
-    if (el.__stx_if_bound) { console.log('[stx] bindIf SKIPPED (already bound):', el.getAttribute(attrName) || '(attr removed)', 'on', el.tagName); return; }
+    if (el.__stx_if_bound) return;
     el.__stx_if_bound = true;
 
     const expr = el.getAttribute(attrName);
@@ -98,11 +98,13 @@ ${transition ? `
     // removing the same subtree. First try the auto-unwrap proxy (so a bare
     // comparison like count > 5 reads the signal value), then retry with the
     // raw scope so call syntax like count() === 0 still works (#1733).
+    const fullScope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
+    const boundIfEval = /^__[A-Z_]+__$/.test((expr || '').trim()) ? null : __stxMakeBoundEval(fullScope, expr, el, '[STX] Expression error:', '');
     const evalExpr = (expression) => {
       // Retry without the unwrap proxy so call-syntax (signal()) works.
       if (/^__[A-Z_]+__$/.test(expression.trim())) return expression;
-      var scope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-      return _evalProcessExpr(expression, scope, el, '[STX] Expression error:', false, true);
+      if (boundIfEval && expression === expr) return boundIfEval();
+      return _evalProcessExpr(expression, fullScope, el, '[STX] Expression error:', false, true);
     };
 
     const _disposeNodes = (nodes) => {
@@ -123,37 +125,13 @@ ${transition ? `
     // Once bound, a :for inside it builds rows that nothing walks again.
     if (!isTemplate) el.__stx_branch_pending = function() { return !childrenProcessed || !!el.__stx_if_pending; };
 
-    // Helper to process children with captured scope
-    const processChildrenWithScope = () => {
-      // Build the combined scope for children - no need to modify global componentScope
-      // Just pass the scope explicitly to processElement
-      const childScope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-
-
-      Array.from(el.childNodes).forEach(child => processElement(child, childScope));
-
-      childrenProcessed = true;
-    };
-
-    // A <template :if> inserts clones of template.content rather than the
-    // template element itself. Those clones still need the normal directive
-    // and interpolation pass. Previously the initially-visible branch was
-    // inserted and left inert, so bindings such as :text and {{ expression }}
-    // leaked into the rendered UI until the condition toggled.
     const processTemplateNodes = (nodes) => {
-      const childScope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-      // Components compiled inside a <template :if> carry setup scripts in the
-      // template content. Browser-cloned scripts are inert, so register their
-      // scopes and forwarded props before walking the inserted branch. This is
-      // the same component hydration path used by <template :for>.
-      hydrateComponentScopes(nodes, childScope);
+      hydrateComponentScopes(nodes, fullScope);
       nodes.forEach(node => {
-        // A detached ancestor that has not finished its first bind still
-        // owns this component. Its setup must run before we consume bindings.
         if (node.nodeType === Node.ELEMENT_NODE && node.hasAttribute('data-stx-scope')
           && !hasStructuralAttr(node) && awaitsOwningBranch(node)) return;
         if (!node.__stx_disposers && node.tagName !== 'SCRIPT')
-          node.__stx_effect_disposers = trackEffects(function() { processElement(node, childScope); });
+          node.__stx_effect_disposers = trackEffects(function() { processElement(node, fullScope); });
         // A top-level structural directive directly inside <template :if> (such
         // as <div :for> or <template :for>) detaches its source clone from parent
         // and leaves a comment placeholder behind. Track the detached clone on
@@ -168,20 +146,9 @@ ${transition ? `
       resumeDetachedBranches();
     };
 
-    // Evaluate the :if expression — use direct signal read for simple refs,
-    // falling back to evalExpr for complex expressions
-    const fullScope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-    const directSignal = fullScope[expr];
-
     effect(() => {
       parent = followPlaceholder(placeholder, parent, currentNodes);
-      var value;
-      if (directSignal && (directSignal._isSignal || directSignal._isDerived)) {
-        value = directSignal();
-        console.log('[stx] bindIf effect (direct):', expr, '→', value, 'isInserted:', isInserted);
-      } else {
-        value = evalExpr(expr);
-      }
+      var value = evalExpr(expr);
 
       if (isTemplate) {
         if (value && !isInserted) {
@@ -253,7 +220,6 @@ else {
 ${native ? '        if (stxHost.isNative) stxHost.setVisible(el, !!value);' : ''}
         if (value && !isInserted) {
           if (!parent || placeholder.parentNode !== parent) return;
-          console.log('[stx] bindIf INSERTING element for :if=' + expr);
 ${transition ? '          dropIfLeavingCopy(el);' : ''}
           const insertionAnchor = placeholder.nextSibling;
           currentNodes.forEach(node => stxHost.insert(parent, node, insertionAnchor));
@@ -275,7 +241,6 @@ ${transition ? '          dropIfLeavingCopy(el);' : ''}
           }
         }
 else if (!value && isInserted) {
-          console.log('[stx] bindIf REMOVING element for :if=' + expr, 'el.isConnected:', el.isConnected, 'parent:', parent.tagName);
           // Only snapshot a bound branch. Initially false markup and branches
           // still waiting to hydrate can contain raw template expressions.
 ${transition ? `          var leaveTransition = ${native ? '!stxHost.isNative && ' : ''}el.getAttribute ? el.getAttribute('data-stx-if-transition') : null;
@@ -302,7 +267,6 @@ ${transition ? `          var leaveTransition = ${native ? '!stxHost.isNative &&
             currentNodes.forEach(node => parent.__stx_detached_if.add(node));
           }
           isInserted = false;
-          console.log('[stx] bindIf REMOVED, el.isConnected:', el.isConnected);
         }
         // Process the entire subtree when element is visible and not yet processed.
         // peek() keeps child effects from subscribing to this bindIf's tracked
@@ -344,21 +308,11 @@ ${transition ? `          var leaveTransition = ${native ? '!stxHost.isNative &&
               detachedBranches.add(resume);
               return;
             }
-            // A row's heavy branch is an empty element until it is first shown.
             materializeLazyBranch(el);
-            var childScope = layerTemplateScopes(globalHelpers, capturedComponentScope, (capturedElementScope || {}));
-            // A false single-element conditional is detached before the
-            // DOMContentLoaded component-scope pass. When it becomes visible,
-            // hydrate any component roots in the restored subtree first so
-            // projected slot bindings and component-local directives receive
-            // the same lifecycle as components inserted by template :if.
             var wasTrackedBeforeConditionalHydration = !!el.__stx_disposers;
-            hydrateComponentScopes(currentNodes, childScope);
-            // Tracked on its own property so an ancestor row or branch removal
-            // reaches these effects too (#1954). This runs after the enclosing
-            // tracker has closed, so nothing else would collect them.
+            hydrateComponentScopes(currentNodes, fullScope);
             if (wasTrackedBeforeConditionalHydration || !el.__stx_disposers)
-              el.__stx_if_disposers = trackEffects(function() { processElement(el, childScope); });
+              el.__stx_if_disposers = trackEffects(function() { processElement(el, fullScope); });
             // Remove x-cloak from the inserted subtree — the initial
             // cloak removal (after processElement on the root) already
             // ran before this deferred processing, so newly-inserted

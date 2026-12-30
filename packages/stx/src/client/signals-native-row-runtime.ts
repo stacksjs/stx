@@ -273,20 +273,15 @@ export const SIGNALS_NATIVE_ROW_RUNTIME = `  // ================================
     return layer === null ? own[key] : layer[key];
   }
 
-  // What the expression's auto-unwrap proxy would hand the function for one
-  // name (StxAutoUnwrapHandler.get with the expression).
   function unwrapRowValue(site, value, use) {
-    if (value && typeof value === 'function' && (value._isSignal || value._isDerived)) {
-      if (value._isStxLoopItem) return value();
+    if (isSigFn(value)) {
+      if (value._isStxLoopItem || use === 0) return value();
       if (use === 1) return value;
-      if (use === 0) return value();
-      var keep;
       try {
-        var current = value();
-        keep = !(current && typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, 'value'));
+        var cur = value();
+        return cur && typeof cur === 'object' && Object.prototype.hasOwnProperty.call(cur, 'value') ? cur : value;
       }
-      catch (e) { keep = true; }
-      return keep ? value : value();
+      catch (e) { return value; }
     }
     if (value && typeof value === 'object' && value._isStxStore) {
       if (!site.handler) {
@@ -306,55 +301,39 @@ export const SIGNALS_NATIVE_ROW_RUNTIME = `  // ================================
   function evaluateRowSite(at, site, el, fallback, subscribe) {
     if (site.placeholder) return site.expr;
     var compiled = at.shape.compiled[site.index] || compileRowSite(site, at.shape);
-    var keys = compiled.keys;
-    var layers = at.layers;
-    var raw = new Array(keys.length);
-    var args = new Array(keys.length);
-    for (var i = 0; i < keys.length; i++) {
-      // The layer holding each name was found once for the row (rowShape):
-      // the layers are the row's own objects and the scopes it was given.
+    var keys = compiled.keys, layers = at.layers, len = keys.length, args = new Array(len);
+    for (var i = 0; i < len; i++) {
       var value = layers[compiled.slots[i]][keys[i]];
-      raw[i] = value;
-      if (subscribe && value && typeof value === 'function' && (value._isSignal || value._isDerived)) value();
+      if (subscribe && isSigFn(value)) value();
       args[i] = unwrapRowValue(site, value, compiled.uses[i]);
     }
     if (compiled.fn) {
-      try {
-        var result = compiled.fn.apply(null, args);
+      var finish = function(res) {
         if (site.kind === 'attr' || site.kind === 'text') {
-          if (result && typeof result === 'function' && (result._isSignal || result._isDerived)) result = result();
+          if (isSigFn(res)) res = res();
           noteExprSuccess(site.expr);
         }
-        return result;
-      }
+        return res;
+      };
+      try { return finish(compiled.fn.apply(null, args)); }
       catch (e1) {
         try {
-          var retried = compiled.fn.apply(null, raw);
-          if (site.kind === 'attr' || site.kind === 'text') {
-            if (retried && typeof retried === 'function' && (retried._isSignal || retried._isDerived)) retried = retried();
-            noteExprSuccess(site.expr);
-          }
-          return retried;
+          for (var j = 0; j < len; j++) args[j] = layers[compiled.slots[j]][keys[j]];
+          return finish(compiled.fn.apply(null, args));
         }
-        catch (e2) {
-          return failRowSite(at, site, el, e2, fallback);
-        }
+        catch (e2) { return failRowSite(at, site, el, e2, fallback); }
       }
     }
     return failRowSite(at, site, el, compiled.error, fallback);
   }
 
   function failRowSite(at, site, el, error, fallback) {
-    reportUnknownBinding(error, site.expr, at.scope, el);
-    if (site.kind === 'prop') {
-      if (!(error instanceof ReferenceError) && !(error instanceof TypeError)) console.warn('[STX] Parent component prop error:', site.expr, error);
-      return fallback;
-    }
-    var label = site.kind === 'attr' || site.kind === 'text' ? '[STX] Attribute expression error:'
-      : site.kind === 'style' ? '[STX] Style expression error:'
-        : site.kind === 'class' ? '[STX] Class expression error:' : '[STX] Expression error:';
-    if (!(error instanceof ReferenceError) && !(error instanceof TypeError)) console.warn(label, site.expr, error);
-    else if (site.kind === 'attr' || site.kind === 'text') noteExprFailure(site.expr, error);
+    var audit = site.kind === 'attr' || site.kind === 'text';
+    var label = site.kind === 'prop' ? '[STX] Parent component prop error:'
+      : audit ? '[STX] Attribute expression error:'
+        : site.kind === 'style' ? '[STX] Style expression error:'
+          : site.kind === 'class' ? '[STX] Class expression error:' : '[STX] Expression error:';
+    _stxReportErr(error, site.expr, at.scope, el, label, audit);
     return fallback;
   }
 
@@ -626,7 +605,7 @@ export const SIGNALS_NATIVE_ROW_RUNTIME = `  // ================================
     var name = prop.name;
     effect(function() {
       var value = evaluateRowSite(caller, prop.site, root, undefined);
-      if (value && typeof value === 'function' && (value._isSignal || value._isDerived)) value = value();
+      if (isSigFn(value)) value = value();
       if (name.startsWith('aria-') && typeof value === 'boolean') stxHost.setAttribute(root, name, String(value));
       else if (value === null || value === undefined) stxHost.removeAttribute(root, name);
       else stxHost.setAttribute(root, name, value);

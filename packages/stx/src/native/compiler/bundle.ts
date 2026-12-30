@@ -26,7 +26,7 @@ import { compileScreenFile } from './render-screen'
 import { nativeStyleConfigFrom, withNativeStyleConfig, type NativeStyleConfig } from './style-config'
 import { withLeafEntries } from './utilities-to-style'
 import { projectLeafEntries } from './ts-css-leaf'
-import type { NativeLayoutChrome, STXDocument } from './ir'
+import type { NativeLayoutChrome, STXDocument, STXNode } from './ir'
 import { NATIVE_APP_ROUTE } from '../runtime/shared-screen'
 import { generateSignalsRuntime } from '../../signals'
 import { withModuleSubstitutes } from '../../client-script-bundler'
@@ -319,10 +319,44 @@ function areasRead(code: string): string[] {
  * touches only the screens that changed, and an app never ships the path of
  * the machine that built it.
  */
-function runtimeDocument(document: STXDocument, root: string): STXDocument {
+function stripManifestDuplicateBindings(node: STXNode, manifestById: Map<number, Set<string>>): STXNode {
+  let bindings = node.bindings
+  if (bindings && node.bindingId !== undefined) {
+    const covered = manifestById.get(node.bindingId)
+    if (covered && covered.size) {
+      const remaining: Record<string, string> = {}
+      let hasRemaining = false
+      for (const [name, value] of Object.entries(bindings)) {
+        if (!covered.has(name)) {
+          remaining[name] = value
+          hasRemaining = true
+        }
+      }
+      bindings = hasRemaining ? remaining : undefined
+    }
+  }
+  const children = node.children.map(child => typeof child === 'string' ? child : stripManifestDuplicateBindings(child, manifestById))
+  const next: STXNode = { ...node, children }
+  if (bindings === undefined) delete next.bindings
+  else next.bindings = bindings
+  return next
+}
+
+function runtimeDocument(document: STXDocument, root: string, manifest?: { entries: Array<{ id: number, bindings: Array<{ name: string }> }> }): STXDocument {
   const source = path.isAbsolute(document.meta.source) ? path.relative(root, document.meta.source).split(path.sep).join('/') : document.meta.source
+  let rootNode = document.root
+  if (manifest?.entries?.length) {
+    const manifestById = new Map<number, Set<string>>()
+    for (const entry of manifest.entries) {
+      const names = new Set<string>()
+      for (const binding of entry.bindings) names.add(binding.name.replace(/^[:@]/, ''))
+      manifestById.set(entry.id, names)
+    }
+    rootNode = stripManifestDuplicateBindings(rootNode, manifestById)
+  }
   return {
     ...document,
+    root: rootNode,
     script: { exports: document.script.exports, functions: [], code: '' },
     meta: { ...document.meta, source, compiledAt: 0 },
   }
@@ -486,15 +520,17 @@ if (isApp ? ${!withApp} : ${JSON.stringify(bundled.map(({ name }) => name))}.ind
     const selections = bundled.map(({ name, compiled }, index) => {
       // The app's stylesheet is nearly the same in every screen: the prelude holds it.
       const sheet = runtimeVersion ? sharedSheets.screens.get(name) : undefined
-      const document = runtimeDocument(sheet ? withoutStylesheet(compiled.document) : compiled.document, root)
-      // The runtime prelude restores what a compact document and manifest leave out.
-      const compactDoc = runtimeVersion ? compactDocument(document) : null
-      const compactBindings = runtimeVersion ? compactManifest(compiled.manifest) : null
+      const document = runtimeDocument(sheet ? withoutStylesheet(compiled.document) : compiled.document, root, compiled.manifest)
+      // Restore what a compact document and manifest leave out (both shared-runtime and single-file bundles).
+      const compactDoc = compactDocument(document)
+      const compactBindings = compactManifest(compiled.manifest)
+      const expandDocFn = runtimeVersion ? 'runtime.document' : 'expandDocument'
+      const expandManifestFn = runtimeVersion ? 'runtime.manifest' : 'expandManifest'
       return `${index === 0 ? 'if' : 'else if'} (routeName === ${JSON.stringify(routed ? name : 'main')}) {
-  nativeDocument = ${compactDoc ? `runtime.document(${JSON.stringify(compactDoc)})` : JSON.stringify(document)};${sheet ? `
+  nativeDocument = ${compactDoc ? `${expandDocFn}(${JSON.stringify(compactDoc)})` : JSON.stringify(document)};${sheet ? `
   nativeDocument.root._stylesheetRules = runtime.stylesheetRules(${JSON.stringify(sheet.order)}, ${JSON.stringify(sheet.own)});${sheet.theme ? `
   nativeDocument.root._stylesheetTheme = runtime.themes[${JSON.stringify(sheet.theme)}];` : ''}` : ''}
-  manifest = ${compactBindings ? `runtime.manifest(${JSON.stringify(compactBindings)})` : JSON.stringify(compiled.manifest)};
+  manifest = ${compactBindings ? `${expandManifestFn}(${JSON.stringify(compactBindings)})` : JSON.stringify(compiled.manifest)};
 }`
     }).join('\n')
     const setups = bundled.map(({ name, compiled }, index) => `${index === 0 ? 'if' : 'else if'} (routeName === ${JSON.stringify(routed ? name : 'main')}) {
@@ -524,7 +560,8 @@ var installJSCGlobals = runtime.installJSCGlobals;
 var prepareNativeApp = runtime.prepareNativeApp;
 var prepareSharedNativeScreen = runtime.prepareSharedNativeScreen;`
       : `import { installJSCGlobals } from ${JSON.stringify(runtimeGlobals)};
-import { ${app ? 'prepareNativeApp, ' : ''}prepareSharedNativeScreen } from ${JSON.stringify(sharedScreen)};`
+import { ${app ? 'prepareNativeApp, ' : ''}prepareSharedNativeScreen } from ${JSON.stringify(sharedScreen)};
+import { expandDocument, expandManifest } from ${JSON.stringify(nativeRuntimeModule('compact-document'))};`
     const contents = `
 ${runtimeImports}
 ${browser ? `import { createBrowserScreenBridge } from ${JSON.stringify(browserRuntime)};\nimport { createBrowserPlatform } from ${JSON.stringify(platformModule)};` : ''}

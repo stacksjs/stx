@@ -18,8 +18,7 @@ export const SIGNALS_MODEL_RUNTIME = `  function bindModel(el, expr, passedScope
 
     const getValue = () => {
       var direct = capturedScope[expr];
-      if (direct && typeof direct === 'function' && (direct._isSignal || direct._isDerived))
-        return direct();
+      if (isSigFn(direct)) return direct();
       return _evalProcessExpr(expr, capturedScope, el, '[STX] ' + attrName + ' get error:', false, true);
     };
     const setValue = (val) => {
