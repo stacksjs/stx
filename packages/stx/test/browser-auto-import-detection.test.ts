@@ -72,6 +72,26 @@ describe('browser auto-import detection reads code, not prose', () => {
     expect(browserImportsFor('const d = options?.delay')).not.toContain('delay')
   })
 
+  it('ignores a class field and a member of a type', () => {
+    // The reported shape: a bundled component's class had a `debounce;` field,
+    // and every page with it said the runtime lacked debounce.
+    expect(browserImportsFor('class Palette {\n  host;\n  debounce;\n  timer;\n}')).not.toContain('debounce')
+    expect(browserImportsFor('class Palette { static delay = 80; retry = 2 }')).not.toContain('delay')
+    expect(browserImportsFor('class Palette { static delay = 80; retry = 2 }')).not.toContain('retry')
+    expect(browserImportsFor('class Palette {\n  private readonly debounce: number\n}')).not.toContain('debounce')
+    expect(browserImportsFor('interface Options {\n  items: string[]\n  debounce?: number\n  delay: number\n}')).toEqual([])
+  })
+
+  it('still counts what a field is given, and a name after a keyword', () => {
+    expect(browserImportsFor('class Palette { wait = delay; }')).toContain('delay')
+    expect(browserImportsFor('switch (kind) { case delay: go() }')).toContain('delay')
+    expect(browserImportsFor('const how = known ? typeof delay : null')).toContain('delay')
+    expect(browserImportsFor('const run = fast ?\n  delay : later')).toContain('delay')
+    expect(browserImportsFor('const pick = () =>\n  delay;')).toContain('delay')
+    expect(browserImportsFor('if (run === delay) go()')).toContain('delay')
+    expect(browserImportsFor('go()\ndelay == run && go()')).toContain('delay')
+  })
+
   it('still counts the binding itself, in a ternary, a spread, a shorthand or a call', () => {
     expect(browserImportsFor('await delay(20)')).toContain('delay')
     expect(browserImportsFor('const run = fast ? delay : later')).toContain('delay')

@@ -876,6 +876,37 @@ function isSpaceCharCode(code: number): boolean {
   return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
 }
 
+const MEMBER_MODIFIER_RE = /\b(?:static|private|protected|public|readonly|declare|override|abstract|accessor)$/
+const TAKES_AN_OPERAND_RE = /\b(?:case|typeof|await|yield|new|void|delete|in|of|instanceof|return|throw|else|do|extends|default)$/
+
+/**
+ * Whether the name is being declared as a class field or as a member of a
+ * type: `name;`, `name = 1`, `static name`, `name: number`, `name?: number`.
+ *
+ * A bundled component whose class had a `debounce;` field got `debounce`
+ * auto-imported, and every page reported it as missing. Outside a class the
+ * same shapes are a label, an assignment or a statement that does nothing,
+ * and none of those needs the import either.
+ */
+function declaresMember(code: string, start: number, before: number, after: number): boolean {
+  const next = code[after] ?? ''
+  if (next === '?')
+    return /^\?\s*:/.test(code.slice(after, after + 40))
+  const typed = next === ':'
+  const given = next === '=' && code[after + 1] !== '=' && code[after + 1] !== '>'
+  if (!typed && !given && next !== ';')
+    return false
+  const previous = code[before] ?? ''
+  if (previous === '' || previous === ';' || previous === '{' || previous === '}')
+    return true
+  const leading = code.slice(Math.max(0, before - 12), before + 1)
+  if (MEMBER_MODIFIER_RE.test(leading))
+    return true
+  // Without semicolons, a line that ends an expression ends the statement.
+  // `>` closes a type, or is the end of an arrow or a comparison that goes on.
+  return (/[\w$)\]]/.test(previous) || (typed && previous === '>')) && code.slice(before + 1, start).includes('\n') && !TAKES_AN_OPERAND_RE.test(leading)
+}
+
 function referencesAnalyzed(analysis: ReturnType<typeof parameterAnalysis>, name: string, call = false): boolean {
   const code = analysis.code
   if (!code.includes(name))
@@ -927,6 +958,8 @@ function referencesAnalyzed(analysis: ReturnType<typeof parameterAnalysis>, name
     // `{ name: value }` / `, name: value` — a key. A ternary's `? name :` is not.
     if (after < codeLen && code.charCodeAt(after) === 58 && (after + 1 >= codeLen || code.charCodeAt(after + 1) !== 58)
       && (beforeCode === 123 || beforeCode === 44))
+      continue
+    if (declaresMember(code, start, before, after))
       continue
     if (call) {
       CALL_FOLLOW_RE.lastIndex = end
