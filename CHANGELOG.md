@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1102...v0.2.1103)
+
+## ✨ Features
+
+- **native**: ship mobileAppearance and readable status colors (#2383) ([27af3e8](https://github.com/stacksjs/stx/commit/27af3e8)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2383](https://github.com/stacksjs/stx/issues/2383))
+- **native**: expose craft.cardScanner capability in bridge and types (#2386) ([c5bf309](https://github.com/stacksjs/stx/commit/c5bf309)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2386](https://github.com/stacksjs/stx/issues/2386))
+
+## 🐛 Bug Fixes
+
+- **settings**: honor explicit :pane precedence and index deferred native rows (#2382) ([bacd24a](https://github.com/stacksjs/stx/commit/bacd24a)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2382](https://github.com/stacksjs/stx/issues/2382))
+- **ssg**: preserve significant inline whitespace during HTML minification (#2385) ([e43c95a](https://github.com/stacksjs/stx/commit/e43c95a)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2385](https://github.com/stacksjs/stx/issues/2385))
+
+## ⚡ Performance Improvements
+
+- **native**: send hydrated host snapshot on first RENDER (#2384) ([c246919](https://github.com/stacksjs/stx/commit/c246919)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2384](https://github.com/stacksjs/stx/issues/2384))
+
+## 🔧 Chores
+
+- release v0.2.1103 ([6f80673](https://github.com/stacksjs/stx/commit/6f80673)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1101...v0.2.1102)
 
 ## 🐛 Bug Fixes
