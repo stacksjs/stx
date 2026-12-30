@@ -552,7 +552,7 @@ export type { PrintingAPI, PrintToPDFResult } from './printing'
 export { nativeAutoLaunch } from './native-autolaunch'
 export { nativeTray } from './native-tray'
 export type { NativeAutoLaunchAPI } from './native-autolaunch'
-export { nativeWindow, openSettingsWindow } from './native-window'
+export { nativeWindow, openSettingsWindow, preloadSettingsWindow } from './native-window'
 export type { NativeWindow, NativeWindowOptions, SettingsWindowOptions, WindowAppearance } from './native-window'
 
 // =============================================================================

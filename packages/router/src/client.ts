@@ -4636,11 +4636,28 @@ ${progressDomSnippet}
   // ── Public API ──
   function prefetchAndWarm(url,storeOnly){
     var key=cacheKey(url);
-    if(cache[key])return warmRouteData(key,cache[key],false);
+    if(cache[key]){
+      if(!storeOnly){
+        preloadGeneratedCss(fragmentCssHrefs(cache[key]),location.href);
+        pageCss(fragmentPageCss(cache[key]),url);
+        loadModuleRegistries(cache[key],url);
+      }
+      return warmRouteData(key,cache[key],false);
+    }
     var wantsFragment=shouldUseFragmentResponse();
     return fetch(url,{headers:prefetchHeaders(wantsFragment)}).then(function(r){return readPrefetchResponse(r,wantsFragment)}).then(function(result){
+      if(!result||storeOnly||!isFragment(result.html)||!checkLayoutChange(result.layout,url,result.layoutGroup))return result;
+      return fetch(url,{headers:prefetchHeaders(false)}).then(function(full){
+        return full.ok?readPrefetchResponse(full,false).then(function(doc){return doc&&(doc.layout=result.layout,doc.layoutGroup=result.layoutGroup,doc)}):result;
+      });
+    }).then(function(result){
       if(!result)return;
       if(!storeOnly||o.cache)setCache(key,result.html,result.layout,result.layoutGroup,result.title,result.containerAttrs);
+      if(!storeOnly){
+        preloadGeneratedCss(fragmentCssHrefs(result.html),location.href);
+        pageCss(fragmentPageCss(result.html),url);
+        loadModuleRegistries(result.html,url);
+      }
       return warmRouteData(key,result.html,false);
     }).catch(function(){});
   }

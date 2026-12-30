@@ -295,6 +295,10 @@ export interface NativeNavigation {
    * `{ presentation: 'cover' }` opens it over everything instead.
    */
   open: (path: string, options?: NativeOpenOptions) => string
+  /** Optional host hook to prewarm a native screen/route before navigation. */
+  preload?: (path: string) => Promise<boolean>
+  /** Optional host hook to prewarm a native tab's screen context before selection. */
+  preloadTab?: (id: string) => Promise<boolean>
   setOptions: (options: NativeNavigationOptions) => unknown
   /** A toolbar button was tapped; returns an unsubscribe function. */
   onButton: (callback: (event: { id: string }) => unknown) => () => void
@@ -1114,9 +1118,27 @@ export interface NativeModifierKeys {
   control: boolean
 }
 
+export interface NativeDesktopWindowOptions {
+  name: string
+  route: string
+  title?: string
+  titlebarStyle?: 'standard' | 'transparent'
+  width?: number
+  height?: number
+  minWidth?: number
+  minHeight?: number
+  floating?: boolean
+  resizable?: boolean
+  params?: Record<string, unknown>
+}
+
 export interface NativeDesktop {
   /** `floating` keeps the window above others (a small window for a link from another app). */
-  openWindow: (options: { name: string, route: string, title?: string, titlebarStyle?: 'standard' | 'transparent', width?: number, height?: number, minWidth?: number, minHeight?: number, floating?: boolean, resizable?: boolean, params?: Record<string, unknown> }) => Promise<{ name: string }>
+  openWindow: (options: NativeDesktopWindowOptions) => Promise<{ name: string }>
+  /** Prewarm a secondary desktop window off-screen (e.g. during launch splash) so `openWindow()` is instant. */
+  preloadWindow?: (options: NativeDesktopWindowOptions) => Promise<{ name: string }>
+  /** Prewarm a native route bundle in the shared JS runtime before a window or tab opens it. */
+  preloadScreen?: (route: string) => Promise<boolean>
   closeWindow: () => Promise<void>
   /** Quit the native application cleanly (still giving `onQuit` handlers their chance to save). */
   quit: () => Promise<boolean>

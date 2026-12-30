@@ -1,0 +1,560 @@
+<script server>
+import { resolveSplashTone, splashStorageName } from './core'
+import { SPLASH_NATIVE, SPLASH_NATIVE_TONES, splashNativeGlyph } from './native-theme'
+
+/*
+ * <SplashScreen>: a fresh-open launch splash for desktop, mobile, and web apps.
+ *
+ * Plays once per cold process on Craft native hosts (`$native`) and once per
+ * session in browsers / Craft WebViews, respects reduced motion, skips
+ * automated WebDriver runs unless forced, and dismisses on click, Escape, or
+ * timer completion.
+ */
+export const title = $props.title || ''
+export const subtitle = $props.subtitle || ''
+export const version = $props.version || ''
+export const caption = $props.caption || ''
+export const icon = $props.icon || ''
+export const symbol = $props.symbol || ''
+export const image = $props.image || ''
+export const tone = resolveSplashTone($props.tone)
+export const progress = $bool($props.progress, true)
+export const dismissible = $bool($props.dismissible, true)
+export const once = $bool($props.once, true)
+export const force = $bool($props.force, false)
+export const suppressed = $bool($props.suppressed, false)
+export const duration = $num($props.duration, 0)
+export const preloadTimeout = $num($props.preloadTimeout, 2500)
+export const waitForPreload = $bool($props.waitForPreload, true)
+export const splashId = $props.id || `splash-${$uid}`
+export const testID = $props.testID || 'splash-screen'
+export const storageKey = splashStorageName($props.storageKey || $props.id || title || 'app')
+export const className = $props.className || ''
+
+export const hasIconSlot = Boolean($slots && $slots.icon)
+export const hasExtra = Boolean($slots && $slots.default)
+export const monogram = (title || 'A').slice(0, 1).toUpperCase()
+export const versionLabel = version ? `v${String(version).replace(/^v/i, '')}` : ''
+
+export const T = SPLASH_NATIVE
+export const tileFill = SPLASH_NATIVE_TONES[tone]
+export const glyphInk = splashNativeGlyph(tone)
+</script>
+
+<script client>
+import {
+  consumeFreshSplash,
+  prefersReducedSplashMotion,
+  resolveSplashTiming,
+  splashStageClasses,
+  startSplashTimeline,
+} from './core'
+import { buildSplashPreloadPlan, runSplashPreload } from './preload'
+import { registerComponentApi } from '../../utils/component-api'
+
+const emit = defineEmits(['dismiss', 'ready', 'preload-progress', 'preload-complete'])
+
+const isNative = {{ $native }}
+const splashId = {{ splashId }}
+const canDismiss = {{ dismissible }}
+const timing = resolveSplashTiming({{ duration }})
+const preloadTimeoutMs = {{ preloadTimeout }}
+const shouldWaitForPreload = {{ waitForPreload }}
+const craftHost = (globalThis as Record<string, any>).craft ?? null
+
+const heading = useReactiveProp('title', {{ title }})
+const subheading = useReactiveProp('subtitle', {{ subtitle }})
+const versionText = useReactiveProp('version', {{ version }})
+const captionText = useReactiveProp('caption', {{ caption }})
+const isSuppressed = useReactiveProp('suppressed', {{ suppressed }})
+const preloadProp = useReactiveProp('preload', null)
+const preloadRoutesProp = useReactiveProp('preloadRoutes', null)
+const preloadTabsProp = useReactiveProp('preloadTabs', null)
+const preloadWindowsProp = useReactiveProp('preloadWindows', null)
+const preloadSettingsProp = useReactiveProp('preloadSettings', null)
+
+const reducedMotion = prefersReducedSplashMotion(craftHost)
+const shouldShow = consumeFreshSplash({
+  native: isNative,
+  host: craftHost,
+  once: {{ once }},
+  force: {{ force }},
+  suppressed: Boolean(isSuppressed()),
+  storageKey: {{ storageKey }},
+})
+
+const visible = state(shouldShow)
+const exiting = state(false)
+const stageClasses = state(splashStageClasses(0, reducedMotion, timing))
+const preloadProgress = state(null)
+const formattedVersion = derived(() => {
+  const raw = String(versionText() || '').trim()
+  return raw ? `v${raw.replace(/^v/i, '')}` : ''
+})
+const hasDeterminatePreload = derived(() => {
+  const snap = preloadProgress()
+  return Boolean(snap && snap.total > 0)
+})
+const determinateBarStyle = derived(() => {
+  const snap = preloadProgress()
+  if (!snap || snap.total <= 0)
+    return ''
+  const pct = Math.max(8, Math.min(100, Math.round(snap.fraction * 100)))
+  return `width: ${pct}%; animation: none; transition: width 160ms ease-out;`
+})
+
+let stopTimeline = null
+let webHoldTimer = null
+let webExitTimer = null
+let activePreload = null
+let preloadReady = true
+let holdElapsed = false
+let unregister = null
+let settled = !shouldShow
+
+function clearTimers() {
+  if (stopTimeline) {
+    stopTimeline()
+    stopTimeline = null
+  }
+  if (webHoldTimer !== null) {
+    clearTimeout(webHoldTimer)
+    webHoldTimer = null
+  }
+  if (webExitTimer !== null) {
+    clearTimeout(webExitTimer)
+    webExitTimer = null
+  }
+}
+
+function resolveCurrentPreloadPlan() {
+  const routes = Array.isArray(preloadRoutesProp()) ? preloadRoutesProp() : undefined
+  const tabs = Array.isArray(preloadTabsProp()) ? preloadTabsProp() : undefined
+  const windows = Array.isArray(preloadWindowsProp()) ? preloadWindowsProp() : undefined
+  const settings = preloadSettingsProp()
+  return buildSplashPreloadPlan({
+    preload: preloadProp(),
+    routes,
+    tabs,
+    windows,
+    settingsWindow: settings === true || (settings && typeof settings === 'object') ? settings : undefined,
+    timeoutMs: preloadTimeoutMs,
+    onProgress: (snap) => {
+      preloadProgress.set(snap)
+      emit('preload-progress', snap)
+    },
+  })
+}
+
+function runPreload() {
+  const plan = resolveCurrentPreloadPlan()
+  if (!plan) {
+    preloadProgress.set(null)
+    preloadReady = true
+    return Promise.resolve(null)
+  }
+  if (activePreload)
+    activePreload.cancel(false)
+  preloadReady = false
+  const handle = runSplashPreload(plan)
+  activePreload = handle
+  preloadProgress.set(handle.snapshot())
+  return handle.promise.then((result) => {
+    preloadProgress.set(result)
+    emit('preload-complete', result)
+    if (activePreload === handle)
+      activePreload = null
+    preloadReady = true
+    if (holdElapsed && visible() && !settled)
+      dismiss('complete')
+    return result
+  })
+}
+
+function finish(reason) {
+  if (settled)
+    return
+  settled = true
+  clearTimers()
+  if (activePreload)
+    activePreload.cancel(false)
+  visible.set(false)
+  exiting.set(false)
+  const snap = preloadProgress()
+  emit('dismiss', { reason })
+  emit('ready', snap ? { reason, preload: snap } : { reason })
+}
+
+function dismiss(reason = 'interaction') {
+  if (!visible() || settled)
+    return
+  clearTimers()
+  if (isNative || reason === 'suppressed') {
+    finish(reason)
+    return
+  }
+  exiting.set(true)
+  const exitMs = reducedMotion ? timing.reducedExitDurationMs : timing.exitDurationMs
+  webExitTimer = setTimeout(() => finish(reason), exitMs)
+}
+
+function onInteract() {
+  if (!canDismiss)
+    return
+  dismiss('interaction')
+}
+
+function startRun() {
+  clearTimers()
+  settled = false
+  exiting.set(false)
+  holdElapsed = false
+  preloadReady = true
+  stageClasses.set(splashStageClasses(0, reducedMotion, timing))
+  visible.set(true)
+
+  const plan = resolveCurrentPreloadPlan()
+  if (plan)
+    void runPreload()
+
+  if (isNative) {
+    stopTimeline = startSplashTimeline({
+      reducedMotion,
+      timing,
+      onStage: next => stageClasses.set(next),
+      onDone: () => {
+        holdElapsed = true
+        if (!shouldWaitForPreload || preloadReady)
+          finish('complete')
+      },
+    })
+    return
+  }
+
+  const holdMs = reducedMotion ? timing.reducedHoldUntilMs : timing.holdUntilMs
+  webHoldTimer = setTimeout(() => {
+    holdElapsed = true
+    if (!shouldWaitForPreload || preloadReady)
+      dismiss('complete')
+  }, holdMs)
+}
+
+function replay() {
+  startRun()
+}
+
+effect(() => {
+  if (isSuppressed() && visible())
+    dismiss('suppressed')
+})
+
+const api = {
+  dismiss: () => dismiss('interaction'),
+  replay,
+  visible,
+  preloadProgress,
+  runPreload,
+}
+
+defineExpose(api)
+
+onMount(() => {
+  unregister = registerComponentApi(splashId, api)
+
+  if (visible()) {
+    startRun()
+  }
+  else {
+    emit('ready', { reason: isSuppressed() ? 'suppressed' : 'complete' })
+  }
+
+  let stopKey = null
+  if (!isNative && canDismiss && typeof globalThis.addEventListener === 'function') {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && visible())
+        dismiss('interaction')
+    }
+    globalThis.addEventListener('keydown', onKeyDown)
+    stopKey = () => globalThis.removeEventListener('keydown', onKeyDown)
+  }
+
+  return () => {
+    clearTimers()
+    if (activePreload) {
+      activePreload.cancel(false)
+      activePreload = null
+    }
+    if (stopKey)
+      stopKey()
+    if (unregister)
+      unregister()
+  }
+})
+</script>
+
+@if($native)
+  <div
+    data-native="Pressable"
+    data-splash-screen
+    :if="visible()"
+    class="{{ T.overlay }} {{ className }}"
+    :class="stageClasses().overlay"
+    accessibilityLabel="{{ title || 'Splash screen' }}"
+    @if(testID)testID="{{ testID }}"@endif
+    @click="onInteract()"
+  >
+    <div data-native="View" class="{{ T.stack }}">
+      @if(image)
+        <div data-native="View" class="{{ T.mark }}" :class="stageClasses().mark" testID="{{ testID }}-mark">
+          <img data-native="Image" src="{{ image }}" class="{{ T.markImage }}" alt="{{ title }}" />
+        </div>
+      @else
+        <div
+          data-native="View"
+          class="{{ T.mark }} {{ tileFill }}"
+          :class="stageClasses().mark"
+          data-splash-tone="{{ tone }}"
+          testID="{{ testID }}-mark"
+        >
+          @if(hasIconSlot)
+            <slot name="icon" />
+          @elseif(symbol)
+            <span data-native="Icon" symbol="{{ symbol }}" class="{{ T.markGlyph }} {{ glyphInk }}"></span>
+          @else
+            <span data-native="Text" class="{{ T.markMonogram }} {{ glyphInk }}" text="{{ monogram }}"></span>
+          @endif
+        </div>
+      @endif
+
+      <div data-native="View" class="{{ T.wordmark }}" :class="stageClasses().wordmark" testID="{{ testID }}-wordmark">
+        <div data-native="View" class="{{ T.titleRow }}">
+          <span :show="heading()" data-native="Text" class="{{ T.title }}" :text="heading()" text="{{ title }}"></span>
+          <div :if="formattedVersion()" data-native="View" class="{{ T.versionPill }}">
+            <span data-native="Text" class="{{ T.versionText }}" :text="formattedVersion()" text="{{ versionLabel }}"></span>
+          </div>
+        </div>
+        <span :show="subheading()" data-native="Text" class="{{ T.subtitle }}" :text="subheading()" text="{{ subtitle }}"></span>
+        <span :show="captionText()" data-native="Text" class="{{ T.caption }}" :text="captionText()" text="{{ caption }}"></span>
+        @if(hasExtra)
+          <div data-native="View" class="{{ T.extra }}"><slot /></div>
+        @endif
+      </div>
+    </div>
+  </div>
+@else
+  <div
+    id="{{ splashId }}"
+    data-splash-screen
+    data-tone="{{ tone }}"
+    :data-splash-state="exiting() ? 'exiting' : 'active'"
+    data-testid="{{ testID }}"
+    :if="visible()"
+    role="status"
+    aria-live="polite"
+    aria-label="{{ title ? `${title} is starting` : 'Application is starting' }}"
+    class="stx-splash {{ className }}"
+    @click="onInteract()"
+  >
+    <div class="stx-splash-inner">
+      @if(image)
+        <div class="stx-splash-mark stx-splash-mark-image" aria-hidden="true">
+          <img src="{{ image }}" alt="{{ title }}" />
+        </div>
+      @else
+        <div class="stx-splash-mark" data-tone="{{ tone }}" aria-hidden="true">
+          @if(hasIconSlot)
+            <slot name="icon" />
+          @elseif(icon)
+            <i class="{{ icon }}"></i>
+          @else
+            <span class="stx-splash-monogram">{{ monogram }}</span>
+          @endif
+        </div>
+      @endif
+
+      <div class="stx-splash-title-row" :show="heading() || formattedVersion()">
+        <h1 class="stx-splash-title" :show="heading()" :text="heading()">{{ title }}</h1>
+        <span class="stx-splash-version" :show="formattedVersion()" :text="formattedVersion()">{{ versionLabel }}</span>
+      </div>
+
+      <p class="stx-splash-subtitle" :show="subheading()" :text="subheading()">{{ subtitle }}</p>
+
+      @if(progress)
+        <div class="stx-splash-track" :data-determinate="hasDeterminatePreload() ? 'true' : 'false'" aria-hidden="true">
+          <div class="stx-splash-bar" data-tone="{{ tone }}" :style="determinateBarStyle()"></div>
+        </div>
+      @endif
+
+      <p class="stx-splash-caption" :show="captionText()" :text="captionText()">{{ caption }}</p>
+
+      @if(hasExtra)
+        <div class="stx-splash-extra"><slot /></div>
+      @endif
+    </div>
+  </div>
+@endif
+
+<style data-native-exclude data-stx-public-style src="../../theme/macos.css"></style>
+<style data-native-exclude data-stx-public-style>
+:where([data-splash-screen]) {
+  --stx-splash-tone-from: #2287f8;
+  --stx-splash-tone-to: #0058b8;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 32px;
+  background: var(--stx-mac-window);
+  color: var(--stx-mac-ink);
+  font-family: var(--stx-mac-font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 280ms ease, transform 280ms ease;
+}
+:where([data-splash-screen][data-splash-state='exiting']) {
+  opacity: 0;
+  transform: scale(1.015);
+  pointer-events: none;
+}
+:where([data-splash-screen][data-tone='grey']) { --stx-splash-tone-from: #98989d; --stx-splash-tone-to: #636366; }
+:where([data-splash-screen][data-tone='blue']) { --stx-splash-tone-from: #2287f8; --stx-splash-tone-to: #0058b8; }
+:where([data-splash-screen][data-tone='red']) { --stx-splash-tone-from: #ff453a; --stx-splash-tone-to: #c9231a; }
+:where([data-splash-screen][data-tone='orange']) { --stx-splash-tone-from: #ff9f0a; --stx-splash-tone-to: #d95d16; }
+:where([data-splash-screen][data-tone='yellow']) { --stx-splash-tone-from: #ffd60a; --stx-splash-tone-to: #d49b00; }
+:where([data-splash-screen][data-tone='green']) { --stx-splash-tone-from: #34c759; --stx-splash-tone-to: #1e7e38; }
+:where([data-splash-screen][data-tone='indigo']) { --stx-splash-tone-from: #5e5ce6; --stx-splash-tone-to: #3d3ab8; }
+:where([data-splash-screen][data-tone='purple']) { --stx-splash-tone-from: #bf5af2; --stx-splash-tone-to: #8932b8; }
+:where([data-splash-screen][data-tone='pink']) { --stx-splash-tone-from: #ff375f; --stx-splash-tone-to: #c91b42; }
+:where([data-splash-screen][data-tone='ink']) { --stx-splash-tone-from: #3a3a3c; --stx-splash-tone-to: #1c1c1e; }
+
+:where([data-splash-screen]) .stx-splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 360px;
+}
+:where([data-splash-screen]) .stx-splash-mark {
+  width: 82px;
+  height: 82px;
+  border-radius: 21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(155deg, var(--stx-splash-tone-from) 0%, var(--stx-splash-tone-to) 100%);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-size: 38px;
+  line-height: 1;
+  animation: stx-splash-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:where([data-splash-screen]) .stx-splash-mark-image {
+  background: transparent;
+  overflow: hidden;
+  padding: 0;
+}
+:where([data-splash-screen]) .stx-splash-mark-image > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+:where([data-splash-screen]) .stx-splash-mark > i {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+:where([data-splash-screen]) .stx-splash-monogram {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+:where([data-splash-screen]) .stx-splash-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+  animation: stx-splash-rise 420ms 60ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:where([data-splash-screen]) .stx-splash-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: var(--stx-mac-ink);
+}
+:where([data-splash-screen]) .stx-splash-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--stx-mac-card);
+  color: var(--stx-mac-ink-secondary);
+}
+:where([data-splash-screen]) .stx-splash-subtitle {
+  margin: 7px 0 0;
+  font-size: 13px;
+  color: var(--stx-mac-ink-secondary);
+  animation: stx-splash-rise 420ms 110ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:where([data-splash-screen]) .stx-splash-subtitle:empty { display: none; }
+:where([data-splash-screen]) .stx-splash-track {
+  margin-top: 20px;
+  width: 168px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--stx-mac-well);
+  overflow: hidden;
+  animation: stx-splash-rise 420ms 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:where([data-splash-screen]) .stx-splash-bar {
+  width: 44%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--stx-splash-tone-from), var(--stx-splash-tone-to));
+  animation: stx-splash-sweep 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+:where([data-splash-screen]) .stx-splash-caption {
+  margin: 16px 0 0;
+  font-size: 11px;
+  color: var(--stx-mac-ink-tertiary);
+  animation: stx-splash-rise 420ms 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:where([data-splash-screen]) .stx-splash-caption:empty { display: none; }
+:where([data-splash-screen]) .stx-splash-extra {
+  margin-top: 12px;
+}
+@keyframes stx-splash-pop {
+  from { opacity: 0; transform: scale(0.92) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes stx-splash-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes stx-splash-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(340%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where([data-splash-screen]) .stx-splash-mark,
+  :where([data-splash-screen]) .stx-splash-title-row,
+  :where([data-splash-screen]) .stx-splash-subtitle,
+  :where([data-splash-screen]) .stx-splash-track,
+  :where([data-splash-screen]) .stx-splash-caption {
+    animation: none;
+  }
+  :where([data-splash-screen]) .stx-splash-bar {
+    width: 65%;
+    animation: none;
+  }
+}
+</style>

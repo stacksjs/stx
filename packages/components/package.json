@@ -107,6 +107,11 @@
       "bun": "./dist/settings/settings.js",
       "import": "./dist/settings/settings.js"
     },
+    "./splash-screen": {
+      "types": "./dist/ui/splash-screen/splash-screen.d.ts",
+      "bun": "./dist/splash-screen/splash-screen.js",
+      "import": "./dist/splash-screen/splash-screen.js"
+    },
     "./split-pane": {
       "types": "./dist/ui/split-pane/split-pane.d.ts",
       "bun": "./dist/split-pane/split-pane.js",

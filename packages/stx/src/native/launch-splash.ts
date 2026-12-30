@@ -26,9 +26,57 @@ export interface LaunchSplashGlyph {
   cx: number
 }
 
+export interface NativeSplashWindowPreload {
+  kind?: 'window' | 'settings'
+  name?: string
+  route?: string
+  url?: string
+  title?: string
+  width?: number
+  height?: number
+  minWidth?: number
+  minHeight?: number
+  pane?: string
+  params?: Record<string, unknown>
+  prepare?: () => unknown
+}
+
+export interface NativeSplashPreloadProgress {
+  completed: number
+  total: number
+  fraction: number
+  done: boolean
+  timedOut: boolean
+}
+
+export interface NativeSplashPreloadPlan {
+  /** Native route names or web paths to warm while the splash is showing. */
+  routes?: ReadonlyArray<string | { path: string, prepare?: () => unknown }>
+  /** Native tab IDs (or tab routes) to prewarm before first tab switch. */
+  tabs?: ReadonlyArray<string | { id: string, route?: string, prepare?: () => unknown }>
+  /** Secondary desktop windows to prewarm off-screen (including Settings). */
+  windows?: ReadonlyArray<NativeSplashWindowPreload>
+  /** Shorthand to prewarm the native Settings window during splash. */
+  settingsWindow?: boolean | Omit<NativeSplashWindowPreload, 'kind'>
+  /** Optional `createDesktopAppearance(...)` instance whose theme/swatch caches should warm. */
+  appearance?: { warm?: () => unknown } | null
+  /** Arbitrary async warmup tasks (stores, local DB, initial queries). */
+  tasks?: ReadonlyArray<() => unknown>
+  /** Max concurrent preload tasks. Default `4`. */
+  concurrency?: number
+  /** Hard safety timeout (ms) before preload readiness resolves. Default `2200`. */
+  timeoutMs?: number
+  onProgress?: (progress: NativeSplashPreloadProgress) => void
+}
+
 export interface PlayLaunchSplashOptions {
   /** Prefetch promise to wait for (capped by `maxDurationMs`) before exiting. */
   ready?: Promise<unknown> | null
+  /**
+   * Declarative routes, native tabs, secondary desktop windows, desktop
+   * appearance catalogs, and tasks to warm while the splash plays.
+   */
+  preload?: NativeSplashPreloadPlan | null
   /** Duration of the atomic frame-0 lockup hold (ms). Default `750`. */
   holdFullMs?: number
   /** Duration of the 60fps sliding-icon sweep into the centered AppIcon (ms). Default `660`. */
@@ -39,6 +87,232 @@ export interface PlayLaunchSplashOptions {
   maxDurationMs?: number
   /** Duration of the symmetric exit zoom-dissolve (ms). Default `390`. */
   fadeMs?: number
+}
+
+interface NativeSplashHost {
+  navigation?: {
+    preload?: (path: string) => unknown
+    preloadTab?: (id: string) => unknown
+  }
+  desktop?: {
+    preloadWindow?: (options: Record<string, unknown>) => unknown
+    preloadScreen?: (route: string) => unknown
+  }
+  window?: {
+    preload?: (options: Record<string, unknown>) => unknown
+  }
+}
+
+/**
+ * Warm routes, native tabs, secondary desktop windows (such as Settings),
+ * desktop theme catalogs, and custom tasks during the native launch splash.
+ * Never rejects; bounded by `timeoutMs` so offline or slow tasks never stall boot.
+ */
+export function preloadNativeSplash(
+  plan: NativeSplashPreloadPlan | null | undefined,
+  overrides?: {
+    craft?: NativeSplashHost | null
+    router?: { prefetch?: (url: string) => unknown, warmRoute?: (url: string) => unknown } | null
+  },
+): Promise<NativeSplashPreloadProgress> {
+  if (!plan)
+    return Promise.resolve({ completed: 0, total: 0, fraction: 1, done: true, timedOut: false })
+
+  const g = globalThis as unknown as {
+    craft?: NativeSplashHost
+    window?: { craft?: NativeSplashHost, stxRouter?: { prefetch?: (url: string) => unknown, warmRoute?: (url: string) => unknown } }
+    stxRouter?: { prefetch?: (url: string) => unknown, warmRoute?: (url: string) => unknown }
+  }
+  const host = overrides?.craft !== undefined ? overrides.craft : (g.window?.craft ?? g.craft ?? null)
+  const router = overrides?.router !== undefined ? overrides.router : (g.window?.stxRouter ?? g.stxRouter ?? null)
+
+  const jobs: Array<() => Promise<void>> = []
+  const seen = new Set<string>()
+  const addJob = (key: string, fn: () => Promise<void>) => {
+    if (seen.has(key))
+      return
+    seen.add(key)
+    jobs.push(fn)
+  }
+
+  if (plan.appearance && typeof plan.appearance.warm === 'function') {
+    addJob('appearance:warm', async () => {
+      await Promise.resolve(plan.appearance!.warm!())
+    })
+  }
+
+  for (const entry of plan.routes ?? []) {
+    const spec = typeof entry === 'string' ? { path: entry } : entry
+    const routePath = (spec.path || '').trim()
+    if (!routePath)
+      continue
+    addJob(`route:${routePath}`, async () => {
+      if (typeof host?.navigation?.preload === 'function')
+        await Promise.resolve(host.navigation.preload(routePath))
+      else if (typeof host?.desktop?.preloadScreen === 'function')
+        await Promise.resolve(host.desktop.preloadScreen(routePath))
+      else if (typeof router?.prefetch === 'function')
+        await Promise.resolve(router.prefetch(routePath))
+      if (typeof spec.prepare === 'function')
+        await Promise.resolve(spec.prepare())
+    })
+  }
+
+  for (const entry of plan.tabs ?? []) {
+    const spec = typeof entry === 'string' ? { id: entry } : entry
+    const id = (spec.id || spec.route || '').trim()
+    if (!id)
+      continue
+    const target = (spec.route || id).trim()
+    addJob(`tab:${id}`, async () => {
+      if (typeof host?.navigation?.preloadTab === 'function')
+        await Promise.resolve(host.navigation.preloadTab(target))
+      else if (typeof host?.navigation?.preload === 'function')
+        await Promise.resolve(host.navigation.preload(target))
+      else if (typeof host?.desktop?.preloadScreen === 'function')
+        await Promise.resolve(host.desktop.preloadScreen(target))
+      else if (target.startsWith('/') && typeof router?.prefetch === 'function')
+        await Promise.resolve(router.prefetch(target))
+      if (typeof spec.prepare === 'function')
+        await Promise.resolve(spec.prepare())
+    })
+  }
+
+  const windows: NativeSplashWindowPreload[] = [...(plan.windows ?? [])]
+  if (plan.settingsWindow) {
+    const s = plan.settingsWindow === true ? {} : plan.settingsWindow
+    windows.push({
+      kind: 'settings',
+      name: s.name ?? 'settings',
+      route: s.route ?? 'Settings',
+      url: s.url ?? '/settings',
+      title: s.title ?? 'Settings',
+      width: s.width ?? 715,
+      height: s.height ?? 640,
+      minWidth: s.minWidth ?? 660,
+      minHeight: s.minHeight ?? 460,
+      pane: s.pane,
+      params: s.params,
+      prepare: s.prepare,
+    })
+  }
+
+  for (const win of windows) {
+    const isSettings = win.kind === 'settings'
+    const name = (win.name || (isSettings ? 'settings' : win.route || win.url || 'window')).trim()
+    const route = (win.route || (isSettings ? 'Settings' : '')).trim()
+    const url = (win.url || (isSettings ? '/settings' : '')).trim()
+    addJob(`window:${name}`, async () => {
+      if (route && typeof host?.desktop?.preloadWindow === 'function') {
+        await Promise.resolve(host.desktop.preloadWindow({
+          name,
+          route,
+          title: win.title ?? (isSettings ? 'Settings' : name),
+          width: win.width ?? (isSettings ? 715 : undefined),
+          height: win.height ?? (isSettings ? 640 : undefined),
+          minWidth: win.minWidth ?? (isSettings ? 660 : undefined),
+          minHeight: win.minHeight ?? (isSettings ? 460 : undefined),
+          ...(win.params || win.pane ? { params: { ...(win.params ?? {}), ...(win.pane ? { pane: win.pane } : {}) } } : {}),
+        }))
+      }
+      else if (route && typeof host?.desktop?.preloadScreen === 'function') {
+        await Promise.resolve(host.desktop.preloadScreen(route))
+      }
+      if (url && typeof router?.warmRoute === 'function')
+        await Promise.resolve(router.warmRoute(url))
+      if (url && typeof host?.window?.preload === 'function') {
+        await Promise.resolve(host.window.preload({
+          name,
+          title: win.title ?? (isSettings ? 'Settings' : name),
+          url,
+          width: win.width ?? (isSettings ? 715 : undefined),
+          height: win.height ?? (isSettings ? 640 : undefined),
+          minWidth: win.minWidth ?? (isSettings ? 660 : undefined),
+          minHeight: win.minHeight ?? (isSettings ? 460 : undefined),
+          hidden: true,
+        }))
+      }
+      if (typeof win.prepare === 'function')
+        await Promise.resolve(win.prepare())
+    })
+  }
+
+  let taskIdx = 0
+  for (const task of plan.tasks ?? []) {
+    taskIdx++
+    addJob(`task:${taskIdx}`, async () => {
+      await Promise.resolve(task())
+    })
+  }
+
+  const total = jobs.length
+  if (total === 0) {
+    const empty: NativeSplashPreloadProgress = { completed: 0, total: 0, fraction: 1, done: true, timedOut: false }
+    plan.onProgress?.(empty)
+    return Promise.resolve(empty)
+  }
+
+  const concurrency = Math.max(1, Math.min(16, Math.round(plan.concurrency ?? 4)))
+  const timeoutMs = typeof plan.timeoutMs === 'number' && Number.isFinite(plan.timeoutMs) && plan.timeoutMs > 0
+    ? Math.round(plan.timeoutMs)
+    : 2200
+
+  let completed = 0
+  let done = false
+  let timedOut = false
+  let settled = false
+
+  const emitProgress = () => {
+    try {
+      plan.onProgress?.({
+        completed,
+        total,
+        fraction: Math.min(1, completed / total),
+        done,
+        timedOut,
+      })
+    }
+    catch {}
+  }
+
+  return new Promise<NativeSplashPreloadProgress>((resolve) => {
+    const finish = (isTimeout: boolean) => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      if (isTimeout && !done) {
+        timedOut = true
+        emitProgress()
+      }
+      resolve({
+        completed,
+        total,
+        fraction: Math.min(1, completed / total),
+        done,
+        timedOut,
+      })
+    }
+
+    const timer = setTimeout(() => finish(true), timeoutMs)
+    let cursor = 0
+    const worker = async () => {
+      while (cursor < jobs.length) {
+        const job = jobs[cursor++]!
+        try {
+          await job()
+        }
+        catch {}
+        completed++
+        emitProgress()
+      }
+    }
+    Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () => worker())).then(() => {
+      done = true
+      emitProgress()
+      finish(false)
+    })
+  })
 }
 
 // Keep the claim in the running bundle so the splash runs once per process, never on tab switches.
@@ -245,7 +519,13 @@ export function playLaunchSplash(
 
   let collapseDone = false
   let minElapsed = false
-  let dataReady = !options.ready
+  const preloadPromise = options.preload
+    ? preloadNativeSplash({ ...options.preload, timeoutMs: options.preload.timeoutMs ?? Math.min(2200, maxMs) })
+    : null
+  const combinedReady = options.ready && preloadPromise
+    ? Promise.all([Promise.resolve(options.ready).catch(() => undefined), preloadPromise])
+    : (options.ready ?? preloadPromise)
+  let dataReady = !combinedReady
 
   const maybeFinish = () => {
     if (collapseDone && minElapsed && dataReady)
@@ -298,8 +578,8 @@ export function playLaunchSplash(
     maybeFinish()
   }, minMs)
 
-  if (options.ready) {
-    Promise.resolve(options.ready).then(
+  if (combinedReady) {
+    Promise.resolve(combinedReady).then(
       () => {
         dataReady = true
         maybeFinish()

@@ -76,10 +76,16 @@ export interface NativeWindowOptions {
   persistentStorage?: boolean
   /** Web Inspector in this window. Off by default. */
   devTools?: boolean
+  /**
+   * Create the window off-screen so its WebView hydrates in the background and
+   * opens immediately on a later `nativeWindow.open()` call.
+   */
+  hidden?: boolean
 }
 
 interface CraftWindowNamespace {
   open?: (options: NativeWindowOptions) => Promise<{ name?: string }>
+  preload?: (options: NativeWindowOptions) => Promise<{ name?: string }>
   close?: () => Promise<void>
   show?: () => Promise<void>
   hide?: () => Promise<void>
@@ -131,6 +137,12 @@ export interface NativeWindow {
    * sites do not branch.
    */
   open: (options: NativeWindowOptions) => Promise<{ name: string }>
+  /**
+   * Prewarm a secondary window's HTML, stylesheets, module bundles, and
+   * (when supported by the Craft host) off-screen WebView so a later `open()`
+   * renders immediately. Deduplicated by `options.name`.
+   */
+  preload: (options: NativeWindowOptions) => Promise<{ name: string, warmed: boolean }>
   /** Close the window this page is in. */
   close: () => Promise<void>
   /** Show the existing window, anchored to its status item for tray popovers. */
@@ -186,19 +198,26 @@ export interface NativeWindow {
   }) => () => void
 }
 
+const preloadedWindows = new Map<string, Promise<{ name: string, warmed: boolean }>>()
+
+function resolveWindowUrl(url: string | undefined): string | undefined {
+  if (typeof url === 'string' && url.startsWith('/') && typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+    try {
+      return new URL(url, window.location.origin).toString()
+    }
+    catch { /* keep original */ }
+  }
+  return url
+}
+
 export const nativeWindow: NativeWindow = {
   get available(): boolean {
     return api() !== null
   },
 
   open(options: NativeWindowOptions): Promise<{ name: string }> {
-    let resolvedOptions = options
-    if (typeof options.url === 'string' && options.url.startsWith('/') && typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
-      try {
-        resolvedOptions = { ...options, url: new URL(options.url, window.location.origin).toString() }
-      }
-      catch { /* keep original */ }
-    }
+    const resolvedUrl = resolveWindowUrl(options.url)
+    const resolvedOptions = resolvedUrl !== options.url ? { ...options, url: resolvedUrl } : options
 
     // A Craft older than `window.open`, or one whose bridge rejects. A tab is
     // still better than the gesture doing nothing at all. Named rather than
@@ -216,6 +235,63 @@ export const nativeWindow: NativeWindow = {
     return ns.open(resolvedOptions)
       .then(result => ({ name: result?.name || resolvedOptions.name }))
       .catch(openInTabInstead)
+  },
+
+  preload(options: NativeWindowOptions): Promise<{ name: string, warmed: boolean }> {
+    const key = options.name
+    const existing = preloadedWindows.get(key)
+    if (existing)
+      return existing
+
+    const resolvedUrl = resolveWindowUrl(options.url)
+    const resolvedOptions: NativeWindowOptions = {
+      ...options,
+      ...(resolvedUrl !== undefined ? { url: resolvedUrl } : {}),
+      hidden: true,
+    }
+
+    const work = (async (): Promise<{ name: string, warmed: boolean }> => {
+      let warmed = false
+      const routeTarget = options.url || resolvedUrl
+      const router = typeof window !== 'undefined'
+        ? (window as unknown as { stxRouter?: { warmRoute?: (url: string) => Promise<unknown> } }).stxRouter
+        : undefined
+
+      if (routeTarget && typeof router?.warmRoute === 'function') {
+        try {
+          await router.warmRoute(routeTarget)
+          warmed = true
+        }
+        catch {}
+      }
+      else if (resolvedUrl && typeof fetch === 'function') {
+        try {
+          await fetch(resolvedUrl, { credentials: 'same-origin' })
+          warmed = true
+        }
+        catch {}
+      }
+
+      const ns = api()
+      if (ns?.preload) {
+        try {
+          const result = await ns.preload(resolvedOptions)
+          return { name: result?.name || key, warmed: true }
+        }
+        catch {}
+      }
+      return { name: key, warmed }
+    })()
+
+    preloadedWindows.set(key, work)
+    work.then((result) => {
+      if (!result.warmed && preloadedWindows.get(key) === work)
+        preloadedWindows.delete(key)
+    }, () => {
+      if (preloadedWindows.get(key) === work)
+        preloadedWindows.delete(key)
+    })
+    return work
   },
 
   close: () => call(ns => ns.close?.()),
@@ -283,24 +359,16 @@ export interface SettingsWindowOptions {
   minHeight?: number
 }
 
-/**
- * Open Settings as its own macOS System Settings window (or bring the existing
- * one forward). Uses Apple System Settings proportions (715x640, min 660x460),
- * hidden titlebar, vibrant window material, and shared persistent storage.
- *
- * When a `pane` is given and the window is already open, notifies it over
- * `BroadcastChannel('stx:settings-window:<storageKey>')` so `<SettingsWindow>`
- * switches straight to that pane without reloading.
- */
-export function openSettingsWindow(options: SettingsWindowOptions = {}): Promise<{ name: string }> {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1'
+function settingsWindowSpec(options: SettingsWindowOptions = {}): NativeWindowOptions {
+  const origin = typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+    ? window.location.origin
+    : 'http://127.0.0.1'
   const resolved = new URL(options.url ?? '/settings', origin)
   if (options.pane)
     resolved.searchParams.set('pane', options.pane)
 
-  const name = options.name ?? 'settings'
-  return nativeWindow.open({
-    name,
+  return {
+    name: options.name ?? 'settings',
     title: options.title ?? 'Settings',
     url: resolved.toString(),
     width: options.width ?? 715,
@@ -311,7 +379,20 @@ export function openSettingsWindow(options: SettingsWindowOptions = {}): Promise
     webWindowMaterial: true,
     chromeControls: false,
     persistentStorage: true,
-  }).then((opened) => {
+  }
+}
+
+/**
+ * Open Settings as its own macOS System Settings window (or bring the existing
+ * one forward). Uses Apple System Settings proportions (715x640, min 660x460),
+ * hidden titlebar, vibrant window material, and shared persistent storage.
+ *
+ * When a `pane` is given and the window is already open, notifies it over
+ * `BroadcastChannel('stx:settings-window:<storageKey>')` so `<SettingsWindow>`
+ * switches straight to that pane without reloading.
+ */
+export function openSettingsWindow(options: SettingsWindowOptions = {}): Promise<{ name: string }> {
+  return nativeWindow.open(settingsWindowSpec(options)).then((opened) => {
     if (options.pane && typeof BroadcastChannel === 'function') {
       try {
         const channel = new BroadcastChannel(`stx:settings-window:${options.storageKey || 'settings'}`)
@@ -322,4 +403,17 @@ export function openSettingsWindow(options: SettingsWindowOptions = {}): Promise
     }
     return opened
   })
+}
+
+/**
+ * Prewarm the Settings window during splash or idle so `Cmd+,` opens
+ * immediately without cold HTML/CSS/bundle fetch or WebView boot lag.
+ */
+export function preloadSettingsWindow(options: SettingsWindowOptions = {}): Promise<{ name: string, warmed: boolean }> {
+  return nativeWindow.preload(settingsWindowSpec(options))
+}
+
+/** Reset cached window preload entries (for isolated unit tests). */
+export function resetPreloadedWindowsForTests(): void {
+  preloadedWindows.clear()
 }
