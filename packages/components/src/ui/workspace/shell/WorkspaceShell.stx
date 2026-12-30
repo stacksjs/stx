@@ -1,0 +1,245 @@
+<script server>
+export const sidebarOpen = $bool($props.sidebarOpen, true)
+/* Pixels. What a double click on the separator goes back to is `defaultSidebarWidth`. */
+export const minSidebarWidth = $num($props.minSidebarWidth) || 200
+export const maxSidebarWidth = $num($props.maxSidebarWidth) || 400
+export const defaultSidebarWidth = $num($props.defaultSidebarWidth) || 240
+export const sidebarWidth = $num($props.sidebarWidth) || defaultSidebarWidth
+export const step = $num($props.step) || 16
+export const sidebarLabel = $props.sidebarLabel || 'Sidebar'
+export const resizeLabel = $props.resizeLabel || 'Resize sidebar'
+export const className = $props.className || ''
+export const shellId = $props.id || `workspace-${$uid}`
+export const sidebarId = `${shellId}-sidebar`
+export const hasStrip = Boolean($slots && $slots['sidebar-strip'])
+export const hasTop = Boolean($slots && $slots['sidebar-top'])
+export const hasFooter = Boolean($slots && $slots['sidebar-footer'])
+</script>
+
+<script client>
+/*
+ * <WorkspaceShell>: the window of a desktop app. A tinted window, a sidebar
+ * that sits on it, and a rounded card that floats beside the sidebar.
+ *
+ * The widths are in ./core and the drag in ./view; this is the wiring.
+ */
+import { registerComponentApi } from '../../../utils/component-api'
+import { WorkspaceShellView } from './view'
+
+const emit = defineEmits(['sidebar-toggle', 'sidebar-resize', 'sidebar-resize-end'])
+const shellId = {{ shellId }}
+
+function asBoolean(value) {
+  if (value == null) return false
+  if (typeof value === 'string') return !['false', '0', 'off', 'no'].includes(value.trim().toLowerCase())
+  return Boolean(value)
+}
+
+const liveOpen = useReactiveProp('sidebarOpen', {{ sidebarOpen }}, { parse: asBoolean })
+const liveWidth = useReactiveProp('sidebarWidth', {{ sidebarWidth }})
+
+const rootRef = useRef('workspace-shell')
+let shell = null
+let unregister = null
+
+const api = {
+  isSidebarOpen: () => (shell ? shell.sidebarOpen : asBoolean(liveOpen())),
+  openSidebar: () => { if (shell) shell.setSidebarOpen(true, true) },
+  closeSidebar: () => { if (shell) shell.setSidebarOpen(false, true) },
+  toggleSidebar: () => { if (shell) shell.toggleSidebar() },
+  getSidebarWidth: () => (shell ? shell.sidebarWidth : Number(liveWidth())),
+  setSidebarWidth: (width) => { if (shell) shell.setSidebarWidth(width, true) },
+}
+
+onMount(() => {
+  const root = rootRef()
+  if (!root) return
+
+  shell = new WorkspaceShellView(root, {
+    sidebarOpen: asBoolean(liveOpen()),
+    sidebarWidth: Number(liveWidth()),
+    limits: { min: {{ minSidebarWidth }}, max: {{ maxSidebarWidth }}, initial: {{ defaultSidebarWidth }} },
+    step: {{ step }},
+  }, {
+    onSidebarToggle(detail) { emit('sidebar-toggle', detail) },
+    onSidebarResize(detail) { emit('sidebar-resize', detail) },
+    onSidebarResizeEnd(detail) { emit('sidebar-resize-end', detail) },
+  })
+  unregister = registerComponentApi(shellId, api)
+
+  effect(() => shell.setSidebarOpen(asBoolean(liveOpen())))
+  effect(() => shell.setSidebarWidth(Number(liveWidth())))
+})
+
+onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
+  if (shell) shell.destroy()
+  shell = null
+})
+
+defineExpose(api)
+</script>
+
+<div
+  ref="workspace-shell"
+  id="{{ shellId }}"
+  data-stx-workspace
+  data-sidebar="{{ sidebarOpen ? 'open' : 'closed' }}"
+  class="stx-workspace {{ className }}"
+  style="--stx-workspace-sidebar-width: {{ sidebarWidth }}px"
+>
+  <aside data-workspace="sidebar" id="{{ sidebarId }}" class="stx-workspace-sidebar" aria-label="{{ sidebarLabel }}" @if(!sidebarOpen)inert@endif>
+    {{-- Always there: it is the room beside the window buttons, and what the window is dragged by. --}}
+    <div data-workspace="strip" class="stx-workspace-strip" data-craft-drag>
+      @if(hasStrip)<slot name="sidebar-strip" />@endif
+    </div>
+    @if(hasTop)
+      <div data-workspace="top" class="stx-workspace-top"><slot name="sidebar-top" /></div>
+    @endif
+    <div data-workspace="body" class="stx-workspace-body"><slot name="sidebar" /></div>
+    @if(hasFooter)
+      <div data-workspace="footer" class="stx-workspace-footer"><slot name="sidebar-footer" /></div>
+    @endif
+  </aside>
+  <div
+    data-workspace="separator"
+    class="stx-workspace-separator"
+    role="separator"
+    tabindex="0"
+    aria-orientation="vertical"
+    aria-label="{{ resizeLabel }}"
+    aria-controls="{{ sidebarId }}"
+    aria-valuemin="{{ minSidebarWidth }}"
+    aria-valuemax="{{ maxSidebarWidth }}"
+    aria-valuenow="{{ sidebarWidth }}"
+  ></div>
+  <main data-workspace="card" class="stx-workspace-card" tabindex="-1"><slot /></main>
+</div>
+
+<style>
+/*
+ * The names a host sets are read, never declared, so they work wherever they
+ * are set: on the page, on the shell, or on anything around it. What is left
+ * unset falls back to the library's role tokens.
+ */
+:where([data-stx-workspace]) {
+  --ws-window: var(--stx-workspace-window, var(--stx-surface, #fafafa));
+  --ws-accent: var(--stx-workspace-accent, var(--stx-accent, #2563eb));
+  --ws-tinted: color-mix(in srgb, var(--ws-accent) var(--stx-workspace-tint, 9%), var(--ws-window));
+  --ws-gap: var(--stx-workspace-gap, 8px);
+  --ws-hairline: var(--stx-workspace-hairline, rgb(0 0 0 / .1));
+  --ws-shadow: var(--stx-workspace-shadow, 0 1.5px 10px rgb(0 0 0 / .07));
+  /* Where the first thing beside the window buttons begins, and where a card's own top bar does. */
+  --stx-workspace-controls-inset: max(10px, calc(var(--craft-window-controls-width, 0px) + 4px));
+  --stx-workspace-bar-inset: 16px;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--ws-window);
+  background-image: linear-gradient(165deg, var(--ws-tinted), var(--ws-window) 46%);
+  color: var(--stx-workspace-fg, var(--stx-fg, #171717));
+}
+:where(.dark) :where([data-stx-workspace]) {
+  --ws-hairline: var(--stx-workspace-hairline, rgb(255 255 255 / .13));
+  --ws-shadow: var(--stx-workspace-shadow, 0 1.5px 10px rgb(0 0 0 / .34));
+}
+:where([data-stx-workspace][data-sidebar="closed"]) { --stx-workspace-bar-inset: var(--stx-workspace-controls-inset); }
+
+/* Craft paints the real window material behind the page: only tint it. */
+html[data-craft-web-material]:has([data-stx-workspace]) body { background: transparent; }
+html[data-craft-web-material] [data-stx-workspace] {
+  background-color: transparent;
+  background-image: linear-gradient(165deg,
+    color-mix(in srgb, var(--ws-tinted) var(--stx-workspace-material, 95%), transparent),
+    color-mix(in srgb, var(--ws-window) var(--stx-workspace-material, 95%), transparent) 46%);
+}
+
+[data-stx-workspace] > .stx-workspace-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--stx-workspace-sidebar-width, 240px);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 300ms ease-out, visibility 0s;
+}
+[data-stx-workspace][data-sidebar="closed"] > .stx-workspace-sidebar {
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition: transform 300ms ease-out, visibility 0s 300ms;
+}
+[data-stx-workspace] .stx-workspace-strip {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 46px;
+  /* Level with the middle of the window buttons, for a control 28 pixels high. */
+  padding: var(--stx-workspace-strip-top, max(4px, calc(var(--craft-window-controls-inset-y, 10px) + (var(--craft-window-controls-height, 28px) - var(--craft-window-controls-inset-y, 10px)) / 2 - 14px))) 8px 0 var(--stx-workspace-controls-inset);
+}
+[data-stx-workspace] .stx-workspace-top { display: grid; flex: none; gap: 6px; padding: 0 10px 6px; }
+[data-stx-workspace] .stx-workspace-body { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+[data-stx-workspace] .stx-workspace-footer { display: flex; flex: none; align-items: center; box-sizing: border-box; height: 46px; padding: 0 8px 2px; }
+
+/* Nothing to see until it is pointed at: the gap beside the card is the edge. */
+[data-stx-workspace] > .stx-workspace-separator {
+  position: absolute;
+  z-index: 1;
+  top: var(--ws-gap);
+  bottom: var(--ws-gap);
+  left: calc(var(--stx-workspace-sidebar-width, 240px) - 6px);
+  width: 9px;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+  transition: left 300ms ease-out;
+}
+[data-stx-workspace] > .stx-workspace-separator::after {
+  content: '';
+  position: absolute;
+  inset: 10px 4px 10px 3px;
+  border-radius: 2px;
+  background: var(--ws-accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+[data-stx-workspace] > .stx-workspace-separator:hover::after,
+[data-stx-workspace][data-resizing] > .stx-workspace-separator::after { opacity: .55; }
+[data-stx-workspace] > .stx-workspace-separator:focus-visible::after { opacity: 1; }
+[data-stx-workspace][data-sidebar="closed"] > .stx-workspace-separator { display: none; }
+
+/* The card the work happens on. It never scrolls; what is inside it does. */
+[data-stx-workspace] > .stx-workspace-card {
+  position: absolute;
+  inset: var(--ws-gap) var(--ws-gap) var(--ws-gap) var(--stx-workspace-sidebar-width, 240px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overflow: clip;
+  border-radius: var(--stx-workspace-radius, 10px);
+  outline: none;
+  background: var(--stx-workspace-card, var(--stx-content, #ffffff));
+  box-shadow: 0 0 0 .5px var(--ws-hairline), var(--ws-shadow);
+  transition: left 300ms ease-out;
+}
+[data-stx-workspace][data-sidebar="closed"] > .stx-workspace-card { left: var(--ws-gap); }
+
+/* A drag follows the pointer, not an animation, and selects nothing it passes. */
+[data-stx-workspace][data-resizing] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+[data-stx-workspace][data-resizing] > * { transition: none; }
+[data-stx-workspace][data-resizing] iframe { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-workspace] > *,
+  [data-stx-workspace][data-sidebar="closed"] > .stx-workspace-sidebar { transition: none; }
+  [data-stx-workspace] > .stx-workspace-separator::after { transition: none; }
+}
+@media (forced-colors: active) {
+  [data-stx-workspace] > .stx-workspace-card { outline: 1px solid CanvasText; }
+  [data-stx-workspace] > .stx-workspace-separator:is(:hover, :focus-visible)::after { background: Highlight; }
+}
+</style>
