@@ -7,6 +7,7 @@ import { compileScreenSource, nativePrimitivesDir } from '../../src/native/compi
 import { prepareSharedNativeScreen } from '../../src/native/runtime/shared-screen'
 import { generateSignalsRuntimeDev } from '../../src/signals'
 import { installNodeConstants } from '../../test-utils/dom-runtime-shim'
+import { findRendered, firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 import { restoreGlobalsAfterEach } from '../../test-utils/native-globals'
 import { createTempDir } from '../../src/temp-dir'
 
@@ -47,12 +48,13 @@ function reset() { draft.set('Reset'); choice.set('one') }
       receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: id, nativeEvent: data } }))
       screen.host.flush()
     }
-    const initial = sent.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations)
-    expect(initial).toContainEqual(expect.objectContaining({ id: input.id, patch: { props: { value: 'Seed' } } }))
-    expect(initial).toContainEqual(expect.objectContaining({ id: picker.id, patch: { props: { value: 'one' } } }))
-    const inputHandler = initial.find(op => op.id === input.id && op.patch?.events?.onChangeText).patch.events.onChangeText
-    const pickerHandler = initial.find(op => op.id === picker.id && op.patch?.events?.onValueChange).patch.events.onValueChange
-    const resetHandler = initial.find(op => op.id === button.id && op.patch?.events?.onPress).patch.events.onPress
+    // The first render already carries the bound values and handler ids.
+    expect(input.props.value).toBe('Seed')
+    expect(picker.props.value).toBe('one')
+    const inputHandler = input.events.onChangeText
+    const pickerHandler = picker.events.onValueChange
+    const resetHandler = button.events.onPress
+    expect([inputHandler, pickerHandler, resetHandler].every(id => typeof id === 'string' && id.length > 0)).toBe(true)
     sent.length = 0
     send(inputHandler, { text: 'Typed' })
     send(pickerHandler, { value: 'two' })
@@ -101,9 +103,9 @@ function toggle() { active.set(!active()) }
     expect(rendered.style.backgroundColor).toBe('#020617')
     expect(rendered.children[0].style.color).toBe('#ffffff')
     const ops = () => sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(ops()).toContainEqual(expect.objectContaining({ patch: { style: expect.objectContaining({ fontSize: 24, color: '#93c5fd' }) } }))
-    expect(ops()).toContainEqual(expect.objectContaining({ patch: { props: { symbol: 'figure.outdoor.cycle', iconify: 'i-lucide-bike' } } }))
-    const press = ops().find(operation => operation.patch?.events?.onPress)
+    expect(rendered.children[1].style).toMatchObject({ fontSize: 24, color: '#93c5fd' })
+    expect(rendered.children[3].props).toMatchObject({ symbol: 'figure.outdoor.cycle', iconify: 'i-lucide-bike' })
+    const press = { patch: { events: { onPress: findRendered(rendered, node => !!node.events?.onPress)!.events.onPress } } }
     sent.length = 0
     receive(JSON.stringify({ type: 'APPEARANCE', payload: { colorScheme: 'light' } }))
     screen.host.flush()
@@ -156,13 +158,11 @@ function increment() { count.set(count() + 1) }
       },
     })
     expect(sent[0].payload.document).not.toHaveProperty('root')
-    const initialOps = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(initialOps).toContainEqual(expect.objectContaining({
-      op: 'updateNode',
-      patch: { children: ['0'] },
-    }))
-    const listener = initialOps.find(operation => operation.patch?.events?.onPress)
-    expect(listener).toBeTruthy()
+    const rendered = firstRender(sent)
+    expect(renderedText(findRendered(rendered, node => node.type === 'Text'))).toBe('0')
+    const onPress = findRendered(rendered, node => !!node.events?.onPress)?.events.onPress
+    expect(onPress).toBeTruthy()
+    const listener = { patch: { events: { onPress } } }
 
     sent.length = 0
     receive(JSON.stringify({
@@ -204,11 +204,11 @@ function requested() { status.set('requested') }
     screen.mount(window.stx, window.__stx_latestSetup)
     screen.host.flush()
 
-    const initialOps = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    const showListener = initialOps.find(operation => operation.patch?.events?.onShow)
-    const requestListener = initialOps.find(operation => operation.patch?.events?.onRequestClose)
-    expect(showListener).toBeTruthy()
-    expect(requestListener).toBeTruthy()
+    const modal = findRendered(firstRender(sent), node => node.type === 'Modal')
+    expect(modal?.events.onShow).toBeTruthy()
+    expect(modal?.events.onRequestClose).toBeTruthy()
+    const showListener = { patch: { events: { onShow: modal!.events.onShow } } }
+    const requestListener = { patch: { events: { onRequestClose: modal!.events.onRequestClose } } }
 
     sent.length = 0
     receive(JSON.stringify({
@@ -275,33 +275,33 @@ function select(id) { selected.set(id) }
     screen.mount(window.stx, window.__stx_latestSetup)
     screen.host.flush()
 
-    const initialOps = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(initialOps.some(operation => operation.id === sourceButtonId && operation.patch?.events?.onPress)).toBe(false)
-    expect(initialOps.filter(operation => operation.op === 'createNode')).toHaveLength(8)
-    const adaLabel = initialOps.find(operation => operation.patch?.children?.[0] === 'Ada')
-    const beaLabel = initialOps.find(operation => operation.patch?.children?.[0] === 'Bea')
-    expect(adaLabel).toBeTruthy()
-    expect(beaLabel).toBeTruthy()
-    const beaRow = initialOps.find(operation => operation.op === 'insertChild' && operation.childId === beaLabel.id)?.parentId
-    const beaButton = initialOps.find(operation => operation.op === 'insertChild' && operation.parentId === beaRow
-      && initialOps.some(candidate => candidate.id === operation.childId && candidate.patch?.events?.onPress))?.childId
-    const beaInput = initialOps.find(operation => operation.op === 'insertChild' && operation.parentId === beaRow
-      && initialOps.some(candidate => candidate.op === 'createNode' && candidate.id === operation.childId && candidate.node?.type === 'TextInput'))?.childId
-    const adaRow = initialOps.find(operation => operation.op === 'insertChild' && operation.childId === adaLabel.id)?.parentId
-    const adaButton = initialOps.find(operation => operation.op === 'insertChild' && operation.parentId === adaRow
-      && initialOps.some(candidate => candidate.id === operation.childId && candidate.patch?.events?.onPress))?.childId
+    // The keyed rows are drawn in the first render, bound, with their
+    // handlers. The template they are cloned from never reaches the host.
+    const rendered = firstRender(sent)
+    expect(findRendered(rendered, node => node.id === sourceButtonId)).toBeUndefined()
+    expect(sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toEqual([])
+    const listScroll = findRendered(rendered, node => node.props?.testID === 'list-scroll')!
+    const rows = listScroll.children.filter((child): child is Exclude<typeof child, string> => typeof child !== 'string')
+    expect(rows).toHaveLength(2)
+    const rowWith = (label: string) => rows.find(row => row.children.some(child => typeof child !== 'string' && renderedText(child) === label))!
+    const childOf = (row: ReturnType<typeof rowWith>, match: (node: any) => boolean) => row.children.find(child => typeof child !== 'string' && match(child)) as any
+    const adaRow = rowWith('Ada')
+    const beaRow = rowWith('Bea')
+    const beaLabel = childOf(beaRow, node => renderedText(node) === 'Bea')
+    const beaButton = childOf(beaRow, node => !!node.events?.onPress)?.id
+    const beaInput = childOf(beaRow, node => node.type === 'TextInput')?.id
+    const adaButtonNode = childOf(adaRow, node => !!node.events?.onPress)
+    const adaButton = adaButtonNode?.id
     expect(beaButton).toBeTruthy()
     expect(beaInput).toBeTruthy()
     expect(adaButton).toBeTruthy()
-    // Text inputs now install focus tracking as they materialize. Authored
-    // handlers join that existing multiplexer, so its id can arrive in the
-    // createNode rather than a later updateNode. Exercise that exact id below.
-    const beaFocus = initialOps.find(operation => operation.id === beaInput && operation.patch?.events?.onFocus)?.patch.events.onFocus
-      ?? initialOps.find(operation => operation.id === beaInput && operation.op === 'createNode')?.node.events.onFocus
+    // Text inputs install focus tracking as they materialize; authored
+    // handlers join that multiplexer. Exercise that exact id below.
+    const beaFocus = childOf(beaRow, node => node.type === 'TextInput')?.events.onFocus
     expect(beaFocus).toMatch(/^h/)
 
-    const reorderId = (compiled.document.root.children[2] as any).props.__stxId
-    const reorderListener = initialOps.find(operation => operation.id === reorderId && operation.patch?.events?.onPress)
+    const reorderNode = findRendered(rendered, node => node.props?.testID === 'reorder')!
+    const reorderListener = { patch: { events: { onPress: reorderNode.events.onPress } } }
     sent.length = 0
     receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: reorderListener.patch.events.onPress, nativeEvent: {} } }))
     screen.host.flush()
@@ -325,7 +325,7 @@ function select(id) { selected.set(id) }
       patch: { children: ['Selected b'] },
     }))
 
-    const adaListener = initialOps.find(operation => operation.id === adaButton && operation.patch?.events?.onPress)
+    const adaListener = { patch: { events: { onPress: adaButtonNode.events.onPress } } }
     sent.length = 0
     receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: adaListener.patch.events.onPress, nativeEvent: {} } }))
     screen.host.flush()
@@ -352,8 +352,7 @@ const wide = state(false)
     screen.mount(window.stx, window.__stx_latestSetup)
     screen.host.flush()
 
-    const updates = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(updates).toContainEqual(expect.objectContaining({ patch: { style: { width: 100 } } }))
+    expect(firstRender(sent).style).toMatchObject({ width: 100 })
   })
 
   it('keeps structured native prop bindings as objects', async () => {
@@ -375,10 +374,7 @@ const image = state({ uri: 'avatar.png' })
     screen.mount(window.stx, window.__stx_latestSetup)
     screen.host.flush()
 
-    const updates = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(updates).toContainEqual(expect.objectContaining({
-      patch: { props: { accessibilityState: { uri: 'avatar.png' } } },
-    }))
+    expect(firstRender(sent).props.accessibilityState).toEqual({ uri: 'avatar.png' })
   })
 
   it('updates conditional rows and imported labels after a native pull-to-refresh', async () => {
@@ -415,13 +411,14 @@ function refresh() {
     }
     vm.runInNewContext(code, scope)
     await Bun.sleep(0)
-    const initial = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    // A loop row is bound before it is inserted, so its text arrives with the
-    // node it belongs to rather than as a patch after it.
-    const textsOf = (operations: any[]) => operations.flatMap(operation => operation.node?.children ?? operation.patch?.children ?? [])
-    expect(textsOf(initial)).toContain('Session: Run')
-    const listener = initial.find(operation => operation.patch?.events?.onRefresh)
-    expect(listener).toBeTruthy()
+    // A loop row is bound before the first render, so its text is drawn
+    // with it, and the row's hidden :if branch is not drawn at all.
+    const rendered = firstRender(sent)
+    expect(renderedNodes(rendered).map(renderedText)).toContain('Session: Run')
+    expect(renderedNodes(rendered).map(renderedText)).not.toContain('Ready Run')
+    const onRefresh = findRendered(rendered, node => !!node.events?.onRefresh)?.events.onRefresh
+    expect(onRefresh).toBeTruthy()
+    const listener = { patch: { events: { onRefresh } } }
     sent.length = 0
     receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: listener.patch.events.onRefresh, nativeEvent: {} } }))
     await Bun.sleep(0)
@@ -464,11 +461,10 @@ function increment() { count.set(count() + 1) }
     vm.runInNewContext(code, scope)
     await Promise.resolve()
 
-    const initialOps = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    const listener = initialOps.find(operation => operation.patch?.events?.onPress)
-    expect(listener).toBeTruthy()
+    const onPress = findRendered(firstRender(sent), node => !!node.events?.onPress)?.events.onPress
+    expect(onPress).toBeTruthy()
     sent.length = 0
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerName: listener.patch.events.onPress, nativeEvent: {} } }))
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerName: onPress, nativeEvent: {} } }))
     await Promise.resolve()
 
     const updates = sent.flatMap(message => message.payload.operations)
@@ -659,9 +655,9 @@ function leave() { craft.navigation.back() }
     }
     vm.runInNewContext(code, scope)
     await Bun.sleep(0)
-    const operations = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(operations).toContainEqual(expect.objectContaining({ patch: { children: ['Ready'] } }))
-    const listener = operations.find(operation => operation.patch?.events?.onPress).patch.events.onPress
+    const rendered = firstRender(sent)
+    expect(renderedNodes(rendered).map(renderedText)).toContain('Ready')
+    const listener = findRendered(rendered, node => !!node.events?.onPress)!.events.onPress
     receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: listener, nativeEvent: {} } }))
     expect(sent.at(-1)).toMatchObject({ type: 'NAVIGATE_BACK' })
   })
@@ -695,8 +691,7 @@ const title = state(label(kind))
     }
     vm.runInNewContext(code, scope)
     await Bun.sleep(0)
-    const operations = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(operations).toContainEqual(expect.objectContaining({ patch: { children: ['SAVED'] } }))
+    expect(renderedNodes(firstRender(sent)).map(renderedText)).toContain('SAVED')
     expect(scope.craft.storage.getSync('kind')).toBe('saved')
   })
 
@@ -732,13 +727,13 @@ function increment() { count.set(count() + 1) }
     vm.runInNewContext(code, scope)
     await Bun.sleep(0)
 
-    const initial = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(initial.filter(operation => operation.patch?.children?.[0] === 'Local 0')).toHaveLength(2)
-    const presses = initial.filter(operation => operation.patch?.events?.onPress)
+    const rendered = renderedNodes(firstRender(sent))
+    expect(rendered.filter(node => renderedText(node) === 'Local 0')).toHaveLength(2)
+    const presses = rendered.filter(node => !!node.events?.onPress)
     expect(presses).toHaveLength(2)
 
     sent.length = 0
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: presses[0].patch.events.onPress, nativeEvent: {} } }))
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: presses[0].events.onPress, nativeEvent: {} } }))
     scope.__stx_host.flush()
     const updates = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
     expect(updates.filter(operation => operation.patch?.children?.[0] === 'Local 1')).toHaveLength(1)

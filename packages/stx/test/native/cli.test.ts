@@ -21,6 +21,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { compileScreenBundle } from '../../src/native/compiler/bundle'
 import { createTempDir } from '../../src/temp-dir'
+import { firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 const CLI = path.join(import.meta.dir, '..', '..', 'bin', 'cli.ts')
 
@@ -224,7 +225,11 @@ function goBack() { globalThis.craft.navigation.back() }
         node.children.forEach(collect)
       }
       collect(sent.find(message => message.type === 'RENDER')!.payload.document)
-      const handlers = controls.map(id => operations.findLast(operation => operation.id === id && operation.patch?.events?.onPress)?.patch.events.onPress)
+      // A control's handler id comes with the first render (stacksjs/stx#2384),
+      // or with a later mutation that rebound it.
+      const rendered = renderedNodes(firstRender(sent))
+      const handlers = controls.map(id => operations.findLast(operation => operation.id === id && operation.patch?.events?.onPress)?.patch.events.onPress
+        ?? rendered.find(node => node.id === id)?.events.onPress)
       expect(handlers.every(id => typeof id === 'string')).toBe(true)
       return {
         scope,
@@ -238,7 +243,7 @@ function goBack() { globalThis.craft.navigation.back() }
 
     const home = await start()
     expect(home.scope.craft.route).toEqual({ name: 'home', params: {} })
-    expect(home.sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toContainEqual(expect.objectContaining({ patch: { children: ['Count 0'] } }))
+    expect(renderedNodes(firstRender(home.sent)).map(renderedText)).toContain('Count 0')
     await home.event(0)
     expect(home.sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toContainEqual(expect.objectContaining({ patch: { children: ['Count 1'] } }))
     await home.event(1)
@@ -246,7 +251,7 @@ function goBack() { globalThis.craft.navigation.back() }
 
     const details = await start('details', { id: 7 })
     expect(details.scope.craft.route).toEqual({ name: 'details', params: { id: 7 } })
-    expect(details.sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toContainEqual(expect.objectContaining({ patch: { children: ['Item 7'] } }))
+    expect(renderedNodes(firstRender(details.sent)).map(renderedText)).toContain('Item 7')
     await details.event(0)
     await details.event(1)
     expect(details.sent.find(message => message.type === 'NAVIGATE_REPLACE')?.payload).toEqual({ screen: 'home', params: { from: 7 } })

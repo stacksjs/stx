@@ -3,6 +3,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { compileNativeBundle } from '../../src/native/compiler/bundle'
 import { createTempDir } from '../../src/temp-dir'
+import { findRendered, firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 interface NativeSession {
   scope: Record<string, any>
@@ -16,21 +17,15 @@ function operations(session: NativeSession): any[] {
     .flatMap(message => message.payload.operations)
 }
 
-function nodeIdFor(session: NativeSession, testID: string): string {
-  const render = session.sent.find(message => message.type === 'RENDER')?.payload.document
-  const visit = (node: any): string | undefined => {
-    if (node?.props?.testID === testID) return String(node.props.__stxId)
-    for (const child of node?.children ?? []) {
-      if (child && typeof child === 'object') {
-        const found = visit(child)
-        if (found) return found
-      }
-    }
-    return undefined
-  }
-  const id = visit(render)
-  if (!id) throw new Error(`No native node with testID ${testID}`)
-  return id
+/** The texts a screen's first render draws, bound (stacksjs/stx#2384). */
+function drawnFirst(session: NativeSession): string[] {
+  return renderedNodes(firstRender(session.sent)).map(renderedText)
+}
+
+function renderedFor(session: NativeSession, testID: string) {
+  const node = findRendered(firstRender(session.sent), candidate => candidate.props?.testID === testID)
+  if (!node) throw new Error(`No native node with testID ${testID}`)
+  return node
 }
 
 async function start(bundle: string, route?: string, params?: Record<string, unknown>, focused?: boolean): Promise<NativeSession> {
@@ -67,10 +62,12 @@ async function start(bundle: string, route?: string, params?: Record<string, unk
 }
 
 async function press(session: NativeSession, testID: string): Promise<void> {
-  const id = nodeIdFor(session, testID)
+  // The handler id comes with the first render (stacksjs/stx#2384), or with
+  // a later mutation that rebound the node.
+  const node = renderedFor(session, testID)
   const handlerId = operations(session)
-    .find(operation => operation.id === id && operation.patch?.events?.onPress)
-    ?.patch.events.onPress
+    .find(operation => operation.id === node.id && operation.patch?.events?.onPress)
+    ?.patch.events.onPress ?? node.events.onPress
   expect(handlerId, `no onPress handler on ${testID}`).toBeTruthy()
   session.receive({ type: 'EVENT', payload: { handlerId, nativeEvent: {} } })
   await Bun.sleep(0)
@@ -118,7 +115,7 @@ const from = Number(craft.route.params.from)
 
     const home = await start(bundle)
     expect(home.sent.find(message => message.type === 'RENDER')?.payload.document).toMatchObject({ type: 'View' })
-    expect(operations(home)).toContainEqual(expect.objectContaining({ patch: { children: ['Home 0'] } }))
+    expect(drawnFirst(home)).toContain('Home 0')
     await press(home, 'home-bump')
     expect(operations(home)).toContainEqual(expect.objectContaining({ patch: { children: ['Home 1'] } }))
 
@@ -136,8 +133,7 @@ const from = Number(craft.route.params.from)
     })
 
     const details = await start(bundle, 'details', { id: 7 })
-    expect(operations(details)).toContainEqual(expect.objectContaining({ patch: { children: ['Details 7'] } }))
-    expect(operations(details)).toContainEqual(expect.objectContaining({ patch: { children: ['Details count 0'] } }))
+    expect(drawnFirst(details)).toEqual(expect.arrayContaining(['Details 7', 'Details count 0']))
     await press(details, 'details-bump')
     expect(operations(details)).toContainEqual(expect.objectContaining({ patch: { children: ['Details count 1'] } }))
     await press(details, 'replace-summary')
@@ -154,8 +150,7 @@ const from = Number(craft.route.params.from)
 
     // A second controller gets fresh state even when it opens the same route.
     const freshDetails = await start(bundle, 'details', { id: 42 })
-    expect(operations(freshDetails)).toContainEqual(expect.objectContaining({ patch: { children: ['Details 42'] } }))
-    expect(operations(freshDetails)).toContainEqual(expect.objectContaining({ patch: { children: ['Details count 0'] } }))
+    expect(drawnFirst(freshDetails)).toEqual(expect.arrayContaining(['Details 42', 'Details count 0']))
   })
 })
 

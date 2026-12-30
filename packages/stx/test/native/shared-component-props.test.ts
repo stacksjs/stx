@@ -4,6 +4,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { compileSharedScreenBundle } from '../../src/native/compiler/bundle'
 import { createTempDir } from '../../src/temp-dir'
+import { findRendered, firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 async function boot(source: string, components: Record<string, string>) {
   const root = createTempDir('stx-shared-props-')
@@ -28,10 +29,13 @@ async function boot(source: string, components: Record<string, string>) {
   vm.runInNewContext(code, scope)
   const settle = async () => { await Bun.sleep(5); scope.__stx_host.flush() }
   await settle()
+  // Handler ids arrive with the first render (stacksjs/stx#2384), or with
+  // the mutation that created or rebound the node afterwards.
   const press = async () => {
-    const operation = messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).find(op => op.patch?.events?.onPress)
-    expect(operation).toBeTruthy()
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: operation.patch.events.onPress, nativeEvent: {} } }))
+    const handler = findRendered(firstRender(messages), node => !!node.events?.onPress)?.events.onPress
+      ?? messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).find(op => op.patch?.events?.onPress)?.patch.events.onPress
+    expect(handler).toBeTruthy()
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: handler, nativeEvent: {} } }))
     await settle()
   }
   const fireControl = async (type: string, event: string, payload: unknown) => {
@@ -41,9 +45,10 @@ async function boot(source: string, components: Record<string, string>) {
     const control = nodes.find(n => n.type === type)
     expect(control).toBeTruthy()
     const operations = messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations)
-    const listener = operations.slice().reverse().find(op => op.id === control.id && op.patch?.events?.[event])
-    expect(listener).toBeTruthy()
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: listener.patch.events[event], nativeEvent: payload } }))
+    const handler = operations.slice().reverse().find(op => op.id === control.id && op.patch?.events?.[event])?.patch.events[event]
+      ?? control.events?.[event]
+    expect(handler).toBeTruthy()
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: handler, nativeEvent: payload } }))
     await settle()
   }
   return { scope, errors, messages, settle, press, fireControl, stop: () => scope.__stxNativeUnmount() }
@@ -182,7 +187,10 @@ const item = useReactiveProp('item', { label: 'Default' })
 </script><p :text="item().label" />`,
     })
     try {
-      const texts = () => app.messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).flatMap(op => op.patch?.children ?? [])
+      const texts = () => [
+        ...app.messages.filter(m => m.type === 'RENDER').flatMap(m => renderedNodes(m.payload.document).map(renderedText)),
+        ...app.messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).flatMap(op => op.patch?.children ?? []),
+      ]
       expect(texts()).toContain('First')
       expect(texts()).toContain('Second')
       app.messages.length = 0

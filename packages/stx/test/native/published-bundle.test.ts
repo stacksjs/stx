@@ -3,6 +3,7 @@ import { cp, mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import vm from 'node:vm'
 import { createTempDir } from '../../src/temp-dir'
+import { findRendered, firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 let directory: string
 
@@ -46,12 +47,13 @@ for (const layout of ['native/compiler', '.']) {
       },
     })
     await Bun.sleep(0)
-    const operations = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(operations).toContainEqual(expect.objectContaining({ patch: { children: ['0'] } }))
-    const listener = operations.find(operation => operation.patch?.events?.onPress)
-    expect(listener).toBeDefined()
+    // The first render is the hydrated tree (stacksjs/stx#2384).
+    const rendered = firstRender(sent)
+    expect(renderedNodes(rendered).map(renderedText)).toContain('0')
+    const onPress = findRendered(rendered, node => !!node.events?.onPress)?.events.onPress
+    expect(onPress).toBeDefined()
     sent.length = 0
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: listener.patch.events.onPress, nativeEvent: {} } }))
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: onPress, nativeEvent: {} } }))
     await Bun.sleep(0)
     const updates = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
     expect(updates).toContainEqual(expect.objectContaining({ patch: { children: ['1'] } }))
