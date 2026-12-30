@@ -22,7 +22,7 @@ import { eraseClientExpressionTypes } from './client-expression-types'
 import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
 import { applyRuntimeEdits, hasInjectedSignalsRuntime, injectSignalsRuntime, type RuntimeDocumentEdit } from './runtime-injection'
 import { findFirstScriptTag } from './first-script-tag'
-import { evictOldest, getRenderScriptTagCache, matchScriptElement, matchStyleElement, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags } from './html-masking'
+import { evictOldest, getRenderScriptTagCache, matchScriptElement, matchStyleElement, scanAtElementPosition, scanHtmlScriptElements, scanHtmlTags, tagsHolding } from './html-masking'
 import { importOnce } from './lazy-module'
 import { findBodyOpenTag } from './find-body-tag'
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
@@ -362,6 +362,7 @@ interface ClientLoopScope {
  */
 const CLIENT_LOOP_OPENING_TAG_RE = new RegExp(`<([a-zA-Z][\\w-]*)\\b(${TAG_ATTR_RUN})>`, 'iy')
 const CLIENT_LOOP_ATTR_RE = /(?:^|\s)(?::for|@for|x-for)\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const CLIENT_LOOP_ANY_RE = /(?:[:@]|x-)for\s*=/gi
 const CLIENT_LOOP_TEST_COLON_AT = /[:@]for\s*=/
 const CLIENT_LOOP_TEST_XFOR = /\bx-for\s*=/
 const SELF_CLOSE_END_RE = /\/\s*>$/
@@ -391,7 +392,9 @@ function collectClientLoopScopes(template: string): ClientLoopScope[] {
   if (!CLIENT_LOOP_TEST_COLON_AT.test(template) && !CLIENT_LOOP_TEST_XFOR.test(template))
     return []
 
+  const mayLoop = tagsHolding(template, CLIENT_LOOP_ANY_RE)
   const starts = scanAtElementPosition(template, (html, index) => {
+    if (!mayLoop(index)) return -1
     CLIENT_LOOP_OPENING_TAG_RE.lastIndex = index
     const match = CLIENT_LOOP_OPENING_TAG_RE.exec(html)
     if (!match || match.index !== index || !CLIENT_LOOP_ATTR_RE.test(match[2]))
@@ -1680,7 +1683,12 @@ const SETUP_MARKER_OPENING_TAG_RE = new RegExp(`<([a-zA-Z][a-zA-Z0-9-]*)\\b(${TA
 /** Choose an actual element, never tag-like text in comments, raw text or attributes. */
 function findSetupMarkerInsertion(template: string): number | null {
   let first: number | null = null
+  const hasBody = /<body\b/i.test(template)
   const [body] = scanAtElementPosition(template, (html, index) => {
+    // Past the first element only `<body>` is of interest, or nothing at all,
+    // and any match ends the scan.
+    if (first !== null && !hasBody) return index + 1
+    if (first !== null && (html.charCodeAt(index + 1) | 0x20) !== 0x62) return -1
     SETUP_MARKER_OPENING_TAG_RE.lastIndex = index
     const match = SETUP_MARKER_OPENING_TAG_RE.exec(html)
     if (!match) return -1
@@ -1690,7 +1698,7 @@ function findSetupMarkerInsertion(template: string): number | null {
     if (first === null && !SETUP_MARKER_SKIP_TAGS.has(tag)) first = end - 1
     return -1
   }, { firstOnly: true })
-  return body ? body.end - 1 : first
+  return hasBody && body ? body.end - 1 : first
 }
 
 /** Remove known script ranges and insert the owner marker in one materializing rebuild. */

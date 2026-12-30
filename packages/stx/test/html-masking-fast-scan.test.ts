@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'bun:test'
-import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement, mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, scanHtmlScriptElements, withHtmlMaskMemos } from '../src/html-masking'
+import { describe, expect, it, test } from 'bun:test'
+import { maskAtElementPosition, matchHtmlComment, matchScriptElement, matchStyleElement, mightContainOwnTextMustache, scanAtElementPosition, scanHtmlTags, scanHtmlScriptElements, tagsHolding, withHtmlMaskMemos } from '../src/html-masking'
 
 function markTokens(html: string): string[] {
   return scanAtElementPosition(html, (source, i) =>
@@ -107,5 +107,28 @@ describe('mustache preflight', () => {
 
   it('is conservative across unrelated text nodes', () => {
     expect(mightContainOwnTextMustache('<p>{{ start</p><p>end }}</p>')).toBe(true)
+  })
+})
+
+describe('tagsHolding', () => {
+  const holding = (html: string): string[] => {
+    const holds = tagsHolding(html, /:for\s*=/g)
+    return scanHtmlTags(html).filter(tag => holds(tag.start)).map(tag => tag.name)
+  }
+
+  test('names the tags whose own markup matches', () => {
+    expect(holding('<ul class="a"><li :for="x in y" title="a > b">:for=</li><p>:for=</p></ul><b :for="z in w">')).toEqual(['li', 'b'])
+  })
+
+  test('is not misled by a less-than sign and a quote in text', () => {
+    const html = '<p>1 < 2, it\'s "so</p><li :for="x in y">don\'t</li>'
+    const holds = tagsHolding(html, /:for\s*=/g)
+    const asked = [...html.matchAll(/</g)].map(match => match.index).filter(holds)
+    expect(asked).toEqual([html.indexOf('<li')])
+  })
+
+  test('keeps a tag that never ends', () => {
+    expect(tagsHolding('<li :for="x in y', /:for\s*=/g)(0)).toBe(true)
+    expect(tagsHolding('<li class="x', /:for\s*=/g)(0)).toBe(false)
   })
 })

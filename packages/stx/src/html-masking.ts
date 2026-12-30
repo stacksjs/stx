@@ -152,6 +152,28 @@ class MonotonicTagEndCursor {
   }
 }
 
+/**
+ * Tell which tags hold a match of `pattern` (global) somewhere, for a scan that
+ * would otherwise take every tag of the page apart to find the few that do.
+ * Ask with the offsets of the tags' `<`, in order.
+ */
+export function tagsHolding(html: string, pattern: RegExp): (start: number) => boolean {
+  const ends = new MonotonicTagEndCursor(html)
+  let next = -2
+  return (start) => {
+    // A `<` in text starts no tag, and quotes after it would mislead `ends`.
+    const letter = html.charCodeAt(start + 1) | 0x20
+    if (letter < 97 || letter > 122) return false
+    if (next !== -1 && next < start) {
+      pattern.lastIndex = start
+      next = pattern.exec(html)?.index ?? -1
+    }
+    if (next === -1) return false
+    const end = ends.find(start + 1)
+    return end === -1 || next < end
+  }
+}
+
 /** Find an opening or closing tag's delimiter, skipping each quoted value. */
 function htmlTagEnd(html: string, start: number): number {
   const len = html.length
