@@ -30,6 +30,10 @@ export interface GridColumn<Row = any> {
   /** Left out, numbers go right and everything else left. */
   align?: GridAlign
   sortable?: boolean
+  /** Kept at the left edge while the other columns scroll. */
+  pinned?: boolean
+  /** Not drawn, filtered on, copied or exported. */
+  hidden?: boolean
   /** Reads the cell from a row when it is not simply `row[key]`. */
   accessor?: (row: Row) => unknown
 }
@@ -42,7 +46,35 @@ export interface ResolvedColumn<Row = any> extends GridColumn<Row> {
   maxWidth: number
   align: GridAlign
   sortable: boolean
+  pinned: boolean
+  hidden: boolean
 }
+
+/** What a user can change about a column. A list of these is the arrangement of a grid. */
+export interface GridColumnState {
+  key: string
+  width: number
+  pinned: boolean
+  hidden: boolean
+}
+
+/** A state to restore. What an entry leaves out stays as it is. */
+export type GridColumnStateInput = Pick<GridColumnState, 'key'> & Partial<GridColumnState>
+
+export type GridCellKind = 'masked' | 'link' | 'binary' | 'empty'
+
+export interface GridCellMeta {
+  /**
+   * `masked` shows dots and keeps the value out of the page, of what is copied
+   * and of what is exported. `link` can be followed. `binary` shows `title`
+   * instead of the value. `empty` shows a dimmed "empty".
+   */
+  kind?: GridCellKind
+  /** The text of a `binary` cell, and the tooltip of any other. */
+  title?: string
+}
+
+export type GridCellMetaReader<Row = any> = (row: Row, column: ResolvedColumn<Row>) => GridCellMeta | undefined
 
 export interface GridSort {
   key: string
@@ -53,6 +85,18 @@ export interface GridCell {
   /** A view index, or -1 for the header row. */
   row: number
   column: number
+}
+
+/** A rectangle of cells, from its top left to its bottom right, both included. */
+export interface GridCellRange {
+  from: GridCell
+  to: GridCell
+  /** How many rows it spans. */
+  rows: number
+  /** How many columns it spans. */
+  columns: number
+  /** The keys of those columns, from left to right. */
+  keys: string[]
 }
 
 export interface GridRange {
@@ -67,6 +111,11 @@ export interface GridModelOptions {
   charWidth?: number
   /** Pixels of padding inside a cell, both sides together. */
   cellPadding?: number
+  /** Somebody else sorts and filters: keep the sort and the filter text, and leave the rows as given. */
+  manual?: boolean
+  /** What a null cell shows. Default `null`. */
+  nullLabel?: string
+  cellMeta?: GridCellMetaReader<any> | null
 }
 
 export const DEFAULT_MIN_WIDTH = 48
@@ -75,6 +124,10 @@ export const DEFAULT_MAX_WIDTH = 2000
 export const FIT_MAX_WIDTH = 420
 /** JSON shown in a cell is cut here. The whole value is still what is copied. */
 export const JSON_PREVIEW_LENGTH = 160
+/** What a masked cell shows, whatever it holds: its length would say something about the value. */
+export const MASK_TEXT = '\u2022'.repeat(8)
+/** What a cell of kind `empty` shows. */
+export const EMPTY_TEXT = 'empty'
 
 const NUMERIC = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
@@ -228,37 +281,48 @@ export function cellJson(value: unknown): string {
 }
 
 /** A row as an object of its columns. */
-export function projectRow<Row>(row: Row, columns: readonly GridColumn<Row>[]): Record<string, unknown> {
+export function projectRow<Row, Column extends GridColumn<Row> = GridColumn<Row>>(row: Row, columns: readonly Column[], read: (row: Row, column: Column) => unknown = cellValue): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const column of columns) {
-    const value = cellValue(row, column)
+    const value = read(row, column)
     out[column.key] = value === undefined ? null : value
   }
   return out
 }
 
 /** A row as JSON, the way it is copied: its columns, indented. */
-export function rowJson<Row>(row: Row, columns: readonly GridColumn<Row>[]): string {
-  return stringify(projectRow(row, columns), 2)
+export function rowJson<Row, Column extends GridColumn<Row> = GridColumn<Row>>(row: Row, columns: readonly Column[], read?: (row: Row, column: Column) => unknown): string {
+  return stringify(projectRow(row, columns, read), 2)
 }
 
 /** Rows as a JSON array of objects, one property per column. */
-export function toJson<Row>(rows: readonly Row[], columns: readonly GridColumn<Row>[]): string {
-  return stringify(rows.map(row => projectRow(row, columns)), 2)
+export function toJson<Row, Column extends GridColumn<Row> = GridColumn<Row>>(rows: readonly Row[], columns: readonly Column[], read?: (row: Row, column: Column) => unknown): string {
+  return stringify(rows.map(row => projectRow(row, columns, read)), 2)
+}
+
+/** A value as plain text, whole and unquoted. A missing one is no text at all. */
+export function plainText(value: unknown): string {
+  if (value === null || value === undefined)
+    return ''
+  if (typeof value === 'string')
+    return value
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? '' : value.toISOString()
+  return typeof value === 'object' ? stringify(value) : String(value)
+}
+
+/**
+ * One field of tab-separated text. A field that holds a tab or a line break,
+ * or starts with a quote, would fall apart when pasted, so it is quoted the
+ * way a spreadsheet writes it and reads it back.
+ */
+function tsvField(value: unknown): string {
+  const text = plainText(value)
+  return /[\t\r\n]|^"/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 function csvField(value: unknown): string {
-  if (value === null || value === undefined)
-    return ''
-  let text: string
-  if (typeof value === 'string')
-    text = value
-  else if (value instanceof Date)
-    text = Number.isNaN(value.getTime()) ? '' : value.toISOString()
-  else if (typeof value === 'object')
-    text = stringify(value)
-  else
-    text = String(value)
+  const text = plainText(value)
 
   // RFC 4180: a field with a quote, a comma or a line break is quoted, and a
   // quote inside it is doubled. Edge spaces are quoted too, or a reader that
@@ -269,7 +333,7 @@ function csvField(value: unknown): string {
 }
 
 /** Rows as CSV: a header row, CRLF line ends, RFC 4180 quoting. */
-export function toCsv<Row>(rows: readonly Row[], columns: readonly GridColumn<Row>[]): string {
+export function toCsv<Row, Column extends GridColumn<Row> = GridColumn<Row>>(rows: readonly Row[], columns: readonly Column[], read: (row: Row, column: Column) => unknown = cellValue): string {
   const lines: string[] = Array.from({ length: rows.length + 1 })
   lines[0] = columns.map(column => csvField(column.label ?? column.key)).join(',')
 
@@ -280,7 +344,7 @@ export function toCsv<Row>(rows: readonly Row[], columns: readonly GridColumn<Ro
     for (let position = 0; position < count; position++) {
       if (position > 0)
         line += ','
-      line += csvField(cellValue(row, columns[position]))
+      line += csvField(read(row, columns[position]))
     }
     lines[index + 1] = line
   }
@@ -348,17 +412,35 @@ export function cycleSort(sort: readonly GridSort[], key: string, additive = fal
     : sort.filter(entry => entry.key !== key)
 }
 
+/** `list` with room for `add` more at its end, growing in doubles so a run of appends costs what it adds. */
+function extend(list: Uint32Array, add: number): Uint32Array {
+  const length = list.length + add
+  if (list.byteOffset === 0 && length * 4 <= list.buffer.byteLength)
+    return new Uint32Array(list.buffer, 0, length)
+  const grown = new Uint32Array(Math.max(length, list.length * 2))
+  grown.set(list)
+  return grown.subarray(0, length)
+}
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 export class GridModel<Row = any> {
   rows: readonly Row[] = []
+  /** The columns on show, in the order drawn: the pinned ones first. */
   columns: ResolvedColumn<Row>[] = []
+  /** Every column, hidden ones too, in their own order. A pinned column keeps its place here, and goes back to it. */
+  allColumns: ResolvedColumn<Row>[] = []
+  /** How many of `columns` are pinned. */
+  pinnedCount = 0
   /** Source indices of the rows on show, in the order shown. */
   view: Uint32Array = new Uint32Array(0)
   sort: GridSort[] = []
   filter = ''
   /** Selected rows, as source indices. */
   readonly selected: Set<number> = new Set()
+  readonly manual: boolean
+  readonly nullLabel: string
+  cellMeta: GridCellMetaReader<Row> | null
 
   private given: GridColumn<Row>[] | null = null
   private filtered: Uint32Array = new Uint32Array(0)
@@ -366,12 +448,23 @@ export class GridModel<Row = any> {
   private readonly sortKeys: Map<string, Float64Array> = new Map()
   private offsets: Float64Array = new Float64Array(1)
   private anchor = -1
+  /** Whether `rows` is this model's own list, which it may add to. */
+  private owned = false
+  /** The arrangement to put back when the columns are worked out again. */
+  private layout: GridColumnStateInput[] | null = null
+  /** Whether somebody moved, pinned or hid a column, or restored a state. */
+  private arranged = false
+  /** The columns whose width means something: set by hand, or fitted to rows. */
+  private readonly widths: Map<string, 'set' | 'fitted'> = new Map()
   private readonly charWidth: number
   private readonly cellPadding: number
 
   constructor(rows: readonly Row[] = [], columns: readonly GridColumn<Row>[] | null = null, options: GridModelOptions = {}) {
     this.charWidth = options.charWidth ?? 7.25
     this.cellPadding = options.cellPadding ?? 24
+    this.manual = Boolean(options.manual)
+    this.nullLabel = options.nullLabel || 'null'
+    this.cellMeta = options.cellMeta ?? null
     this.given = columns && columns.length > 0 ? [...columns] : null
     this.setRows(rows)
   }
@@ -385,8 +478,15 @@ export class GridModel<Row = any> {
     return this.offsets[this.columns.length]
   }
 
+  /** How wide the pinned columns are together. */
+  get pinnedWidth(): number {
+    return this.offsets[this.pinnedCount]
+  }
+
   setRows(rows: readonly Row[] | null | undefined): void {
+    this.keepLayout()
     this.rows = Array.isArray(rows) ? rows : []
+    this.owned = false
     this.selected.clear()
     this.anchor = -1
     this.forget()
@@ -394,12 +494,57 @@ export class GridModel<Row = any> {
     this.refilter()
   }
 
-  /** Describe the columns, or pass null to have them worked out from the rows. */
+  /**
+   * Add rows at the end. The columns stay as they are, and so do the selection
+   * and the place of every row already on show, in time proportional to the
+   * new rows. (The list given to `setRows` is somebody else's, so the first
+   * append after it copies the list, once.)
+   *
+   * The exception is a sort of the grid's own: the new rows belong among the
+   * old ones, so everything is sorted again. Returns whether that happened.
+   */
+  appendRows(rows: readonly Row[] | null | undefined): boolean {
+    if (!Array.isArray(rows) || rows.length === 0)
+      return false
+    const from = this.rows.length
+    if (from === 0) {
+      this.setRows(rows)
+      return false
+    }
+    if (!this.owned) {
+      this.rows = this.rows.slice()
+      this.owned = true
+    }
+    const list = this.rows as Row[]
+    for (let index = 0; index < rows.length; index++)
+      list.push(rows[index])
+
+    this.sortKeys.clear()
+    if (this.searchText) {
+      for (let index = from; index < list.length; index++)
+        this.searchText.push(this.searchLine(list[index]))
+    }
+
+    const next = extend(this.filtered, rows.length)
+    this.filtered = next.subarray(0, this.keepMatches(next, this.filtered.length, from))
+
+    if (this.manual || this.sort.length === 0) {
+      this.view = this.filtered
+      return false
+    }
+    const anchor = this.anchor >= 0 ? this.view[this.anchor] : -1
+    this.resort()
+    this.anchor = anchor >= 0 ? this.view.indexOf(anchor) : -1
+    return true
+  }
+
+  /** Describe the columns, or pass null to have them worked out from the rows. Any arrangement is forgotten. */
   setColumns(columns: readonly GridColumn<Row>[] | null | undefined): void {
     this.given = columns && columns.length > 0 ? [...columns] : null
+    this.dropLayout()
     this.forget()
     this.resolveColumns()
-    this.sort = this.sort.filter(entry => this.columns.some(column => column.key === entry.key))
+    this.sort = this.sort.filter(entry => this.allColumns.some(column => column.key === entry.key))
     this.refilter()
   }
 
@@ -409,12 +554,14 @@ export class GridModel<Row = any> {
    */
   setFilter(text: string | null | undefined): number {
     this.filter = text == null ? '' : String(text)
-    this.refilter()
+    if (!this.manual)
+      this.refilter()
     return this.count
   }
 
   setSort(sort: readonly GridSort[] | null | undefined): void {
-    this.sort = (sort ?? []).filter(entry => entry && (entry.direction === 'asc' || entry.direction === 'desc') && this.columns.some(column => column.key === entry.key))
+    // A host that does the sorting may set it before the rows, and with them the columns, are there.
+    this.sort = (sort ?? []).filter(entry => entry && (entry.direction === 'asc' || entry.direction === 'desc') && (this.manual || this.allColumns.some(column => column.key === entry.key)))
     this.resort()
   }
 
@@ -453,11 +600,172 @@ export class GridModel<Row = any> {
   }
 
   toCsv(): string {
-    return toCsv(this.viewRows(), this.columns)
+    return toCsv(this.viewRows(), this.columns, this.outValue)
   }
 
   toJson(): string {
-    return toJson(this.viewRows(), this.columns)
+    return toJson(this.viewRows(), this.columns, this.outValue)
+  }
+
+  // What a cell is
+
+  setCellMeta(read: GridCellMetaReader<Row> | null | undefined): void {
+    this.cellMeta = typeof read === 'function' ? read : null
+    this.searchText = null
+    this.refilterIfFiltering()
+  }
+
+  metaOf(row: Row | undefined, column: ResolvedColumn<Row> | undefined): GridCellMeta | undefined {
+    return this.cellMeta && row !== undefined && column ? this.cellMeta(row, column) : undefined
+  }
+
+  /**
+   * The value of a cell as it may leave the grid: a masked one never does, and
+   * binary data that is not text already leaves as what is shown for it.
+   */
+  readonly outValue = (row: Row, column: ResolvedColumn<Row>): unknown => {
+    const value = cellValue(row, column)
+    if (!this.cellMeta)
+      return value
+    const meta = this.cellMeta(row, column)
+    if (meta?.kind === 'masked')
+      return MASK_TEXT
+    return meta?.kind === 'binary' && typeof value !== 'string' && meta.title !== undefined ? meta.title : value
+  }
+
+  /** The text a cell shows. */
+  cellText(value: unknown, column: ResolvedColumn<Row>, meta?: GridCellMeta): string {
+    if (meta) {
+      if (meta.kind === 'masked')
+        return MASK_TEXT
+      if (meta.kind === 'empty')
+        return EMPTY_TEXT
+      if (meta.kind === 'binary' && meta.title !== undefined)
+        return meta.title
+    }
+    if (value === null)
+      return this.nullLabel
+    return typeof value === 'string' ? value : formatCell(value, column.type)
+  }
+
+  // Ranges of cells
+
+  /** The rectangle between two cells, cut to the cells there are. Null when there are none. */
+  rangeBetween(a: GridCell, b: GridCell): GridCellRange | null {
+    const lastRow = this.count - 1
+    const lastColumn = this.columns.length - 1
+    if (lastRow < 0 || lastColumn < 0)
+      return null
+    const row = (value: number): number => Math.max(0, Math.min(lastRow, value))
+    const column = (value: number): number => Math.max(0, Math.min(lastColumn, value))
+    const from = { row: row(Math.min(a.row, b.row)), column: column(Math.min(a.column, b.column)) }
+    const to = { row: row(Math.max(a.row, b.row)), column: column(Math.max(a.column, b.column)) }
+    return {
+      from,
+      to,
+      rows: to.row - from.row + 1,
+      columns: to.column - from.column + 1,
+      keys: this.columns.slice(from.column, to.column + 1).map(entry => entry.key),
+    }
+  }
+
+  /**
+   * A range as text: columns apart by tabs, rows by line breaks, values as
+   * they are stored. One cell on its own is just its value, never quoted.
+   */
+  rangeText(range: GridCellRange, header = false): string {
+    const columns = this.columns.slice(range.from.column, range.to.column + 1)
+    if (!header && range.rows === 1 && range.columns === 1) {
+      const row = this.rowAt(range.from.row)
+      return row === undefined ? '' : plainText(this.outValue(row, columns[0]))
+    }
+    const lines: string[] = header ? [columns.map(column => tsvField(column.label)).join('\t')] : []
+    for (let index = range.from.row; index <= range.to.row; index++) {
+      const row = this.rows[this.view[index]]
+      let line = ''
+      for (let position = 0; position < columns.length; position++) {
+        if (position > 0)
+          line += '\t'
+        line += tsvField(this.outValue(row, columns[position]))
+      }
+      lines.push(line)
+    }
+    return lines.join('\n')
+  }
+
+  // The arrangement of the columns
+
+  /** Every column in order, with what a user can change about it. */
+  columnState(): GridColumnState[] {
+    return this.allColumns.map(({ key, width, pinned, hidden }) => ({ key, width, pinned, hidden }))
+  }
+
+  /**
+   * Put an arrangement back: the order, the widths, what is pinned and what is
+   * hidden. Columns it does not name follow the ones it does, and names there
+   * is no column for wait until there is one. Null undoes every change made to
+   * the columns as described.
+   */
+  setColumnState(state: readonly GridColumnStateInput[] | null | undefined): void {
+    this.dropLayout()
+    if (state) {
+      this.layout = state.filter(entry => entry && typeof entry.key === 'string').map(entry => ({ ...entry }))
+      this.arranged = true
+      this.applyLayout()
+      this.arrange()
+    }
+    else {
+      this.resolveColumns()
+    }
+    this.searchText = null
+    this.refilterIfFiltering()
+  }
+
+  /**
+   * Move a column to another place among the ones on show. A pinned column
+   * stays among the pinned and the others among the others. Returns where it
+   * ended up.
+   */
+  moveColumn(from: number, to: number): number {
+    const column = this.columns[from]
+    if (!column)
+      return -1
+    const target = column.pinned
+      ? Math.max(0, Math.min(this.pinnedCount - 1, to))
+      : Math.max(this.pinnedCount, Math.min(this.columns.length - 1, to))
+    if (target === from)
+      return from
+    const neighbour = this.columns[target]
+    const all = this.allColumns.filter(entry => entry !== column)
+    all.splice(all.indexOf(neighbour) + (target > from ? 1 : 0), 0, column)
+    this.allColumns = all
+    this.arranged = true
+    this.arrange()
+    return target
+  }
+
+  /** Keep a column at the left edge, or let it go back to its place. Returns whether that changed anything. */
+  pinColumn(key: string, pinned = true): boolean {
+    const column = this.allColumns.find(entry => entry.key === key)
+    if (!column || column.pinned === pinned)
+      return false
+    column.pinned = pinned
+    this.arranged = true
+    this.arrange()
+    return true
+  }
+
+  /** Take a column off the grid, or put it back. Returns whether that changed anything. */
+  hideColumn(key: string, hidden = true): boolean {
+    const column = this.allColumns.find(entry => entry.key === key)
+    if (!column || column.hidden === hidden)
+      return false
+    column.hidden = hidden
+    this.arranged = true
+    this.arrange()
+    this.searchText = null
+    this.refilterIfFiltering()
+    return true
   }
 
   // Selection
@@ -542,14 +850,20 @@ export class GridModel<Row = any> {
     return low
   }
 
-  /** The columns that intersect a viewport, widened by `overscan` columns. */
+  /**
+   * The columns that intersect a viewport, widened by `overscan` columns. The
+   * pinned ones are always there and are not counted: they cover the left of
+   * the viewport, so what scrolls is looked for beside them.
+   */
   columnRange(scrollLeft: number, viewportWidth: number, overscan = 0): GridRange {
     const count = this.columns.length
-    if (count === 0)
-      return { start: 0, end: 0 }
-    const first = this.columnAt(Math.max(0, scrollLeft))
-    const last = this.columnAt(Math.max(0, scrollLeft) + Math.max(0, viewportWidth))
-    return { start: Math.max(0, first - overscan), end: Math.min(count, last + 1 + overscan) }
+    const pinned = this.pinnedCount
+    if (count === pinned)
+      return { start: count, end: count }
+    const left = Math.max(0, scrollLeft)
+    const first = this.columnAt(left + this.pinnedWidth)
+    const last = this.columnAt(left + Math.max(this.pinnedWidth, viewportWidth))
+    return { start: Math.max(pinned, first - overscan), end: Math.min(count, last + 1 + overscan) }
   }
 
   /** Set a column's width, inside its limits. Returns the width it got. */
@@ -558,6 +872,7 @@ export class GridModel<Row = any> {
     if (!column)
       return 0
     column.width = Math.round(Math.max(column.minWidth, Math.min(column.maxWidth, width)))
+    this.widths.set(column.key, 'set')
     this.measure()
     return column.width
   }
@@ -569,13 +884,16 @@ export class GridModel<Row = any> {
    */
   autoWidth(columnIndex: number, sample = 200): number {
     const column = this.columns[columnIndex]
-    if (!column)
-      return 0
+    return column ? this.fit(column, sample) : 0
+  }
+
+  private fit(column: ResolvedColumn<Row>, sample = 200): number {
     // Room in the header for the sort mark beside the label.
     let longest = column.label.length + 3
     const limit = Math.min(this.view.length, sample)
     for (let index = 0; index < limit; index++) {
-      const length = formatCell(cellValue(this.rows[this.view[index]], column), column.type).length
+      const row = this.rows[this.view[index]]
+      const length = this.cellText(cellValue(row, column), column, this.metaOf(row, column)).length
       if (length > longest)
         longest = length
     }
@@ -597,7 +915,7 @@ export class GridModel<Row = any> {
     for (let index = 0; index < sample; index++)
       this.view[index] = index
 
-    this.columns = source.map((column) => {
+    this.allColumns = source.map((column) => {
       let type = column.type
       if (!type) {
         const values: unknown[] = []
@@ -614,15 +932,87 @@ export class GridModel<Row = any> {
         maxWidth: column.maxWidth ?? DEFAULT_MAX_WIDTH,
         align: column.align ?? (type === 'number' ? 'right' : 'left'),
         sortable: column.sortable !== false,
+        pinned: Boolean(column.pinned),
+        hidden: Boolean(column.hidden),
       }
     })
-    this.columns.forEach((column, index) => {
-      if (!column.width)
-        column.width = this.autoWidth(index)
+    if (this.arranged || this.sameColumns())
+      this.applyLayout()
+    for (const column of this.allColumns) {
+      if (!column.width) {
+        column.width = this.fit(column)
+        if (sample > 0 && !this.widths.has(column.key))
+          this.widths.set(column.key, 'fitted')
+      }
       column.width = Math.max(column.minWidth, Math.min(column.maxWidth, column.width))
-    })
+    }
 
     this.view = previous
+    this.arrange()
+  }
+
+  /** Whether the kept arrangement is of these very columns, whatever their order. */
+  private sameColumns(): boolean {
+    const layout = this.layout
+    if (!layout || layout.length !== this.allColumns.length)
+      return false
+    const keys = new Set(layout.map(entry => entry.key))
+    return this.allColumns.every(column => keys.has(column.key))
+  }
+
+  /**
+   * Note the arrangement before the columns are worked out again. One somebody
+   * made is kept whatever comes. A grid whose host sorts and filters also keeps
+   * plain widths and order, for as long as the columns are the same: there, new
+   * rows are the same table again. Otherwise new rows start afresh.
+   */
+  private keepLayout(): void {
+    if (this.allColumns.length === 0 || !(this.arranged || this.manual))
+      return
+    const before = this.arranged ? this.layout ?? [] : []
+    const keys = new Set(this.allColumns.map(column => column.key))
+    const layout: GridColumnStateInput[] = this.allColumns.map(({ key, width, pinned, hidden }) => {
+      const known = this.widths.get(key)
+      return known === 'set' || (known === 'fitted' && this.manual) ? { key, width, pinned, hidden } : { key, pinned, hidden }
+    })
+    this.layout = [...layout, ...before.filter(entry => !keys.has(entry.key))]
+  }
+
+  private dropLayout(): void {
+    this.layout = null
+    this.arranged = false
+    this.widths.clear()
+  }
+
+  /** Order, size, pin and hide `allColumns` as the kept arrangement says. */
+  private applyLayout(): void {
+    const left = [...this.allColumns]
+    const ordered: ResolvedColumn<Row>[] = []
+    for (const entry of this.layout ?? []) {
+      const at = left.findIndex(column => column.key === entry.key)
+      if (at < 0)
+        continue
+      const column = left.splice(at, 1)[0]
+      if (typeof entry.width === 'number' && entry.width > 0) {
+        column.width = Math.round(Math.max(column.minWidth, Math.min(column.maxWidth, entry.width)))
+        if (!this.widths.has(column.key))
+          this.widths.set(column.key, 'set')
+      }
+      if (entry.pinned !== undefined)
+        column.pinned = Boolean(entry.pinned)
+      if (entry.hidden !== undefined)
+        column.hidden = Boolean(entry.hidden)
+      ordered.push(column)
+    }
+    this.allColumns = [...ordered, ...left]
+  }
+
+  /** Work out what is on show from `allColumns`: the pinned columns, then the others. */
+  private arrange(): void {
+    const shown = this.allColumns.filter(column => !column.hidden)
+    const pinned = shown.filter(column => column.pinned)
+    this.pinnedCount = pinned.length
+    this.columns = pinned.length === 0 ? shown : [...pinned, ...shown.filter(column => !column.pinned)]
     this.measure()
   }
 
@@ -633,64 +1023,82 @@ export class GridModel<Row = any> {
     this.offsets = offsets
   }
 
-  /** The text of each row a filter looks through, lower case, made once. */
+  /** What a filter looks through in a row, lower case. */
+  private searchLine(row: Row): string {
+    const columns = this.columns
+    let line = ''
+    for (let position = 0; position < columns.length; position++) {
+      const column = columns[position]
+      const value = cellValue(row, column)
+      if (value === null || value === undefined)
+        continue
+      // Finding a masked value would give it away as surely as showing it.
+      if (this.cellMeta && this.cellMeta(row, column)?.kind === 'masked')
+        continue
+      // A separator no value holds, so a term cannot match across two cells.
+      line += typeof value === 'string' ? value : formatCell(value, column.type)
+      line += '\u0001'
+    }
+    return line.toLowerCase()
+  }
+
+  /** The text of each row a filter looks through, made once. */
   private searchable(): string[] {
     if (this.searchText)
       return this.searchText
     const rows = this.rows
-    const columns = this.columns
     const text: string[] = Array.from({ length: rows.length })
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index]
-      let line = ''
-      for (let position = 0; position < columns.length; position++) {
-        const value = cellValue(row, columns[position])
-        if (value === null || value === undefined)
-          continue
-        // A separator no value holds, so a term cannot match across two cells.
-        line += typeof value === 'string' ? value : formatCell(value, columns[position].type)
-        line += '\u0001'
-      }
-      text[index] = line.toLowerCase()
-    }
+    for (let index = 0; index < rows.length; index++)
+      text[index] = this.searchLine(rows[index])
     this.searchText = text
     return text
   }
 
+  /**
+   * Put the rows from `from` on that pass the filter into `kept`, from `count`
+   * on. Returns the count with them.
+   */
+  private keepMatches(kept: Uint32Array, count: number, from: number): number {
+    const total = this.rows.length
+    const terms = this.manual ? [] : this.filter.toLowerCase().split(/\s+/).filter(Boolean)
+    if (terms.length === 0) {
+      for (let index = from; index < total; index++)
+        kept[count++] = index
+      return count
+    }
+
+    const text = this.searchable()
+    const single = terms.length === 1 ? terms[0] : null
+    for (let index = from; index < total; index++) {
+      const line = text[index]
+      if (single !== null) {
+        if (line.includes(single))
+          kept[count++] = index
+        continue
+      }
+      let every = true
+      for (let term = 0; term < terms.length; term++) {
+        if (!line.includes(terms[term])) {
+          every = false
+          break
+        }
+      }
+      if (every)
+        kept[count++] = index
+    }
+    return count
+  }
+
+  private refilterIfFiltering(): void {
+    if (!this.manual && this.filter.trim() !== '')
+      this.refilter()
+  }
+
   private refilter(): void {
     const total = this.rows.length
-    const terms = this.filter.toLowerCase().split(/\s+/).filter(Boolean)
-
-    if (terms.length === 0) {
-      const all = new Uint32Array(total)
-      for (let index = 0; index < total; index++)
-        all[index] = index
-      this.filtered = all
-    }
-    else {
-      const text = this.searchable()
-      const kept = new Uint32Array(total)
-      let count = 0
-      const single = terms.length === 1 ? terms[0] : null
-      for (let index = 0; index < total; index++) {
-        const line = text[index]
-        if (single !== null) {
-          if (line.includes(single))
-            kept[count++] = index
-          continue
-        }
-        let every = true
-        for (let term = 0; term < terms.length; term++) {
-          if (!line.includes(terms[term])) {
-            every = false
-            break
-          }
-        }
-        if (every)
-          kept[count++] = index
-      }
-      this.filtered = kept.slice(0, count)
-    }
+    const kept = new Uint32Array(total)
+    const count = this.keepMatches(kept, 0, 0)
+    this.filtered = count === total ? kept : kept.slice(0, count)
     this.anchor = -1
     this.resort()
   }
@@ -764,10 +1172,15 @@ export class GridModel<Row = any> {
 
   private resort(): void {
     const specs: Array<{ keys: Float64Array, sign: number }> = []
-    for (const entry of this.sort) {
-      const column = this.columns.find(candidate => candidate.key === entry.key)
+    for (const entry of this.manual ? [] : this.sort) {
+      const column = this.allColumns.find(candidate => candidate.key === entry.key)
       if (column)
         specs.push({ keys: this.keysFor(column), sign: entry.direction === 'desc' ? -1 : 1 })
+    }
+
+    if (specs.length === 0) {
+      this.view = this.filtered
+      return
     }
 
     const view = this.filtered.slice()
@@ -789,7 +1202,7 @@ export class GridModel<Row = any> {
         return xEmpty === yEmpty ? a - b : (xEmpty ? 1 : -1)
       })
     }
-    else if (specs.length > 1) {
+    else {
       view.sort((a, b) => {
         for (let index = 0; index < specs.length; index++) {
           const x = specs[index].keys[a]
