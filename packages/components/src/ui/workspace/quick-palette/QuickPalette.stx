@@ -1,0 +1,241 @@
+<script server>
+/* Groups of its own, which the palette ranks itself. A bound list (`:items="commands()"`) is read live by the client script. */
+export const items = Array.isArray($props.items) ? $props.items : []
+export const label = $props.label || 'Quick open'
+export const placeholder = $props.placeholder || 'Search'
+export const emptyText = $props.emptyText || 'Nothing found'
+/* Milliseconds. */
+export const debounce = $num($props.debounce, 80)
+export const limit = $num($props.limit) || 50
+export const closeOnPick = $bool($props.closeOnPick, true)
+export const className = $props.className || ''
+export const paletteId = $props.id || `quick-palette-${$uid}`
+export const listId = `${paletteId}-list`
+</script>
+
+<script client>
+/*
+ * <QuickPalette>: type a few letters, pick a result. Opened and fed by the
+ * host: `open()`, then `setResults(groups, { query })` for each `query` event.
+ *
+ * Which results still count, and how names are ranked, is in ./core; the DOM
+ * is in ./view. This is the wiring.
+ */
+import { registerComponentApi } from '../../../utils/component-api'
+import { QuickPaletteView } from './view'
+
+const emit = defineEmits(['query', 'pick', 'close'])
+const paletteId = {{ paletteId }}
+
+function asList(value) {
+  if (Array.isArray(value)) return value
+  if (typeof value === 'string' && value.charAt(0) === '[') {
+    try { return JSON.parse(value) }
+    catch (e) { return [] }
+  }
+  return []
+}
+
+const liveItems = useReactiveProp('items', {{ items }}, { parse: asList })
+const rootRef = useRef('quick-palette')
+let palette = null
+let unregister = null
+
+const api = {
+  open: (options) => { if (palette) palette.open(options || {}) },
+  close: () => { if (palette) palette.close('api') },
+  isOpen: () => (palette ? palette.isOpen : false),
+  setResults: (groups, options) => (palette ? palette.setResults(asList(groups), options || {}) : false),
+  setItems: (groups) => { if (palette) palette.setItems(asList(groups)) },
+  setBusy: (busy) => { if (palette) palette.setBusy(Boolean(busy)) },
+}
+
+onMount(() => {
+  const root = rootRef()
+  if (!root) return
+
+  palette = new QuickPaletteView(root, {
+    items: asList(liveItems()),
+    debounce: {{ debounce }},
+    limit: {{ limit }},
+    closeOnPick: {{ closeOnPick }},
+    emptyText: {{ emptyText }},
+  }, {
+    onQuery(detail) { emit('query', detail) },
+    onPick(detail) { emit('pick', detail) },
+    onClose(detail) { emit('close', detail) },
+  })
+  unregister = registerComponentApi(paletteId, api)
+
+  let seen = asList(liveItems())
+  effect(() => {
+    const next = asList(liveItems())
+    if (next !== seen) palette.setItems(next)
+    seen = next
+  })
+})
+
+onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
+  if (palette) palette.destroy()
+  palette = null
+})
+
+defineExpose(api)
+</script>
+
+<div ref="quick-palette" id="{{ paletteId }}" data-stx-quick-palette class="stx-palette {{ className }}" hidden>
+  <div data-palette="panel" role="dialog" aria-modal="true" aria-label="{{ label }}" class="stx-palette-panel">
+    <div class="stx-palette-search">
+      <span class="stx-palette-glass" aria-hidden="true"></span>
+      <input
+        data-palette="field"
+        type="text"
+        role="combobox"
+        aria-label="{{ label }}"
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-controls="{{ listId }}"
+        placeholder="{{ placeholder }}"
+        autocomplete="off"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        enterkeyhint="go"
+        class="stx-palette-field"
+      >
+      <span class="stx-palette-progress" aria-hidden="true"></span>
+    </div>
+    <div class="stx-palette-results">
+      <div data-palette="list" id="{{ listId }}" role="listbox" aria-label="{{ label }}" class="stx-palette-list"></div>
+      <div data-palette="empty" aria-hidden="true" class="stx-palette-empty"></div>
+    </div>
+    <span data-palette="status" role="status" aria-live="polite" class="stx-palette-status"></span>
+  </div>
+</div>
+
+<style>
+/* The names a host sets (`--stx-palette-…`) are read, never declared, so they work wherever they are set. */
+:where([data-stx-quick-palette]) {
+  --palette-fg: var(--stx-palette-fg, var(--stx-fg, #171717));
+  --palette-bg: var(--stx-palette-bg, var(--stx-panel, #ffffff));
+  --palette-muted: var(--stx-palette-muted, var(--stx-fg-soft, #737373));
+  --palette-line: var(--stx-palette-line, var(--stx-line, #e5e5e5));
+  --palette-accent: var(--stx-palette-accent, var(--stx-accent, #2563eb));
+  --palette-active: var(--stx-palette-active, color-mix(in srgb, var(--palette-fg) 8%, transparent));
+  --palette-shadow: var(--stx-palette-shadow, 0 0 0 .5px rgb(0 0 0 / .14), 0 18px 50px rgb(0 0 0 / .22), 0 3px 10px rgb(0 0 0 / .08));
+}
+:where(.dark) :where([data-stx-quick-palette]) {
+  --palette-shadow: var(--stx-palette-shadow, 0 0 0 .5px rgb(255 255 255 / .18), 0 18px 50px rgb(0 0 0 / .55), 0 3px 10px rgb(0 0 0 / .3));
+}
+[data-stx-quick-palette] {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  box-sizing: border-box;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: min(12vh, 96px) 16px 16px;
+  overflow: hidden;
+  border: 0;
+  background: var(--stx-palette-backdrop, rgb(0 0 0 / .08));
+  color: var(--palette-fg);
+  font-size: var(--stx-palette-font-size, 13px);
+  line-height: 1.45;
+}
+[data-stx-quick-palette][hidden] { display: none; }
+[data-stx-quick-palette]::backdrop { background: transparent; }
+
+[data-stx-quick-palette] .stx-palette-panel {
+  position: relative;
+  box-sizing: border-box;
+  max-width: var(--stx-palette-width, 640px);
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--stx-palette-radius, 12px);
+  background: var(--palette-bg);
+  box-shadow: var(--palette-shadow);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-stx-quick-palette] .stx-palette-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--palette-line);
+}
+[data-stx-quick-palette] .stx-palette-glass {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--palette-muted);
+  -webkit-mask: var(--palette-glass) center / contain no-repeat;
+  mask: var(--palette-glass) center / contain no-repeat;
+  --palette-glass: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7.5'/%3E%3Cpath d='M16.5 16.5l4.5 4.5'/%3E%3C/svg%3E");
+}
+[data-stx-quick-palette] .stx-palette-field {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+[data-stx-quick-palette] .stx-palette-field::placeholder { color: var(--palette-muted); opacity: 1; }
+
+/* On the line under the field, taking no room of its own. */
+[data-stx-quick-palette] .stx-palette-progress { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; overflow: hidden; opacity: 0; transition: opacity 120ms ease 80ms; }
+[data-stx-quick-palette][data-busy] .stx-palette-progress { opacity: 1; }
+[data-stx-quick-palette] .stx-palette-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 30%;
+  border-radius: 2px;
+  background: var(--palette-accent);
+}
+[data-stx-quick-palette][data-busy] .stx-palette-progress::after { animation: stx-palette-look 1100ms ease-in-out infinite; }
+@keyframes stx-palette-look { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
+
+/* One height, whatever is in it: what comes late must not move what is there. */
+[data-stx-quick-palette] .stx-palette-results { position: relative; height: min(var(--stx-palette-height, 352px), calc(100vh - 220px)); min-height: 120px; }
+[data-stx-quick-palette] .stx-palette-list { box-sizing: border-box; height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 6px; scrollbar-width: thin; }
+[data-stx-quick-palette] .stx-palette-heading { display: flex; align-items: center; height: 28px; padding: 0 10px; color: var(--palette-muted); font-size: 11px; font-weight: 600; }
+[data-stx-quick-palette] .stx-palette-option { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 34px; padding: 0 10px; border-radius: 9px; }
+[data-stx-quick-palette] .stx-palette-option[aria-selected="true"] { background: var(--palette-active); }
+[data-stx-quick-palette] .stx-palette-icon { flex: none; width: 16px; height: 16px; color: var(--palette-muted); }
+[data-stx-quick-palette] :is(.stx-palette-label, .stx-palette-detail) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-stx-quick-palette] .stx-palette-label { flex: 0 1 auto; min-width: 0; }
+[data-stx-quick-palette] .stx-palette-detail { flex: 0 3 auto; min-width: 0; color: var(--palette-muted); font-size: 12px; }
+[data-stx-quick-palette] .stx-palette-shortcut { flex: none; margin-left: auto; padding-left: 12px; color: var(--palette-muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+[data-stx-quick-palette] mark { background: none; color: var(--palette-accent); font-weight: 600; }
+[data-stx-quick-palette] .stx-palette-empty { position: absolute; inset: 0; display: grid; place-content: center; color: var(--palette-muted); pointer-events: none; }
+[data-stx-quick-palette] .stx-palette-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-quick-palette] .stx-palette-progress { transition: none; }
+  /* Still there while it looks, but it holds still. */
+  [data-stx-quick-palette][data-busy] .stx-palette-progress::after { width: 100%; opacity: .5; animation: none; }
+}
+@media (forced-colors: active) {
+  [data-stx-quick-palette] .stx-palette-panel { outline: 1px solid CanvasText; }
+  [data-stx-quick-palette] .stx-palette-option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+</style>
