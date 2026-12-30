@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1105...v0.2.1106)
+
+## 🐛 Bug Fixes
+
+- **bun-plugin**: attach CSRF cookie after onResponse and skip shared cache ([1d79515](https://github.com/stacksjs/stx/commit/1d79515)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: minify static site client scripts and tree-shake single-page modules ([856079d](https://github.com/stacksjs/stx/commit/856079d)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1106 ([bd465e2](https://github.com/stacksjs/stx/commit/bd465e2)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1104...v0.2.1105)
 
 ## 🐛 Bug Fixes
