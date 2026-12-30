@@ -31,6 +31,8 @@ import { createTempDir } from '../../src/temp-dir'
 const CARD = '<div class="c">[T:<slot name="t"></slot>][D:<slot></slot>]</div>'
 const OUTER = '<section>[O:<slot></slot>]</section>'
 const OUTER_WITH_T = '<section>[OT:<slot name="t"></slot>][O:<slot></slot>]</section>'
+/** Signals of its own, so it is rendered inside a scope wrapper. */
+const COUNTER = '<script client>\nconst count = state(0)\n</script>\n<b :text="count()">counter</b>'
 
 function project(): string {
   const dir = createTempDir('stx-slot-owner-')
@@ -38,6 +40,7 @@ function project(): string {
   writeFileSync(path.join(dir, 'components', 'Card.stx'), CARD)
   writeFileSync(path.join(dir, 'components', 'Outer.stx'), OUTER)
   writeFileSync(path.join(dir, 'components', 'OuterT.stx'), OUTER_WITH_T)
+  writeFileSync(path.join(dir, 'components', 'Counter.stx'), COUNTER)
   return dir
 }
 
@@ -123,4 +126,27 @@ describe('parseSlots, directly', () => {
     const slots = parseSlots('<i slot="a">unclosed')
     expect(slots.named.get('a')?.content).toBe('<i>')
   })
+})
+
+/**
+ * A component can be the direct child, and one with signals renders as a scope
+ * wrapper around its root. A self-closing tag is rendered before the component
+ * it is written in, so the slot was looked for on the wrapper while the name
+ * had been forwarded to the root inside it, and the component landed in the
+ * default slot.
+ */
+describe('slot="name" on a component with signals', () => {
+  for (const [form, tag] of [['self-closing', '<Counter slot="t" />'], ['paired', '<Counter slot="t"></Counter>']]) {
+    it(`fills the named slot when the tag is ${form}`, async () => {
+      const html = await render(`<Card>${tag}<p>body</p></Card>`)
+      const card = html.slice(html.indexOf('[T:'), html.indexOf('</div>', html.indexOf('[D:')))
+      const [title, body] = card.split('[D:')
+
+      expect(title).toContain('data-stx-component-wrapper')
+      expect(title).toContain('>counter</b>')
+      expect(body).toContain('<p>body</p>')
+      expect(body).not.toContain('counter</b>')
+      expect(html).not.toContain('slot="t"')
+    })
+  }
 })

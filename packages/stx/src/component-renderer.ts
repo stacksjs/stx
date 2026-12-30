@@ -1631,6 +1631,21 @@ function emitClientReactiveAttrs(html: string, clientReactive: Record<string, st
  * explicitly renders them.
  */
 function forwardHostAttrs(html: string, props: ResolvedProps, declaredProps = new Set<string>(), consumedProps = new Set<string>(), nativeTarget = false): string {
+  // `slot="name"` names a slot of the component around this one, which reads it
+  // off its direct children. A self-closing tag is rendered before the component
+  // it is written in, and with signals it comes out inside a scope wrapper: the
+  // wrapper is the direct child then, and the name on the root inside it was
+  // read by nobody, so the component landed in the default slot.
+  const slotName = props.static.slot
+  if (typeof slotName === 'string' && !declaredProps.has('slot') && !consumedProps.has('slot')) {
+    const wrapper = findRenderedComponentRoot(html)
+    if (wrapper && hasOpeningAttrToken(html, wrapper.insertPos, wrapper.tagEnd, 'data-stx-component-wrapper')) {
+      html = `${html.slice(0, wrapper.insertPos)} slot="${escapeAttr(slotName)}"${html.slice(wrapper.insertPos)}`
+      const { slot: _slot, ...rest } = props.static
+      props = { ...props, static: rest }
+    }
+  }
+
   const root = findRenderedComponentHostRoot(html, nativeTarget)
   if (!root)
     return html
