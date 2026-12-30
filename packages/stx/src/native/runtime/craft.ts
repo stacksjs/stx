@@ -1135,7 +1135,10 @@ export interface NativeDesktopWindowOptions {
 export interface NativeDesktop {
   /** `floating` keeps the window above others (a small window for a link from another app). */
   openWindow: (options: NativeDesktopWindowOptions) => Promise<{ name: string }>
-  /** Prewarm a secondary desktop window off-screen (e.g. during launch splash) so `openWindow()` is instant. */
+  /**
+   * Prewarm a secondary desktop window off-screen (e.g. during launch splash) so `openWindow()` is instant.
+   * The host keeps it ready after each close. Present only on a host that lists `preloadWindow`.
+   */
   preloadWindow?: (options: NativeDesktopWindowOptions) => Promise<{ name: string }>
   /** Prewarm a native route bundle in the shared JS runtime before a window or tab opens it. */
   preloadScreen?: (route: string) => Promise<boolean>

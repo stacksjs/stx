@@ -75,6 +75,18 @@ describe('desktop window capabilities', () => {
     expect(seen).toEqual(['archive'])
   })
 
+  it('preloads a window only on a host that can (craft-native/craft#695)', async () => {
+    const older = await runtime(['desktop'])
+    expect(older.scope.craft.desktop.preloadWindow).toBeUndefined()
+    const host = await runtime(['desktop', 'preloadWindow'])
+    const options = { name: 'settings', route: 'Settings', params: { pane: 'general' }, width: 715 }
+    const result = host.scope.craft.desktop.preloadWindow(options)
+    const request = host.requests().at(-1)!
+    expect(request.payload).toMatchObject({ module: 'Desktop', method: 'preloadWindow', args: [options] })
+    host.answer(request, { name: 'settings' })
+    expect(await result).toEqual({ name: 'settings' })
+  })
+
   it('holds the quit while a handler is registered, and answers once every handler settles', async () => {
     const host = await runtime(['desktop'])
     const calls = () => host.requests().map(request => [request.payload.method, ...request.payload.args])
