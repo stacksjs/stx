@@ -1,0 +1,242 @@
+<script server>
+/* Tabs written into the page as a plain prop. A bound list (`:tabs="tabs()"`) is read live by the client script. */
+export const tabs = Array.isArray($props.tabs) ? $props.tabs : []
+export const active = $props.active == null ? '' : String($props.active)
+export const label = $props.label || 'Open tabs'
+export const reorderable = $bool($props.reorderable, true)
+export const contextMenu = $bool($props.contextMenu)
+/* The id of the element that shows the active tab, for `aria-controls`. */
+export const panelId = $props.panelId || ''
+export const className = $props.className || ''
+export const tabsId = $props.id || `document-tabs-${$uid}`
+export const menuId = `${tabsId}-menu`
+</script>
+
+<script client>
+/*
+ * <DocumentTabs>: the open documents of a workspace. Tabs that close, move,
+ * and scroll when there are too many, with a menu of the ones out of view.
+ *
+ * How the order changes is in ./core and the DOM in ./view; this is the
+ * wiring. What is in the default slot goes at the end of the strip.
+ */
+import { componentApi, registerComponentApi } from '../../../utils/component-api'
+import { DocumentTabsView } from './view'
+
+const emit = defineEmits(['select', 'close', 'keep', 'reorder', 'context'])
+const tabsId = {{ tabsId }}
+const menuId = {{ menuId }}
+
+function asList(value) {
+  if (Array.isArray(value)) return value
+  if (typeof value === 'string' && value.charAt(0) === '[') {
+    try { return JSON.parse(value) }
+    catch (e) { return [] }
+  }
+  return []
+}
+function asText(value) { return value == null ? '' : String(value) }
+
+const liveTabs = useReactiveProp('tabs', {{ tabs }}, { parse: asList })
+const liveActive = useReactiveProp('active', {{ active }}, { parse: asText })
+
+const rootRef = useRef('document-tabs')
+let strip = null
+let unregister = null
+
+const api = {
+  setTabs: (next) => { if (strip) strip.setTabs(asList(next)) },
+  setActive: (id) => { if (strip) strip.setActive(asText(id)) },
+  reveal: (id) => { if (strip) strip.reveal(asText(id)) },
+  focus: () => { if (strip) strip.focus() },
+  hiddenTabs: () => (strip ? strip.hiddenTabs() : []),
+}
+
+function pickHidden(detail) {
+  const tab = detail.item.value
+  if (strip) strip.reveal(tab.id)
+  emit('select', { id: tab.id, tab })
+}
+
+onMount(() => {
+  const root = rootRef()
+  if (!root) return
+
+  strip = new DocumentTabsView(root, {
+    tabs: asList(liveTabs()),
+    active: asText(liveActive()),
+    reorderable: {{ reorderable }},
+    contextMenu: {{ contextMenu }},
+    panelId: {{ panelId }},
+  }, {
+    onSelect(detail) { emit('select', detail) },
+    onClose(detail) { emit('close', detail) },
+    onKeep(detail) { emit('keep', detail) },
+    onReorder(detail) { emit('reorder', detail) },
+    onContext(detail) { emit('context', detail) },
+    onOverflow({ anchor, tabs }) {
+      const menu = componentApi(menuId)
+      if (menu) menu.open(anchor, tabs.map(tab => ({ id: tab.id, label: tab.title, value: tab })))
+    },
+  })
+  unregister = registerComponentApi(tabsId, api)
+
+  let seen = asList(liveTabs())
+  // Both in one effect: a tab that is opened and made active in one go has to
+  // be there before it can be scrolled to.
+  effect(() => {
+    const next = asList(liveTabs())
+    const active = asText(liveActive())
+    if (next !== seen) strip.setTabs(next)
+    seen = next
+    strip.setActive(active)
+  })
+})
+
+onDestroy(() => {
+  if (unregister) unregister()
+  unregister = null
+  if (strip) strip.destroy()
+  strip = null
+})
+
+defineExpose(api)
+</script>
+
+<div ref="document-tabs" data-stx-document-tabs class="stx-doc-tabs {{ className }}">
+  <div data-tabs="list" id="{{ tabsId }}" role="tablist" aria-label="{{ label }}" class="stx-doc-tabs-list"></div>
+  <button type="button" data-tabs="more" class="stx-doc-tabs-more" aria-haspopup="menu" aria-label="Show hidden tabs"><span class="stx-doc-tab-glyph" aria-hidden="true"></span></button>
+  <ContextMenu id="{{ menuId }}" label="Hidden tabs" disabled @select="pickHidden($event)" />
+  <slot />
+  <span data-tabs="status" role="status" aria-live="polite" class="stx-doc-tabs-status"></span>
+</div>
+
+<style>
+/* The names a host sets (`--stx-doc-tabs-…`) are read, never declared, so they work wherever they are set. */
+:where([data-stx-document-tabs]) {
+  --tabs-fg: var(--stx-doc-tabs-fg, var(--stx-fg, #171717));
+  --tabs-muted: var(--stx-doc-tabs-muted, var(--stx-fg-soft, #737373));
+  --tabs-accent: var(--stx-doc-tabs-accent, var(--stx-accent, #2563eb));
+  --tabs-active: var(--stx-doc-tabs-active, var(--stx-surface-raised, #f5f5f5));
+  --tabs-hover: var(--stx-doc-tabs-hover, color-mix(in srgb, var(--tabs-fg) 6.5%, transparent));
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--stx-doc-tabs-line, var(--stx-line, #e5e5e5));
+  color: var(--tabs-fg);
+  font-size: var(--stx-doc-tabs-font-size, 13px);
+  line-height: 1.45;
+}
+[data-stx-document-tabs] .stx-doc-tabs-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-stx-document-tabs] .stx-doc-tabs-list::-webkit-scrollbar { display: none; }
+[data-stx-document-tabs] :is(.stx-doc-tab-button, .stx-doc-tab-close, .stx-doc-tabs-more) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+[data-stx-document-tabs] :is(.stx-doc-tab-button, .stx-doc-tab-close, .stx-doc-tabs-more):focus-visible {
+  outline: 2px solid var(--tabs-accent);
+  outline-offset: -2px;
+}
+
+[data-stx-document-tabs] .stx-doc-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--tabs-muted);
+}
+[data-stx-document-tabs] .stx-doc-tab:hover { background: var(--tabs-hover); }
+[data-stx-document-tabs] .stx-doc-tab[data-active] { background: var(--tabs-active); color: var(--tabs-fg); font-weight: 500; }
+[data-stx-document-tabs] .stx-doc-tab[data-preview] { font-style: italic; }
+[data-stx-document-tabs] .stx-doc-tab-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+}
+[data-stx-document-tabs] .stx-doc-tab-icon { flex: none; width: 14px; height: 14px; }
+[data-stx-document-tabs] .stx-doc-tab-title { max-width: var(--stx-doc-tabs-title-width, 220px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-stx-document-tabs] .stx-doc-tab-unsaved { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tabs-accent); }
+[data-stx-document-tabs] .stx-doc-tab-spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin: 1px;
+  border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: var(--tabs-accent);
+  border-radius: 50%;
+  animation: stx-doc-tab-turn 800ms linear infinite;
+}
+@keyframes stx-doc-tab-turn { to { transform: rotate(360deg); } }
+
+[data-stx-document-tabs] .stx-doc-tab-close { display: grid; flex: none; place-items: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 6px; }
+[data-stx-document-tabs] .stx-doc-tab-close:not(:disabled):hover { background: var(--tabs-hover); }
+[data-stx-document-tabs] .stx-doc-tab-glyph {
+  --tabs-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6l-12 12'/%3E%3C/svg%3E");
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--tabs-glyph) center / contain no-repeat;
+  mask: var(--tabs-glyph) center / contain no-repeat;
+}
+[data-stx-document-tabs] .stx-doc-tab[data-pinned] .stx-doc-tab-glyph {
+  --tabs-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h6l-1 6l4 4H6l4-4zM12 14v6'/%3E%3C/svg%3E");
+}
+
+[data-stx-document-tabs] .stx-doc-tabs-more { display: none; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--tabs-muted); }
+[data-stx-document-tabs][data-overflow] .stx-doc-tabs-more { display: grid; }
+[data-stx-document-tabs] .stx-doc-tabs-more:is(:hover, :focus-visible) { background: var(--tabs-hover); color: var(--tabs-fg); }
+[data-stx-document-tabs] .stx-doc-tabs-more .stx-doc-tab-glyph {
+  --tabs-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E");
+  width: 16px;
+  height: 16px;
+}
+[data-stx-document-tabs] [hidden] { display: none; }
+[data-stx-document-tabs] .stx-doc-tabs-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* The tab in hand follows the pointer; the others make room for it. */
+[data-stx-document-tabs][data-dragging] .stx-doc-tab { transition: transform 160ms ease-out; }
+[data-stx-document-tabs][data-dragging] .stx-doc-tab[data-dragged] {
+  position: relative;
+  z-index: 1;
+  background: var(--tabs-active);
+  color: var(--tabs-fg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .16);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-document-tabs][data-dragging] .stx-doc-tab { transition: none; }
+  [data-stx-document-tabs] .stx-doc-tab-spinner { animation: none; }
+}
+@media (forced-colors: active) {
+  [data-stx-document-tabs] .stx-doc-tab[data-active] { outline: 1px solid Highlight; outline-offset: -1px; }
+  [data-stx-document-tabs] .stx-doc-tab-glyph { background: ButtonText; }
+}
+</style>
