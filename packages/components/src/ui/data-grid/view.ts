@@ -178,6 +178,20 @@ function makePins(parent: HTMLElement): HTMLElement {
   return pins
 }
 
+/**
+ * How wide a digit is in the font the cells are drawn in, so a fitted column
+ * does not cut off the end of a number. Read from a canvas, which needs no
+ * layout and answers for a grid that is not on show yet.
+ */
+function digitWidth(element: HTMLElement): number | undefined {
+  const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element)
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context || !fontSize)
+    return undefined
+  context.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`
+  return context.measureText('0000000000').width / 10 || undefined
+}
+
 /** Put text on the clipboard, by the old route where the new one is refused. */
 function writeClipboard(text: string): void {
   const fallback = (): void => {
@@ -299,6 +313,7 @@ export class DataGridView<Row = any> {
       manual: options.manual,
       nullLabel: options.nullLabel,
       cellMeta: options.cellMeta,
+      charWidth: digitWidth(this.body),
     })
     if (options.filter) {
       this.model.setFilter(options.filter)

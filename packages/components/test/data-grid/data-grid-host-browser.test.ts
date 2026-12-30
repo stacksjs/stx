@@ -42,7 +42,7 @@ beforeAll(async () => {
     name: 'data-grid-host-browser',
     width: 1100,
     height: 1000,
-    ready: `document.querySelectorAll('[data-dg-ready]').length === 3`,
+    ready: `document.querySelectorAll('[data-dg-ready]').length === 4`,
     body: `
 <script client>
 const events = { sort: [], filter: [], select: [], cell: [], copy: [], context: [], end: [], columns: [], range: [], follow: [] }
@@ -59,11 +59,26 @@ window.probe = { events, total }
 </div>
 <div style="width: 900px; padding: 8px">
   <DataGrid id="many" height="420px" selection="cell" reorderable />
+</div>
+<style>#wide-font [data-stx-data-grid] { --stx-grid-font: ui-monospace, monospace; --stx-grid-font-size: 17px; }</style>
+<div id="wide-font" style="width: 700px; padding: 8px">
+  <DataGrid id="figures" height="120px" />
 </div>`,
   })
 }, 60_000)
 
 afterAll(() => page?.close())
+
+describe('a font of the host', () => {
+  it('fits a column to the font it is drawn in, so no figure is cut off', async () => {
+    const result = await page.json(go(`
+      api('figures').setColumns([{ key: 'n', type: 'number' }, { key: 'at' }])
+      api('figures').setRows([{ n: '9007199254740993', at: '2026-12-30 12:00:00' }])
+      return [0, 1].map(column => { const c = cell('figures', 0, column); return c.scrollWidth <= c.clientWidth })
+    `))
+    expect(result).toEqual([true, true])
+  })
+})
 
 describe('a sort and a filter done by the host', () => {
   it('cycles the marks and reports, and leaves the rows where they are', async () => {
