@@ -41,10 +41,12 @@ export interface SettingsTreeStorage {
 }
 
 export interface SettingsTreeOptions {
-  /** The pane to open on. A stored pane wins over it; the first pane is the fallback. */
+  /** Explicit pane override (e.g. `:pane`). Wins ahead of `initialPane` and `storageKey` (#2382). */
   pane?: string
   /** An explicit first pane, ahead of storage when valid. Later navigation is unaffected. */
   initialPane?: string
+  /** Two-way `v-model:pane` fallback value (yields to `initialPane` and `storageKey`). */
+  modelPane?: string
   /** Remembers the open pane under `stx:settings:<key>`. */
   storageKey?: string
   storage?: SettingsTreeStorage
@@ -159,7 +161,14 @@ export class SettingsWindowTree<N = unknown> {
     const shown = snap.paneNodes.find(pane => this.tree.getAttribute(pane, 'data-active') != null)
     this.history = settingsHistoryVisit(
       this.history,
-      resolveSettingsPane(snap.panes, options.initialPane, this.stored(), options.pane, shown ? this.attribute(shown, PANE) : ''),
+      resolveSettingsPane(
+        snap.panes,
+        options.pane,
+        options.initialPane,
+        this.stored(),
+        options.modelPane,
+        shown ? this.attribute(shown, PANE) : '',
+      ),
     )
     this.show(true)
     // Place gaps between sidebar groups on first mount.

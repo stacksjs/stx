@@ -1,4 +1,5 @@
 <script server>
+import { extractStaticSettingsRows } from './core'
 import { SETTINGS_NATIVE } from './native-theme'
 
 /*
@@ -20,14 +21,19 @@ export const keywords = $props.keywords || ''
 export const parent = $props.parent || ''
 export const active = $bool($props.active)
 export const deferred = $bool($props.defer)
-export const searchRowsJson = Array.isArray($props.searchRows)
-  ? JSON.stringify($props.searchRows.map((row: Record<string, unknown>) => [
+export const nativeDeferred = Boolean($native && deferred && !active)
+const explicitRows = Array.isArray($props.searchRows)
+  ? $props.searchRows.map((row: Record<string, unknown>) => [
       String(row?.id ?? row?.setting ?? ''),
       String(row?.label ?? ''),
       String(row?.keywords ?? ''),
-    ]))
-  : ''
-export const nativeDeferred = Boolean($native && deferred && !active)
+    ])
+  : []
+const slotRows = explicitRows.length === 0 && nativeDeferred && typeof $slots?.default === 'string'
+  ? extractStaticSettingsRows($slots.default)
+  : []
+const indexedRows = explicitRows.length > 0 ? explicitRows : slotRows
+export const searchRowsJson = indexedRows.length > 0 ? JSON.stringify(indexedRows) : ''
 export const role = parent ? 'region' : 'tabpanel'
 export const className = $props.className || ''
 export const T = SETTINGS_NATIVE

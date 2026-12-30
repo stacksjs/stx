@@ -252,9 +252,118 @@ const palettes = Array.from({ length: 12 }, (_, i) => ({ id: 'palette-' + i, nam
       host.unmount()
     }
   }, 30_000)
+
+  it('honors explicit :pane ahead of initialPane and storageKey, and auto-indexes static rows on deferred native panes (#2382)', async () => {
+    const settingsDir = resolve(import.meta.dir, '../../src/ui/settings')
+    const source = `
+@import('SettingsWindow', '${settingsDir}/SettingsWindow.stx')
+@import('SettingsSidebarGroup', '${settingsDir}/SettingsSidebarGroup.stx')
+@import('SettingsSidebarItem', '${settingsDir}/SettingsSidebarItem.stx')
+@import('SettingsPane', '${settingsDir}/SettingsPane.stx')
+@import('SettingsGroup', '${settingsDir}/SettingsGroup.stx')
+@import('SettingsRow', '${settingsDir}/SettingsRow.stx')
+<script client>
+const requested = state('interface')
+const heard = []
+window.probe = { requested, heard }
+</script>
+<SettingsWindow id="prefs" title="Settings" storageKey="projectshq" initialPane="workspaces" :pane="requested()" @pane="heard.push($event.id)">
+  <template #sidebar>
+    <SettingsSidebarGroup>
+      <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" />
+      <SettingsSidebarItem id="interface" label="Interface" symbol="slider.horizontal.3" />
+      <SettingsSidebarItem id="themes" label="Themes" symbol="paintbrush.fill" />
+    </SettingsSidebarGroup>
+  </template>
+  <SettingsPane id="workspaces" title="Workspaces" defer>
+    <SettingsGroup>
+      <SettingsRow setting="workspace-root" label="Workspace Root" keywords="directory folder" />
+    </SettingsGroup>
+  </SettingsPane>
+  <SettingsPane id="interface" title="Interface" defer>
+    <SettingsGroup>
+      <SettingsRow setting="sidebar-density" label="Compact Sidebar" keywords="dense narrow" />
+    </SettingsGroup>
+  </SettingsPane>
+  <SettingsPane id="themes" title="Themes" defer>
+    <SettingsGroup>
+      <SettingsRow setting="theme-gallery" label="Rex Palette Swatches" keywords="gruvbox dracula palette" />
+    </SettingsGroup>
+  </SettingsPane>
+</SettingsWindow>`
+
+    const { code, diagnostics } = await compileNativeScreen(source, { minify: false })
+    const errors = (diagnostics ?? []).filter((d: { message: string, level?: string }) => d.level === 'error')
+    expect(errors).toEqual([])
+
+    const host = mountNativeScreen(code, 'Screen', {
+      platform: 'macos',
+      capabilities: ['desktop', 'storage'],
+      storage: { 'stx.localStorage:stx:settings:projectshq': 'workspaces' },
+    })
+    try {
+      await host.settle()
+      // Explicit :pane="requested()" ('interface') beats both initialPane ('workspaces') and stored ('workspaces').
+      expect(host.context.probe.heard).toEqual(['interface'])
+      const shownPanes = host.all()
+        .filter(node => node.props['data-settings-pane'] && node.style.display !== 'none')
+        .map(node => node.props['data-settings-pane'])
+      expect(shownPanes).toEqual(['interface'])
+
+      // Unmounted deferred 'themes' pane is searchable automatically via static slot row extraction.
+      const themesPane = host.find(node => node.props['data-settings-pane'] === 'themes')!
+      expect(JSON.stringify(themesPane.props['data-settings-rows'])).toContain('Rex Palette Swatches')
+      expect(host.find(node => node.props['data-setting'] === 'theme-gallery')).toBeUndefined()
+
+      const searchInput = host.find(node => node.props['data-settings-search-input'] !== undefined)!
+      host.press(searchInput, 'onChangeText', { text: 'gruvbox' })
+      await host.settle()
+
+      const results = host.all().filter(node => node.props['data-settings-result'] !== undefined)
+      expect(results).toHaveLength(1)
+      host.press(results[0]!)
+      await host.settle()
+
+      // Selecting the search result opens and mounts the deferred Themes pane on demand.
+      expect(host.find(node => node.props['data-setting'] === 'theme-gallery')).toBeDefined()
+      expect(host.mutationErrors).toEqual([])
+    }
+    finally {
+      host.unmount()
+    }
+  }, 30_000)
 })
 
 describe('SettingsWindowView web preload APIs', () => {
+  it('honors explicit pane ahead of initialPane and storageKey in SettingsWindowView (#2382)', () => {
+    const root = document.createElement('div')
+    root.setAttribute('data-stx-settings', '')
+    root.innerHTML = `
+      <div data-settings-list>
+        <button type="button" data-settings-item="workspaces">Workspaces</button>
+        <button type="button" data-settings-item="interface">Interface</button>
+      </div>
+      <div data-settings-body>
+        <section data-settings-pane="workspaces" data-title="Workspaces" data-active></section>
+        <section data-settings-pane="interface" data-title="Interface" hidden></section>
+      </div>
+    `
+    document.body.appendChild(root)
+    const view = new SettingsWindowView(root, {
+      pane: 'interface',
+      initialPane: 'workspaces',
+      storageKey: 'projectshq',
+      storage: { get: () => 'workspaces', set: () => {} },
+    })
+    try {
+      expect(view.getPane()).toBe('interface')
+    }
+    finally {
+      view.destroy()
+      root.remove()
+    }
+  })
+
   it('returns false / 0 cleanly when no deferred static fragments exist and caches fragment metadata', async () => {
     const root = document.createElement('div')
     root.setAttribute('data-stx-settings', '')

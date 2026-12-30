@@ -357,3 +357,64 @@ export function settingsTypeAheadMatch(labels: readonly string[], buffer: string
   }
   return -1
 }
+
+const STATIC_SETTINGS_ROW_TAG_RE = /<(?:Settings(?:Row|UpdateRow)\b|[\w-]+\b(?=[^>]*\bdata-settings-row\b))([^>]*)>/gi
+const STATIC_ATTR_RE = /(?:^|[\s<])([:@]?[a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+
+function decodeBasicEntities(value: string): string {
+  return value
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', '\'')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+}
+
+/**
+ * Extract lightweight static `[id, label, keywords]` search tuples from a
+ * deferred `<SettingsPane>`'s slot markup so Settings search matches rows in
+ * unmounted native panes without duplicating `:searchRows` manually (#2382).
+ */
+export function extractStaticSettingsRows(slotHtml: string): Array<[string, string, string]> {
+  if (!slotHtml || (!slotHtml.includes('SettingsRow') && !slotHtml.includes('SettingsUpdateRow') && !slotHtml.includes('data-settings-row')))
+    return []
+
+  const rows: Array<[string, string, string]> = []
+  const seen = new Set<string>()
+  STATIC_SETTINGS_ROW_TAG_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = STATIC_SETTINGS_ROW_TAG_RE.exec(slotHtml)) !== null) {
+    const attrsText = match[1] ?? ''
+    let id = ''
+    let label = ''
+    let keywords = ''
+
+    STATIC_ATTR_RE.lastIndex = 0
+    let attrMatch: RegExpExecArray | null
+    while ((attrMatch = STATIC_ATTR_RE.exec(attrsText)) !== null) {
+      const name = attrMatch[1]!.toLowerCase()
+      if (name.startsWith(':') || name.startsWith('@'))
+        continue
+      const raw = decodeBasicEntities((attrMatch[2] ?? attrMatch[3] ?? '').trim())
+      if (!raw || raw.includes('{{'))
+        continue
+      if (name === 'setting' || name === 'data-setting')
+        id = raw
+      else if (name === 'label' || name === 'data-label')
+        label = raw
+      else if (name === 'keywords' || name === 'data-keywords')
+        keywords = raw
+    }
+
+    if (!label)
+      continue
+    const dedupeKey = `${id}\0${label}\0${keywords}`
+    if (seen.has(dedupeKey))
+      continue
+    seen.add(dedupeKey)
+    rows.push([id, label, keywords])
+  }
+
+  return rows
+}
