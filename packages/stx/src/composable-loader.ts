@@ -33,6 +33,8 @@ import { bundleClientScript, clientBundleDependencies, hasUserImports, moduleSub
 import { loadStxConfig } from './config'
 import { isProduction, minifyClassicScript } from './env'
 import { getPublicEnvDefine } from './public-env'
+import type { LRUCache } from './performance-utils'
+import { namesFormat, persistedMemo } from './persisted-memo'
 import { contentKey, renderMemo } from './render-memo'
 import { clearSourceSignatures, readSigned, type SignedCacheEntry, sourceSignature, writeSigned } from './source-signature'
 import { stripModuleImports } from './store-imports'
@@ -234,11 +236,17 @@ function mentionedNames(text: string, names: Iterable<string>): Set<string> {
  * `window.__composables` (what `import { x } from '@composables'` compiles to)
  * and named imports from '@composables', which resolve to the composable.
  */
-const usesByScript = renderMemo<Set<string>>(256)
+const usesByScript = persistedMemo<Set<string>>('composable-uses', 256, {
+  write: names => [...names],
+  read: (stored) => {
+    const names = namesFormat.read(stored)
+    return names && new Set(names)
+  },
+})
 // A page can have hundreds of small binding expressions. Keep their churn
 // from pushing the much costlier shared scripts out of the cache.
 const usesByExpression = renderMemo<Set<string>>(64)
-function composableUses(text: string, names: ReadonlySet<string>, memo: typeof usesByScript): Set<string> {
+function composableUses(text: string, names: ReadonlySet<string>, memo: LRUCache<string, Set<string>>): Set<string> {
   const key = contentKey(text, JSON.stringify([...names].sort()))
   const remembered = memo.get(key)
   if (remembered) return remembered

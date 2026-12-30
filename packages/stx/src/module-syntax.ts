@@ -1,15 +1,16 @@
 import { hasTopLevelAwait } from './client-parameter-bindings'
-import { contentKey, renderMemo } from './render-memo'
+import { flagFormat, persistedMemo } from './persisted-memo'
+import { contentKey } from './render-memo'
 
 // A page can contain more than a hundred module bodies, and a page module
 // registry can be megabytes. Deciding one means scope analysis and a parser
-// pass, all of it synchronous, so the decision is kept for the process. The
+// pass, all of it synchronous, so the decision is kept, over a restart too. The
 // key is the source's length and hash (contentKey), never the source: keyed
 // and sized by the text, a 3.5MB registry took 7MB of a 16MB budget, two
 // heavy pages evicted each other, and every render analysed the registry
 // again. Edits change the key, so they invalidate naturally. Parser failures
 // are never cached.
-const decisions = renderMemo<boolean>(4096)
+const decisions = persistedMemo('async-body', 4096, flagFormat)
 let jsParser: Bun.Transpiler | undefined
 
 /** Ask the compiler parser whether a valid, import-free body needs async scope. */

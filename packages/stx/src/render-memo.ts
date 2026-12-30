@@ -31,7 +31,11 @@ const memos: Array<{ clear: () => void }> = []
 
 /** A bounded memo that `clearRenderMemos` knows about. */
 export function renderMemo<V>(maxSize: number, options?: LRUCacheOptions<V>): LRUCache<string, V> {
-  const memo = new LRUCache<string, V>(maxSize, options)
+  return registerRenderMemo(new LRUCache<string, V>(maxSize, options))
+}
+
+/** Have `clearRenderMemos` clear this one too. */
+export function registerRenderMemo<T extends { clear: () => void }>(memo: T): T {
   memos.push(memo)
   return memo
 }

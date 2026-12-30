@@ -56,7 +56,8 @@ import { componentContractChecks } from './component-contract-checks'
 import type { ClientMethodValidator } from './component-library'
 import { inheritedContextBindings, inheritedContextChecks, inheritedContextContract } from './inherited-context'
 import { nativeComponentContext, nativeComponentLoops } from './native-component-context'
-import { contentKey, renderMemo } from './render-memo'
+import { namesFormat, persistedMemo } from './persisted-memo'
+import { contentKey } from './render-memo'
 import { collectSlotScopes } from './slot-scopes'
 
 export type ScriptKind = 'server' | 'client' | 'plain'
@@ -1656,8 +1657,8 @@ export function clientPayloadDeclarations(serverCode: string, clientCode = ''): 
  */
 // Keyed by contentKey (length + wyhash) so script bodies are never retained,
 // storing only the short sorted declaration name list (#1945).
-const topLevelDeclCache = renderMemo<readonly string[]>(512)
-const clientScriptBodyNamesCache = renderMemo<readonly string[]>(512)
+const topLevelDeclCache = persistedMemo('declarations', 512, namesFormat)
+const clientScriptBodyNamesCache = persistedMemo('client-script-names', 512, namesFormat)
 const CLIENT_SCRIPT_TAG_PRECHECK_RE = /<script\b/i
 const CLIENT_SCRIPT_BLOCK_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
 const CLIENT_IMPORT_RE = /^\s*import\s+(?:type\s+)?(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s/gm

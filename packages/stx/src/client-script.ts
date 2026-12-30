@@ -52,6 +52,7 @@ import { shouldTranspileTypeScript, transpileTypeScript } from './utils'
 import { importOnce } from './lazy-module'
 import { STX_RUNTIME_GLOBALS, usesReactiveRuntime } from './runtime-globals'
 import { escapeScriptBody } from './script-emit'
+import { namesFormat, persistedMemo } from './persisted-memo'
 import { contentKey, renderMemo } from './render-memo'
 
 // =============================================================================
@@ -464,7 +465,18 @@ export function injectBrowserCoreAutoImports(code: string): BrowserCoreAutoImpor
   return { code: result.code, imports: [...result.imports], models: [...result.models] }
 }
 
-function injectBrowserCoreAutoImportsUncached(code: string): BrowserCoreAutoImportResult {
+/** What a script uses of `@stacksjs/browser`: its helpers, and the app's models. */
+const browserCoreUses = persistedMemo<{ imports: readonly string[], models: readonly string[] }>('browser-core-uses', 256, {
+  write: ({ imports, models }) => [imports, models],
+  read: (stored) => {
+    if (!Array.isArray(stored)) return undefined
+    const imports = namesFormat.read(stored[0])
+    const models = namesFormat.read(stored[1])
+    return imports && models && { imports, models }
+  },
+})
+
+function findBrowserCoreUses(code: string): { imports: string[], models: string[] } {
   // Detection reads the code with comments and literals blanked out. A helper
   // name is only an import if it is actually called — matching the bare word
   // anywhere pulled packages in off prose, and the copy "Your Mac can sleep"
@@ -490,6 +502,18 @@ function injectBrowserCoreAutoImportsUncached(code: string): BrowserCoreAutoImpo
   })
 
   const models = detectModelUsage(analysis).filter(model => !explicitlyImported.has(model))
+  return { imports, models }
+}
+
+function injectBrowserCoreAutoImportsUncached(code: string): BrowserCoreAutoImportResult {
+  const key = contentKey(code)
+  let uses = browserCoreUses.get(key)
+  if (!uses) {
+    uses = findBrowserCoreUses(code)
+    browserCoreUses.set(key, uses)
+  }
+  const imports = [...uses.imports]
+  const models = [...uses.models]
 
   if (imports.length === 0 && models.length === 0)
     return { code, imports, models }

@@ -1,6 +1,6 @@
 import { parse, type Node } from 'acorn'
 import { analyze } from 'eslint-scope'
-import { LRUCache } from './performance-utils'
+import { persistedMemo } from './persisted-memo'
 
 interface CachedCspParts {
   run: string
@@ -11,7 +11,18 @@ interface CachedCspParts {
 // A render reads a page's expressions in the same order every time, so a cache
 // smaller than the page drops each one just before it is wanted again and never
 // hits. A large workspace page has about 3,600.
-const compiledCspExpressions = new LRUCache<string, CachedCspParts>(16384, {
+//
+// Kept over a restart: compiling them parses each one twice, and was most of
+// what a workspace page's first render after a start waited for.
+const compiledCspExpressions = persistedMemo<CachedCspParts>('csp-expressions', 16384, {
+  write: ({ run, globals }) => [run, ...globals],
+  read: (stored) => {
+    if (!Array.isArray(stored) || typeof stored[0] !== 'string') return undefined
+    const [run, ...globals] = stored as [string, ...Array<[string, boolean]>]
+    if (!globals.every(entry => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean')) return undefined
+    return { run, globals, bytes: run.length * 4 + globals.length * 32 }
+  },
+}, {
   maxBytes: 8 * 1024 * 1024,
   sizeOf: entry => entry.bytes,
 })
@@ -130,7 +141,7 @@ export function compileCspExpressionParts(body: string): { run: string, globals:
   compiledCspExpressions.set(body, {
     run,
     globals: globalEntries,
-    bytes: (body.length + run.length) * 2 + globalEntries.length * 32,
+    bytes: run.length * 4 + globalEntries.length * 32,
   })
   return { run, globals }
 }

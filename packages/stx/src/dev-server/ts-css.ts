@@ -12,10 +12,10 @@ import { hasLocalConfig } from 'bunfig'
 import { getServeModuleBundle } from '../caching'
 import { mergeCssConfig, renderFontCSS } from '../ts-css-config'
 import { stateDir } from '../state-dir'
-import { LRUCache } from '../performance-utils'
 import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-scoping'
 import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../document-styles'
 import { colors } from './terminal-colors'
+import { nameSetFormat, persistedMemo } from '../persisted-memo'
 import { renderMemo } from '../render-memo'
 import { clearCssServeAssets, registerCssServeAsset } from './serve-css-assets'
 import { normalizeGeneratedKeyframes } from '../generated-css-keyframes'
@@ -60,17 +60,36 @@ interface CSSGenerator {
 // Css lazy loading cache
 let cssModule: CssModule | null = null
 /**
- * Which engine file compiled the cached CSS: its path and modification time.
+ * Which engine compiled the cached CSS: the release of an installed one, or
+ * the path and modification time of one run from its own source.
  * The disk cache outlives the process, and an upgraded ts-css compiles the
  * same classes differently, so a stylesheet cached by the previous version
  * was served until the class set changed.
+ *
+ * An installed release is named by its version and its entry's bytes rather
+ * than by where and when it was installed, so an app can ship the stylesheets
+ * its build generated.
  */
 let cssEngineStamp = ''
+
+function installedEngine(file: string): string | null {
+  const packages = `${path.sep}node_modules${path.sep}`
+  // A workspace link resolves to its source, which changes between releases.
+  const real = fs.realpathSync(file)
+  if (!real.includes(packages)) return null
+  for (let dir = path.dirname(real); dir.includes(packages); dir = path.dirname(dir)) {
+    const manifest = path.join(dir, 'package.json')
+    if (!fs.existsSync(manifest)) continue
+    const { name, version } = JSON.parse(fs.readFileSync(manifest, 'utf8')) as { name?: string, version?: string }
+    if (name && version) return `${name}@${version}#${shortHash(fs.readFileSync(real, 'utf8'))}`
+  }
+  return null
+}
 
 function stampEngine(file: string): void {
   try {
     const resolved = file.startsWith('file:') ? new URL(file).pathname : file
-    cssEngineStamp = `${resolved}@${Math.trunc(fs.statSync(resolved).mtimeMs)}`
+    cssEngineStamp = installedEngine(resolved) ?? `${resolved}@${Math.trunc(fs.statSync(resolved).mtimeMs)}`
   }
   catch {
     cssEngineStamp = file
@@ -747,7 +766,7 @@ const cssByPage = renderMemo<string>(64, {
   maxBytes: 4 * 1024 * 1024,
   sizeOf: css => css.length * 2,
 })
-const cssClassesByBundle = new LRUCache<string, ReadonlySet<string>>(64, {
+const cssClassesByBundle = persistedMemo('css-classes', 64, nameSetFormat, {
   maxBytes: 2 * 1024 * 1024,
   sizeOf: (names) => {
     let bytes = 0
@@ -1154,10 +1173,11 @@ async function generateCssUncached(
         seenBundles.add(hash)
         // Its content-addressed URL is stable across pages, even when those
         // pages' rendered markup and class sets differ.
-        let candidates = cssClassesByBundle.get(hash)
+        const key = `${cssEngineStamp}\0${hash}`
+        let candidates = cssClassesByBundle.get(key)
         if (!candidates) {
           candidates = extract(code)
-          cssClassesByBundle.set(hash, candidates)
+          cssClassesByBundle.set(key, candidates)
         }
         for (const className of candidates) classes.add(className)
       }

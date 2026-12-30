@@ -7,11 +7,19 @@
  * place, so the two cannot disagree about what a page does.
  */
 import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
-import { contentKey, renderMemo } from './render-memo'
+import { nameSetFormat, persistedMemo } from './persisted-memo'
+import { contentKey } from './render-memo'
 
 // Keyed by the script's hash. Holding the script itself counted it against the
 // budget, and one over 512K characters was never remembered.
-const declarationsByScript = renderMemo<{ names: ReadonlySet<string>, bytes: number }>(32, {
+const declarationsByScript = persistedMemo<{ names: ReadonlySet<string>, bytes: number }>('declared-names', 32, {
+  write: ({ names, bytes }) => [bytes, nameSetFormat.write(names)],
+  read: (stored) => {
+    if (!Array.isArray(stored) || typeof stored[0] !== 'number') return undefined
+    const names = nameSetFormat.read(stored[1])
+    return names && { names, bytes: stored[0] }
+  },
+}, {
   maxBytes: 1024 * 1024,
   sizeOf: result => result.bytes,
 })

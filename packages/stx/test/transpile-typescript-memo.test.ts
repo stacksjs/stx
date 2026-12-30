@@ -3,9 +3,8 @@ import { transpileTypeScript } from '../src/utils'
 
 /**
  * `transpileTypeScript` memoises its output. That is only sound because the
- * result map hangs off the pooled TRANSPILER, and the pool keys on the full
- * options -- including `define`, which bakes STX_PUBLIC_* env values into the
- * output. A cache keyed on the source alone would keep serving a value from an
+ * key covers `define` as well as the source: `define` bakes STX_PUBLIC_* env
+ * values into the output. A cache keyed on the source alone would keep serving a value from an
  * env that no longer holds.
  *
  * The env case below was checked against exactly that broken cache before being

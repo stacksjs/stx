@@ -1,4 +1,5 @@
 /** Parameter bindings shadow ambient helpers only inside their function. */
+import { nameSetFormat, namesFormat, persistedMemo } from './persisted-memo'
 import { contentKey, renderMemo } from './render-memo'
 import { bracketDepths, stripBindingLiterals, stripCommentsAndLiterals } from './strip-literals'
 
@@ -32,9 +33,14 @@ const analyses = renderMemo<Analysis>(32, {
 // source text or token arrays) so component-dense pages with 40+ distinct
 // scripts avoid re-scanning top-level declarations or evicting the active
 // 32-entry Analysis working set (#1945).
-const topLevelSiteCache = renderMemo<readonly TopLevelDeclarationSite[]>(256)
-const topLevelNameCache = renderMemo<readonly string[]>(256)
-const unboundNameCache = renderMemo<ReadonlySet<string>>(256)
+const topLevelSiteCache = persistedMemo<readonly TopLevelDeclarationSite[]>('top-level-sites', 256, {
+  write: sites => sites.map(site => [site.name, site.start, site.nameEnd]),
+  read: stored => Array.isArray(stored) && stored.every(site => Array.isArray(site) && typeof site[0] === 'string' && typeof site[1] === 'number' && typeof site[2] === 'number')
+    ? stored.map(([name, start, nameEnd]) => ({ name, start, nameEnd }))
+    : undefined,
+})
+const topLevelNameCache = persistedMemo('top-level-names', 256, namesFormat)
+const unboundNameCache = persistedMemo('unbound-names', 256, nameSetFormat)
 
 const identifier = /^[A-Za-z_$][\w$]*$/
 const wordToken = /^[\w$]+$/

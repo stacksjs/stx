@@ -38,6 +38,7 @@ import {
 } from './shared-client-scripts'
 import { evaluateExpression, interpolateScriptExpressions, processExpressions, scriptValueLiteral, usesSignalsInScript } from './expressions'
 import { COMPONENT_SCOPE_LOCAL_GLOBALS, buildRuntimeGlobalsDestructure } from './runtime-globals'
+import { persistedMemo, textFormat } from './persisted-memo'
 import type { DepSnapshot } from './render-memo'
 import { contentKey, depsUnchanged, renderMemo, snapshotDeps } from './render-memo'
 import { transformStoreImports } from './store-imports'
@@ -573,26 +574,23 @@ export function getSharedTranspiler(options: ConstructorParameters<typeof Bun.Tr
 }
 
 /**
- * Transpiled output per transpiler, keyed on the source.
+ * Transpiled output, by the source and the public env compiled into it.
  *
  * The same component scripts are transpiled on every render: one render of
  * form-examples calls this 74 times, and the native `transformSync` behind it
  * was the hottest self-time entry in a CPU profile of that page -- more than any
  * function stx itself defines.
  *
- * Keyed through the TRANSPILER rather than on the source alone, and that is what
- * makes it sound. The output depends on the source and on `define`, which bakes
- * `STX_PUBLIC_*` env values in. `getSharedTranspiler` already pools on the full
- * options, define included, so a changed env yields a different transpiler and
- * therefore a different -- empty -- result map. Nothing here has to know which
- * inputs matter.
+ * The output depends on the source and on `define`, which bakes `STX_PUBLIC_*`
+ * values in, so both are in the key: a changed env asks for another entry.
  *
- * A WeakMap, so a transpiler dropped from the pool takes its results with it.
  * Failed transpiles are not cached: they return the input unchanged, which is
  * cheap to redo and keeps the error path exactly as it was.
  */
-const transpileResults = new WeakMap<Bun.Transpiler, Map<string, string>>()
-const TRANSPILE_RESULTS_MAX_ENTRIES = 256
+const transpileResults = persistedMemo('typescript', 256, textFormat, {
+  maxBytes: 16 * 1024 * 1024,
+  sizeOf: code => code.length * 2,
+})
 
 /**
  * Transpile TypeScript code to JavaScript using Bun (sync version)
@@ -690,19 +688,12 @@ export function protectTemplateExpressions(code: string, protect: (match: string
 
 export function transpileTypeScript(code: string): string {
   try {
-    const transpiler = getSharedTranspiler({
-      loader: 'ts',
-      target: 'browser',
-      define: getPublicEnvDefine(),
-    })
-    let results = transpileResults.get(transpiler)
-    if (!results) {
-      results = new Map()
-      transpileResults.set(transpiler, results)
-    }
-    const cached = results.get(code)
+    const define = getPublicEnvDefine()
+    const key = contentKey(code, `${Bun.hash(JSON.stringify(define) ?? '')}`)
+    const cached = transpileResults.get(key)
     if (cached !== undefined)
       return cached
+    const transpiler = getSharedTranspiler({ loader: 'ts', target: 'browser', define })
 
     // Strip .stx component imports before transpiling - these are handled by STX component resolution
     let processedCode = code.replace(/^\s*import\s+\w+\s+from\s+['"][^'"]*\.stx['"]\s*;?\s*$/gm, '')
@@ -733,13 +724,7 @@ export function transpileTypeScript(code: string): string {
     if (placeholders.length > 0)
       result = result.replace(/__STX_EXPR_(\d+)__/g, (text, index: string) => placeholders[Number(index)] ?? text)
 
-    // Oldest first: a Map iterates in insertion order.
-    if (results.size >= TRANSPILE_RESULTS_MAX_ENTRIES) {
-      const oldest = results.keys().next()
-      if (!oldest.done)
-        results.delete(oldest.value)
-    }
-    results.set(code, result)
+    transpileResults.set(key, result)
     return result
   }
   catch (e) {

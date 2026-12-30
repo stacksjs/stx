@@ -1,6 +1,12 @@
-import { expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { hasTopLevelAwait } from '../../src/client-parameter-bindings'
 import { rememberAsyncBody, requiresAsyncBody } from '../../src/module-syntax'
+import { dropPersistedMemos } from '../../src/persisted-memo'
+import { freshState } from '../fresh-state'
+
+let restore: () => void
+beforeEach(() => { restore = freshState() })
+afterEach(() => restore())
 
 // The parser still runs for new source. This checks reuse across the working
 // set of a rendered page, rather than imposing a machine-dependent deadline.
@@ -67,6 +73,12 @@ test('bounds retained syntax decisions by entry count', () => {
 
     for (let index = 0; index < 4096; index++) requiresAsyncBody(`const syntaxBudgetEviction${index} = 1`)
     const before = parser.mock.calls.length
+    // Let go of in memory, where it is answered from the saved decisions.
+    expect(requiresAsyncBody(retained)).toBe(false)
+    expect(parser.mock.calls.length).toBe(before)
+
+    for (let index = 0; index < 4096; index++) requiresAsyncBody(`const syntaxBudgetEviction${index} = 1`)
+    dropPersistedMemos()
     expect(requiresAsyncBody(retained)).toBe(false)
     expect(parser.mock.calls.length).toBe(before + 1)
   }

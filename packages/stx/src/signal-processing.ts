@@ -29,6 +29,7 @@ import { bracketDepths, stripCommentsAndLiterals } from './strip-literals'
 import { isMemberDot } from './member-dot'
 import { extractExports, scopeObject, withBridgedNames } from './client-scope-bindings'
 import { requiresAsyncBody } from './module-syntax'
+import { namesFormat, persistedMemo } from './persisted-memo'
 import { contentKey, renderMemo } from './render-memo'
 import { scriptAttributes, scriptContainsCode } from './script-attributes'
 export { extractExports } from './client-scope-bindings'
@@ -306,7 +307,7 @@ function hasTopLevelElseBranch(content: string): boolean {
 
 // Only the declarations depend on the script body. Nearby markup and inherited
 // component bindings can change on every render.
-const signalDeclarations = renderMemo<readonly string[]>(64, {
+const signalDeclarations = persistedMemo('signal-declarations', 64, namesFormat, {
   maxBytes: 1024 * 1024,
   sizeOf: names => names.reduce((bytes, name) => bytes + 32 + 2 * name.length, 32),
 })
@@ -1581,17 +1582,45 @@ export function convertSignalLoopsToAttributes(template: string, context?: Recor
 // `bracketDepths`) so comments, strings, template literals, and regex literals
 // like `/^image\//` or `/\{/` cannot skew nesting depth or swallow `{` (#2367).
 function dedupeTopLevelDeclarations(code: string): string {
+  const key = contentKey(code)
+  let repeats = repeatedDeclarations.get(key)
+  if (repeats === undefined) {
+    repeats = findRepeatedDeclarations(code)
+    repeatedDeclarations.set(key, repeats)
+  }
+  if (repeats.length === 0) return code
+  // Copy unchanged text in spans and leave a marker for each removed statement.
+  const out: string[] = []
+  let copiedThrough = 0
+  for (const { name, start, end } of repeats) {
+    out.push(code.slice(copiedThrough, start), `/* stx: deduped const ${name} */`)
+    copiedThrough = end
+  }
+  out.push(code.slice(copiedThrough))
+  return out.join('')
+}
+
+interface RepeatedDeclaration { name: string, start: number, end: number }
+
+const repeatedDeclarations = persistedMemo<readonly RepeatedDeclaration[]>('repeated-declarations', 64, {
+  write: repeats => repeats.map(({ name, start, end }) => [name, start, end]),
+  read: stored => Array.isArray(stored) && stored.every(entry => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'number' && typeof entry[2] === 'number')
+    ? stored.map(([name, start, end]) => ({ name, start, end }))
+    : undefined,
+})
+
+/** The top-level statements that declare a name an earlier one already did. */
+function findRepeatedDeclarations(code: string): RepeatedDeclaration[] {
   const stripped = stripCommentsAndLiterals(code)
   const { depths, balanced } = bracketDepths(stripped)
   if (!balanced)
-    return code
+    return []
 
   const seen = new Set<string>()
-  const out: string[] = []
+  const repeats: RepeatedDeclaration[] = []
   const declaration = /(?:const|let|var)\s+([a-zA-Z_$][\w$]*)\s*=/y
 
   let i = 0
-  let copiedThrough = 0
   const len = stripped.length
 
   // Finds the end of a top-level statement starting at `start` (just past `=`).
@@ -1623,9 +1652,7 @@ function dedupeTopLevelDeclarations(code: string): string {
           const name = m[1]
           const stmtEnd = findStatementEnd(declaration.lastIndex)
           if (seen.has(name)) {
-            // Copy unchanged text in spans and leave a marker for the removed statement.
-            out.push(code.slice(copiedThrough, i), `/* stx: deduped const ${name} */`)
-            copiedThrough = stmtEnd
+            repeats.push({ name, start: i, end: stmtEnd })
           }
           else {
             seen.add(name)
@@ -1639,9 +1666,7 @@ function dedupeTopLevelDeclarations(code: string): string {
     i++
   }
 
-  if (copiedThrough === 0) return code
-  out.push(code.slice(copiedThrough))
-  return out.join('')
+  return repeats
 }
 
 interface SignalScriptRange {

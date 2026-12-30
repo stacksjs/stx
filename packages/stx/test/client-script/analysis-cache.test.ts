@@ -1,11 +1,18 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { declaredNames, parameterAnalysis, unboundNames } from '../../src/client-parameter-bindings'
 import { extractExports, scopeObject } from '../../src/client-scope-bindings'
 import { clearRenderMemos } from '../../src/render-memo'
 import * as literals from '../../src/strip-literals'
+import { dropPersistedMemos } from '../../src/persisted-memo'
+import { freshState } from '../fresh-state'
 
 let scanner: ReturnType<typeof spyOn> | undefined
-afterEach(() => scanner?.mockRestore())
+let restore: () => void
+beforeEach(() => { restore = freshState() })
+afterEach(() => {
+  scanner?.mockRestore()
+  restore()
+})
 
 describe('shared client-script analysis (#2158)', () => {
   test('reuses setup scope names across renders and invalidates them by source', () => {
@@ -19,6 +26,10 @@ describe('shared client-script analysis (#2158)', () => {
     expect(extractExports(source.replace('scopeCachedRow', 'scopeNewRow'), true)).toBe('scopeNewRow')
     expect(scanner).toHaveBeenCalledTimes(3)
     clearRenderMemos()
+    expect(extractExports(source, true)).toBe('scopeCachedRow')
+    expect(scanner).toHaveBeenCalledTimes(3)
+    clearRenderMemos()
+    dropPersistedMemos()
     expect(extractExports(source, true)).toBe('scopeCachedRow')
     expect(scanner).toHaveBeenCalledTimes(4)
   })

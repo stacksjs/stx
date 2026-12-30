@@ -1,9 +1,10 @@
-import { contentKey, renderMemo } from './render-memo'
+import { persistedMemo, textFormat } from './persisted-memo'
+import { contentKey } from './render-memo'
 import { stripCommentsAndLiterals } from './strip-literals'
 
 // The same client setup can serve many pages with different server data. Its
 // declarations depend only on the source, and the cached value holds names.
-const clientScopeNames = renderMemo<string>(64)
+const clientScopeNames = persistedMemo('scope-names', 64, textFormat)
 
 const DECL_RE = /(const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?:[!:;,\n]|=(?!=)|$)/y
 const DESTRUCT_RE = /(const|let|var)\s+\{([^}]+)\}\s*=/y
