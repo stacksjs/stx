@@ -476,7 +476,18 @@ export function csrfTokenToMint(req: Request, cookies: Record<string, string>): 
  */
 export function responseTakesCsrfCookie(response: Response): boolean {
   const type = ((response.headers.get('content-type') || '').split(';')[0] ?? '').trim().toLowerCase()
-  return type === 'text/html' || type === 'application/xhtml+xml'
+  if (type !== 'text/html' && type !== 'application/xhtml+xml')
+    return false
+  // A response explicitly marked for a shared cache (CDN / edge proxy) must
+  // never receive a per-visitor Set-Cookie, which defeats shared caching and
+  // risks leaking one visitor's token to another.
+  const cacheControl = (response.headers.get('cache-control') || '').toLowerCase()
+  if (/\b(?:public|s-maxage)\b/.test(cacheControl))
+    return false
+  // Avoid duplicating X-CSRF-Token when an upstream response hook already set one.
+  if (response.headers.getSetCookie().some(c => c.trimStart().startsWith(`${CSRF_COOKIE}=`)))
+    return false
+  return true
 }
 
 /**
@@ -6032,27 +6043,6 @@ function __stxOverlay(errs){
             ? _i18nResp
             : await applyI18nToResponse(_i18nResp, i18nLocale ?? (i18nConfig?.defaultLocale ?? 'en'), path)
 
-          // The token the render embedded, sent to the browser. Appended so it
-          // coexists with any cookie the page set itself; failing to attach it
-          // is not worth failing the response over, since the page still
-          // rendered and the next request mints another. Pages only: see
-          // `responseTakesCsrfCookie` for why the request cannot decide this.
-          if (mintedCsrfToken && responseTakesCsrfCookie(_finalResp)) {
-            const cookie = csrfCookieHeader(mintedCsrfToken, requestIsHttps(req))
-            try {
-              _finalResp.headers.append('Set-Cookie', cookie)
-            }
-            catch {
-              const headers = new Headers(_finalResp.headers)
-              headers.append('Set-Cookie', cookie)
-              _finalResp = new Response(_finalResp.body, {
-                status: _finalResp.status,
-                statusText: _finalResp.statusText,
-                headers,
-              })
-            }
-          }
-
           // A caller that writes the page's policy in `onResponse` (Stacks'
           // page CSP does) has to name the nonce this render stamped on its
           // scripts, and only the page knows it: hand it over as
@@ -6079,6 +6069,28 @@ function __stxOverlay(errs){
             const hooked = await options.onResponse(req, _finalResp)
             if (hooked instanceof Response)
               _finalResp = hooked
+          }
+
+          // The token the render embedded, sent to the browser. Runs AFTER
+          // `onResponse` so a hook that marks an anonymous HTML page for
+          // shared caching (`Cache-Control: public, ...`) is not defeated by a
+          // preemptive `Set-Cookie`, and so a hook that already seeded
+          // `X-CSRF-Token` does not receive a duplicate cookie. Pages only:
+          // see `responseTakesCsrfCookie` for why the request cannot decide.
+          if (mintedCsrfToken && responseTakesCsrfCookie(_finalResp)) {
+            const cookie = csrfCookieHeader(mintedCsrfToken, requestIsHttps(req))
+            try {
+              _finalResp.headers.append('Set-Cookie', cookie)
+            }
+            catch {
+              const headers = new Headers(_finalResp.headers)
+              headers.append('Set-Cookie', cookie)
+              _finalResp = new Response(_finalResp.body, {
+                status: _finalResp.status,
+                statusText: _finalResp.statusText,
+                headers,
+              })
+            }
           }
           _finalResp = withoutCspNonceHeader(_finalResp)
           // Last: factories, page setup, CSRF and caller response hooks can all
