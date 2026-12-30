@@ -5,6 +5,11 @@ selection, cell navigation from the keyboard, copy as JSON, and CSV and JSON
 export of what is on show. Rows and columns are both virtualized, so a
 hundred thousand rows cost what forty do. No third-party grid underneath.
 
+For a table larger than the page holds, it can also leave the sorting and the
+filtering to its host, take rows as they arrive, let columns be moved, pinned
+and hidden, and select rectangles of cells. All of that is off until asked for:
+see [More rows than the page holds](#more-rows-than-the-page-holds).
+
 ```html
 <script client>
 const users = state([
@@ -56,7 +61,7 @@ grid itself.
 | Prop | Default | |
 |---|---|---|
 | `rows` | `[]` | Objects or arrays. Bind it with `:rows`. For a very large list, use `setRows()` instead (see Limits). |
-| `columns` | inferred | `{ key, label?, type?, width?, minWidth?, maxWidth?, align?, sortable?, accessor? }`. `type` is `string`, `number`, `date`, `boolean` or `json`. |
+| `columns` | inferred | `{ key, label?, type?, width?, minWidth?, maxWidth?, align?, sortable?, pinned?, hidden?, accessor? }`. `type` is `string`, `number`, `date`, `boolean` or `json`. |
 | `rowHeight` | `28` | Pixels. |
 | `headerHeight` | `32` | Pixels. |
 | `height` | `'24rem'` | Any CSS length. `100%` fills a sized parent. |
@@ -67,6 +72,12 @@ grid itself.
 | `label` | `'Data'` | The grid's accessible name. Also names the filter field and the export buttons. |
 | `fileName` | `'data'` | The name of an exported file, without its extension. |
 | `contextMenu` | `false` | Keep the browser's own menu away on a right click, for a host that shows one from `@context`. |
+| `manual` | `false` | The host sorts and filters. The grid shows the marks, sends `@sort` and `@filter`, and leaves the rows in the order given. |
+| `selection` | `'row'` | `'cell'` selects rectangles of cells instead of rows. |
+| `reorderable` | `false` | Columns can be moved, by dragging a header or from the keyboard. |
+| `endThreshold` | `100` | How many rows before the last loaded one `@end` is sent. |
+| `rowTotal` | unknown | How many rows there are in all, when more exist than are loaded. Read out as the size of the grid, and shown beside the loaded count. |
+| `nullLabel` | `'null'` | What a `null` cell shows. |
 | `id`, `className` | | |
 
 ### Column types
@@ -94,9 +105,13 @@ directions, and are never matched by a filter.
 | `@select` | `{ rows, indices }`. `indices` are positions in the rows you passed, not in the view. |
 | `@cell` | `{ row, rowIndex, column, value }`. The active cell moved. `rowIndex` is -1 on the header. |
 | `@activate` | `{ row, rowIndex }`. Enter on a cell, or a double click. |
-| `@copy` | `{ what: 'cell' \| 'row', text }` |
+| `@copy` | `{ what: 'cell' \| 'row' \| 'range', text }` |
 | `@export` | `{ format: 'csv' \| 'json', text, rows }` |
 | `@context` | `{ row, rowIndex, column, value, x, y }`. A right click. `x` and `y` are viewport coordinates, for placing a menu. |
+| `@end` | `{ loaded }`. The last row on screen came within `endThreshold` rows of the last one loaded. Sent once, and not again until rows were added or replaced. |
+| `@columns` | `[{ key, width, pinned, hidden }]`, every column in order. A column was resized, moved, pinned or hidden. Sent when a drag ends, not during it. |
+| `@range` | `{ from: { row, column }, to: { row, column }, rows, columns, keys }`, or `null` when nothing is selected any more. Places on show, both corners included; `keys` names the columns. Cell mode only. |
+| `@follow` | The same as `@cell`, for a link cell that was followed. |
 
 ## Methods
 
@@ -106,6 +121,95 @@ From `componentApi(target)` (`@stacksjs/components/component-api`), where
 `setFilter(text)`, `setSort([{ key, direction }])`, `exportCsv()`,
 `exportJson()` (both return the text without saving it), `download(format)`,
 `scrollToRow(viewIndex)`, `focus()`, and `grid()` for the view itself.
+
+| Method | |
+|---|---|
+| `appendRows(rows)` | Add rows at the end. Nothing on show moves, and the columns are not worked out again. |
+| `setRowTotal(total)` | How many rows there are in all, or `null` when nobody knows. |
+| `setLoading(loading)` | Show a line under the header, and mark the grid busy to assistive technology. |
+| `getColumnState()` | `[{ key, width, pinned, hidden }]`, every column in order. |
+| `setColumnState(state)` | Put such a list back. Sends no event. `null` goes back to the columns as described. |
+| `moveColumn(key, index)` | Move a column to a place among the ones on show. |
+| `pinColumn(key, pinned = true)` | Keep a column at the left edge, or let it go back to its place. |
+| `hideColumn(key, hidden = true)` | Take a column off the grid, or put it back. |
+| `getRange()` | What `@range` sent last, or `null`. |
+| `copySelection(header = false)` | What Cmd/Ctrl+C does, for a menu. Returns the text. |
+| `setCellMeta(fn)` | What a cell is besides its value. See [Cells that are more than a value](#cells-that-are-more-than-a-value). |
+
+`moveColumn`, `pinColumn` and `hideColumn` are what a host's own menu calls for
+its user, so they send `@columns` as a drag does. `setColumnState` is for
+restoring what was saved, and does not.
+
+## More rows than the page holds
+
+A database client shows a page of a table that has millions of rows. The server
+sorts and filters it, because the grid holds only some of them.
+
+```html
+<DataGrid id="table" manual selection="cell" reorderable nullLabel="NULL"
+  @sort="load({ sort: $event })" @filter="load({ filter: $event.text })"
+  @end="more($event.loaded)" @columns="save($event)" />
+```
+
+```ts
+const grid = componentApi('table')
+grid.setColumns(columns) // a new table: forgets how the last one was arranged
+grid.setColumnState(saved)
+grid.setRowTotal(52_000)
+grid.setRows(firstPage)
+
+async function more(loaded) {
+  grid.setLoading(true)
+  grid.appendRows(await page(loaded))
+  grid.setLoading(false)
+}
+```
+
+- **`manual`**: a click on a header still cycles the sort, shows the marks and
+  sets `aria-sort`. `setSort()` moves the marks and sends nothing. What is typed
+  in the filter is sent and nothing else. New rows are taken for the same table
+  again, so widths and order stay as long as the columns are the same.
+- **`appendRows()`** takes time for the rows it adds, however many are there.
+  The list given to `setRows()` is yours and is never added to: the first append
+  after it copies the list, once. When the grid does the sorting itself, added
+  rows are sorted in among the others, which costs a sort, and a rectangle of
+  cells is let go.
+- **`@end`** is sent after a page that does not fill the screen too, so a host
+  with nothing more to load has to know that it has nothing more.
+- **An arrangement of the columns** (an order, a pin, a hidden column, or a
+  restored state) stays through `setRows()`. `setColumns()` starts afresh. A
+  state may be restored before the rows are there.
+- **A pinned column** keeps its place in the order, is drawn first, and goes
+  back to its place when it is let go. A drag moves a column among the pinned
+  ones or among the others, never from one to the other.
+- **A right click** in cell mode selects the cell under it first, unless it is
+  inside the rectangle already selected.
+
+## Cells that are more than a value
+
+`setCellMeta(fn)` takes a function of a row and a column that returns
+`{ kind?, title? }`, or nothing for an ordinary cell. It is asked for every cell
+drawn, so it should only look things up.
+
+| `kind` | |
+|---|---|
+| `masked` | Eight dots, whatever the value is. It is never written into the page, copied, exported or found by the filter. The events still carry it, for the host to use. |
+| `link` | An arrow on hover, on the side the text does not start from. A click on it, or Cmd/Ctrl and click on the cell, sends `@follow`. A missing value is not a link. |
+| `binary` | The text in `title` instead of the value. A value that is not text already is also copied and exported as that. |
+| `empty` | A dimmed "empty", to tell an empty text from a cell of spaces. |
+
+For the other kinds, and for none, `title` is the cell's tooltip.
+
+```ts
+grid.setCellMeta((row, column) => {
+  if (secret.has(column.key)) return { kind: 'masked' }
+  if (foreign.has(column.key)) return { kind: 'link', title: foreign.get(column.key) }
+  if (row[column.key] === '') return { kind: 'empty' }
+})
+```
+
+Set it before the rows. And hand rows with secrets in them to `setRows()`: a
+bound `:rows` is also written to the page as an attribute, masks or no masks.
 
 ## Keys
 
@@ -126,18 +230,35 @@ The grid is one tab stop. Inside it:
 | Shift+Cmd/Ctrl+C | Copy the row as JSON. |
 | Enter or Space, on a header | Sort by that column. With Shift, add it to the sort. |
 | Alt+Left, Alt+Right, on a header | Narrow or widen that column. |
+| Shift+Alt+Left, Shift+Alt+Right, on a header | Move that column, with `reorderable`. |
+| Cmd/Ctrl+Enter, on a link cell | Follow the link. |
+
+With `selection="cell"`, these are different:
+
+| Key | |
+|---|---|
+| Shift with any key that moves | Reach further with the rectangle, from the cell it was begun at. |
+| Cmd/Ctrl+A | Select every loaded cell. |
+| Escape | Clear the rectangle. The active cell stays. |
+| Cmd/Ctrl+C | Copy the rectangle, or the active cell, as plain text: tabs between columns, a line for each row, values as stored. `null` is no text. One cell is copied bare. In a rectangle, a value that holds a tab or a line break is quoted the way a spreadsheet does it. |
+| Shift+Cmd/Ctrl+C | The same, under a line with the column names. |
+| Space | Nothing: there are no rows to select. |
 
 With the pointer: click a header to sort (ascending, descending, none), Shift
 and click to sort by a further column, drag a header's right edge to resize,
 double click the edge to fit the column. Click a row to select it, Cmd/Ctrl and
-click to add or remove one, Shift and click for a range.
+click to add or remove one, Shift and click for a range. In cell mode, click or
+drag for a rectangle, and Shift and click to reach further with it; a drag held
+near an edge scrolls. With `reorderable`, drag a header to move its column, and
+press Escape to give the drag up.
 
 ## Accessibility
 
 The scroll container is the `grid`, with `aria-rowcount` and `aria-colcount`
 for the whole of the data, not for what happens to be drawn. Rows carry
 `aria-rowindex` and `aria-selected`, cells `aria-colindex`, headers
-`aria-sort`. Focus stays on the grid and the active cell is named with
+`aria-sort`. In cell mode the cells carry `aria-selected` and the rows do not.
+Focus stays on the grid and the active cell is named with
 `aria-activedescendant`, because the element under a cell is recycled as the
 grid scrolls. The row count, and the count after a filter, are announced from a
 polite live region.
@@ -152,7 +273,15 @@ and in dark.
   `--stx-grid-header-fg`, `--stx-grid-line`, `--stx-grid-empty-fg`.
 - State: `--stx-grid-hover`, `--stx-grid-selected`, `--stx-grid-accent` (the
   active cell, the sort mark, the resize edge).
-- By type: `--stx-grid-number`, `--stx-grid-boolean`.
+- By type: `--stx-grid-number`, `--stx-grid-boolean`, `--stx-grid-link` (the
+  arrow).
+- Pinned columns: `--stx-grid-pinned-bg` and `--stx-grid-pinned-header-bg`,
+  which have to be opaque because cells scroll under them (they follow
+  `--stx-grid-bg` and `--stx-grid-header-bg`, so set them where those are
+  see-through), and `--stx-grid-pinned-line`, the edge beside them.
+- Cell ranges: `--stx-grid-range` and `--stx-grid-range-line`.
+- `--stx-grid-loading`, the line `setLoading()` shows. It moves only for a
+  reader who has not asked for reduced motion.
 - The type: `--stx-grid-font`, `--stx-grid-mono`, `--stx-grid-font-size`,
   `--stx-grid-cell-padding`.
 
@@ -181,6 +310,18 @@ clock in WebKit ticks in whole milliseconds.
 | A column resize step | 1 ms |
 | CSV of all 100,000 rows | 110 ms, 14.5 MB |
 
+With everything on (cell mode, two pinned columns, a masked and a link column,
+every cell selected; `test/data-grid/data-grid-host-browser.test.ts`):
+
+| | |
+|---|---|
+| Elements made in 100 scroll steps | 0 |
+| A vertical scroll step that replaces every row | 2 ms median, 3 ms p95 |
+| A horizontal scroll step | under 1 ms median, 2 ms p95 |
+| `appendRows` of 500 rows after 100,000 | under 1 ms median, 1 ms p95 |
+| A step of a drag over cells, or of a header | under 1 ms median, 1 ms p95 |
+| The text of all 120,500 rows for the clipboard | 130 ms |
+
 ## Limits of this version
 
 - **A bound `:rows` is also written to the DOM.** stx reflects a bound value
@@ -196,8 +337,12 @@ clock in WebKit ticks in whole milliseconds.
   ellipsis. Copy the cell, or widen the column, to read it all.
 - **A column is fitted by counting characters,** not by measuring text, so a
   proportional font fits approximately.
-- **Selection is by row.** There is no range of cells to select.
-- **No pinned columns, no column reordering, no editing.**
+- **One rectangle at a time.** Cmd/Ctrl and click does not add a second one.
+- **Pinned columns are pinned to the left,** and always. Pinned wider than the
+  grid, they leave no room to see the others.
+- **A finger scrolls.** Dragging to select cells or to move a column takes a
+  mouse or a pen; a tap selects a cell.
+- **No editing.**
 - **Export saves through a link with a `download` attribute.** That works in a
   browser. Whether a given native web view honours it is up to its host;
   `exportCsv()` and `exportJson()` return the text for a host that saves the
