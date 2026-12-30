@@ -4,7 +4,7 @@
  * that is closed.
  */
 import type { BrowserPage } from '../support/browser-page'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { allowForARealBrowser } from '../../../stx/test-utils/browser-timeout'
 import { EVENTS, openBrowserPage } from '../support/browser-page'
 
@@ -19,6 +19,8 @@ const HELPERS = `
   const box = el => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 } }
   const api = shell.closest('[data-stx-scope]').__stx_exposed
   const separator = part('separator')
+  // What the page has of its window: less than was asked for where the browser keeps some for itself.
+  const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight }
   const settle = () => new Promise(done => setTimeout(done, 320))
   const drag = (dx, end = true) => { const c = centre(separator); pointer(separator, 'pointerdown', c.x, c.y); pointer(separator, 'pointermove', c.x + dx, c.y); if (end) pointer(separator, 'pointerup', c.x + dx, c.y) }
 `
@@ -37,16 +39,25 @@ const open = state(true)
 const width = state(240)
 window.probe = { events, open, width }
 </script>
-<div style="height: 700px">
 <WorkspaceShell id="shell" :sidebarOpen="open()" :sidebarWidth="width()" @sidebar-toggle="events.toggle.push($event)" @sidebar-resize="events.resize.push($event)" @sidebar-resize-end="events.end.push($event)">
   <button slot="sidebar-strip" id="hide">Hide</button>
   <button slot="sidebar-top" id="search">Search</button>
   <div slot="sidebar" id="body" style="height: 3000px">Body</div>
   <button slot="sidebar-footer" id="settings">Settings</button>
   <div id="work" style="height: 4000px">Work</div>
-</WorkspaceShell>
-</div>`,
+</WorkspaceShell>`,
   })
+})
+
+// Each test starts from an open sidebar of the default width, whatever the one before it left.
+beforeEach(async () => {
+  await page.json(on(`
+    probe.open.set(true)
+    probe.width.set(240)
+    api.openSidebar()
+    api.setSidebarWidth(240)
+    return settle().then(() => { for (const name of Object.keys(probe.events)) probe.events[name].length = 0 })
+  `))
 })
 
 afterAll(() => page?.close())
@@ -56,10 +67,10 @@ describe('<WorkspaceShell>', () => {
     const found = await page.json(on(`
       const strip = shell.querySelector('[data-craft-drag]')
       const style = getComputedStyle(part('card'))
-      return { sidebar: box(part('sidebar')), card: box(part('card')), strip: box(strip).height, radius: style.borderTopLeftRadius, scrolls: part('card').scrollHeight > 700 && part('card').scrollTop }
+      return { viewport, sidebar: box(part('sidebar')), card: box(part('card')), strip: box(strip).height, radius: style.borderTopLeftRadius }
     `))
-    expect(found.sidebar).toEqual({ left: 0, top: 0, width: 240, height: 700 })
-    expect(found.card).toEqual({ left: 240, top: 8, width: 752, height: 684 })
+    expect(found.sidebar).toEqual({ left: 0, top: 0, width: 240, height: found.viewport.height })
+    expect(found.card).toEqual({ left: 240, top: 8, width: found.viewport.width - 248, height: found.viewport.height - 16 })
     expect(found.strip).toBe(46)
     expect(found.radius).toBe('10px')
   })
@@ -68,7 +79,7 @@ describe('<WorkspaceShell>', () => {
     const order = await page.json<string[]>(on(`return ['hide', 'search', 'body', 'settings'].filter(id => part('sidebar').contains(document.getElementById(id)))`))
     expect(order).toEqual(['hide', 'search', 'body', 'settings'])
     expect(await page.json(on(`return part('card').contains(document.getElementById('work'))`))).toBe(true)
-    expect(await page.json(on(`return document.getElementById('settings').getBoundingClientRect().bottom <= 700`))).toBe(true)
+    expect(await page.json(on(`return document.getElementById('settings').getBoundingClientRect().bottom <= viewport.height`))).toBe(true)
   })
 
   it('never scrolls the card', async () => {
@@ -83,8 +94,6 @@ describe('<WorkspaceShell>', () => {
 
   it('follows a drag, stops at the limits and reports it once at the end', async () => {
     const found = await page.json(on(`
-      probe.events.resize.length = 0
-      probe.events.end.length = 0
       drag(60, false)
       // While it is held the edge stays under the pointer: nothing eases.
       const first = [box(part('sidebar')).width, box(part('card')).left]
@@ -102,7 +111,7 @@ describe('<WorkspaceShell>', () => {
   })
 
   it('goes back to the default width on a double click', async () => {
-    const found = await page.json(on(`mouse(separator, 'dblclick', 0, 0); return { width: box(part('sidebar')).width, last: probe.events.end.at(-1) }`))
+    const found = await page.json(on(`drag(60); mouse(separator, 'dblclick', 0, 0); return { width: box(part('sidebar')).width, last: probe.events.end.at(-1) }`))
     expect(found).toEqual({ width: 240, last: { width: 240, source: 'reset' } })
   })
 
@@ -117,11 +126,10 @@ describe('<WorkspaceShell>', () => {
     await page.run(`probe.width.set(240)`)
     await page.run(`probe.open.set(false)`)
     expect(await page.until(`document.getElementById('shell').getAttribute('data-sidebar') === 'closed'`)).toBe(true)
-    const found = await page.json(on(`return settle().then(() => ({ card: box(part('card')), inert: part('sidebar').hasAttribute('inert'), tab: separator.tabIndex, told: probe.events.toggle.length }))`))
+    const found = await page.json(on(`return settle().then(() => ({ viewport, card: box(part('card')), inert: part('sidebar').hasAttribute('inert'), tab: separator.tabIndex, told: probe.events.toggle.length }))`))
     // The host closed it, so there is nothing to tell the host.
-    expect(found).toEqual({ card: { left: 8, top: 8, width: 984, height: 684 }, inert: true, tab: -1, told: 0 })
-    await page.run(`probe.open.set(true)`)
-    expect(await page.until(`document.getElementById('shell').getAttribute('data-sidebar') === 'open'`)).toBe(true)
+    const { viewport, ...rest } = found
+    expect(rest).toEqual({ card: { left: 8, top: 8, width: viewport.width - 16, height: viewport.height - 16 }, inert: true, tab: -1, told: 0 })
   })
 
   it('hands the keyboard to the card when the sidebar closes under it', async () => {
