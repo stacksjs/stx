@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1100...v0.2.1101)
+
+## ✨ Features
+
+- **components**: add form-ready FileUpload STX component ([66229dc](https://github.com/stacksjs/stx/commit/66229dc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **splash-screen**: add SplashScreen component and preloading for routes, native tabs, and desktop windows ([0fc04ee](https://github.com/stacksjs/stx/commit/0fc04ee)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **settings**: defer native SettingsPane mounting, coalesce tree syncs, and memoize desktop palettes ([bb9d8a2](https://github.com/stacksjs/stx/commit/bb9d8a2)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 📝 Documentation
+
+- **splash-screen**: document splash-screen preloading and SettingsWindow warmup ([8b16c8c](https://github.com/stacksjs/stx/commit/8b16c8c)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1101 ([ed349d0](https://github.com/stacksjs/stx/commit/ed349d0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1099...v0.2.1100)
 
 ## ✨ Features
