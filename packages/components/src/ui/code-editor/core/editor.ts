@@ -11,6 +11,7 @@
  * command, a value set from outside, an undo: each is a transaction, and each
  * tells every listener the same things in the same order.
  */
+import type { HistoryState } from './history'
 import type { EditorSelection, SelectionRange } from './selection'
 import type { AppliedChange, ChangeSpec, Position } from './text'
 import { History } from './history'
@@ -91,6 +92,13 @@ export interface Transaction {
   kind: string
   origin: TransactionOrigin
   scrollIntoView: boolean
+}
+
+/** A document as someone left it: the text, the selection, and what can be undone. */
+export interface EditorDocument {
+  value: string
+  selection?: EditorSelection
+  history?: HistoryState
 }
 
 export type TransactionListener = (transaction: Transaction, editor: EditorCore) => void
@@ -214,6 +222,29 @@ export class EditorCore {
   /** Move the selection without changing the text. */
   setSelection(anchor: number, head: number = anchor, origin: TransactionOrigin = 'api'): Transaction {
     return this.dispatch({ selection: { anchor, head }, origin, kind: 'select' })
+  }
+
+  /** The document as it is now, for `setDocument` to bring back. */
+  getDocument(): Required<EditorDocument> {
+    return { value: this.value, selection: this.current, history: this.history.save() }
+  }
+
+  /**
+   * Show another document in this editor. Unlike `setValue` it always starts
+   * afresh: undo goes back through that document and never into this one.
+   */
+  setDocument(document: EditorDocument): Transaction {
+    const value = normalizeNewlines(document.value)
+    const transaction = this.dispatch({
+      changes: value === this.value ? [] : [{ from: 0, to: this.doc.length, insert: value }],
+      selection: document.selection ?? singleSelection(0),
+      origin: 'api',
+      kind: 'set',
+      addToHistory: false,
+      scrollIntoView: false,
+    })
+    this.history.restore(document.history ?? { done: [], undone: [] })
+    return transaction
   }
 
   /**

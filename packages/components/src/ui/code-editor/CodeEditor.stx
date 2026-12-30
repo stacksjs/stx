@@ -124,6 +124,8 @@ const api = {
   value: model,
   getValue: () => (editor ? editor.value : model()),
   setValue: (text) => { if (editor) editor.setValue(asText(text)) },
+  getDocument: () => (editor ? editor.getDocument() : { value: model() }),
+  setDocument: (next) => { if (editor && next) editor.setDocument(next) },
   applyEdits: (edits) => { if (editor && Array.isArray(edits)) editor.applyEdits(edits) },
   getSelection: () => (editor ? editor.selection : null),
   setSelection: (anchor, head) => { if (editor) editor.setSelection(anchor, head) },

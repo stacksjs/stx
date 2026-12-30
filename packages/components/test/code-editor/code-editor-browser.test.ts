@@ -991,6 +991,29 @@ describe('type hints', () => {
     })
   })
 
+  it('shows one document after another, each where it was left', async () => {
+    const api = `const api = window.__stxComponentApis.small; const at = () => ({ value: field('small').value, caret: field('small').selectionStart, scroll: part('small', 'scroller').scrollTop, bound: window.probe.small() === field('small').value })`
+    const long = Array.from({ length: 200 }, (_, line) => `line(${line})`).join('\n')
+    await run(on(`${api}; window.first = api.getDocument(); api.setDocument({ value: ${JSON.stringify(long)} }); return true`))
+    expect(await json(on(`${api}; return at()`))).toEqual({ value: long, caret: 0, scroll: 0, bound: true })
+
+    await caretAt('small', '4')
+    await type('!')
+    await run(on(`part('small', 'scroller').scrollTop = 1500; return true`))
+    await settle()
+    await run(on(`${api}; window.second = api.getDocument(); api.setDocument(window.first); return true`))
+    await settle()
+    expect((await json(on(`${api}; return at()`))).value).not.toContain('line(')
+
+    await run(on(`${api}; api.setDocument(window.second); return true`))
+    await settle()
+    expect(await json(on(`${api}; return at()`))).toMatchObject({ caret: 5, scroll: 1500, bound: true })
+    expect(await run(on(`return part('small', 'rows').textContent.includes('line(80)')`))).toBe(true)
+    await run(on(`${api}; api.undo(); return true`))
+    expect(await value('small')).toBe(long)
+    await run(on(`${api}; api.setDocument(window.first); return true`))
+  })
+
   it('raised no script errors', async () => {
     expect(await json(`return window.__errors`)).toEqual([])
   })

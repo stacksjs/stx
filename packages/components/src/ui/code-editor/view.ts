@@ -663,6 +663,18 @@ export class EditorView {
     })
   }
 
+  getScroll(): { top: number, left: number } {
+    return { top: this.scroller.scrollTop, left: this.scroller.scrollLeft }
+  }
+
+  setScroll({ top, left }: { top: number, left: number }): void {
+    // Drawn first: the scroller cannot go further than the document it knows.
+    this.render()
+    this.scroller.scrollTop = top
+    this.scroller.scrollLeft = left
+    this.render()
+  }
+
   private visibleRange(): { first: number, last: number } {
     const { lineHeight, padTop } = this.metrics
     const count = this.core.doc.lineCount

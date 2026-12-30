@@ -24,6 +24,12 @@ export interface HistoryEntry {
   time: number
 }
 
+/** What can be undone and redone, to put back later. Hold on to it; there is nothing in it to read. */
+export interface HistoryState {
+  readonly done: readonly HistoryEntry[]
+  readonly undone: readonly HistoryEntry[]
+}
+
 export interface HistoryOptions {
   /** Entries kept. Older ones fall off the bottom. Default 500. */
   depth?: number
@@ -69,6 +75,17 @@ export class History {
   clear(): void {
     this.done = []
     this.undone = []
+  }
+
+  save(): HistoryState {
+    // A gesture does not go on after the document has been away.
+    this.breakGroup()
+    return { done: [...this.done], undone: [...this.undone] }
+  }
+
+  restore(state: HistoryState): void {
+    this.done = [...state.done]
+    this.undone = [...state.undone]
   }
 
   /**

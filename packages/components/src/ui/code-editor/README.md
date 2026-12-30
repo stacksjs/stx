@@ -89,11 +89,28 @@ Lines and columns are zero-based everywhere, as a language server counts them.
 ## Methods
 
 From `componentApi(target)` (`@stacksjs/components/component-api`), where
-`target` is the component's element, its id or a selector: `getValue`, `setValue`, `getSelection`,
+`target` is the component's element, its id or a selector: `getValue`, `setValue`, `getDocument`,
+`setDocument(document)`, `getSelection`,
 `setSelection(anchor, head)`, `focus`, `undo`, `redo`, `exec(command)`,
 `setWidgets`, `setDiagnostics`, `setGhostText`, `showCompletions(items, { from })`,
 `closeCompletions`, `showHover(content, { line, column })`, `closeHover`,
 `showSignature(help)`, `closeSignature`, and `editor()` for the controller itself.
+
+## Several documents
+
+One editor can serve every tab of a window. `getDocument()` is the open
+document with its selection, its scroll position and what can be undone in it.
+Keep it when the tab is left, and hand it to `setDocument()` when it comes back:
+
+```ts
+documents.set(previous, api().getDocument())
+api().setDocument(documents.get(next) ?? { value: drafts[next] })
+```
+
+A document with only a `value` opens at its start with nothing to undo. Undo
+never reaches from one document into another. `setDocument` reports the new
+text through `@input` and `v-model:value`, as `setValue` does, so say which tab
+is active before you call it.
 
 ## Type hints
 

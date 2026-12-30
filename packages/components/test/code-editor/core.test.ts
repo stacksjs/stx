@@ -721,6 +721,54 @@ describe('comment toggle', () => {
   })
 })
 
+describe('several documents', () => {
+  test('each comes back with its selection and its own undo and redo', () => {
+    const core = editor('one|')
+    core.dispatch({ changes: [{ from: 3, to: 3, insert: '\n' }], kind: 'type' })
+    core.dispatch({ changes: [{ from: 4, to: 4, insert: 'two' }], kind: 'type' })
+    core.undo()
+    const first = core.getDocument()
+
+    core.setDocument({ value: 'other' })
+    expect(show(core)).toBe('|other')
+    expect(core.undo()).toBe(false)
+    core.dispatch({ changes: [{ from: 0, to: 0, insert: 'an' }], kind: 'type' })
+    const second = core.getDocument()
+
+    core.setDocument(first)
+    expect(core.value).toBe('one\n')
+    expect(core.redo()).toBe(true)
+    expect(core.value).toBe('one\ntwo')
+    core.undo()
+    core.undo()
+    expect(core.value).toBe('one')
+
+    core.setDocument(second)
+    expect(core.value).toBe('another')
+    core.undo()
+    expect(core.value).toBe('other')
+  })
+
+  test('what is kept does not change with the editor', () => {
+    const core = editor('a|')
+    core.dispatch({ changes: [{ from: 1, to: 1, insert: 'b' }], kind: 'type' })
+    const kept = core.getDocument()
+    core.dispatch({ changes: [{ from: 2, to: 2, insert: 'c' }], kind: 'type' })
+
+    core.setDocument(kept)
+    core.undo()
+    expect(core.value).toBe('a')
+    expect(core.undo()).toBe(false)
+  })
+
+  test('the same text as another document is still another document', () => {
+    const core = editor('|')
+    core.dispatch({ changes: [{ from: 0, to: 0, insert: 'x' }], kind: 'type' })
+    core.setDocument({ value: 'x' })
+    expect(core.undo()).toBe(false)
+  })
+})
+
 describe('the keymap', () => {
   test('Mod is Command on a Mac and Control elsewhere', () => {
     expect(normalizeBinding('Mod-Enter', true)).toBe('Meta-Enter')

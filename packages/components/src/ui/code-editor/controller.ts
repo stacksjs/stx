@@ -6,7 +6,7 @@
  * something lives here or below, in plain TypeScript, so it can be driven from
  * a test - or from a host that is not an stx page at all.
  */
-import type { CompletionItem, Keymap, LineTokenizer, Position, SignatureHelp, Transaction } from './core'
+import type { CompletionItem, EditorDocument, Keymap, LineTokenizer, Position, SignatureHelp, Transaction } from './core'
 import type { EditorDiagnostic, EditorWidget, HintBlock } from './view'
 import { callContext, CompletionList, createKeymap, defaultKeymap, EditorCore, hoverPlainText, languageConfig, mapOffset, parseHoverContent, rangeEmpty, rangeFrom, rangeTo, registerDefaultCommands, signatureParts, wordAt, wordStart } from './core'
 import { createLanguageTokenizer } from './tokenizer'
@@ -34,6 +34,11 @@ export interface CodeEditorConfig {
   hoverDelay?: number
   /** Ask for signature help after `(` and `,` inside a call. Default true. */
   signatureHelp?: boolean
+}
+
+export interface CodeEditorDocument extends EditorDocument {
+  /** In pixels. */
+  scroll?: { top: number, left: number }
 }
 
 export interface SelectionDetail {
@@ -257,6 +262,25 @@ export class CodeEditorController {
   setValue(value: string): void {
     if (value !== this.core.value)
       this.core.setValue(value)
+  }
+
+  /**
+   * The open document with its selection, scroll position and undo steps. One
+   * editor can show many: keep this when another takes its place, and hand it
+   * to `setDocument` when it is wanted again.
+   */
+  getDocument(): CodeEditorDocument {
+    return { ...this.core.getDocument(), scroll: this.view.getScroll() }
+  }
+
+  /** Show another document. One with only a `value` opens at its start, with nothing to undo. */
+  setDocument(document: CodeEditorDocument): void {
+    this.closeCompletions()
+    this.closeHover()
+    this.closeSignature()
+    this.setGhostText(null)
+    this.core.setDocument(document)
+    this.view.setScroll(document.scroll ?? { top: 0, left: 0 })
   }
 
   /** Apply one or more range edits (e.g. LSP formatting / quick fixes / rename) atomically. */
