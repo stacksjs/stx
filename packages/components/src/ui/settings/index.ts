@@ -32,6 +32,8 @@ export interface SettingsWindowProps {
   loadingPane?: string
   failedPane?: string
   retryPane?: string
+  /** Progressively warm deferred inactive panes in the background after initial paint. Default `false`. */
+  warmPanes?: boolean
   /** `window` fills a titlebar-less window and clears its buttons; `sheet` is a rounded panel inside another window. Default `window`. */
   presentation?: 'window' | 'sheet'
   /** Let an underlying Craft macOS NSVisualEffectView `.sidebar` material show through the sidebar. Automatically enabled when Craft sets `data-craft-native-sidebar`. */
@@ -80,8 +82,10 @@ export interface SettingsPaneProps {
   parent?: string
   /** Render this pane visible before any script runs. Give it to the pane the window opens on. */
   active?: boolean
-  /** Fetch this inactive pane on first open in a static web build. */
+  /** Defer rendering or fetching this inactive pane until first open (or `preloadPane()` / `preloadPanes()`). */
   defer?: boolean
+  /** Optional searchable row metadata for deferred native panes before they mount. */
+  searchRows?: ReadonlyArray<{ id?: string, setting?: string, label: string, keywords?: string }>
   className?: string
 }
 

@@ -8,7 +8,7 @@
  * back: which pane is shown, which item is selected, what a search lists.
  */
 import type { SettingsHistory, SettingsItemInfo, SettingsPaneInfo, SettingsRowInfo, SettingsSearchHit, SettingsTypeAhead } from './core'
-import type { SettingsTreeStorage } from './native'
+import type { SettingsPreloadPanesOptions, SettingsTreeStorage } from './native'
 import { loadStaticFragment } from '@stacksjs/stx/static-fragment-client'
 import { emptySettingsHistory, findSettingsPane, resolveSettingsPane, searchSettings, SETTINGS_HIGHLIGHT_MS, settingsCanGoBack, settingsCanGoForward, settingsHistoryBack, settingsHistoryCurrent, settingsHistoryForward, settingsHistoryVisit, settingsParentPane, settingsResultsAnnouncement, settingsRovingIndex, settingsSidebarPane, settingsStorageName, settingsTypeAheadAdd, settingsTypeAheadMatch } from './core'
 
@@ -96,6 +96,9 @@ export class SettingsWindowView {
   private hits: Array<{ hit: SettingsSearchHit, row: SearchableRow }> = []
   private queuedReveal: SearchableRow | null = null
   private readonly fragmentDownloads = new AbortController()
+  private readonly preloadingPanes = new Map<HTMLElement, Promise<boolean>>()
+  private readonly preloadTimers = new Set<ReturnType<typeof setTimeout>>()
+  private readonly parsedFragmentMetadata = new Map<string, Array<[string, string, string]>>()
   private highlighted: HTMLElement | null = null
   private highlightTimer: ReturnType<typeof setTimeout> | null = null
   private readonly disposers: Array<() => void> = []
@@ -208,8 +211,79 @@ export class SettingsWindowView {
     this.applySearch(true)
   }
 
+  /**
+   * Quietly prewarm a deferred pane's static/request fragment in the background
+   * without showing a loading spinner or disturbing the active pane's focus.
+   */
+  preloadPane(id: string): Promise<boolean> {
+    const pane = this.paneElement(id)
+    if (!pane || !pane.hasAttribute('data-stx-fragment') || pane.hasChildNodes())
+      return Promise.resolve(false)
+    const inflight = this.preloadingPanes.get(pane)
+    if (inflight)
+      return inflight
+    const signal = this.fragmentDownloads.signal
+    const job = loadStaticFragment(pane, signal)
+      .then(() => !signal.aborted && pane.isConnected)
+      .catch(() => false)
+      .finally(() => {
+        if (this.preloadingPanes.get(pane) === job)
+          this.preloadingPanes.delete(pane)
+      })
+    this.preloadingPanes.set(pane, job)
+    return job
+  }
+
+  /**
+   * Progressively warm all remaining deferred panes one at a time across
+   * staggered ticks so background preloading never contends with active UI.
+   */
+  preloadPanes(options: SettingsPreloadPanesOptions = {}): Promise<number> {
+    const delayMs = Math.max(0, options.delayMs ?? 0)
+    const staggerMs = Math.max(0, options.staggerMs ?? 32)
+    const signal = this.fragmentDownloads.signal
+    const targets = this.paneElements()
+      .filter(pane => pane.hasAttribute('data-stx-fragment') && !pane.hasChildNodes())
+      .map(pane => pane.getAttribute('data-settings-pane') || '')
+      .filter(id => id !== '' && id !== this.current)
+
+    if (targets.length === 0)
+      return Promise.resolve(0)
+
+    const wait = (ms: number) => new Promise<void>((resolve) => {
+      if (ms <= 0 || signal.aborted) {
+        resolve()
+        return
+      }
+      const timer = setTimeout(() => {
+        this.preloadTimers.delete(timer)
+        resolve()
+      }, ms)
+      this.preloadTimers.add(timer)
+    })
+
+    return (async () => {
+      if (delayMs > 0)
+        await wait(delayMs)
+      let warmed = 0
+      for (const id of targets) {
+        if (signal.aborted)
+          break
+        if (await this.preloadPane(id))
+          warmed++
+        if (staggerMs > 0 && !signal.aborted)
+          await wait(staggerMs)
+      }
+      return warmed
+    })()
+  }
+
   destroy(): void {
     this.fragmentDownloads.abort()
+    for (const timer of this.preloadTimers) clearTimeout(timer)
+    this.preloadTimers.clear()
+    this.preloadingPanes.clear()
+    this.parsedFragmentMetadata.clear()
     for (const dispose of this.disposers) dispose()
     this.disposers.length = 0
     this.clearHighlight()
@@ -281,7 +355,12 @@ export class SettingsWindowView {
       if (!id)
         return []
       if (pane.hasAttribute('data-stx-fragment')) {
-        const entries: [string, string, string][] = JSON.parse(pane.getAttribute('data-stx-fragment-metadata') || '[]')
+        const raw = pane.getAttribute('data-stx-fragment-metadata') || '[]'
+        let entries = this.parsedFragmentMetadata.get(raw)
+        if (!entries) {
+          entries = JSON.parse(raw) as Array<[string, string, string]>
+          this.parsedFragmentMetadata.set(raw, entries)
+        }
         return entries.map(([setting, label, keywords], position) => ({ id: setting, label: label.trim(), keywords, pane: id, position }))
       }
       return this.rowElements(pane).map((row, position) => ({
@@ -328,10 +407,13 @@ export class SettingsWindowView {
    * Give the tabs and their panels the names and the links their roles
    * promise. Run before every pane change, so anything added since is covered.
    */
-  private describe(): void {
+  private describe(
+    itemElements: HTMLElement[] = this.itemElements(),
+    paneElements: HTMLElement[] = this.paneElements(),
+  ): void {
     const prefix = this.root.id
     const items = new Map<string, HTMLElement>()
-    for (const item of this.itemElements()) {
+    for (const item of itemElements) {
       const id = item.getAttribute('data-settings-item') || ''
       if (!item.id)
         item.id = `${prefix}-item-${domId(id)}`
@@ -345,7 +427,7 @@ export class SettingsWindowView {
       }
     }
 
-    for (const pane of this.paneElements()) {
+    for (const pane of paneElements) {
       const id = pane.getAttribute('data-settings-pane') || ''
       if (!pane.id)
         pane.id = `${prefix}-pane-${domId(id)}`
@@ -381,29 +463,36 @@ export class SettingsWindowView {
 
   /** Draw the pane the history points at. */
   private show(): void {
-    this.describe()
-    const panes = this.panes()
+    const itemElements = this.itemElements()
+    const paneElements = this.paneElements()
+    this.describe(itemElements, paneElements)
+    const panes: SettingsPaneInfo[] = paneElements.map(pane => ({
+      id: pane.getAttribute('data-settings-pane') || '',
+      title: pane.getAttribute('data-title') || pane.getAttribute('data-settings-pane') || '',
+      keywords: pane.getAttribute('data-keywords') || '',
+      parent: pane.getAttribute('data-parent') || '',
+    })).filter(pane => pane.id !== '')
     const id = settingsHistoryCurrent(this.history)
     const info = findSettingsPane(panes, id)
-    const target = this.paneElement(id)
+    const target = paneElements.find(pane => pane.getAttribute('data-settings-pane') === id) ?? null
     if (!info || !target)
       return
 
     const active = document.activeElement
-    const focusLeaves = active instanceof HTMLElement && this.paneElements().some(pane => pane !== target && pane.contains(active))
+    const focusLeaves = active instanceof HTMLElement && paneElements.some(pane => pane !== target && pane.contains(active))
 
-    for (const pane of this.paneElements()) {
+    for (const pane of paneElements) {
       pane.hidden = pane !== target
       pane.toggleAttribute('data-active', pane === target)
     }
 
     const selected = settingsSidebarPane(panes, id)
-    for (const item of this.itemElements()) {
+    for (const item of itemElements) {
       const on = item.getAttribute('data-settings-item') === selected
       item.setAttribute('aria-selected', on ? 'true' : 'false')
       item.toggleAttribute('data-active', on)
     }
-    this.syncTabStops()
+    this.syncTabStops(itemElements)
 
     if (this.title)
       this.title.textContent = info.title
@@ -469,10 +558,10 @@ export class SettingsWindowView {
   }
 
   /** One stop in the tab order: the selected item, or the first showing when it is filtered out. */
-  private syncTabStops(): void {
-    const visible = this.visibleItems()
+  private syncTabStops(itemElements: HTMLElement[] = this.itemElements()): void {
+    const visible = itemElements.filter(item => !item.hidden && !(item as HTMLButtonElement).disabled)
     const stop = visible.find(item => item.getAttribute('aria-selected') === 'true') ?? visible[0]
-    for (const item of this.itemElements())
+    for (const item of itemElements)
       item.setAttribute('tabindex', item === stop ? '0' : '-1')
   }
 

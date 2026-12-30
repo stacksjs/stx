@@ -130,21 +130,27 @@ function shiftHexBrightness(hex: string, delta: number): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
 }
 
+const terminalPaletteCache = new Map<string, DesktopTerminalPalette>()
+
 /** Resolve a terminal's background, foreground, cursor, selection, and 16 ANSI colors from any of the 41 Rex palettes. */
 export function terminalPaletteFor(
   scheme: DesktopScheme,
   id: string | null | undefined,
 ): DesktopTerminalPalette {
   const target = (id || '').trim()
-  const match = DESKTOP_PALETTES.find(p => p.id === target)
-    ?? DESKTOP_PALETTES.find(p => p.appearance === scheme)
+  const key = `${scheme}|${target}`
+  const cached = terminalPaletteCache.get(key)
+  if (cached)
+    return cached
+  const match = (target ? PALETTE_BY_ID.get(target) : undefined)
+    ?? FIRST_PALETTE_BY_SCHEME[scheme]
     ?? DESKTOP_PALETTES[0]!
   const base = match.ansi.slice(0, 8)
   const delta = match.appearance === 'dark' ? 28 : -24
   const ansi: string[] = match.ansi.length >= 16
     ? match.ansi.slice(0, 16)
     : [...base, ...base.map(hex => shiftHexBrightness(hex, delta))]
-  return {
+  const resolved: DesktopTerminalPalette = {
     background: match.backgroundHex,
     foreground: match.foregroundHex,
     cursor: match.cursorHex,
@@ -152,6 +158,8 @@ export function terminalPaletteFor(
     selectionForeground: match.selectionForegroundHex,
     ansi,
   }
+  terminalPaletteCache.set(key, resolved)
+  return resolved
 }
 
 export interface DesktopSidebarIconOption {
@@ -323,6 +331,11 @@ export interface DesktopAppearance {
   lookFromMessage: (message: Record<string, unknown>) => Partial<DesktopLook> | null
   /** The small screen beside a sidebar label, in the brand's colors on a default theme. */
   sidebarBadge: (path: string, scheme: DesktopScheme, id: string | null | undefined, options?: DesktopSidebarBadgeOptions) => DesktopSidebarBadge
+  /**
+   * Pre-populate default themes, 41-palette theme options, visual swatch cards,
+   * and CSS variables (e.g. during launch splash) so opening Settings feels instant.
+   */
+  warm: (schemes?: readonly DesktopScheme[]) => void
 }
 
 export const DEFAULT_DESKTOP_PALETTES: Readonly<DesktopPaletteDefaults> = {
@@ -393,6 +406,8 @@ function contrastOverSurface(fg: ParsedColorChannels, bg: ParsedColorChannels, a
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
+const contrastAlphaCache = new Map<string, number>()
+
 /**
  * Pick the lowest opacity at or above `floor` that keeps `foreground` at least
  * `minRatio` (default WCAG AA 4.5:1) against every surface it sits on (#2368).
@@ -403,6 +418,11 @@ function minContrastAlpha(
   floor: number,
   minRatio = 4.5,
 ): number {
+  const key = `${foreground}|${surfaces.join(',')}|${floor}|${minRatio}`
+  const cached = contrastAlphaCache.get(key)
+  if (cached !== undefined)
+    return cached
+
   const fg = parseColorChannels(foreground)
   if (!fg)
     return floor
@@ -414,21 +434,49 @@ function minContrastAlpha(
     parsedSurfaces.push(bg)
   }
   const passes = (alpha: number) => parsedSurfaces.every(bg => contrastOverSurface(fg, bg, alpha) >= minRatio)
-  if (passes(floor))
-    return floor
-  if (!passes(1))
-    return 1
-  let lo = floor
-  let hi = 1
-  for (let i = 0; i < 20; i++) {
-    const mid = (lo + hi) / 2
-    if (passes(mid))
-      hi = mid
-    else
-      lo = mid
+  let resolved: number
+  if (passes(floor)) {
+    resolved = floor
   }
-  return Math.min(1, Math.ceil(hi * 100) / 100)
+  else if (!passes(1)) {
+    resolved = 1
+  }
+  else {
+    let lo = floor
+    let hi = 1
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2
+      if (passes(mid))
+        hi = mid
+      else
+        lo = mid
+    }
+    resolved = Math.min(1, Math.ceil(hi * 100) / 100)
+  }
+  if (contrastAlphaCache.size >= 512)
+    contrastAlphaCache.clear()
+  contrastAlphaCache.set(key, resolved)
+  return resolved
 }
+
+const PALETTE_BY_SCHEME_AND_ID = new Map<string, RexDesktopPalette>()
+const PALETTE_BY_ID = new Map<string, RexDesktopPalette>()
+const FIRST_PALETTE_BY_SCHEME: Record<DesktopScheme, RexDesktopPalette> = {
+  light: DESKTOP_PALETTES.find(item => item.appearance === 'light')!,
+  dark: DESKTOP_PALETTES.find(item => item.appearance === 'dark')!,
+}
+for (const item of DESKTOP_PALETTES) {
+  PALETTE_BY_SCHEME_AND_ID.set(`${item.appearance}|${item.id}`, item)
+  if (!PALETTE_BY_ID.has(item.id))
+    PALETTE_BY_ID.set(item.id, item)
+}
+
+const THEME_OPTIONS_CACHE: Record<DesktopScheme, DesktopThemeOption[]> = {
+  light: DESKTOP_PALETTES.filter(item => item.appearance === 'light').map(item => ({ label: item.name, value: item.id })),
+  dark: DESKTOP_PALETTES.filter(item => item.appearance === 'dark').map(item => ({ label: item.name, value: item.id })),
+}
+
+const themeSwatchesCache = new Map<string, DesktopThemeSwatch[]>()
 
 /** Look up a Rex palette for `scheme`, falling back cleanly to `defaults[scheme]`. */
 export function paletteFor(
@@ -436,23 +484,19 @@ export function paletteFor(
   id: string | null | undefined,
   defaults: DesktopPaletteDefaults = DEFAULT_DESKTOP_PALETTES,
 ): RexDesktopPalette {
-  const exact = id
-    ? DESKTOP_PALETTES.find(item => item.appearance === scheme && item.id === id)
-    : undefined
-  if (exact)
-    return exact
-  const fallback = DESKTOP_PALETTES.find(item => item.appearance === scheme && item.id === defaults[scheme])
-  if (fallback)
-    return fallback
-  return DESKTOP_PALETTES.find(item => item.appearance === scheme && item.id === DEFAULT_DESKTOP_PALETTES[scheme])
-    ?? DESKTOP_PALETTES.find(item => item.appearance === scheme)!
+  if (id) {
+    const exact = PALETTE_BY_SCHEME_AND_ID.get(`${scheme}|${id}`)
+    if (exact)
+      return exact
+  }
+  return PALETTE_BY_SCHEME_AND_ID.get(`${scheme}|${defaults[scheme]}`)
+    ?? PALETTE_BY_SCHEME_AND_ID.get(`${scheme}|${DEFAULT_DESKTOP_PALETTES[scheme]}`)
+    ?? FIRST_PALETTE_BY_SCHEME[scheme]
 }
 
 /** List all Rex theme picker options for `light` (14) or `dark` (27). */
 export function themeOptions(scheme: DesktopScheme): DesktopThemeOption[] {
-  return DESKTOP_PALETTES
-    .filter(item => item.appearance === scheme)
-    .map(item => ({ label: item.name, value: item.id }))
+  return THEME_OPTIONS_CACHE[scheme]
 }
 
 /** List all Rex visual swatch cards for `light` (14) or `dark` (27), placing the default first. */
@@ -461,7 +505,12 @@ export function themeSwatches(
   defaults: DesktopPaletteDefaults = DEFAULT_DESKTOP_PALETTES,
 ): DesktopThemeSwatch[] {
   const defaultId = defaults[scheme]
-  return DESKTOP_PALETTES
+  const key = `${scheme}|${defaultId}`
+  const cached = themeSwatchesCache.get(key)
+  if (cached)
+    return cached
+
+  const built = DESKTOP_PALETTES
     .filter(item => item.appearance === scheme)
     .map(item => ({
       id: item.id,
@@ -478,6 +527,8 @@ export function themeSwatches(
       ansi: item.ansi,
     }))
     .sort((a, b) => (a.isDefault === b.isDefault ? a.name.localeCompare(b.name) : a.isDefault ? -1 : 1))
+  themeSwatchesCache.set(key, built)
+  return built
 }
 
 /** Shared desktop chrome. Apps own their palette storage and navigation state. */
@@ -664,6 +715,8 @@ export function sidebarIconTile(scheme: DesktopScheme, p?: RexDesktopPalette): s
   return toHex(...mixRgb(base, bg, dark ? 0.18 : 0.05))
 }
 
+const sidebarIconColorCache = new Map<string, string>()
+
 /** Pick a crisp, luminous, WCAG-legible glyph color for a Rex beveled sidebar mini-screen tile. */
 export function sidebarIconColor(
   p: RexDesktopPalette,
@@ -673,6 +726,10 @@ export function sidebarIconColor(
     return p.appearance === 'dark' ? '#7bea84' : '#8ef796'
   if (mode === 'monochrome')
     return p.appearance === 'dark' ? '#f1f5f9' : '#f8fafc'
+  const cacheKey = `${p.appearance}|${p.cursorHex}`
+  const cached = sidebarIconColorCache.get(cacheKey)
+  if (cached)
+    return cached
   const base = parseHexRgb(p.cursorHex) ?? [123, 234, 132]
   const dark = p.appearance === 'dark'
   const tileMid: [number, number, number] = dark ? [36, 39, 45] : [50, 54, 62]
@@ -705,8 +762,12 @@ export function sidebarIconColor(
     rgb = mixRgb(rgb, [255, 255, 255], dark ? 0.11 : 0.09)
     step++
   }
-  return toHex(...rgb)
+  const resolved = toHex(...rgb)
+  sidebarIconColorCache.set(cacheKey, resolved)
+  return resolved
 }
+
+const sidebarIconUriCache = new Map<string, string>()
 
 /**
  * Generate a Rex.app-style beveled mini-screen SVG data URI tinted to match
@@ -721,6 +782,10 @@ export function sidebarIconDataUri(
 ): string {
   const mode = opts.mode ?? 'theme'
   const active = opts.active ?? false
+  const cacheKey = `${scheme}|${p.id}|${mode}|${active ? 1 : 0}|${pathData}`
+  const cached = sidebarIconUriCache.get(cacheKey)
+  if (cached)
+    return cached
   const dark = scheme === 'dark'
   const stroke = sidebarIconColor(p, mode)
   const bgRgb = parseHexRgb(p.backgroundHex) ?? (dark ? [22, 24, 28] : [245, 245, 247])
@@ -754,7 +819,11 @@ export function sidebarIconDataUri(
     + `<rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="url(#b)" stroke-width="0.85"/>`
     + `<path d="${pathData}" fill="none" stroke="${stroke}" stroke-opacity="${glyphOpacity}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
     + `</svg>`
-  return `data:image/svg+xml;base64,${encodeBase64Ascii(svg)}`
+  const uri = `data:image/svg+xml;base64,${encodeBase64Ascii(svg)}`
+  if (sidebarIconUriCache.size >= 512)
+    sidebarIconUriCache.clear()
+  sidebarIconUriCache.set(cacheKey, uri)
+  return uri
 }
 
 /** Build the complete Rex desktop surface theme (chrome + semantic cards, controls and status tones). */
@@ -1083,6 +1152,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
 
   // A window asks for its theme on every draw: build each one once.
   const themes = new Map<string, DesktopSurfaceTheme>()
+  const cssVarsCache = new Map<string, Record<string, string>>()
   const themeFor = (scheme: DesktopScheme, id: string | null | undefined): DesktopSurfaceTheme => {
     const p = resolvePalette(scheme, id)
     const key = `${scheme}|${p.id}`
@@ -1097,6 +1167,16 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       theme = brandDesktopTheme(theme, scheme, colors)
     themes.set(key, theme)
     return theme
+  }
+  const cssVarsFor = (scheme: DesktopScheme, id: string | null | undefined): Record<string, string> => {
+    const p = resolvePalette(scheme, id)
+    const key = `${scheme}|${p.id}`
+    let vars = cssVarsCache.get(key)
+    if (!vars) {
+      vars = desktopThemeCssVariables(scheme, p.id, defaults, themeFor(scheme, p.id))
+      cssVarsCache.set(key, vars)
+    }
+    return vars
   }
 
   const badgeScreens = new Map<DesktopBadgeTones, Record<string, unknown>>()
@@ -1223,7 +1303,7 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
       return themeFor(scheme, id)
     },
     cssVariables(scheme: DesktopScheme, id: string | null | undefined): Record<string, string> {
-      return desktopThemeCssVariables(scheme, id, defaults, themeFor(scheme, id))
+      return cssVarsFor(scheme, id)
     },
     look(): DesktopLook {
       return {
@@ -1259,6 +1339,15 @@ export function createDesktopAppearance(options: DesktopAppearanceOptions): Desk
         frame: BADGE_FRAMES[scheme],
         screen: screenFor(branded ? brand.badge[scheme] : GRAPHITE_BADGE[scheme]),
         stroke: branded ? '#ffffff' : mode === 'theme' ? sidebarIconColor(p, mode) : mode === 'monochrome' ? '#f1f5f9' : '#a3efa1',
+      }
+    },
+    warm(schemes: readonly DesktopScheme[] = ['light', 'dark']): void {
+      for (const scheme of schemes) {
+        const selectedId = resolvePalette(scheme, readStorage(storageKey(scheme))).id
+        themeOptions(scheme)
+        themeSwatches(scheme, defaults)
+        themeFor(scheme, selectedId)
+        cssVarsFor(scheme, selectedId)
       }
     },
   }
