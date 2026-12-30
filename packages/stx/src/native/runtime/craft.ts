@@ -598,6 +598,44 @@ export interface NativeQRScanResult {
   cancelled?: boolean
 }
 
+/** Field recognized on device by `craft.cardScanner`. */
+export type CraftCardScannerField = 'number' | 'expiry' | 'cvc'
+
+/** Support descriptor returned by `craft.cardScanner.isSupported()`. */
+export interface CraftCardScannerSupport {
+  supported: boolean
+  fields: CraftCardScannerField[]
+  supportsBackSideCvc: boolean
+  reason?: string
+}
+
+/** Options accepted by `craft.cardScanner.scan(options)`. */
+export interface CraftCardScanOptions {
+  captureCvc?: boolean
+  allowManualFallback?: boolean
+  title?: string
+  backSidePrompt?: string
+  signal?: AbortSignal
+}
+
+/** Normalized payment-card scan result returned by `craft.cardScanner.scan()`. */
+export interface CraftCardScanResult {
+  cancelled: boolean
+  number?: string
+  expiryMonth?: number
+  expiryYear?: number
+  cvc?: string
+  capturedFields: CraftCardScannerField[]
+  partial: boolean
+  manualFallback?: boolean
+}
+
+/** Native camera payment-card scanner bridge (`craft.cardScanner`). */
+export interface CraftCardScanner {
+  isSupported: () => Promise<CraftCardScannerSupport>
+  scan: (options?: CraftCardScanOptions) => Promise<CraftCardScanResult>
+}
+
 export interface NativePressEvent {
   x?: number
   y?: number
@@ -639,7 +677,7 @@ export interface NativeCraft {
   isMobile?: boolean
   capabilityProtocolVersion: number
   route: NativeRoute
-  capabilities: Record<string, boolean>
+  capabilities: Record<string, boolean> & { cardScanner?: boolean }
   crypto?: { randomUUID: () => Promise<string> }
   navigation: NativeNavigation
   storage: NativeStorage
@@ -706,6 +744,8 @@ export interface NativeCraft {
   qrScanner?: {
     scan: (options?: Record<string, unknown>) => Promise<NativeQRScanResult>
   }
+  /** Native payment-card camera scanner (`capabilities.cardScanner`). */
+  cardScanner?: CraftCardScanner
   /** Native file descriptors for pickers, downloads and the share sheet (`capabilities.files`). */
   files?: {
     pickImage: (options?: { source?: 'camera' | 'library', maxPixels?: number, quality?: number }) => Promise<NativeFile | null>
