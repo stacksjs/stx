@@ -1,5 +1,47 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1112...v0.2.1113)
+
+## ✨ Features
+
+- **page-plans**: plan pages with conditional scripts and scripted partials ([848457c](https://github.com/stacksjs/stx/commit/848457c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **outbox**: honor Retry-After headers, support per-key orderKey lanes, and allow dynamic timeoutMs ([9f12267](https://github.com/stacksjs/stx/commit/9f12267)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **build-views**: compile a page once and fill it in for each request ([62c51c7](https://github.com/stacksjs/stx/commit/62c51c7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **security,streaming,outbox,sw**: harden eval/Suspense/sanitizer/outbox/SW ([2313435](https://github.com/stacksjs/stx/commit/2313435)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **style-scoping**: keep a component's scope name when the app moves ([61666bb](https://github.com/stacksjs/stx/commit/61666bb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **timer**: treat a lone function given to useInterval as the callback ([0924ee9](https://github.com/stacksjs/stx/commit/0924ee9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **security**: allow SVG data URLs in images again ([7635d76](https://github.com/stacksjs/stx/commit/7635d76)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **security,offline**: harden url-safety, SSR storage, keptState, SSE streams, and timers ([7768bc5](https://github.com/stacksjs/stx/commit/7768bc5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: keep only the plans used last on disk ([778dda7](https://github.com/stacksjs/stx/commit/778dda7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: give a page the styles and scripts its components bring later ([26bda84](https://github.com/stacksjs/stx/commit/26bda84)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: keep options that are URLs out of the paths a plan is found by ([111e362](https://github.com/stacksjs/stx/commit/111e362)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **client-bundles**: give the same code the same address on every build ([d39b651](https://github.com/stacksjs/stx/commit/d39b651)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: find saved plans wherever an app is installed ([04951a7](https://github.com/stacksjs/stx/commit/04951a7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: accept a component whose script follows a blank line ([b1fc903](https://github.com/stacksjs/stx/commit/b1fc903)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **page-plans**: look up all of a page's new classes at once ([ae865d0](https://github.com/stacksjs/stx/commit/ae865d0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: compile the bindings of a list's rows once ([dbbc0a2](https://github.com/stacksjs/stx/commit/dbbc0a2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **css**: step from mark to mark when splitting a stylesheet ([eff23ab](https://github.com/stacksjs/stx/commit/eff23ab)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **build-views**: read a view once until its file changes ([881d423](https://github.com/stacksjs/stx/commit/881d423)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **router**: give the prefetch tests a fetch of their own ([33ab314](https://github.com/stacksjs/stx/commit/33ab314)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **color-mode**: end what the parity tests follow ([2dba5b4](https://github.com/stacksjs/stx/commit/2dba5b4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1113 ([996cf37](https://github.com/stacksjs/stx/commit/996cf37)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1111...v0.2.1112)
 
 ## ✨ Features
