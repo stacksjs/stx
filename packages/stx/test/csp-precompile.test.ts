@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test'
-import { precompileCspBindings } from '../src/csp-precompile'
+import { precompileCspBindings, requestBindingsTag } from '../src/csp-precompile'
 import { processDirectives } from '../src/process'
 const config = {enabled:true,precompile:true,useHashes:true,addMetaTag:true,directives:{'script-src':["'self'"]}}
 
@@ -98,3 +98,19 @@ it('registers only callable setup factories and addresses them without repeating
     expect(html).toContain('<script type="application/ld+json">{"@type":"Thing"}</script>')
     expect(html).toContain('<script data-stx-csp-script>window.boot()</script>')
   })
+
+it('registers the attributes of a list as if each row were compiled by itself', () => {
+  const row = (n: number): string[] => [
+    `:for="(reply, at) in replies(${n}, 'of ${n}')"`,
+    `@click="open(${n}, picked[${n}], -${n}, ${n}.5, 0x${n}, a${n})"`,
+    `x-model="drafts[${n}]"`,
+    `:title="\`turn ${n} \${total(${n})}\` + '&#3${n};'"`,
+  ]
+  const entries = (tag: string): string[] => Array.from(tag.matchAll(/\.expressions\["((?:[^"\\]|\\.)*)"\]/g), ([, key]) => key!)
+  const together = requestBindingsTag([1, 2, 7].flatMap(row), false)
+  const apart = [1, 2, 7].flatMap(n => row(n).flatMap(attribute => entries(requestBindingsTag([attribute], false))))
+  expect(entries(together).sort()).toEqual([...new Set(apart)].sort())
+  expect(together).toContain('open(7, picked[7], -7, 7.5, 0x7, a7)')
+  for (const n of [1, 2, 7]) expect(together).toContain(`"replies"])(${n}, 'of ${n}')`)
+  expect(together).not.toMatch(/7330000\d/)
+})
