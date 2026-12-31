@@ -1086,6 +1086,10 @@ ${progressBlock}
   function isModuleRegistryScript(s){
     return !!s&&((s.hasAttribute&&hasAttr(s,'data-stx-modules'))||REGISTRY_TEXT.test(s.textContent||''));
   }
+  var FACTORY_PRELUDE_TEXT=/window\.__stxComponentFactories\s*=\s*window\.__stxComponentFactories/;
+  function isComponentFactoriesScript(s){
+    return !!s&&((s.hasAttribute&&hasAttr(s,'data-stx-component-factories'))||FACTORY_PRELUDE_TEXT.test(s.textContent||''));
+  }
   // The page's composables (resources/functions and friends), published as
   // globals its templates call. Each page ships the ones it reaches, so the
   // next page can need one the first never loaded: it runs right after the
@@ -1388,13 +1392,13 @@ ${progressBlock}
     var el=source;
     if(typeof source==='string')el=new DOMParser().parseFromString('<scr'+'ipt '+source+'></scr'+'ipt>','text/html').querySelector('script');
     var attrs={};
-    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-route-params','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group','data-stx-runtime-ext','data-stx-scoped','data-stx-modules','data-stx-messages','data-stx-stores','data-stx-composables','data-stx-framework-composables'].forEach(function(name){
+    if(el)['src','type','integrity','crossorigin','referrerpolicy','nonce','nomodule','defer','fetchpriority','blocking','data-stx-module-job','data-stx-route-params','data-stx-page-setup','data-stx-owner','data-stx-run','data-stx-factory-group','data-stx-component-factories','data-stx-runtime-ext','data-stx-scoped','data-stx-modules','data-stx-messages','data-stx-stores','data-stx-composables','data-stx-framework-composables'].forEach(function(name){
       if(hasAttr(el,name))attrs[name]=name==='nonce'?(el.nonce||readAttr(el,name)||''):(readAttr(el,name)||'');
     });
     return attrs;
   }
   function isRoutedSetupScript(attrs){
-    return attrs&&('data-stx-route-params' in attrs||'data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always')||('data-stx-scoped' in attrs&&!('data-stx-modules' in attrs||'data-stx-messages' in attrs||'data-stx-stores' in attrs||'data-stx-composables' in attrs||'data-stx-framework-composables' in attrs)));
+    return attrs&&('data-stx-route-params' in attrs||'data-stx-page-setup' in attrs||'data-stx-factory-group' in attrs||(attrs['data-stx-owner']&&attrs['data-stx-run']==='always')||('data-stx-scoped' in attrs&&!('data-stx-modules' in attrs||'data-stx-component-factories' in attrs||'data-stx-messages' in attrs||'data-stx-stores' in attrs||'data-stx-composables' in attrs||'data-stx-framework-composables' in attrs)));
   }
   function loadExternalScript(src,base,attrs){
     var key=externalScriptKey(src,base);
@@ -2421,7 +2425,7 @@ else {
   }
   function execOrderedRouteScripts(scripts,isDoc,incomingSetupName,branchSlots,ctx){
     scripts.sort(function(a,b){
-      function rank(e){return e.registry?0:e.composables?1:(incomingSetupName?(e.setupName||generatedSetupName(e.text))===incomingSetupName?3:2:(!isDoc&&e.setupName?3:2))}
+      function rank(e){return e.registry?0:e.composables?1:e.factories?2:(incomingSetupName?(e.setupName||generatedSetupName(e.text))===incomingSetupName?4:3:(!isDoc&&e.setupName?4:3))}
       return rank(a)-rank(b);
     });
     return runPageScriptEntries(scripts,function(entry){
@@ -2558,7 +2562,8 @@ else {
             var cspSetup=(attrs.match(/(?:^|\\s)data-stx-csp-setup\\s*=\\s*["']([a-f0-9]{64})["']/i)||[])[1]||'';
             var registry=/(?:^|\\s)data-stx-modules(?:\\s|=|$)/i.test(attrs)||REGISTRY_TEXT.test(code);
             var composables=/(?:^|\\s)data-stx-(?:framework-)?composables(?:\\s|=|$)/i.test(attrs)||COMPOSABLES_TEXT.test(code);
-            fragScripts.push({text:code,slot:slot,setupName:generatedSetupName(code),scoped:scoped,run:runDecl?runDecl.toLowerCase():'',owner:ownerDecl,registry:registry,composables:composables,csp:/(?:^|\\s)data-stx-csp-script(?:\\s|=|$)/i.test(attrs),module:scriptType==='module',moduleJob:externalAttrs['data-stx-module-job']||''});
+            var factories=/(?:^|\\s)data-stx-component-factories(?:\\s|=|$)/i.test(attrs)||FACTORY_PRELUDE_TEXT.test(code);
+            fragScripts.push({text:code,slot:slot,setupName:generatedSetupName(code),scoped:scoped,run:runDecl?runDecl.toLowerCase():'',owner:ownerDecl,registry:registry,composables:composables,factories:factories,csp:/(?:^|\\s)data-stx-csp-script(?:\\s|=|$)/i.test(attrs),module:scriptType==='module',moduleJob:externalAttrs['data-stx-module-job']||''});
             // Retain scoped setup code in its inert placeholder. A placeholder
             // inside template.content is unreachable through document, so the
             // repeated component runtime must execute it for each clone.
@@ -2846,7 +2851,7 @@ else {
           var slot='document-'+(++routedBodyScriptId);
           var setupName=generatedSetupName(text);
           if(setupName)incomingSetupName=setupName;
-          routedBodyScripts.push({text:text,runAlways:true,slot:slot,setupName:setupName,run:readAttr(s,'data-stx-run')||'',owner:readAttr(s,'data-stx-owner')||'',registry:isModuleRegistryScript(s),composables:isComposablesScript(s),csp:hasAttr(s,'data-stx-csp-script'),module:type==='module',moduleJob:readAttr(s,'data-stx-module-job')||''});
+          routedBodyScripts.push({text:text,runAlways:true,slot:slot,setupName:setupName,run:readAttr(s,'data-stx-run')||'',owner:readAttr(s,'data-stx-owner')||'',registry:isModuleRegistryScript(s),composables:isComposablesScript(s),factories:isComponentFactoriesScript(s),csp:hasAttr(s,'data-stx-csp-script'),module:type==='module',moduleJob:readAttr(s,'data-stx-module-job')||''});
           s.textContent='';
           sa(s,'type','application/stx-pending');
           sa(s,'data-stx-route-script',slot);
@@ -2898,7 +2903,7 @@ else {
       // A factory group can start in the layout and include incoming scopes.
       // Its per-owner check still leaves the retained roots alone.
       var outsideExternalScripts=[];
-      doc.querySelectorAll('head script[src],body script[data-stx-runtime-ext][src],body script[data-stx-route-params][src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
+      doc.querySelectorAll('head script[src],body script[data-stx-runtime-ext][src],body script[data-stx-component-factories][src],body script[data-stx-route-params][src],body script[data-stx-page-setup][src],body script[data-stx-factory-group][src]').forEach(function(s){
         if(hasAttr(s,'data-stx-before-runtime')||isSharedClientScript(s))return;
         // Fetched-document script: resolve against the page being navigated to
         // (docBase), not the origin root — same rationale as the <link> reconcile (#1777).
@@ -2911,28 +2916,28 @@ else {
       rmPageScripts();
 
       var scripts=routedBodyScripts.slice();
-      function addScript(text, runAlways, slot, owner, module, moduleJob, registry, composables, csp){
-        scripts.push({text:text,runAlways:!!runAlways,slot:slot||'',owner:owner||'',registry:!!registry||REGISTRY_TEXT.test(text),composables:!!composables||COMPOSABLES_TEXT.test(text),module:!!module,csp:!!csp,moduleJob:moduleJob||''});
+      function addScript(text, runAlways, slot, owner, module, moduleJob, registry, composables, csp, factories){
+        scripts.push({text:text,runAlways:!!runAlways,slot:slot||'',owner:owner||'',registry:!!registry||REGISTRY_TEXT.test(text),composables:!!composables||COMPOSABLES_TEXT.test(text),factories:!!factories||FACTORY_PRELUDE_TEXT.test(text),module:!!module,csp:!!csp,moduleJob:moduleJob||''});
       }
       var seenSetups={};
       if(!isLayoutChange)scripts.forEach(function(entry){var t=entry.text;if(t.indexOf('__stx_setup_')!==-1)seenSetups[t]=1});
       doc.querySelectorAll(isLayoutChange?'head script':'script').forEach(function(s){
         var text=s.textContent||'';
         if(hasAttr(s,'src')||hasAttr(s,'data-stx-before-runtime')||!text.trim()||isSignalsRuntimeScript(s,text))return;
-        var reg=isModuleRegistryScript(s),comp=isComposablesScript(s),csp=hasAttr(s,'data-stx-csp-script');
+        var reg=isModuleRegistryScript(s),comp=isComposablesScript(s),fac=isComponentFactoriesScript(s),csp=hasAttr(s,'data-stx-csp-script');
         if(isLayoutChange){
-          if(reg||comp)addScript(text,true,'','',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp);
+          if(reg||comp||fac)addScript(text,true,'','',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp,fac);
           // A layout's own @appearanceBootstrap: the page came from a layout
           // without it, or with other settings, so nothing has restored its choices.
-          else if(hasAttr(s,'data-stx-appearance-bootstrap')||hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,csp);
+          else if(hasAttr(s,'data-stx-appearance-bootstrap')||hasAttr(s,'data-stx-route-params')||text.indexOf('__stx_setup_')!==-1)addScript(text,true,'','',false,'',false,false,csp,false);
           return;
         }
         if(text.indexOf('__stxRouter')!==-1||newContent.contains(s)||hasAttr(s,'data-stx-instance'))return;
         if(!isJsType((readAttr(s,'type')||'').trim().toLowerCase(),true))return;
-        if(!reg&&!comp&&text.indexOf('__stx_setup_')===-1&&!hasAttr(s,'data-stx-scoped')&&!hasAttr(s,'data-stx-page')&&!hasAttr(s,'data-stx-route-params'))return;
+        if(!reg&&!comp&&!fac&&text.indexOf('__stx_setup_')===-1&&!hasAttr(s,'data-stx-scoped')&&!hasAttr(s,'data-stx-page')&&!hasAttr(s,'data-stx-route-params'))return;
         if(seenSetups[text])return;
         seenSetups[text]=1;
-        addScript(text,true,'',readAttr(s,'data-stx-owner')||'',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp);
+        addScript(text,true,'',readAttr(s,'data-stx-owner')||'',s.type==='module',readAttr(s,'data-stx-module-job'),reg,comp,csp,fac);
       });
       // Component setup scripts also assign window.stx._latestSetup. Run the
       // destination page setup last so stx:load hydrates with the page scope,
@@ -4353,7 +4358,7 @@ ${prefetchVisibleBlock}
       var srcMatch=attrs.match(/\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
       var src=srcMatch&&(srcMatch[1]||srcMatch[2]||srcMatch[3]);
       if(!src)return m;
-      if(!/(?:^|\\s)data-stx-(?:modules|runtime-ext)(?:[\\s=]|$)/i.test(attrs)&&!isModuleBundle(src))return m;
+      if(!/(?:^|\\s)data-stx-(?:modules|runtime-ext|component-factories)(?:[\\s=]|$)/i.test(attrs)&&!isModuleBundle(src))return m;
       var assetAttrs=externalScriptAttributes(attrs);
       if(isSharedClientScriptAttrs(attrs)||isRoutedSetupScript(assetAttrs))return m;
       var pending=loadExternalScript(assetAttrs.src||src,base,assetAttrs);
