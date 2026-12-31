@@ -3,6 +3,7 @@
  */
 
 import type { ColorModeBootConfig } from '../color-mode-boot'
+import type { InteractionsOption } from '../interactions'
 import type { CustomDirective, Middleware } from './directive-types'
 import type { ComponentConfig, DocGeneratorConfig, WebComponentConfig } from './component-types'
 import type { PwaConfig } from './pwa-types'
@@ -972,10 +973,11 @@ export interface StxConfig {
   /**
    * Path to a `css.config.*` file, or an inline Css config. The
    * inline object accepts any Css field (`theme`, `fonts`, `safelist`,
-   * `shortcuts`, …) — e.g. load web fonts with
-   * `css: { fonts: { google: ['Inter:wght@400;700'] } }`.
+   * `shortcuts`, `interactions`, ...) - e.g. load web fonts with
+   * `css: { fonts: { google: ['Inter:wght@400;700'] } }` or opt into the
+   * shared interaction baseline with `css: { interactions: true }`.
    */
-  css?: string | { config?: string, content?: string[], preflight?: boolean, minify?: boolean, [key: string]: unknown }
+  css?: string | { config?: string, content?: string[], preflight?: boolean, minify?: boolean, interactions?: InteractionsOption, [key: string]: unknown }
   /** Enable debug mode for detailed error messages */
   debug: boolean
   /**
