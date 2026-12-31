@@ -201,6 +201,24 @@ export const parts = $props.parts || []
     expect(/css\.[0-9a-f]+/.exec(third)![0]).toBe(/css\.[0-9a-f]+/.exec(second)![0])
   })
 
+  it('keeps the plans used last on disk, and no more than it needs', async () => {
+    const plansDir = path.join(state, 'page-plans')
+    fs.mkdirSync(plansDir, { recursive: true })
+    const old = Array.from({ length: 200 }, (_, i) => path.join(plansDir, `old${i}.json`))
+    old.forEach((name, i) => {
+      fs.writeFileSync(name, '{}')
+      fs.utimesSync(name, new Date(1000 + i * 1000), new Date(1000 + i * 1000))
+    })
+    const before = new Set(fs.readdirSync(plansDir))
+    await render(write('swept.stx', page('<p>{{ n }}</p>', 'export const n = $props.n')), { n: 1 }, true)
+    const after = fs.readdirSync(plansDir)
+    expect(after).toHaveLength(128)
+    expect(after.filter(name => !before.has(name))).toHaveLength(1)
+    expect(fs.existsSync(old[0]!)).toBe(false)
+    expect(fs.existsSync(old[199]!)).toBe(true)
+    for (const name of old) fs.rmSync(name, { force: true })
+  })
+
   it('notices an edited partial, and an edited page', async () => {
     write('partials/edited.stx', '<p>before {{ n }}</p>')
     const file = write('edited.stx', page('@include(\'edited\')', 'export const n = $props.n'))
