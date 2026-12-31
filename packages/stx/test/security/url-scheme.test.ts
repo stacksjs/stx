@@ -52,6 +52,14 @@ describe('a scheme cannot arrive in a value', () => {
     expect(await render('<img src="{{ u }}">', { u: 'data:image/png;base64,AAA' })).toBe('<img src="data:image/png;base64,AAA">')
   })
 
+  it('refuses an SVG or a script where the element would run it', async () => {
+    for (const element of ['iframe', 'IFRAME', 'embed']) {
+      const out = await render(`<${element} title="{{ t }}" src="{{ u }}"></${element}>`, { t: 'a', u: 'data:image/svg+xml,<svg/>' })
+      expect(out).toContain('src="unsafe:data:image/svg+xml')
+    }
+    expect(await render('<img src="{{ u }}">', { u: 'data:text/javascript,x()' })).toContain('unsafe:data:text/javascript')
+  })
+
   it('covers the other attributes the browser resolves as a URL', async () => {
     const attributes = ['href', 'src', 'action', 'formaction', 'poster', 'cite', 'ping', 'xlink:href', 'srcset', 'to']
     for (const attribute of attributes) {

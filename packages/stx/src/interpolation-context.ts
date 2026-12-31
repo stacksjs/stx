@@ -6,6 +6,8 @@ export interface AttributeInterpolationContext {
   name: string
   quote: '"' | "'" | null
   valuePrefix: string
+  /** The element runs what this attribute loads, as `<iframe src>` does and `<img src>` does not. */
+  embeds?: true
 }
 
 export interface TagInterpolationContext {
@@ -357,6 +359,21 @@ function isSpaceCode(code: number, source: string, index: number): boolean {
   return code >= 128 && /\s/.test(source[index])
 }
 
+/** Elements whose `src` becomes a document or a script of its own. */
+const EMBEDS_SRC = /^(?:iframe|frame|embed|script)$/i
+
+function attributeContext(
+  element: string,
+  name: string,
+  quote: '"' | "'" | null,
+  valuePrefix: string,
+): AttributeInterpolationContext {
+  const context: AttributeInterpolationContext = { kind: 'attribute', name, quote, valuePrefix }
+  if (EMBEDS_SRC.test(element) && name.toLowerCase() === 'src')
+    context.embeds = true
+  return context
+}
+
 function classifyTail(
   source: string,
   tailStart: number,
@@ -393,6 +410,7 @@ function classifyTail(
     while (cursor < tailEnd && !isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
   }
+  const element = source.slice(tailStart, openTag >= 0 ? cursor : tailStart)
   while (cursor < tailEnd) {
     while (cursor < tailEnd && isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
@@ -414,19 +432,14 @@ function classifyTail(
     while (cursor < tailEnd && isSpaceCode(source.charCodeAt(cursor), source, cursor))
       cursor++
     if (cursor >= tailEnd)
-      return { kind: 'attribute', name: source.slice(nameStart, nameEnd), quote: null, valuePrefix: '' }
+      return attributeContext(element, source.slice(nameStart, nameEnd), null, '')
     const delimiter = source.charCodeAt(cursor)
     if (delimiter === 34 || delimiter === 39) {
       const quote = delimiter === 34 ? '"' : "'"
       const valueStart = ++cursor
       const end = source.indexOf(quote, cursor)
       if (end === -1 || end >= tailEnd) {
-        return {
-          kind: 'attribute',
-          name: source.slice(nameStart, nameEnd),
-          quote,
-          valuePrefix: source.slice(valueStart, tailEnd),
-        }
+        return attributeContext(element, source.slice(nameStart, nameEnd), quote, source.slice(valueStart, tailEnd))
       }
       cursor = end + 1
     }
@@ -435,12 +448,7 @@ function classifyTail(
       while (cursor < tailEnd && !isSpaceCode(source.charCodeAt(cursor), source, cursor))
         cursor++
       if (cursor === tailEnd) {
-        return {
-          kind: 'attribute',
-          name: source.slice(nameStart, nameEnd),
-          quote: null,
-          valuePrefix: source.slice(valueStart, tailEnd),
-        }
+        return attributeContext(element, source.slice(nameStart, nameEnd), null, source.slice(valueStart, tailEnd))
       }
     }
   }

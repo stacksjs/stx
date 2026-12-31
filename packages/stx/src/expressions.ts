@@ -877,7 +877,7 @@ export function escapeWithClassifiedContext(
   if (context.quote === null)
     escaped = escapeUnquotedAttributeValue(escaped)
 
-  const urlKind = urlAttributeKind(attribute)
+  const urlKind = context.embeds ? 'embedded' : urlAttributeKind(attribute)
   if (urlKind && context.valuePrefix.trim() === '' && isDangerousUrl(raw, urlKind))
     return UNSAFE_URL_PREFIX + escaped
 

@@ -50,14 +50,24 @@ const FETCHED_ATTRS = new Set(['src', 'srcset', 'poster', 'background'])
 const SCRIPT_SCHEME = /^(?:javascript|vbscript|livescript|mocha|view-source):/
 /** Data URLs that carry a document or executable script rather than raster media. */
 const DOCUMENT_DATA = /^data:(?:text\/html|text\/xml|application\/xhtml\+xml|application\/xml|image\/svg\+xml|text\/javascript|application\/javascript|application\/ecmascript)/
-/** In a fetched subresource (`src`, `poster`, etc.), block scriptable document/SVG/JS data URLs while keeping safe raster `data:image/png|jpeg|gif|webp|avif`. */
-const FETCHED_DATA = /^data:(?:text\/html|text\/xml|application\/xhtml\+xml|application\/xml|image\/svg\+xml|text\/javascript|application\/javascript|application\/ecmascript)/
+/**
+ * In a fetched subresource (`<img src>`, `poster`, ...) an SVG is a picture: it
+ * runs no script and loads nothing, and `<StxImage>` writes one as its blur
+ * placeholder. An element that runs what it loads is 'embedded' instead.
+ */
+const FETCHED_DATA = /^data:(?:text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|application\/ecmascript)/
 
 const STRIPPED = new RegExp('[\\u0000-\\u0020\\u00A0\\u1680\\u2000-\\u200F\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', 'g')
 
 function normalizeScheme(value: string): string {
   return value.replace(STRIPPED, '').toLowerCase()
 }
+
+/**
+ * How the browser uses the URL: followed as a navigation, fetched as a picture
+ * or other media, or run as a document or script of its own (`<iframe src>`).
+ */
+export type UrlUse = 'navigable' | 'fetched' | 'embedded'
 
 /** Which policy an attribute name gets, or null when it holds no URL. */
 export function urlAttributeKind(name: string): 'navigable' | 'fetched' | null {
@@ -68,17 +78,17 @@ export function urlAttributeKind(name: string): 'navigable' | 'fetched' | null {
 }
 
 /** Whether this value would introduce a scheme the attribute must not follow. */
-export function isDangerousUrl(value: string, kind: 'navigable' | 'fetched' = 'navigable'): boolean {
+export function isDangerousUrl(value: string, kind: UrlUse = 'navigable'): boolean {
   // Every dangerous URL scheme (`javascript:`, `vbscript:`, `data:...`) contains a colon.
   if (!value.includes(':'))
     return false
   const normalized = normalizeScheme(value)
   if (SCRIPT_SCHEME.test(normalized)) return true
-  return kind === 'navigable' ? DOCUMENT_DATA.test(normalized) : FETCHED_DATA.test(normalized)
+  return kind === 'fetched' ? FETCHED_DATA.test(normalized) : DOCUMENT_DATA.test(normalized)
 }
 
 /** The value as it may be written, refused ones prefixed to make them inert. */
-export function sanitizeUrlValue(value: string, kind: 'navigable' | 'fetched' = 'navigable'): string {
+export function sanitizeUrlValue(value: string, kind: UrlUse = 'navigable'): string {
   return isDangerousUrl(value, kind) ? UNSAFE_URL_PREFIX + value : value
 }
 
