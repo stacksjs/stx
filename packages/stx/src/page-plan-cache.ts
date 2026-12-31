@@ -157,29 +157,41 @@ async function compile(key: string, template: string, context: Context, filePath
   }
 }
 
+/** Whether a stylesheet has a rule for a class, and not only for one whose name starts the same. */
+function hasRule(css: string, name: string): boolean {
+  const escaped = name.replace(/[^\w-]/g, char => `\\${char}`)
+  const selector = `.${/^\d/.test(name) ? `\\3${escaped[0]} ${escaped.slice(1)}` : escaped}`
+  for (let at = css.indexOf(selector); at !== -1; at = css.indexOf(selector, at + 1)) {
+    if (!/[\w\-\\]/.test(css.charAt(at + selector.length))) return true
+  }
+  return false
+}
+
 /** The classes among these that the page's stylesheet should have had a rule for. */
 async function missingStyles(classes: Iterable<string>, kept: KeptPlan): Promise<string[]> {
-  const missing: string[] = []
-  let stylesheet: string | undefined
-  for (const name of classes) {
-    if (kept.classes.has(name)) continue
-    // A class a script assigns has its rule already, though no element is written with it.
-    stylesheet ??= kept.plan!.assets.map(asset => asset.endsWith('.css') ? getCssServeAsset(asset.slice(-20, -4)) ?? '' : '').join('')
-    if (stylesheet.includes(`.${name.replace(/[^\w-]/g, char => `\\${char}`)}`)) {
-      kept.classes.add(name)
-      continue
-    }
-    const key = `${await getCssConfigFingerprint()}\0${name}`
-    let hasRule = styled.get(key)
-    if (hasRule === undefined) {
-      const sample = (value: string): string => `<i class="${value.replaceAll('"', '&quot;')}"></i>`
-      hasRule = await generateCss(sample(name)) !== await generateCss(sample('stx-no-such-class'))
-      styled.set(key, hasRule)
-    }
-    if (hasRule) missing.push(name)
-    else kept.classes.add(name)
+  let unknown = Array.from(new Set(classes)).filter(name => !kept.classes.has(name))
+  if (unknown.length === 0) return []
+
+  // A class a script assigns has its rule already, though no element is written with it.
+  const stylesheet = kept.plan!.assets.map(asset => asset.endsWith('.css') ? getCssServeAsset(asset.slice(-20, -4)) ?? '' : '').join('')
+  unknown = unknown.filter((name) => {
+    if (!hasRule(stylesheet, name)) return true
+    kept.classes.add(name)
+    return false
+  })
+
+  // All of them at once: a stylesheet costs about the same for one class as for many.
+  const config = await getCssConfigFingerprint()
+  const untried = unknown.filter(name => !styled.has(`${config}\0${name}`))
+  if (untried.length > 0) {
+    const css = await generateCss('', undefined, undefined, untried)
+    for (const name of untried) styled.set(`${config}\0${name}`, hasRule(css, name))
   }
-  return missing
+  return unknown.filter((name) => {
+    if (styled.get(`${config}\0${name}`)) return true
+    kept.classes.add(name)
+    return false
+  })
 }
 
 /** Make the page's stylesheet again with rules for these classes too. */

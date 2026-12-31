@@ -201,6 +201,19 @@ export const parts = $props.parts || []
     expect(/css\.[0-9a-f]+/.exec(third)![0]).toBe(/css\.[0-9a-f]+/.exec(second)![0])
   })
 
+  it('knows which of many new classes have a style', async () => {
+    const file = write('many-styles.stx', page('<p class="p-1 {{ names }}">x</p>', 'export const names = $props.names'))
+    const stylesheet = (html: string): string => fs.readFileSync(path.join(state, 'css-assets', `${/css\.([0-9a-f]+)\.css/.exec(html)![1]}.css`), 'utf8')
+    const link = (html: string): string => /css\.[0-9a-f]+/.exec(html)![0]
+    const first = await render(file, { names: 'text-xs' }, true)
+    // `w-1` and `text-x` only start as a class with a rule does.
+    const unstyled = await render(file, { names: 'thread-7 text-x my_row 7up' }, true)
+    expect(link(unstyled)).toBe(link(first))
+    const styled = stylesheet(await render(file, { names: 'thread-8 w-1/2 w-1.5 -mt-2 !mt-3 bg-[#f7f5f1]/92 hover:underline 2xl:grid' }, true))
+    for (const selector of ['.w-1\\/2', '.w-1\\.5', '.-mt-2', '.\\!mt-3', '.bg-\\[\\#f7f5f1\\]\\/92', '.hover\\:underline', '.\\32 xl\\:grid']) expect(styled).toContain(selector)
+    expect(styled).not.toContain('thread-8')
+  })
+
   it('keeps the plans used last on disk, and no more than it needs', async () => {
     const plansDir = path.join(state, 'page-plans')
     fs.mkdirSync(plansDir, { recursive: true })
