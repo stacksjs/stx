@@ -19,7 +19,9 @@
  * pageScroll (web, vertical only) lets the page scroll instead of the list:
  * the list grows to its rows with no height cap and no overflow of its own,
  * and @end-reached watches the browser viewport (same 200px margin), so the
- * next page loads as the end comes into view on the page. Use it for a
+ * next page loads as the end comes into view on the page. A page that
+ * arrives while the end is in view appears under the rows already shown:
+ * the browser's scroll anchoring is off while it is appended. Use it for a
  * phone-width page whose only content is the list. It is read when the list
  * renders. Native hosts always own scrolling and row recycling, and a
  * horizontal list keeps its own scroller, so both ignore it.
@@ -67,12 +69,47 @@ onMount(() => {
   // With pageScroll the document scrolls, so the end is measured against the
   // browser viewport rather than a list that never clips its rows.
   const root = pageScroll && !horizontal() ? null : list
+  // Scroll anchoring holds the first box in view still while content
+  // changes. With the page scrolling, that box can be a footer or whatever
+  // follows the list: rows added above it scroll the page down by their own
+  // height, the end stays in view, and every page loads at once. A page that
+  // arrives at the end belongs under the rows already shown, so anchoring is
+  // off from the request until the rows are laid out.
+  const page = root === null ? document.documentElement : null
+  let held = false
+  let restoring = false
+  let previousAnchor = ''
+  let releaseTimer = 0
+  const releaseLater = () => {
+    clearTimeout(releaseTimer)
+    releaseTimer = setTimeout(() => (loading() ? releaseLater() : releaseAnchor()), 2000)
+  }
+  const holdAnchor = () => {
+    if (!page || held) return
+    if (!restoring) previousAnchor = page.style.overflowAnchor || ''
+    held = true
+    restoring = false
+    page.style.overflowAnchor = 'none'
+    releaseLater()
+  }
+  const releaseAnchor = () => {
+    if (!held) return
+    held = false
+    restoring = true
+    clearTimeout(releaseTimer)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!restoring) return
+      restoring = false
+      page.style.overflowAnchor = previousAnchor
+    }))
+  }
   let revision = 0
   let requestedRevision = -1
   const observer = new IntersectionObserver(entries => {
     if (loading() || !hasMore() || requestedRevision === revision) return
     if (entries.some(entry => entry.isIntersecting)) {
       requestedRevision = revision
+      holdAnchor()
       emit('end-reached')
     }
   }, { root, rootMargin: horizontal() ? '0px 200px 0px 0px' : '0px 0px 200px 0px' })
@@ -82,12 +119,23 @@ onMount(() => {
   const changes = new MutationObserver(records => {
     if (!records.some(record => record.addedNodes.length || record.removedNodes.length)) return
     revision++
+    releaseAnchor()
     rearm()
   })
   changes.observe(list, { childList: true })
-  const stop = watch(() => `${loading()}:${hasMore()}`, rearm)
+  const stop = watch(() => `${loading()}:${hasMore()}`, () => {
+    // A request that ended without rows (failed, or the last page) releases too.
+    if (!loading()) releaseAnchor()
+    rearm()
+  })
   observer.observe(end)
-  return () => { stop(); changes.disconnect(); observer.disconnect() }
+  return () => {
+    stop()
+    changes.disconnect()
+    observer.disconnect()
+    clearTimeout(releaseTimer)
+    if (page && (held || restoring)) page.style.overflowAnchor = previousAnchor
+  }
 })
 </script>
 <div data-native="FlatList" ref="listRef" role="list" class="{{ viewportClasses }} {{ className }}" :horizontal="horizontal()" :contentContainerStyle="contentStyle()" :style="nativeHost ? {} : webPadding()" :data-stx-list-direction="horizontal() ? 'horizontal' : 'vertical'" data-stx-list-scroll="{{ scrollOwner }}" data-stx-list data-stx-layout-root @end-reached="reachedEnd()" @refresh="emit('refresh')">

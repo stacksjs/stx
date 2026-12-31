@@ -361,3 +361,57 @@ window.probe = { requests: () => requests, rows, loading }
   }
   finally { view.close(); server.stop(true) }
 }, 30_000)
+
+// Scroll anchoring keeps the first visible box in place while content changes.
+// At the bottom of a page-scroll list that box can be its footer or what the
+// page puts after the list; rows inserted above it then scroll the page down
+// by their own height, the end stays in view, and every page loads at once.
+// WebKit has no scroll anchoring; CI runs this in Chrome.
+it('loads one page at the bottom of a page-scroll list whose footer and page content stay in view', async () => {
+  const root = join(import.meta.dir, '..')
+  const html = await processDirectives(`@import('List', '${root}/src/ui/list/List.stx')
+<!doctype html><html><head><style>body { margin:0; }</style></head><body>
+<script client>
+const rows = state(Array.from({ length:12 }, (_, index) => index + 1))
+const loading = state(false)
+const more = state(true)
+let requests = 0
+function next() {
+  if (loading() || !more()) return
+  requests++
+  rows.set([...rows(), ...Array.from({ length:12 }, (_, index) => rows().length + index + 1)])
+  if (rows().length >= 48) more.set(false)
+}
+window.probe = { requests: () => requests, rows }
+</script>
+<header style="height:120px">Library</header>
+<List pageScroll :contentContainerStyle="{ paddingBottom:120 }" :loading="loading" :hasMore="more" @end-reached="next()">
+  <div :for="row in rows" :key="row" style="height:80px" :data-row="row">Row</div>
+  <div listRole="footer" key="footer" style="height:60px"><button type="button">Show more</button></div>
+</List>
+<footer style="height:700px">Page footer</footer></body></html>`, {}, join(root, 'list-page-scroll-anchor.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
+  const view = new WebView(browserOptions())
+  async function until(expression: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await view.evaluate(expression)) return
+      await Bun.sleep(25)
+    }
+    expect(await view.evaluate(expression)).toBe(true)
+  }
+  try {
+    await view.navigate(server.url.href)
+    await until('!!window.probe && document.querySelectorAll("[data-row]").length === 12')
+    await Bun.sleep(150)
+    expect(await view.evaluate('window.probe.requests()')).toBe(0)
+    // The list's footer is the first box in view, with the end below it.
+    await view.evaluate('scrollTo(0, document.querySelector("[listrole=footer]").getBoundingClientRect().top + scrollY + 10)')
+    await until('window.probe.requests() >= 1')
+    await Bun.sleep(400)
+    expect(await view.evaluate('window.probe.requests()')).toBe(1)
+    expect(await view.evaluate('document.querySelectorAll("[data-row]").length')).toBe(24)
+    // Anchoring is back on for everything else on the page.
+    await until("!document.documentElement.style.overflowAnchor")
+  }
+  finally { view.close(); server.stop(true) }
+}, 30_000)
