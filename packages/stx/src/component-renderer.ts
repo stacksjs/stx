@@ -51,6 +51,38 @@ let builtinsRegistered = false
 import { htmlTags } from './component-tags'
 export { rendersAsElement } from './component-tags'
 
+const CALLED_NAME = /([\w$\u0080-\uFFFF]+)\s*\(/g
+
+/**
+ * Whether code calls one of these names, and not a member of that name. The
+ * code is read once: a pattern per name made a page with hundreds of signals
+ * read every attribute of every component hundreds of times.
+ */
+export function callsOneOf(code: string, names: ReadonlySet<string>): boolean {
+  if (names.size === 0 || !code.includes('('))
+    return false
+  for (const call of code.matchAll(CALLED_NAME)) {
+    if (names.has(call[1]!) && (code[call.index - 1] !== '.' || code.startsWith('...', call.index - 3)))
+      return true
+  }
+  return false
+}
+
+const NO_SIGNALS: ReadonlySet<string> = new Set()
+const signalNameSets = new WeakMap<string[], { length: number, names: ReadonlySet<string> }>()
+
+/** A page hands one list to each of its components, and none of them changes it. */
+function clientSignalNamesOf(list: unknown): ReadonlySet<string> {
+  if (!Array.isArray(list) || list.length === 0)
+    return NO_SIGNALS
+  const known = signalNameSets.get(list)
+  if (known?.length === list.length)
+    return known.names
+  const names = new Set<string>(list)
+  signalNameSets.set(list, { length: list.length, names })
+  return names
+}
+
 /**
  * Parse raw attribute key/value pairs into categorized `ResolvedProps`.
  *
@@ -81,11 +113,7 @@ function parseComponentProps(
     clientReactive: {},
     events: {},
   }
-  const clientSignalNames = new Set<string>(
-    Array.isArray(context.__stx_client_signal_names)
-      ? context.__stx_client_signal_names
-      : [],
-  )
+  const clientSignalNames = clientSignalNamesOf(context.__stx_client_signal_names)
 
   const referencesClientSignal = (expression: string): boolean => {
     if (clientSignalNames.size === 0)
@@ -96,13 +124,7 @@ function parseComponentProps(
     if (leadingIdentifier && clientSignalNames.has(leadingIdentifier))
       return true
 
-    for (const signalName of clientSignalNames) {
-      const escapedName = signalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      if (new RegExp(`(?:^|[^\\w$.]|\\.\\.\\.)${escapedName}\\s*\\(`).test(code))
-        return true
-    }
-
-    return false
+    return callsOneOf(code, clientSignalNames)
   }
 
   // Alpine-style element directives that must remain passthrough so the
