@@ -55,8 +55,15 @@ function planKey(templateKey: string, context: Context, filePath: string, option
   const names = Object.keys(context).sort().map(name => typeof context[name] === 'function' ? `${name}()` : name)
   const payload = context.__stxClientPayload as Context | undefined
   const published = payload ? Object.keys(payload).sort().map(name => typeof payload[name] === 'function' ? `${name}()` : name) : []
-  const settings = JSON.stringify(options, (name, value) => typeof value === 'function' ? (name.startsWith('on') ? undefined : String(value)) : value)
-  return hashOf([templateKey, SEO_VALUES.map(name => Boolean(context[name])), path.relative(process.cwd(), filePath), isProduction(), names, published, settings].join('\0'))
+  // Neither where the app is installed nor where it keeps its state is part of
+  // a page, so plans made by an app's build are found wherever it runs.
+  const root = process.cwd()
+  const settings = JSON.stringify(options, (name, value) => {
+    if (typeof value === 'function') return name.startsWith('on') ? undefined : String(value)
+    if (name === 'stateDir') return undefined
+    return typeof value === 'string' && path.isAbsolute(value) ? path.relative(root, value) : value
+  })
+  return hashOf([templateKey, SEO_VALUES.map(name => Boolean(context[name])), path.relative(root, filePath), isProduction(), names, published, settings].join('\0'))
 }
 
 const planFile = (key: string): string => stateDir(process.cwd(), 'page-plans', `${key}.json`)

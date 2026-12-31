@@ -192,6 +192,19 @@ describe('page plans', () => {
     expect(await render(file, { n: 1 }, true)).toBe(first.replace('kept', 'newer'))
   })
 
+  it('uses plans an app was shipped with, wherever it keeps its state', async () => {
+    const file = write('shipped.stx', page('<p class="p-2">shipped {{ n }}</p>', 'export const n = $props.n'))
+    await render(file, { n: 1 }, true)
+    const elsewhere = path.join(dir, 'other-state')
+    fs.cpSync(state, elsewhere, { recursive: true })
+    for (const name of fs.readdirSync(path.join(elsewhere, 'page-plans'))) {
+      const plan = path.join(elsewhere, 'page-plans', name)
+      fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('>shipped ', '>from the app '))
+    }
+    clearRenderMemos()
+    expect(await render(file, { n: 2 }, true, { stateDir: elsewhere })).toContain('from the app 2')
+  })
+
   it('answers requests that arrive together', async () => {
     const file = write('together.stx', page('<p class="{{ tone }}">{{ n }}</p>', 'export const n = $props.n\nexport const tone = $props.tone'))
     const pages = await Promise.all([1, 2, 3, 4].map(n => render(file, { n, tone: `mt-${n * 4}` }, true)))
