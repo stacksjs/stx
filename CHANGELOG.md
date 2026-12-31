@@ -1,5 +1,27 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1111...v0.2.1112)
+
+## ✨ Features
+
+- **components**: sidebar rows and sections take status glyphs, counts, colours and actions ([6d4e3e0](https://github.com/stacksjs/stx/commit/6d4e3e0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **stx**: keep terminal colour codes out of page errors and report the right line ([f7f51e1](https://github.com/stacksjs/stx/commit/f7f51e1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: keep a deferred native settings pane out of the window's layout (#2406) ([7bc5aab](https://github.com/stacksjs/stx/commit/7bc5aab)) _(by Glenn Michael Torregosa <gtorregosa@gmail.com>)_ ([#2402](https://github.com/stacksjs/stx/issues/2402), [#2406](https://github.com/stacksjs/stx/issues/2406))
+- **components**: add hover states, focus rings, and 150ms ease-in-out timing to settings, auth, and segmented controls ([ae633c4](https://github.com/stacksjs/stx/commit/ae633c4)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2397](https://github.com/stacksjs/stx/issues/2397), [#2398](https://github.com/stacksjs/stx/issues/2398), [#2399](https://github.com/stacksjs/stx/issues/2399))
+
+## 🔧 Chores
+
+- release v0.2.1112 ([dac3b07](https://github.com/stacksjs/stx/commit/dac3b07)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _Glenn Michael Torregosa <gtorregosa@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1110...v0.2.1111)
 
 ## ✨ Features
