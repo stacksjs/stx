@@ -3460,7 +3460,7 @@ export function getSourceLineInfo(
 
       for (let i = 0; i < lines.length; i++) {
         currentPos += lines[i].length + 1 // +1 for the newline character
-        if (currentPos >= errorPosition) {
+        if (currentPos > errorPosition) {
           lineNumber = i + 1 // Lines start at 1
           lineContent = lines[i].trim()
 
@@ -3490,20 +3490,6 @@ export function getSourceLineInfo(
   }
 
   return { lineNumber, lineContent, context }
-}
-
-// ANSI color codes for better error formatting
-const colors = {
-  reset: '\x1B[0m',
-  bold: '\x1B[1m',
-  dim: '\x1B[2m',
-  red: '\x1B[31m',
-  yellow: '\x1B[33m',
-  blue: '\x1B[34m',
-  cyan: '\x1B[36m',
-  gray: '\x1B[90m',
-  bgRed: '\x1B[41m',
-  bgYellow: '\x1B[43m',
 }
 
 /**
@@ -3544,24 +3530,25 @@ export function createDetailedErrorMessage(
     detailedMessage += `\n${filePath}:${lineNumber}${column > 0 ? `:${column}` : ''}: ${errorType.toLowerCase()} error: ${errorMessage}\n`
   }
 
-  // Then the pretty banner for humans
-  detailedMessage += `\n${colors.bold}${colors.red}╭──────────────────────────────────────────────────────────────╮${colors.reset}\n`
-  detailedMessage += `${colors.bold}${colors.red}│${colors.reset} ${colors.bold}${colors.bgRed} ERROR ${colors.reset} ${colors.red}${errorType} Error${colors.reset}${' '.repeat(Math.max(0, 43 - errorType.length))}${colors.bold}${colors.red}│${colors.reset}\n`
-  detailedMessage += `${colors.bold}${colors.red}╰──────────────────────────────────────────────────────────────╯${colors.reset}\n`
+  // Then the pretty banner for humans. Plain text: callers write this into the
+  // page, where terminal colour codes show up as `[1m[31m` noise.
+  detailedMessage += `\n╭──────────────────────────────────────────────────────────────╮\n`
+  detailedMessage += `│  ERROR  ${errorType} Error${' '.repeat(Math.max(0, 47 - errorType.length))}│\n`
+  detailedMessage += `╰──────────────────────────────────────────────────────────────╯\n`
 
   // File and line information
-  detailedMessage += `\n${colors.cyan}${colors.bold}File:${colors.reset} ${colors.dim}${fileName}${colors.reset}`
+  detailedMessage += `\nFile: ${fileName}`
 
   if (lineNumber > 0) {
-    detailedMessage += ` ${colors.gray}(line ${lineNumber}${column > 0 ? `, col ${column}` : ''})${colors.reset}`
+    detailedMessage += ` (line ${lineNumber}${column > 0 ? `, col ${column}` : ''})`
   }
 
   // Error message
-  detailedMessage += `\n${colors.yellow}${colors.bold}Message:${colors.reset} ${errorMessage}\n`
+  detailedMessage += `\nMessage: ${errorMessage}\n`
 
   // Add detailed context for debug mode
   if (context) {
-    detailedMessage += `\n${colors.blue}${colors.bold}Context:${colors.reset}\n${colors.dim}${context}${colors.reset}\n`
+    detailedMessage += `\nContext:\n${context}\n`
   }
 
   return detailedMessage
