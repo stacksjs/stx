@@ -21,6 +21,8 @@ import { setStateDir } from './state-dir'
 import { emitStaticFragments } from './static-fragments'
 import type { StxOptions } from './types'
 
+export { savePersistedMemos } from './persisted-memo'
+
 export interface ViewBuildOptions {
   /** Source directory containing .stx files */
   viewsDir: string

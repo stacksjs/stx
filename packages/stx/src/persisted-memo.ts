@@ -165,7 +165,11 @@ function stopTimer(): void {
   timer = null
 }
 
-/** Write what has been learned since the last save. Does nothing when that is nothing. */
+/**
+ * Write what has been learned since the last save. Does nothing when that is
+ * nothing. Rendering does this by itself, a little later and on exit. A build
+ * that copies the state directory calls it first.
+ */
 export function savePersistedMemos(): void {
   stopTimer()
   const writer = engine()
