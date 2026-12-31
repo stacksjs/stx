@@ -6,6 +6,7 @@ import { compileCspExpressionPartsCached, emitCspGlobalAccessors } from './csp-e
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { splitByPipe } from './parser'
 import { LRUCache } from './performance-utils'
+import { hasPlanMark } from './plan-marks'
 import { escapeScriptBody } from './script-emit'
 import { staticFragmentRanges } from './static-fragments'
 
@@ -328,6 +329,30 @@ export function bindingRegistryCode(bindings: ReadonlyMap<string, string>, minif
   return { code: registry.bodies.size ? cspRegistryCode(registry, minify, false) : '', keys: new Set(registry.bodies.keys()) }
 }
 
+/** The registry tag for attributes a page plan wrote request values into. */
+export function requestBindingsTag(attributes: readonly string[], minify: boolean): string {
+  const registry = cspRegistry()
+  const markup = Array.from(new Set(attributes), attribute => `<i ${attribute}>`).join('')
+  const add = (key: string, body = key): string => {
+    const existing = registry.bodies.get(key)
+    if (existing !== undefined) return existing
+    try {
+      const compiled = compileCspExpressionPartsCached(body)
+      addGlobals(registry.globals, compiled.globals)
+      registry.bodies.set(key, compiled.run)
+      return compiled.run
+    }
+    catch { return '' }
+  }
+  scanBindings(markup, {
+    add,
+    alias(key, _source, compiled) { if (!registry.bodies.has(key)) registry.bodies.set(key, compiled) },
+    at() {},
+    scope() {},
+  })
+  return registry.bodies.size ? emitCspRegistry(registry, minify, false, false, true) : ''
+}
+
 /** Compile the finished author template, never data later written by a binding. */
 export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false, deferFragments: boolean | 'named' = false, strict = true, shared?: SharedBindings): string {
   if (html.includes('data-stx-csp')) {
@@ -364,6 +389,8 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     const { bodies, globals, sources } = current
     const existing = bodies.get(key)
     if (existing !== undefined) return existing
+    // A page plan compiles these for each request, with the values in place.
+    if (hasPlanMark(body)) return ''
     let compiled: ReturnType<typeof compileCspExpressionPartsCached>
     try {
       compiled = compileCspExpressionPartsCached(body)

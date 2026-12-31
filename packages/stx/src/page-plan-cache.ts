@@ -1,0 +1,234 @@
+/**
+ * Page plans, kept: in memory while the server runs and in the state directory
+ * for the next one, so a page is compiled once for as long as its files stay
+ * as they are. An app can ship the plans its build wrote.
+ *
+ * @module page-plan-cache
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { getServeModuleBundle } from './caching'
+import { generateCss, getCssConfigFingerprint } from './dev-server/ts-css'
+import { getCssServeAsset, registerCssServeAsset } from './dev-server/serve-css-assets'
+import { cacheEngineFingerprint } from './engine-fingerprint'
+import { isProduction } from './env'
+import { compilePagePlan, componentKey, type PagePlan, PlanBailout, type PlannedParts, planMarkup, renderPagePlan, renderPlanComponents, replacePlanAsset, SEO_VALUES, UnplannablePage } from './page-plan'
+import { LRUCache } from './performance-utils'
+import { type DepSnapshot, depsUnchanged, registerRenderMemo, renderMemo, snapshotDeps } from './render-memo'
+import { stateDir } from './state-dir'
+import type { StxOptions } from './types'
+
+type Context = Record<string, any>
+
+interface KeptPlan {
+  plan: PagePlan | null
+  files: DepSnapshot[]
+  classes: Set<string>
+  /** The last stylesheet being made, for the next to wait on. */
+  styling: Promise<unknown>
+  parts: LRUCache<string, PlannedParts>
+}
+
+/** A plan on disk. Files are kept by content, so it holds wherever an app is installed. */
+interface StoredPlan {
+  engine: string
+  css: string
+  files: Array<[file: string, hash: string]>
+  plan: PagePlan
+}
+
+/** Pages times the shapes of data they are given. Each holds about the page's own size. */
+const MAX_PLANS = 64
+const MAX_PARTS = 32
+/** Data that keeps bringing new styled classes would keep the stylesheet growing. */
+const MAX_ADDED_CLASSES = 1024
+
+const plans = renderMemo<Promise<KeptPlan>>(MAX_PLANS)
+/** Whether a class has any CSS, by the project's stylesheet configuration. */
+const styled = registerRenderMemo(new Map<string, boolean>())
+
+const hashOf = (text: string | Uint8Array): string => Bun.hash(text).toString(36)
+
+/** What a plan depends on besides its files. Callbacks report on a render and do not change it. */
+function planKey(templateKey: string, context: Context, filePath: string, options: StxOptions): string {
+  const names = Object.keys(context).sort().map(name => typeof context[name] === 'function' ? `${name}()` : name)
+  const payload = context.__stxClientPayload as Context | undefined
+  const published = payload ? Object.keys(payload).sort().map(name => typeof payload[name] === 'function' ? `${name}()` : name) : []
+  const settings = JSON.stringify(options, (name, value) => typeof value === 'function' ? (name.startsWith('on') ? undefined : String(value)) : value)
+  return hashOf([templateKey, SEO_VALUES.map(name => Boolean(context[name])), path.relative(process.cwd(), filePath), isProduction(), names, published, settings].join('\0'))
+}
+
+const planFile = (key: string): string => stateDir(process.cwd(), 'page-plans', `${key}.json`)
+
+const engine = (): string => `${cacheEngineFingerprint()} bun ${Bun.version}`
+
+function assetsExist(plan: PagePlan): boolean {
+  // Reading one also keeps it from being swept as unused.
+  return plan.assets.every((asset) => {
+    const [, kind, hash] = /(modules|css)\.([0-9a-f]+)/.exec(asset)!
+    return (kind === 'css' ? getCssServeAsset(hash!) : getServeModuleBundle(hash!)) !== undefined
+  })
+}
+
+function keep(plan: PagePlan | null, files: Iterable<string>): KeptPlan {
+  return {
+    plan,
+    files: snapshotDeps(files),
+    classes: new Set(plan?.classes),
+    styling: Promise.resolve(),
+    parts: new LRUCache(MAX_PARTS),
+  }
+}
+
+async function readPlan(key: string): Promise<KeptPlan | null> {
+  if (cacheEngineFingerprint() === 'unknown') return null
+  try {
+    const stored = JSON.parse(fs.readFileSync(planFile(key), 'utf8')) as StoredPlan
+    if (stored.engine !== engine() || stored.css !== await getCssConfigFingerprint()) return null
+    const files = stored.files.map(([file, hash]) => [path.resolve(file), hash] as const)
+    if (!files.every(([file, hash]) => hashOf(fs.readFileSync(file)) === hash) || !assetsExist(stored.plan)) return null
+    return keep(stored.plan, files.map(([file]) => file))
+  }
+  catch {
+    // Not there yet, or not readable. It is compiled as before.
+    return null
+  }
+}
+
+async function writePlan(key: string, kept: KeptPlan): Promise<void> {
+  if (!kept.plan || cacheEngineFingerprint() === 'unknown') return
+  const file = planFile(key)
+  const temporary = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
+  try {
+    const stored: StoredPlan = {
+      engine: engine(),
+      css: await getCssConfigFingerprint(),
+      files: kept.files.map(({ path: name }) => [path.relative(process.cwd(), name), hashOf(fs.readFileSync(name))]),
+      plan: kept.plan,
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(temporary, JSON.stringify(stored))
+    fs.renameSync(temporary, file)
+  }
+  catch {
+    // Best effort: the next start compiles the page again.
+    fs.rmSync(temporary, { force: true })
+  }
+}
+
+async function compile(key: string, template: string, context: Context, filePath: string, options: StxOptions): Promise<KeptPlan> {
+  const files = new Set([filePath])
+  try {
+    const plan = await compilePagePlan(template, context, filePath, options, files)
+    const kept = keep(plan, files)
+    await writePlan(key, kept)
+    return kept
+  }
+  catch (error) {
+    if (!(error instanceof UnplannablePage)) throw error
+    if (options.debug) console.warn(`[stx] ${filePath} has no page plan: ${error.message}`)
+    return keep(null, files)
+  }
+}
+
+/** The classes among these that the page's stylesheet should have had a rule for. */
+async function missingStyles(classes: Iterable<string>, kept: KeptPlan): Promise<string[]> {
+  const missing: string[] = []
+  let stylesheet: string | undefined
+  for (const name of classes) {
+    if (kept.classes.has(name)) continue
+    // A class a script assigns has its rule already, though no element is written with it.
+    stylesheet ??= kept.plan!.assets.map(asset => asset.endsWith('.css') ? getCssServeAsset(asset.slice(-20, -4)) ?? '' : '').join('')
+    if (stylesheet.includes(`.${name.replace(/[^\w-]/g, char => `\\${char}`)}`)) {
+      kept.classes.add(name)
+      continue
+    }
+    const key = `${await getCssConfigFingerprint()}\0${name}`
+    let hasRule = styled.get(key)
+    if (hasRule === undefined) {
+      const sample = (value: string): string => `<i class="${value.replaceAll('"', '&quot;')}"></i>`
+      hasRule = await generateCss(sample(name)) !== await generateCss(sample('stx-no-such-class'))
+      styled.set(key, hasRule)
+    }
+    if (hasRule) missing.push(name)
+    else kept.classes.add(name)
+  }
+  return missing
+}
+
+/** Make the page's stylesheet again with rules for these classes too. */
+async function addStyles(key: string, kept: KeptPlan, classes: readonly string[], parts: PlannedParts, options: StxOptions): Promise<void> {
+  const plan = kept.plan!
+  const added = classes.filter(name => !kept.classes.has(name))
+  if (added.length === 0) return
+  const stylesheets = plan.assets.filter(asset => asset.endsWith('.css'))
+  plan.addedClasses += added.length
+  if (stylesheets.length !== 1 || plan.addedClasses > MAX_ADDED_CLASSES) throw new PlanBailout('styles its stylesheet cannot take')
+  const all = [...options._extraCssClasses ?? [], ...plan.classes, ...added]
+  const hash = registerCssServeAsset(await generateCss(planMarkup(plan.nodes) + parts.html.join(''), undefined, undefined, all))
+  if (!hash) throw new PlanBailout('its stylesheet cannot be written')
+  replacePlanAsset(plan, stylesheets[0]!, `/_stx/css.${hash}.css`)
+  plan.classes.push(...added)
+  for (const name of added) kept.classes.add(name)
+  await writePlan(key, kept)
+}
+
+async function fill(key: string, kept: KeptPlan, template: string, context: Context, filePath: string, options: StxOptions, isRestyled = false): Promise<string> {
+  const plan = kept.plan!
+  const partsKey = componentKey(plan, context)
+  let parts = kept.parts.get(partsKey)
+  if (!parts) kept.parts.set(partsKey, parts = await renderPlanComponents(plan, context, filePath, options))
+
+  const page = renderPagePlan(plan, context, options, parts.html)
+  const missing = await missingStyles([...page.classes, ...parts.classes], kept)
+  if (missing.length === 0) return page.html
+
+  if (!plan.assets.some(asset => asset.endsWith('.css'))) {
+    // Nothing on the page had a style until now, so it has no stylesheet to add to.
+    if (isRestyled) throw new PlanBailout('styles of its own')
+    const extra = [...options._extraCssClasses ?? [], ...missing]
+    const restyled = compile(key, template, context, filePath, { ...options, _extraCssClasses: extra })
+    plans.set(key, restyled)
+    restyled.catch(() => plans.delete(key))
+    const next = await restyled
+    if (!next.plan) throw new PlanBailout('styles of its own')
+    return fill(key, next, template, context, filePath, options, true)
+  }
+
+  // One at a time, or each would leave out what the other added.
+  const styling = kept.styling.then(() => addStyles(key, kept, missing, parts, options))
+  kept.styling = styling.catch(() => {})
+  await styling
+  return renderPagePlan(plan, context, options, parts.html).html
+}
+
+/**
+ * Render a page from its plan, compiling it first when there is none. Null when
+ * this page, or this request's data, needs the full render.
+ */
+export async function renderPlannedPage(templateKey: string, template: string, context: Context, filePath: string, options: StxOptions): Promise<string | null> {
+  if (context.__stx_runtime_head) return null
+  const key = planKey(templateKey, context, filePath, options)
+  const current = plans.get(key)
+  let kept = await current
+  if (kept && !depsUnchanged(kept.files)) {
+    // Another request may have started on the new version while this one waited.
+    const newer = plans.get(key)
+    kept = newer === current ? undefined : await newer
+  }
+  if (!kept) {
+    const pending = readPlan(key).then(stored => stored ?? compile(key, template, context, filePath, options))
+    plans.set(key, pending)
+    pending.catch(() => plans.delete(key))
+    kept = await pending
+  }
+
+  if (!kept.plan) return null
+  try { return await fill(key, kept, template, context, filePath, options) }
+  catch (error) {
+    if (!(error instanceof PlanBailout)) throw error
+    if (options.debug) console.warn(`[stx] ${filePath} is rendered without its plan: ${error.message}`)
+    return null
+  }
+}

@@ -1083,7 +1083,7 @@ function readsEnclosingLoopVariable(
  * Check if an expression references only identifiers that exist in the context
  * Returns true if ALL identifiers in the expression are in context or are JS built-ins
  */
-function expressionUsesOnlyContextVars(expr: string, context: Record<string, any>): boolean {
+export function expressionUsesOnlyContextVars(expr: string, context: Record<string, any>): boolean {
   // Extract all identifiers from the expression (words that aren't numbers or inside strings)
   // This is a simplified check - remove strings first, then find identifiers
   // Remove strings/template literals, handling nested ${} in backticks

@@ -1338,7 +1338,7 @@ function restoreEscapedMustaches(html: string): string {
 
 const CONDITIONAL_CLOAK_PRECHECK_RE = /(?::|@|x-)(?:if|else-if|else|show|for)(?:=|\s|\/|>|$)/
 
-function hasAutoLayoutCandidate(filePath: string, options: StxOptions): boolean {
+export function hasAutoLayoutCandidate(filePath: string, options: StxOptions): boolean {
   if (!options.defaultLayout)
     return false
   let searchDir = path.dirname(filePath)

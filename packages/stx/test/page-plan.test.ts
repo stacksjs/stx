@@ -1,0 +1,227 @@
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { renderView } from '../src/build-views'
+import { clearRenderMemos } from '../src/render-memo'
+import { setStateDir, stateDirName } from '../src/state-dir'
+import type { StxOptions } from '../src/types'
+
+let dir = ''
+let state = ''
+const previousState = stateDirName()
+
+beforeAll(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stx-page-plan-')))
+  state = path.join(dir, 'state')
+})
+afterAll(() => {
+  setStateDir(previousState)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+function write(name: string, source: string): string {
+  const file = path.join(dir, name)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, source)
+  return file
+}
+
+const plansWritten = (): number => fs.existsSync(path.join(state, 'page-plans')) ? fs.readdirSync(path.join(state, 'page-plans')).filter(name => name.endsWith('.json')).length : 0
+
+function render(file: string, props: Record<string, unknown>, pagePlans: boolean, options: Partial<StxOptions> = {}): Promise<string> {
+  return renderView(file, props, { buildMode: 'serve', externalizePageSetup: true, partialsDir: path.join(dir, 'partials'), componentsDir: path.join(dir, 'components'), stateDir: state, ...options, pagePlans })
+}
+
+/** The document a reader gets: which generated file holds what, and spaces inside tags, may differ. */
+function visible(html: string): string {
+  return html
+    .replace(/<script\b[^>]*data-stx-csp[^>]*>[\s\S]*?<\/script>/g, '')
+    .replace(/<link data-css="generated"[^>]*>/g, '')
+    .replace(/\/_stx\/modules\.[0-9a-f]+\./g, '/_stx/modules.')
+    .replace(/<[a-z][^>]*>/gi, tag => tag.replace(/\s+/g, ' ').replace(/ (\/?>)$/, '$1'))
+    .replace(/\s*\n\s*/g, '\n')
+}
+
+/** Render with and without a plan, for each set of props, and compare. */
+async function expectSame(file: string, requests: Array<Record<string, unknown>>, full: Array<Record<string, unknown>> = [], options: Partial<StxOptions> = {}): Promise<string[]> {
+  const pages: string[] = []
+  const before = plansWritten()
+  for (const props of requests) {
+    const warned = spyOn(console, 'warn').mockImplementation(() => {})
+    const planned = await render(file, props, true, { ...options, debug: true })
+    const fullRenders = warned.mock.calls.filter(([message]) => /plan:/.test(String(message)))
+    warned.mockRestore()
+    if (!full.includes(props)) expect(fullRenders).toEqual([])
+    else expect(fullRenders).toHaveLength(1)
+    expect(visible(planned)).toBe(visible(await render(file, props, false, { ...options, debug: true })))
+    expect(planned).not.toContain('stxzqmark')
+    pages.push(planned)
+  }
+  expect(plansWritten()).toBe(before + 1)
+  return pages
+}
+
+const page = (body: string, script = ''): string => `<script server>\n${script}\n</script>\n<!DOCTYPE html>\n<html lang="en">\n<head><title>Plan</title></head>\n<body>\n${body}\n</body>\n</html>\n`
+
+describe('page plans', () => {
+  it('fills in values, branches and loops as a full render does', async () => {
+    const file = write('basics.stx', page(`
+      <h1 title="{{ title }}">{{ title.toUpperCase() }}</h1>
+      @if(items.length > 2)<p>many</p>@elseif(items.length)<p>few</p>@else<p>none</p>@endif
+      <ul>
+        @foreach(items as item)
+          <li @if(item.done)data-done@endif data-n="{{ loop.index }}">{{ loop.first ? 'first ' : '' }}{{ item.name }}
+            @foreach(item.tags as i => tag)<b>{{ i }}:{{ tag }}</b>@endforeach
+          </li>
+        @endforeach
+      </ul>
+      <p>{{ missing }}</p>`, 'export const title = $props.title\nexport const items = $props.items\nexport const missing = null'))
+    const pages = await expectSame(file, [
+      { title: 'One', items: [] },
+      { title: 'A "quoted" <b>', items: [{ name: 'x & y', done: true, tags: ['a', 'b'] }] },
+      { title: '{{ 6 * 7 }}', items: [{ name: '1', tags: [] }, { name: '2', done: true, tags: ['c'] }, { name: '3', tags: [] }] },
+    ])
+    expect(pages[2]).toContain('<p>many</p>')
+    expect(pages[1]).toContain('x &amp; y')
+  })
+
+  it('writes SEO tags from the page data, and from a title it writes itself', async () => {
+    const titled = write('seo.stx', page('<p>{{ description }}</p>', 'export const title = $props.title\nexport const description = $props.description'))
+    const [first, second] = await expectSame(titled, [{ title: 'Tom & "Jerry"', description: 'a' }, { title: 'Other', description: 'b' }])
+    expect(first).toContain('og:title" content="Tom &amp; &quot;Jerry&quot;"')
+    expect(second).toContain('og:description" content="b"')
+    const own = write('seo-own.stx', page('<p>x</p>', 'export const thread = $props.thread').replace('<title>Plan</title>', '<title>{{ thread }} - Buddy</title>'))
+    const [, last] = await expectSame(own, [{ thread: 'One & two' }, { thread: 'Three' }])
+    expect(last).toContain('og:title" content="Three - Buddy"')
+  })
+
+  it('expands partials, with their variables, wherever they are included', async () => {
+    write('partials/row.stx', '<li class="row">{{ label }} of {{ owner }}@if(extra) ({{ extra }})@endif</li>')
+    write('partials/note.stx', '<p>note for {{ owner }}</p>')
+    const file = write('partials.stx', page(`
+      <ul>@foreach(rows as row)@include('row', { label: row.name, extra: row.extra })@endforeach</ul>
+      @includeWhen(owner !== 'nobody', 'note')
+      @includeUnless(owner !== 'nobody', 'note')`, 'export const owner = $props.owner\nexport const rows = $props.rows'))
+    const pages = await expectSame(file, [
+      { owner: 'nobody', rows: [] },
+      { owner: 'Ada', rows: [{ name: 'a' }, { name: 'b', extra: 'x' }] },
+    ])
+    expect(pages[1]).toContain('note for Ada')
+  })
+
+  it('resolves the bindings the server owns and leaves the browser its own', async () => {
+    const file = write('bindings.stx', page(`
+      <a :href="link" :class="{ active: isActive, 'px-2': true }" :hidden="!isActive" :title="undefinedTitle">go</a>
+      <button @click="add({{ step }})" :disabled="count() > {{ limit }}" :aria-label="count() + ' of {{ step }}'">{{ count() }}</button>
+      <template :for="n in many()"><i :data-n="n">{{ n }}</i></template>
+      <script client>
+        const count = state(0)
+        const many = state([])
+        function add(by) { count.set(count() + by) }
+      </script>`, `export const link = $props.link
+      export const isActive = $props.isActive
+      export const step = $props.step
+      export const limit = 10
+      export const undefinedTitle = undefined
+      defineClientPayload({ step })`))
+    const pages = await expectSame(file, [
+      { link: '/a?b=1&c=2', isActive: true, step: 1 },
+      { link: 'javascript:alert(1)', isActive: false, step: 7 },
+    ])
+    expect(pages[1]).toContain('@click="add(7)"')
+    // The expression only this request has comes with this request.
+    expect(pages[1]).toMatch(/data-stx-request[\s\S]*add\(7\)/)
+    expect(pages[1]).not.toContain('href="javascript:')
+  })
+
+  it('publishes the client payload of each request', async () => {
+    const file = write('payload.stx', page(`
+      <p :text="label()"></p>
+      <script client>
+        const label = state(user.name)
+      </script>`, 'export const user = $props.user\ndefineClientPayload({ user })'))
+    const [first, second] = await expectSame(file, [{ user: { name: 'Ada</script>' } }, { user: { name: 'Grace' } }])
+    expect(second).toContain('Grace')
+    expect(second).not.toContain('Ada')
+    expect(first).not.toContain('Ada</script>')
+  })
+
+  it('renders components again only when their data changes', async () => {
+    write('components/Badge.stx', '<script server>\nexport const rows = $props.rows || []\n</script>\n<div class="badge">@foreach(rows as row)<b>{{ row }}</b>@endforeach</div>')
+    const file = write('components.stx', page('<Badge :rows="rows" />\n<p>{{ name }}</p>', 'export const rows = $props.rows\nexport const name = $props.name'))
+    await expectSame(file, [{ rows: ['a'], name: 'x' }, { rows: ['a'], name: 'y' }, { rows: ['b', 'c'], name: 'y' }])
+  })
+
+  it('keeps the stylesheet complete for classes that come with a request', async () => {
+    const file = write('styles.stx', page('<p class="{{ tone }}" id="p">x</p>@if(big)<p class="text-4xl">big</p>@endif', 'export const tone = $props.tone\nexport const big = $props.big'))
+    const stylesheet = (html: string): string => fs.readFileSync(path.join(state, 'css-assets', `${/css\.([0-9a-f]+)\.css/.exec(html)![1]}.css`), 'utf8')
+    const first = await render(file, { tone: 'text-red-500', big: false }, true)
+    expect(stylesheet(first)).toContain('.text-red-500')
+    // A branch this request does not show is still styled.
+    expect(stylesheet(first)).toContain('.text-4xl')
+    const second = await render(file, { tone: 'text-emerald-600', big: true }, true)
+    expect(stylesheet(second)).toContain('.text-emerald-600')
+    expect(stylesheet(second)).toContain('.text-red-500')
+    const third = await render(file, { tone: 'thread-12', big: true }, true)
+    expect(/css\.[0-9a-f]+/.exec(third)![0]).toBe(/css\.[0-9a-f]+/.exec(second)![0])
+  })
+
+  it('notices an edited partial, and an edited page', async () => {
+    write('partials/edited.stx', '<p>before {{ n }}</p>')
+    const file = write('edited.stx', page('@include(\'edited\')', 'export const n = $props.n'))
+    expect(await render(file, { n: 1 }, true)).toContain('before 1')
+    const partial = write('partials/edited.stx', '<p>after {{ n }}</p>')
+    fs.utimesSync(partial, new Date(), new Date(Date.now() + 5000))
+    expect(await render(file, { n: 2 }, true)).toContain('after 2')
+    write('edited.stx', page('@include(\'edited\')<hr id="new">', 'export const n = $props.n'))
+    expect(await render(file, { n: 3 }, true)).toContain('id="new"')
+  })
+
+  it('reads its plan back after a restart, and not one of another version of a file', async () => {
+    write('partials/kept.stx', '<p>kept {{ n }}</p>')
+    const file = write('kept.stx', page('@include(\'kept\')', 'export const n = $props.n'))
+    const first = await render(file, { n: 1 }, true)
+    const folder = path.join(state, 'page-plans')
+    const newest = fs.readdirSync(folder).map(name => path.join(folder, name)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]!
+    fs.writeFileSync(newest, fs.readFileSync(newest, 'utf8').replace('<p>kept ', '<p>from disk '))
+    clearRenderMemos()
+    expect(await render(file, { n: 2 }, true)).toContain('from disk 2')
+    write('partials/kept.stx', '<p>newer {{ n }}</p>')
+    clearRenderMemos()
+    expect(await render(file, { n: 1 }, true)).toBe(first.replace('kept', 'newer'))
+  })
+
+  it('answers requests that arrive together', async () => {
+    const file = write('together.stx', page('<p class="{{ tone }}">{{ n }}</p>', 'export const n = $props.n\nexport const tone = $props.tone'))
+    const pages = await Promise.all([1, 2, 3, 4].map(n => render(file, { n, tone: `mt-${n * 4}` }, true)))
+    pages.forEach((html, i) => expect(html).toContain(`<p class="mt-${(i + 1) * 4}">${i + 1}</p>`))
+  })
+
+  describe('renders in full', () => {
+    const cases: Array<[why: string, body: string, script?: string]> = [
+      ['a directive that reads more than the page is given', '@csrf<p>{{ n }}</p>'],
+      ['a loop the plan does not know', '@forelse(list as x)<p>{{ x }}</p>@empty<p>none</p>@endforelse'],
+      ['escaped braces', '<p>@{{ n }} {{ n }}</p>'],
+      ['server values written into a script', '<p>{{ n }}</p><script client>const x = {{ n }}</script>'],
+      ['a component in a loop', '@foreach(list as x)<Chip :label="x" />@endforeach'],
+      ['blocks that overlap a tag', '<p @if(n > 1)class="a">@endif x</p>'],
+    ]
+    for (const [why, body, script = ''] of cases) {
+      it(why, async () => {
+        write('components/Chip.stx', '<i>{{ label }}</i>')
+        const file = write(`full-${Bun.hash(why).toString(36)}.stx`, page(body, `export const n = $props.n\nexport const list = $props.list\n${script}`))
+        const before = plansWritten()
+        const props = { n: 2, list: ['a', 'b'] }
+        expect(visible(await render(file, props, true))).toBe(visible(await render(file, props, false)))
+        expect(plansWritten()).toBe(before)
+      })
+    }
+
+    it('one request whose raw value the pipeline would process', async () => {
+      const file = write('raw.stx', page('<div>{!! html !!}</div>', 'export const html = $props.html'))
+      const styled = { html: '<style>.raw { color: red }</style><b>y</b>' }
+      await expectSame(file, [{ html: '<b class="p-2">x</b> ref=main' }, styled], [styled])
+    })
+  })
+})

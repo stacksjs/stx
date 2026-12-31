@@ -1106,6 +1106,15 @@ export interface StxConfig {
    */
   externalizePageSetup?: boolean
 
+  /**
+   * Compile a view once and only fill it in for each request (`renderView`).
+   *
+   * The page's server script still runs every time; everything its directives
+   * do not decide is worked out once and kept in the state directory. A page
+   * using something a plan cannot hold is rendered in full, as without this.
+   */
+  pagePlans?: boolean
+
   /** Inline generated CSS up to this UTF-8 byte limit in served documents. */
   inlineGeneratedCssBytes?: number
 

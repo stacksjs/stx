@@ -580,6 +580,32 @@ Use `inlineGeneratedCssBytes` in the same config to keep small generated
 utility stylesheets in the HTML during serving. The limit measures UTF-8
 bytes before compression. Larger stylesheets keep their cacheable asset URL.
 
+### Compiling a page once
+
+`renderView` works a page out from its source on every request. With
+`pagePlans: true` it compiles the page once and then only runs the server
+script and fills in what the request decides:
+
+```ts
+import { renderView } from '@stacksjs/stx/build-views'
+
+const html = await renderView('resources/views/thread.stx', { thread }, {
+  pagePlans: true,
+  externalizePageSetup: true,
+  buildMode: 'serve',
+})
+```
+
+The compiled page is kept in memory and in `<state-dir>/page-plans`, and is
+made again when the view, a partial, a component, the styles or stx change. An
+app can ship the ones its build wrote. No request data is kept in one.
+
+A plan holds `@if`, `@foreach`, `@include`, `@includeWhen`, `{{ }}`, `{!! !!}`,
+server-side `:attr` bindings, components outside loops, and client scripts that
+take their data through `defineClientPayload`. A page that uses anything else is
+rendered in full, and so is a single request whose values need it. Set
+`debug: true` to have stx say which page, and why.
+
 ### Sharing client code between dynamic pages
 
 A dynamically served page repeats its client code in every response. Set

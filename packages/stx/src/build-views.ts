@@ -15,7 +15,8 @@ import path from 'node:path'
 import { extractVariables } from './variable-extractor'
 import { defaultConfig } from './config'
 import { processDirectives } from './process'
-import { renderMemo } from './render-memo'
+import { renderPlannedPage } from './page-plan-cache'
+import { contentKey, renderMemo } from './render-memo'
 import { setStateDir } from './state-dir'
 import { emitStaticFragments } from './static-fragments'
 import type { StxOptions } from './types'
@@ -62,6 +63,8 @@ export interface BuildResult {
 interface ViewSource {
   scriptContent: string
   templateContent: string
+  /** What the text is, without holding on to it. */
+  key: string
   modified: number
   size: number
 }
@@ -81,6 +84,7 @@ function readView(templatePath: string): ViewSource {
     scriptContent: script ? script[1]! : '',
     // Replace <script client> with regular <script> for output
     templateContent: markup.replace(/<script\s+client\s*>/gi, '<script>'),
+    key: contentKey(content),
     modified,
     size,
   }
@@ -98,7 +102,7 @@ export async function renderView(
 ): Promise<string> {
   // Before anything is looked up there, or written.
   if (options.stateDir) setStateDir(options.stateDir)
-  const { scriptContent, templateContent } = readView(templatePath)
+  const { scriptContent, templateContent, key } = readView(templatePath)
 
   // Build context with props
   const context: Record<string, unknown> = {
@@ -138,6 +142,11 @@ export async function renderView(
   const config: StxOptions = {
     ...defaultConfig,
     ...options,
+  }
+
+  if (config.pagePlans) {
+    const planned = await renderPlannedPage(key, templateContent, context, templatePath, config)
+    if (planned !== null) return planned
   }
 
   // Process STX directives
