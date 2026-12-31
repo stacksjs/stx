@@ -195,6 +195,7 @@ defineExpose({ value: chosen })
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: var(--stx-appearance-radius);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -202,6 +203,7 @@ defineExpose({ value: chosen })
   outline: none;
   -webkit-appearance: none;
   appearance: none;
+  transition: background-color var(--t-interactive, 150ms ease-in-out), opacity var(--t-interactive, 150ms ease-in-out);
 }
 
 :where([data-stx-appearance-picker]) .stx-appearance-frame {
@@ -219,9 +221,17 @@ defineExpose({ value: chosen })
   border: var(--stx-appearance-ring) solid transparent;
   border-radius: calc(var(--stx-appearance-radius) + var(--stx-appearance-ring) + var(--stx-appearance-ring-gap));
   pointer-events: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color var(--t-interactive, 150ms ease-in-out), box-shadow var(--t-interactive, 150ms ease-in-out);
 }
 :where([data-stx-appearance-picker]) > .stx-appearance-option[aria-checked="true"] .stx-appearance-frame::after { border-color: var(--stx-appearance-ring-color); }
+:where([data-stx-appearance-picker]) > .stx-appearance-option:not(:disabled):hover { opacity: 0.92; }
+:where([data-stx-appearance-picker]) > .stx-appearance-option:not([aria-checked="true"]):not(:disabled):hover .stx-appearance-frame::after { border-color: color-mix(in srgb, var(--stx-mac-ink) 24%, transparent); }
+:where([data-stx-appearance-picker]) > .stx-appearance-option:not([aria-checked="true"]):not(:disabled):hover .stx-appearance-caption { color: var(--stx-mac-ink); }
+:where([data-stx-appearance-picker]) > .stx-appearance-option:not(:disabled):hover .stx-appearance-thumb { box-shadow: 0 0 0 var(--stx-mac-hairline) rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16); }
+:where([data-stx-appearance-picker]) > .stx-appearance-option:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--stx-mac-accent));
+  outline-offset: 4px;
+}
 :where([data-stx-appearance-picker]) > .stx-appearance-option:focus-visible .stx-appearance-frame::after { box-shadow: var(--stx-mac-focus-ring); }
 :where([data-stx-appearance-picker]) > .stx-appearance-option:active:not(:disabled) .stx-appearance-thumb { filter: brightness(0.94); }
 :where([data-stx-appearance-picker]) > .stx-appearance-option:disabled { opacity: 0.45; }
@@ -232,6 +242,7 @@ defineExpose({ value: chosen })
   overflow: hidden;
   border-radius: var(--stx-appearance-radius);
   box-shadow: 0 0 0 var(--stx-mac-hairline) rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: box-shadow var(--t-interactive, 150ms ease-in-out), filter var(--t-interactive, 150ms ease-in-out);
 }
 
 /*
@@ -315,10 +326,6 @@ defineExpose({ value: chosen })
 :where([data-stx-appearance-picker]) > .stx-appearance-option[aria-checked="true"] .stx-appearance-caption {
   font-weight: 600;
   color: var(--stx-mac-ink);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where([data-stx-appearance-picker]) .stx-appearance-frame::after { transition: none; }
 }
 
 @media (prefers-contrast: more) {

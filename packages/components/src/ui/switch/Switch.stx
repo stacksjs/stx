@@ -258,7 +258,11 @@ defineExpose({ isChecked, toggle })
   appearance: none;
   cursor: default;
   outline: none;
-  transition: background-color 150ms ease;
+  transition: background-color var(--t-interactive, 150ms ease-in-out), box-shadow var(--t-interactive, 150ms ease-in-out);
+}
+
+.stx-mac-switch:not(:disabled):hover {
+  background: color-mix(in srgb, var(--stx-mac-well) 85%, var(--stx-mac-ink) 15%);
 }
 
 .stx-mac-switch[data-size='mini'] {
@@ -273,6 +277,10 @@ defineExpose({ isChecked, toggle })
   background: var(--stx-mac-switch-on);
 }
 
+.stx-mac-switch[aria-checked='true']:not(:disabled):hover {
+  background: color-mix(in srgb, var(--stx-mac-switch-on) 88%, var(--stx-mac-ink) 12%);
+}
+
 .stx-mac-switch-knob {
   position: absolute;
   top: 2px;
@@ -283,7 +291,7 @@ defineExpose({ isChecked, toggle })
   background: var(--stx-mac-knob);
   box-shadow: var(--stx-mac-switch-knob-shadow);
   pointer-events: none;
-  transition: transform 150ms ease;
+  transition: transform var(--t-interactive, 150ms ease-in-out);
 }
 
 .stx-mac-switch[aria-checked='true'] .stx-mac-switch-knob {
@@ -292,6 +300,8 @@ defineExpose({ isChecked, toggle })
 
 .stx-mac-switch:focus-visible {
   box-shadow: var(--stx-mac-focus-ring);
+  outline: 2px solid var(--focus-ring, var(--stx-mac-accent));
+  outline-offset: 2px;
 }
 
 .stx-mac-switch:disabled {
@@ -305,7 +315,6 @@ defineExpose({ isChecked, toggle })
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stx-mac-switch,
   .stx-mac-switch-knob {
     transition: none;
   }

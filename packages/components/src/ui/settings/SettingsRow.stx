@@ -441,6 +441,18 @@ defineExpose({ labelId, descriptionId, nameControl })
  * ring, and the highlight the window's search puts on a found row. A rounded
  * shape inside the row, concentric with the card, so the card need not clip.
  */
+:where([data-settings-row][data-navigate]) {
+  border-radius: calc(var(--stx-mac-card-radius) - 3px);
+  transition: background-color var(--t-interactive, 150ms ease-in-out), color var(--t-interactive, 150ms ease-in-out);
+}
+:where([data-settings-row][data-navigate]:not([data-disabled]):not([aria-disabled="true"]):hover) {
+  background-color: var(--stx-mac-hover);
+}
+:where([data-settings-row][data-navigate]:focus-visible) {
+  outline: 2px solid var(--focus-ring, var(--stx-mac-accent));
+  outline-offset: -2px;
+}
+
 :where([data-settings-row])::after {
   content: '';
   position: absolute;
@@ -448,9 +460,8 @@ defineExpose({ labelId, descriptionId, nameControl })
   border-radius: calc(var(--stx-mac-card-radius) - 3px);
   background: transparent;
   pointer-events: none;
-  transition: background-color 150ms ease;
+  transition: background-color var(--t-interactive, 150ms ease-in-out), box-shadow var(--t-interactive, 150ms ease-in-out);
 }
-:where([data-settings-row][data-navigate]:hover)::after { background: var(--stx-mac-hover); }
 :where([data-settings-row][data-navigate]:active)::after { background: var(--stx-mac-selection-inactive); }
 :where([data-settings-row][data-navigate]:focus-visible)::after { box-shadow: var(--stx-mac-focus-ring); }
 
@@ -470,7 +481,6 @@ defineExpose({ labelId, descriptionId, nameControl })
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where([data-settings-row])::after { transition: none; }
   /* The found row is still marked, for as long as the window marks it. It does not move. */
   [data-settings-row][data-highlight]::after { animation: none; background: var(--stx-settings-row-wash); }
 }

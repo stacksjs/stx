@@ -20,8 +20,8 @@ export const nativeTextClasses = isApple
   ? 'text-[16px] font-semibold text-page'
   : 'text-[16px] font-semibold text-fg'
 export const webClasses = isApple
-  ? `inline-flex w-full min-h-[48px] items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-semibold bg-fg text-page transition-opacity hover:opacity-90 active:scale-[0.99] ${disabled ? 'opacity-50 pointer-events-none' : ''} ${className}`.replace(/\s+/g, ' ').trim()
-  : `inline-flex w-full min-h-[48px] items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-semibold bg-panel text-fg border border-line transition-colors hover:bg-surface-hover active:scale-[0.99] ${disabled ? 'opacity-50 pointer-events-none' : ''} ${className}`.replace(/\s+/g, ' ').trim()
+  ? `inline-flex w-full min-h-[48px] cursor-pointer items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-semibold bg-fg text-page transition-opacity duration-150 ease-in-out hover:opacity-90 motion-safe:active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 focus-visible:outline ${disabled ? 'opacity-50 pointer-events-none' : ''} ${className}`.replace(/\s+/g, ' ').trim()
+  : `inline-flex w-full min-h-[48px] cursor-pointer items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-semibold bg-panel text-fg border border-line transition-colors duration-150 ease-in-out hover:bg-surface-hover motion-safe:active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 focus-visible:outline ${disabled ? 'opacity-50 pointer-events-none' : ''} ${className}`.replace(/\s+/g, ' ').trim()
 </script>
 
 <script client>
@@ -72,3 +72,9 @@ function press() {
     <span :text="buttonLabel()">{{ label }}</span>
   </button>
 @endif
+
+<style data-native-exclude data-stx-public-style>
+[data-stx-social-sign-in]:focus-visible {
+  outline-color: var(--focus-ring, var(--stx-accent));
+}
+</style>
