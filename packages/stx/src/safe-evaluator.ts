@@ -3,6 +3,7 @@
  */
 
 import { LRUCache } from './performance-utils'
+import { LITERAL_END, regexEnd, startsRegex } from './strip-literals'
 
 // =============================================================================
 // Configuration
@@ -164,9 +165,10 @@ const BLOCKED_GLOBAL_NAMES = [
   'sessionStorage',
 ] as const
 
+// Not `eval`: strict code cannot declare it, so listing it here breaks every
+// expression. It is refused by name before anything is compiled.
 const SHADOWED_GLOBAL_NAMES = [
   ...BLOCKED_GLOBAL_NAMES,
-  'eval',
   'Function',
   'setTimeout',
   'setInterval',
@@ -278,6 +280,23 @@ const DANGEROUS_BRACKET_KEYS = new Set([
   'prototype',
 ])
 
+const LINE_END = /[\n\r\u2028\u2029]/
+const NAME_AT_END = /(\.\s*)?([\p{ID_Continue}$\u200C\u200D]+)\s*$/u
+
+/** What a `/` after this code is. `last` is the code's last character, or `LITERAL_END`. */
+function slashAfter(code: string, last: string): 'division' | 'regex' | 'unclear' {
+  if (last === '')
+    return 'regex'
+  if (last === LITERAL_END || last === ']')
+    return 'division'
+  if (/[\p{ID_Continue}$]/u.test(last)) {
+    const [, member, name = ''] = NAME_AT_END.exec(code) ?? []
+    return !member && startsRegex(last, name) ? 'regex' : 'division'
+  }
+  // `)` may end a condition, `}` a block, and `++` may belong to either side.
+  return '(,=:[!&|?{;~^%*+-<>'.includes(last) && !/(?:\+\+|--)\s*$/.test(code) ? 'regex' : 'unclear'
+}
+
 /**
  * Strip string literals from an expression for safe pattern checking.
  * This prevents false positives when dangerous keywords appear inside strings.
@@ -285,6 +304,11 @@ const DANGEROUS_BRACKET_KEYS = new Set([
  *
  * IMPORTANT: Template literal interpolations (${...}) are preserved because
  * they execute code and must still be checked for dangerous patterns.
+ *
+ * A regular expression is kept, and its quotes and `/*` open nothing. Where a
+ * `/` could be either a division or a regular expression, or a comment has a
+ * form only a script allows, everything from there on is kept: a name in a
+ * string is then refused, and none can hide in one.
  *
  * `map[i]` is the index in `expr` of the stripped text's character `i`, so a
  * match found in the stripped text can be located in the original.
@@ -299,6 +323,14 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
   let inString: '\'' | '"' | '`' | null = null
   let i = 0
   const len = expr.length
+  /** The last character of code, or `LITERAL_END`. Tells a division from a regular expression. */
+  let last = ''
+  const keep = (end: number): void => {
+    for (; i < end; i++) {
+      result += expr[i]
+      map.push(i)
+    }
+  }
 
   while (i < len) {
     const ch = expr[i]!
@@ -314,6 +346,7 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
         // brace depth counting.
         templateBraceStack.push(1)
         inString = null
+        last = ''
         result += ' '
         map.push(i)
         i += 2
@@ -321,16 +354,27 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
       }
       if (ch === inString) {
         inString = null
+        last = LITERAL_END
+      }
+      // Only a template goes on past the end of its line.
+      else if (inString !== '`' && (ch === '\n' || ch === '\r')) {
+        keep(len)
+        break
       }
       i++
       continue
     }
 
     // Outside string literals: handle JS comments so quotes/braces in comments
-    // never desynchronize state.
+    // never desynchronize state. A comment separates the words around it, so
+    // it leaves a space: `void/**/import(x)` is not a call of `voidimport`.
+    if (ch === '/' && i + 1 < len && (expr[i + 1] === '/' || expr[i + 1] === '*')) {
+      result += ' '
+      map.push(i)
+    }
     if (ch === '/' && i + 1 < len && expr[i + 1] === '/') {
       i += 2
-      while (i < len && expr[i] !== '\n' && expr[i] !== '\r')
+      while (i < len && !LINE_END.test(expr[i]!))
         i++
       continue
     }
@@ -340,6 +384,23 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
         i++
       i = Math.min(len, i + 2)
       continue
+    }
+    if (ch === '/') {
+      const end = regexEnd(expr, i)
+      const kind = end === -1 ? 'division' : slashAfter(result, last)
+      if (kind === 'regex') {
+        keep(end)
+        last = LITERAL_END
+        continue
+      }
+      if (kind === 'unclear' && /["'`]|\/[/*]/.test(expr.slice(i, end))) {
+        keep(len)
+        break
+      }
+    }
+    if (expr.startsWith('<!--', i) || expr.startsWith('-->', i)) {
+      keep(len)
+      break
     }
 
     if (ch === '"' || ch === '\'' || ch === '`') {
@@ -356,6 +417,7 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
         const nextDepth = templateBraceStack[templateBraceStack.length - 1]! - 1
         if (nextDepth === 0) {
           templateBraceStack.pop()
+          last = ''
           inString = '`'
           result += ' '
           map.push(i)
@@ -366,9 +428,9 @@ function stripStringLiteralsWithMap(expr: string): { text: string, map: number[]
       }
     }
 
-    result += ch
-    map.push(i)
-    i++
+    if (!/\s/.test(ch))
+      last = ch
+    keep(i + 1)
   }
 
   return { text: result, map }
