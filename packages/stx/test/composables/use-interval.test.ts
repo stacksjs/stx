@@ -40,6 +40,21 @@ describe('useInterval', () => {
     expect(calls).toBe(atPause)
   })
 
+  it('takes the options right after a lone callback', () => {
+    const seen: number[] = []
+    const timer = useInterval(counter => seen.push(counter), { immediate: true })
+    timer.pause()
+    expect(seen).toEqual([1])
+  })
+
+  it('asks a delay getter that follows the callback', async () => {
+    let calls = 0
+    const timer = useInterval(() => { calls++ }, () => 5)
+    await tick(30)
+    timer.pause()
+    expect(calls).toBeGreaterThan(0)
+  })
+
   it('defaults to a one-second delay when only a callback is given', () => {
     let calls = 0
     const timer = useInterval(() => { calls++ })

@@ -255,7 +255,7 @@ export const useThrottleFn = useThrottle
  * ```
  */
 export function useInterval(
-  interval: number | (() => number) | ((counter: number) => void) = 1000,
+  interval: number | ((counter: number) => void) = 1000,
   options: IntervalOptions | number | (() => number) = {},
   thirdOptions?: IntervalOptions & { whileVisible?: boolean, enabled?: boolean | (() => boolean) },
 ): IntervalRef {
@@ -265,13 +265,16 @@ export function useInterval(
   let delaySource: number | (() => number) = 1000
   let config: IntervalOptions & { whileVisible?: boolean, enabled?: boolean | (() => boolean) } = {}
 
-  if (typeof interval === 'function' && (typeof options === 'number' || typeof options === 'function' || thirdOptions !== undefined)) {
+  if (typeof interval === 'function') {
+    // A lone function is the callback. Nothing tells it from a delay getter
+    // without calling it, so a getter comes second, after the callback.
+    const isDelay = typeof options === 'number' || typeof options === 'function'
     callback = interval as (counter: number) => void
-    delaySource = (typeof options === 'number' || typeof options === 'function') ? options : 1000
-    config = thirdOptions ?? {}
+    delaySource = isDelay ? options as number | (() => number) : 1000
+    config = thirdOptions ?? (isDelay ? {} : options as IntervalOptions)
   }
   else {
-    delaySource = interval as number | (() => number)
+    delaySource = interval
     config = (typeof options === 'object' && options !== null ? options : {}) as IntervalOptions & { whileVisible?: boolean, enabled?: boolean | (() => boolean) }
   }
 
