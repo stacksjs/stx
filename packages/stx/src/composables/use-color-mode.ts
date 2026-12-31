@@ -264,6 +264,26 @@ export function useColorMode(options: ColorModeOptions = {}): ColorModeRef {
     catch { /* quota / private mode */ }
   }
 
+  // eslint-disable-next-line ts/no-explicit-any
+  const bootSync = (boot as any)?.sync
+  const bootWatches = typeof bootSync === 'function'
+    && (boot as any)?.watching === true
+    && boot?.storageKey === storageKey
+    && boot?.darkClass === darkClass
+    && boot?.attribute === attribute
+
+  function announce() {
+    if (!isBrowser) return
+    try {
+      if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('stx:color-mode', {
+          detail: { storageKey, mode: resolved, preference, autoValue },
+        }))
+      }
+    }
+    catch { /* restricted window */ }
+  }
+
   // ---------------------------------------------------------------------------
   // Core update
   // ---------------------------------------------------------------------------
@@ -280,6 +300,13 @@ export function useColorMode(options: ColorModeOptions = {}): ColorModeRef {
     if (persistChoice)
       persist(preference)
     listeners.forEach(fn => fn(resolved, preference))
+    // Sync every other useColorMode instance sharing storageKey in this document (#2392).
+    if (persistChoice) {
+      if (bootWatches)
+        bootSync()
+      else
+        announce()
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -289,38 +316,68 @@ export function useColorMode(options: ColorModeOptions = {}): ColorModeRef {
   update(normalizeColorMode(storedRaw) ?? initialMode, false)
 
   // ---------------------------------------------------------------------------
-  // System preference change listener
+  // Same-document, system preference, and cross-tab listeners
   // ---------------------------------------------------------------------------
 
   if (isBrowser) {
-    const mql = window.matchMedia('(prefers-color-scheme: dark)')
-    const onSystemChange = () => {
-      if (preference === 'auto') {
-        resolved = forcedMode ?? getSystemPreference()
-        applyToDOM(resolved)
-        listeners.forEach(fn => fn(resolved, preference))
+    const onAnnounced = (e: Event) => {
+      const detail = ((e as CustomEvent)?.detail ?? {}) as {
+        storageKey?: string
+        mode?: string
+        preference?: unknown
+        autoValue?: string
       }
+      if (detail.storageKey !== undefined) {
+        if (detail.storageKey !== storageKey) return
+      }
+      else if (!bootWatches && boot?.storageKey !== storageKey) {
+        return
+      }
+      if (detail.autoValue && AUTO_VALUES.includes(detail.autoValue))
+        autoValue = detail.autoValue as AutoValue
+      const pref = normalizeColorMode(detail.preference) ?? preference
+      const mode: 'light' | 'dark' = forcedMode
+        ?? (detail.mode === 'dark' ? 'dark' : detail.mode === 'light' ? 'light' : effective(pref))
+      if (pref === preference && mode === resolved) return
+      preference = pref
+      resolved = mode
+      if (!bootWatches)
+        applyToDOM(resolved)
+      listeners.forEach(fn => fn(resolved, preference))
     }
-    mql.addEventListener('change', onSystemChange)
-    cleanups.push(() => mql.removeEventListener('change', onSystemChange))
+    window.addEventListener('stx:color-mode', onAnnounced)
+    cleanups.push(() => window.removeEventListener('stx:color-mode', onAnnounced))
 
-    // Cross-tab sync via storage event
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== storageKey) return
-      const v = normalizeColorMode(e.newValue)
-      if (v) {
-        // Track the other tab's spelling too, so a write from here doesn't
-        // convert the key out from under it.
-        if (v === 'auto' && e.newValue && AUTO_VALUES.includes(e.newValue))
-          autoValue = e.newValue as AutoValue
-        preference = v
-        resolved = effective(v)
-        applyToDOM(resolved)
-        listeners.forEach(fn => fn(resolved, preference))
+    if (!bootWatches) {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)')
+      const onSystemChange = () => {
+        if (preference === 'auto') {
+          resolved = forcedMode ?? getSystemPreference()
+          applyToDOM(resolved)
+          listeners.forEach(fn => fn(resolved, preference))
+        }
       }
+      mql.addEventListener('change', onSystemChange)
+      cleanups.push(() => mql.removeEventListener('change', onSystemChange))
+
+      // Cross-tab sync via storage event
+      const onStorage = (e: StorageEvent) => {
+        if (e.key !== storageKey) return
+        const v = normalizeColorMode(e.newValue)
+        if (v) {
+          // Track the other tab's spelling too, so a write from here doesn't
+          // convert the key out from under it.
+          if (v === 'auto' && e.newValue && AUTO_VALUES.includes(e.newValue))
+            autoValue = e.newValue as AutoValue
+          preference = v
+          resolved = effective(v)
+          applyToDOM(resolved)
+          listeners.forEach(fn => fn(resolved, preference))
+        }
+      }
+      window.addEventListener('storage', onStorage)
+      cleanups.push(() => window.removeEventListener('storage', onStorage))
     }
-    window.addEventListener('storage', onStorage)
-    cleanups.push(() => window.removeEventListener('storage', onStorage))
   }
 
   // Auto-cleanup

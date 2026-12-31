@@ -138,30 +138,52 @@ catch (e) {} }
     var bootWatches = typeof bootSync === 'function' && fromBoot('watching') === true
       && fromBoot('storageKey') === storageKey && fromBoot('darkClass') === darkClass && fromBoot('attribute') === attribute;
 
+    function announce() {
+      try {
+        if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('stx:color-mode', {
+            detail: { storageKey: storageKey, mode: resolved, preference: preference, autoValue: autoValue }
+          }));
+        }
+      }
+      catch (e) {}
+    }
+
     function update(pref, persistChoice) {
       preference = normalizeMode(pref) || 'auto';
       resolved = effective(preference);
       applyDOM(resolved);
       if (persistChoice !== false) persist(preference);
       listeners.forEach(function(fn) { fn(resolved, preference); });
-      // A choice made here is announced to every other instance by the boot.
-      if (persistChoice !== false && bootWatches) bootSync();
+      // A choice made here is announced to every other instance sharing storageKey (#2392).
+      if (persistChoice !== false) {
+        if (bootWatches) bootSync();
+        else announce();
+      }
     }
 
     update(normalizeMode(storedRaw) || initialMode, false);
 
+    var onAnnounced = function(e) {
+      var detail = (e && e.detail) || {};
+      if (detail.storageKey !== undefined) {
+        if (detail.storageKey !== storageKey) return;
+      }
+      else if (!bootWatches && fromBoot('storageKey') !== storageKey) {
+        return;
+      }
+      if (detail.autoValue === 'auto' || detail.autoValue === 'system') autoValue = detail.autoValue;
+      var pref = normalizeMode(detail.preference) || preference;
+      var mode = forcedMode || (detail.mode === 'dark' ? 'dark' : detail.mode === 'light' ? 'light' : effective(pref));
+      if (pref === preference && mode === resolved) return;
+      preference = pref;
+      resolved = mode;
+      if (!bootWatches) applyDOM(resolved);
+      listeners.forEach(function(fn) { fn(resolved, preference); });
+    };
+    _onEv(window, 'stx:color-mode', onAnnounced, function(fn) { cleanups.push(fn); });
+
     if (bootWatches) {
-      var onAnnounced = function(e) {
-        var detail = (e && e.detail) || {};
-        var pref = normalizeMode(detail.preference) || preference;
-        var mode = forcedMode || (detail.mode === 'dark' ? 'dark' : 'light');
-        if (pref === preference && mode === resolved) return;
-        preference = pref;
-        resolved = mode;
-        listeners.forEach(function(fn) { fn(resolved, preference); });
-      };
-      window.addEventListener('stx:color-mode', onAnnounced);
-      cleanups.push(function() { window.removeEventListener('stx:color-mode', onAnnounced); });
       onDestroy(function() { cleanups.forEach(function(fn) { fn(); }); listeners = []; });
       return colorModeHandle();
     }

@@ -353,3 +353,63 @@ describe('explicit null in the boot global (#1813)', () => {
     })
   }
 })
+
+describe('same-document sync across useColorMode instances (#2392)', () => {
+  for (const [name, create] of IMPLS) {
+    describe(name, () => {
+      it('notifies sibling instances sharing storageKey when set() or toggle() runs without a boot script', () => {
+        const nav = create({ storageKey: 'reportshq-theme', initialMode: 'light' })
+        const account = create({ storageKey: 'reportshq-theme', initialMode: 'light' })
+        const other = create({ storageKey: 'unrelated-theme', initialMode: 'light' })
+
+        const navEvents: Array<[string, string]> = []
+        const accountEvents: Array<[string, string]> = []
+        const otherEvents: Array<[string, string]> = []
+        nav.subscribe((mode: string, pref: string) => navEvents.push([mode, pref]))
+        account.subscribe((mode: string, pref: string) => accountEvents.push([mode, pref]))
+        other.subscribe((mode: string, pref: string) => otherEvents.push([mode, pref]))
+
+        account.set('dark')
+        expect(account.isDark).toBe(true)
+        expect(nav.isDark).toBe(true)
+        expect(nav.mode).toBe('dark')
+        expect(nav.preference).toBe('dark')
+        expect(navEvents).toEqual([['dark', 'dark']])
+        // Initiating instance is notified once, not twice.
+        expect(accountEvents).toEqual([['dark', 'dark']])
+        // Different storageKey stays completely isolated.
+        expect(other.isDark).toBe(false)
+        expect(otherEvents).toEqual([])
+
+        nav.toggle()
+        expect(nav.isDark).toBe(false)
+        expect(account.isDark).toBe(false)
+        expect(account.mode).toBe('light')
+        expect(account.preference).toBe('light')
+        expect(accountEvents).toEqual([['dark', 'dark'], ['light', 'light']])
+
+        account.set('system')
+        expect(nav.preference).toBe('auto')
+        expect(nav.mode).toBe('light')
+        expect(navEvents).toEqual([['dark', 'dark'], ['light', 'light'], ['light', 'auto']])
+      })
+    })
+  }
+
+  it('syncs across runtime (window.stx) and module (composables) instances on the same document', () => {
+    const runtimeCm = g.window.stx.useColorMode({ storageKey: 'shared-doc-theme', initialMode: 'light' })
+    const moduleCm = moduleUseColorMode({ storageKey: 'shared-doc-theme', initialMode: 'light' })
+    const runtimeSeen: Array<[string, string]> = []
+    const moduleSeen: Array<[string, string]> = []
+    runtimeCm.subscribe((m: string, p: string) => runtimeSeen.push([m, p]))
+    moduleCm.subscribe((m, p) => moduleSeen.push([m, p]))
+
+    moduleCm.set('dark')
+    expect(runtimeCm.isDark).toBe(true)
+    expect(runtimeSeen).toEqual([['dark', 'dark']])
+
+    runtimeCm.toggle()
+    expect(moduleCm.isDark).toBe(false)
+    expect(moduleSeen).toEqual([['dark', 'dark'], ['light', 'light']])
+  })
+})
