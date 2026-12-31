@@ -13,6 +13,25 @@
  */
 
 /**
+ * One small mark beside a row's label: an icon, or a few characters of text.
+ *
+ * Glyphs are decoration. They are hidden from assistive technology, so say
+ * what they mean in the row's `description`.
+ */
+export interface SidebarGlyph {
+  /** Published as `data-sidebar-glyph`, for styling and for live updates. */
+  id?: string
+  /** Iconify utility class. */
+  icon?: string
+  /** Short text instead of an icon, such as `4h`. */
+  text?: string
+  /** macOS system color name or any CSS color. */
+  color?: string
+  /** Shown as a tooltip. */
+  label?: string
+}
+
+/**
  * One navigation row.
  *
  * ```ts
@@ -33,6 +52,14 @@ export interface SidebarItemData {
   count?: string | number
   /** @deprecated Use `count`. */
   badge?: string | number
+  /** Marks between the icon and the label. */
+  before?: SidebarGlyph[]
+  /** Marks at the end of the row, after the label. */
+  after?: SidebarGlyph[]
+  /** Draw the label as unread. */
+  unread?: boolean
+  /** What the row's icon and marks mean, in words. Read after the label, and shown as its tooltip. */
+  description?: string
   active?: boolean
   disabled?: boolean
   /** Nested rows, indented and collapsible under this one. */
@@ -52,4 +79,27 @@ export interface SidebarSectionData {
   collapsible?: boolean
   /** Initial collapse state. Defaults to false (expanded). */
   collapsed?: boolean
+  /** Iconify utility class drawn before the label. */
+  icon?: string
+  /** macOS system color name or any CSS color, applied to `icon`. */
+  iconColor?: string
+  /** Right-aligned total in the header. */
+  count?: string | number
+  /** One control in the header, beside the disclosure. */
+  action?: SidebarSectionActionData
+}
+
+/**
+ * A control in a section's header. It sits next to the disclosure button, not
+ * inside it, so both work from the keyboard.
+ */
+export interface SidebarSectionActionData {
+  /** Published as `data-sidebar-section-action`. */
+  id?: string
+  /** Accessible name and tooltip. */
+  label: string
+  /** Iconify utility class. Defaults to a plus. */
+  icon?: string
+  /** Renders a link. Without it the control is a button. */
+  href?: string
 }

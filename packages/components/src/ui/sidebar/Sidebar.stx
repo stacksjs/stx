@@ -102,6 +102,10 @@ export const sectionList = sections.map(section => ({
   items: section.items || [],
   collapsible: section.collapsible !== false,
   collapsed: section.collapsed === true,
+  icon: section.icon || '',
+  iconColor: section.iconColor || '',
+  count: section.count ?? '',
+  action: section.action || null,
 }))
 
 // State classes the client controller swaps on rows. Kept as data attributes
@@ -574,6 +578,10 @@ defineExpose({ collapsed, toggle: toggleCollapse, syncRouteSelection })
 /* Per-item tint, published by SidebarItem as a custom property. */
 [data-sidebar-selection="accent"] [data-sidebar-icon] {
   color: var(--stx-sidebar-icon, currentColor);
+}
+/* The other themes color icons with classes, so only a row that asks for a tint gets one. */
+[data-sidebar-selection="classes"] [data-sidebar-icon][style*="--stx-sidebar-icon"] {
+  color: var(--stx-sidebar-icon);
 }
 
 [data-sidebar-selection="accent"][data-window-key="true"] [data-sidebar-item][data-active="true"] {
