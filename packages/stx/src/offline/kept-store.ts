@@ -162,6 +162,7 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
   const inBackend = new Set<string>()
   const waiting = new Map<string, unknown>()
   let scheduled = false
+  let forgetEpoch = 0
   let writes: Promise<void> = Promise.resolve()
 
   const parse = (raw: string): unknown => {
@@ -284,7 +285,11 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
       const from = hit ? null : useBackend()
       if (hit || !from)
         return Promise.resolve(hit)
+      const epoch = forgetEpoch
       return from.get(key).then((record) => {
+        // Discarded by forget() while this async read was in flight.
+        if (epoch !== forgetEpoch)
+          return undefined
         // Written while this read was out: what was written is newer.
         if (memory.has(key))
           return { value: memory.get(key) }
@@ -322,6 +327,7 @@ export function createKeptStore(options?: KeptStoreOptions, openBackend?: () => 
     },
 
     forget(prefix) {
+      forgetEpoch++
       const drop = (collection: Map<string, unknown> | Set<string>): void => {
         for (const key of Array.from(collection.keys())) {
           if (key.indexOf(prefix) === 0)

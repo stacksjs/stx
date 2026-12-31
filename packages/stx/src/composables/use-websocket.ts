@@ -169,7 +169,12 @@ export function useWebSocket<T = unknown>(
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(config.message || 'ping')
 
+        if (pongTimeout) {
+          clearTimeout(pongTimeout)
+          pongTimeout = null
+        }
         pongTimeout = setTimeout(() => {
+          pongTimeout = null
           ws.close()
         }, config.pongTimeout || 10000)
       }

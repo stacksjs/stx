@@ -129,6 +129,8 @@ export interface QueryCache {
   /** `data` with the outbox's waiting writes for this target applied (only entry `onlyId`, when given). */
   overlay: <T>(target: QueryTarget, data: T, onlyId?: string) => T
   watch: (watcher: QueryWatcher) => () => void
+  /** Dispose a dynamic cached query, aborting its in-flight requests and removing its watchers. */
+  dispose: (key: string) => void
 }
 
 interface LiveCachedQuery<T> extends CachedQuery<T> {
@@ -297,6 +299,14 @@ export function createQueryCache(
       const requests = env.sharedRequest<string, T>()
       // Requests out in this generation, for isFetching / loading.
       let out = 0
+      const activeControllers = new Set<AbortController>()
+      const abortActive = (): void => {
+        for (const controller of activeControllers) {
+          try { controller.abort() }
+          catch {}
+        }
+        activeControllers.clear()
+      }
       const seeded = cache.seed(key, scope)
       if (seeded)
         base = seeded.data as T
@@ -339,6 +349,7 @@ export function createQueryCache(
         commit(() => {
           scope = now
           generation++
+          abortActive()
           out = 0
           fetchedAt = 0
           const found = cache.seed(key, scope)
@@ -356,6 +367,7 @@ export function createQueryCache(
           return Promise.resolve({ value: data(), reusable: false })
         const timeout = opts.timeoutMs || 15000
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+        if (controller) activeControllers.add(controller)
         let timer: ReturnType<typeof setTimeout> | null = null
         const expired = new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
@@ -390,9 +402,11 @@ export function createQueryCache(
         }
         return Promise.race([work, expired]).then((raw) => {
           clearTimer(timer)
+          if (controller) activeControllers.delete(controller)
           return { value: (opts.transform ? opts.transform(raw) : raw) as T, reusable: canReuse }
         }, (cause) => {
           clearTimer(timer)
+          if (controller) activeControllers.delete(controller)
           throw cause
         })
       }
@@ -475,7 +489,8 @@ export function createQueryCache(
         set(value) {
           followScope()
           base = typeof value === 'function' ? (value as (current: T) => T)(base) : value
-          cache.persist(key, base, scope)
+          if (reusable) cache.persist(key, base, scope)
+          else cache.discard(key, scope)
           show()
         },
         invalidate() {
@@ -488,14 +503,14 @@ export function createQueryCache(
         __followScope: followScope,
       }
 
-      watchers.add({
+      const watcher = {
         target,
         updated: () => {
           // The worker already holds the newer answer: an ordinary read gets it.
           if (fetchedAt || updatedAt())
             void run(false)
         },
-        outbox: outbox ? (sent) => {
+        outbox: outbox ? (sent: any) => {
           followScope()
           if (sent) {
             // Reached the server: keep showing it until the next answer
@@ -506,11 +521,24 @@ export function createQueryCache(
           }
           show()
         } : () => {},
-      })
+      }
+      watchers.add(watcher)
+      ;(query as any).__dispose = () => {
+        abortActive()
+        watchers.delete(watcher)
+        queries.delete(key)
+      }
       queries.set(key, query)
       if (opts.immediate)
         void query.load()
       return query
+    },
+    dispose(key: string) {
+      const existing = queries.get(key) as any
+      if (existing && typeof existing.__dispose === 'function')
+        existing.__dispose()
+      else
+        queries.delete(key)
     },
   }
 

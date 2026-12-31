@@ -48,10 +48,10 @@ const FETCHED_ATTRS = new Set(['src', 'srcset', 'poster', 'background'])
  * them as text and never as a scheme.
  */
 const SCRIPT_SCHEME = /^(?:javascript|vbscript|livescript|mocha|view-source):/
-/** Data URLs that carry a document rather than a media file. */
-const DOCUMENT_DATA = /^data:(?:text\/html|text\/xml|application\/xhtml\+xml|application\/xml|image\/svg\+xml)/
-/** In a fetched subresource, only a document that scripts is a problem. */
-const FETCHED_DATA = /^data:(?:text\/html|application\/xhtml\+xml)/
+/** Data URLs that carry a document or executable script rather than raster media. */
+const DOCUMENT_DATA = /^data:(?:text\/html|text\/xml|application\/xhtml\+xml|application\/xml|image\/svg\+xml|text\/javascript|application\/javascript|application\/ecmascript)/
+/** In a fetched subresource (`src`, `poster`, etc.), block scriptable document/SVG/JS data URLs while keeping safe raster `data:image/png|jpeg|gif|webp|avif`. */
+const FETCHED_DATA = /^data:(?:text\/html|text\/xml|application\/xhtml\+xml|application\/xml|image\/svg\+xml|text\/javascript|application\/javascript|application\/ecmascript)/
 
 const STRIPPED = new RegExp('[\\u0000-\\u0020\\u00A0\\u1680\\u2000-\\u200F\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', 'g')
 

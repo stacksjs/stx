@@ -213,6 +213,12 @@ interface StorageAdapter {
 
 const memoryStorage: Map<string, string> = new Map()
 
+const NOOP_STORAGE: StorageAdapter = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+}
+
 function getStorageAdapter(type: 'local' | 'session' | 'memory'): StorageAdapter {
   if (type === 'memory') {
     return {
@@ -222,37 +228,36 @@ function getStorageAdapter(type: 'local' | 'session' | 'memory'): StorageAdapter
     }
   }
 
-  // Check for browser environment
+  // Never share a process-wide memoryStorage across SSR requests.
   if (typeof window === 'undefined') {
-    // Return memory storage for SSR
-    return {
-      getItem: (key: string) => memoryStorage.get(key) ?? null,
-      setItem: (key: string, value: string) => memoryStorage.set(key, value),
-      removeItem: (key: string) => memoryStorage.delete(key),
-    }
+    return NOOP_STORAGE
   }
 
   return type === 'local' ? window.localStorage : window.sessionStorage
 }
 
+const UNSAFE_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 /**
  * Pick nested paths from an object.
  */
 function pickPaths<T extends object>(obj: T, paths: string[]): Partial<T> {
-  const result: Record<string, unknown> = {}
+  const result: Record<string, unknown> = Object.create(null)
 
   for (const path of paths) {
     const parts = path.split('.')
+    if (parts.some(p => !p || UNSAFE_PATH_KEYS.has(p)))
+      continue
     let source: unknown = obj
     let target: Record<string, unknown> = result
     let valid = true
 
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i]
-      if (source && typeof source === 'object' && part in source) {
+      if (source && typeof source === 'object' && Object.prototype.hasOwnProperty.call(source, part)) {
         source = (source as Record<string, unknown>)[part]
-        if (!(part in target)) {
-          target[part] = {}
+        if (!Object.prototype.hasOwnProperty.call(target, part)) {
+          target[part] = Object.create(null)
         }
         target = target[part] as Record<string, unknown>
       }
@@ -264,13 +269,13 @@ function pickPaths<T extends object>(obj: T, paths: string[]): Partial<T> {
 
     if (valid && source && typeof source === 'object') {
       const lastPart = parts[parts.length - 1]
-      if (lastPart in source) {
+      if (Object.prototype.hasOwnProperty.call(source, lastPart)) {
         target[lastPart] = (source as Record<string, unknown>)[lastPart]
       }
     }
   }
 
-  return result as Partial<T>
+  return { ...result } as Partial<T>
 }
 
 // =============================================================================
@@ -332,16 +337,23 @@ export function createStore<T>(
       ? pickPaths(value as object, persist.paths)
       : value
 
+    const write = () => {
+      try {
+        storage.setItem(key, serialize(toPersist))
+      }
+      catch {
+        // Ignore QuotaExceededError / private-mode storage refusals
+      }
+    }
+
     if (persist.debounce) {
       if (persistTimeout) {
         clearTimeout(persistTimeout)
       }
-      persistTimeout = setTimeout(() => {
-        storage.setItem(key, serialize(toPersist))
-      }, persist.debounce)
+      persistTimeout = setTimeout(write, persist.debounce)
     }
     else {
-      storage.setItem(key, serialize(toPersist))
+      write()
     }
   }
 
