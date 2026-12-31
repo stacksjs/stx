@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1109...v0.2.1110)
+
+## 🐛 Bug Fixes
+
+- **components**: keep scroll anchoring from loading every page of a page-scroll List ([8220592](https://github.com/stacksjs/stx/commit/8220592)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## ✅ Tests
+
+- **signals**: raise the minified runtime budget to 66 KB ([722cb78](https://github.com/stacksjs/stx/commit/722cb78)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2392](https://github.com/stacksjs/stx/issues/2392))
+
+## 🔧 Chores
+
+- release v0.2.1110 ([cdb5e28](https://github.com/stacksjs/stx/commit/cdb5e28)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1108...v0.2.1109)
 
 ## ✨ Features
