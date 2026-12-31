@@ -355,21 +355,44 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
     catch {
       return { status: 'kept' }
     }
-    if (retryable(response)) return { status: 'kept', response }
+    if (retryable(response)) {
+      void response.body?.cancel().catch(() => {})
+      return { status: 'kept', response }
+    }
     if (response.ok) opts.onSent?.(entry, response)
     else opts.onRejected?.(entry, response)
     return { status: response.ok ? 'sent' : 'rejected', response }
   }
 
+  let flushQueued = false
+  let forceQueued = false
+  const inFlightLanes = new Set<string>()
+
   async function flush(force = false): Promise<void> {
-    if (flushing) return flushing
-    flushing = opts.lock && read().length ? lockedFlush(opts.lock, force) : sendDue(force)
-    try {
-      await flushing
+    if (flushing) {
+      flushQueued = true
+      if (force) forceQueued = true
+      return flushing
     }
-    finally {
-      flushing = null
-    }
+    let nextForce = force
+    const run = (async (): Promise<void> => {
+      try {
+        do {
+          flushQueued = false
+          forceQueued = false
+          if (opts.lock && read().length)
+            await lockedFlush(opts.lock, nextForce)
+          else
+            await sendDue(nextForce)
+          nextForce = forceQueued
+        } while (flushQueued && !stopped)
+      }
+      finally {
+        flushing = null
+      }
+    })()
+    flushing = run
+    return run
   }
 
   async function lockedFlush(lock: NonNullable<OutboxOptions['lock']>, force: boolean): Promise<void> {
@@ -459,29 +482,40 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
       setTimeout(() => { if (!stopped) void flush() }, 0)
       return result
     }
-    // Behind something already waiting (in the same lane), a write must wait its turn too.
+    // Behind something already waiting or currently in flight (in the same lane),
+    // a write must wait its turn so writes never overtake each other out of order.
     const pendingList = read()
     const entryLane = opts.orderKey ? opts.orderKey(entry) : null
-    const blockedByPending = entryLane == null
+    const laneKey = entryLane ?? '__global__'
+    const blockedByPending = inFlightLanes.has(laneKey) || (entryLane == null
       ? pendingList.length > 0
-      : pendingList.some(item => opts.orderKey!(item) === entryLane)
+      : pendingList.some(item => opts.orderKey!(item) === entryLane))
     if (blockedByPending) {
       const result = keep(Date.now())
-      void flush()
+      if (!inFlightLanes.has(laneKey))
+        void flush()
       return result
     }
+    inFlightLanes.add(laneKey)
     let response: Response
     try {
       response = await attempt(url, { ...requestInit, method: entry.method, headers: withKey(entry, entry.headers) }, entry)
     }
     catch {
+      inFlightLanes.delete(laneKey)
       return keep(Date.now() + delayFor(1))
     }
-    if (retryable(response))
+    inFlightLanes.delete(laneKey)
+    if (retryable(response)) {
+      void response.body?.cancel().catch(() => {})
       return keep(Date.now() + delayFor(1, response))
-    // Reached the server at once: the reads it changed fetch again.
+    }
+    // Reached the server at once: the reads it changed fetch again, and any
+    // same-lane writes queued while we were in flight can drain now.
     if (response.ok && entry.affects)
       announce(name, read(), entry)
+    if (read().length > 0 && !stopped)
+      void flush()
     return response.ok ? { status: 'sent', response } : { status: 'rejected', response }
   }
 

@@ -475,8 +475,15 @@ function wantsNetworkFirst(request, pathname) {
 function noStore(response) {
   return /(?:^|,)\\s*no-store\\s*(?:,|$)/i.test(response.headers.get('Cache-Control') || '');
 }
-function keepable(response) {
-  return response.status === 200 && !response.redirected && response.type === 'basic' && !noStore(response);
+function isPrivateOrCookieVaried(response) {
+  var cc = response.headers.get('Cache-Control') || '';
+  var vary = response.headers.get('Vary') || '';
+  return /(?:^|,)\\s*private\\s*(?:,|$)/i.test(cc) || /(?:^|,)\\s*cookie\\s*(?:,|$)/i.test(vary);
+}
+function keepable(response, request) {
+  if (response.status !== 200 || response.redirected || response.type !== 'basic' || noStore(response)) return false;
+  if (request && !request.headers.get('Authorization') && isPrivateOrCookieVaried(response)) return false;
+  return true;
 }
 
 // A page's body changes on every render where it carries a CSP nonce or a
@@ -569,8 +576,10 @@ function announce(message) {
 function revalidate(request, cache, keys, hit, kind) {
   return network(request).then(function (response) {
     var staticPage = kind === 'page' && keepStaticPage(request, response);
-    if (noStore(response) && !staticPage) return Promise.all(keys.map(function (key) { return cache.delete(key); }));
-    if (!keepable(response) && !staticPage) return;
+    if ((noStore(response) || (kind === 'api' && !request.headers.get('Authorization') && isPrivateOrCookieVaried(response))) && !staticPage) {
+      return Promise.all(keys.map(function (key) { return cache.delete(key); }));
+    }
+    if (!keepable(response, kind === 'api' ? request : null) && !staticPage) return;
     return store(cache, keys, response).then(function (print) {
       return unchanged(hit, response, print.hash).then(function (same) {
         if (same) return;
@@ -891,11 +900,14 @@ function keepMedia(urls) {
       var chain = Promise.resolve();
       wanted.forEach(function (key) {
         chain = chain.then(function () {
-          if (index[key]) { index[key].at = Date.now(); return; }
-          // Already stored by the page (cacheMedia downloads while the app is
-          // open), so only its size is wanted. Otherwise fetched here.
           return cache.match(key).then(function (stored) {
-            if (stored) return stored;
+            if (stored) {
+              if (index[key]) { index[key].at = Date.now(); return null; }
+              return stored;
+            }
+            // Browser quota eviction may have removed the cached blob while
+            // leaving its index entry behind; re-fetch so offline playback works.
+            if (index[key]) delete index[key];
             return fetch(key, { credentials: 'same-origin' }).then(function (response) {
               if (response.status !== 200 || !response.body) return null;
               var type = response.headers.get('Content-Type') || 'application/octet-stream';
@@ -934,11 +946,14 @@ function mediaResponse(request) {
       var range = request.headers.get('Range');
       if (!range) return hit;
       return hit.blob().then(function (blob) {
-        var match = /bytes=(\\d*)-(\\d*)/.exec(range);
+        var match = /^bytes=(\\d*)-(\\d*)$/.exec(range.trim());
         var size = blob.size;
-        var start = match && match[1] ? Number(match[1]) : 0;
-        var end = match && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
-        if (match && !match[1] && match[2]) { start = Math.max(0, size - Number(match[2])); end = size - 1; }
+        if (!match || (!match[1] && !match[2])) {
+          return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + size } });
+        }
+        var start = match[1] ? Number(match[1]) : 0;
+        var end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+        if (!match[1] && match[2]) { start = Math.max(0, size - Number(match[2])); end = size - 1; }
         if (start >= size || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + size } });
         return new Response(blob.slice(start, end + 1), {
           status: 206,
@@ -1142,8 +1157,8 @@ function apiResponse(request, event) {
           return hit;
         }
         var asked = network(request).then(function (response) {
-          if (noStore(response)) keepAlive(event, cache.delete(key));
-          if (keepable(response)) keepAlive(event, store(cache, [key], response.clone()));
+          if (noStore(response) || (!request.headers.get('Authorization') && isPrivateOrCookieVaried(response))) keepAlive(event, cache.delete(key));
+          if (keepable(response, request)) keepAlive(event, store(cache, [key], response.clone()));
           return response;
         });
         return withTimeout(asked, S.timeout).catch(function () {

@@ -369,20 +369,45 @@ export async function streamTemplate(
  * later test in the run — the root cause of a large cross-contamination
  * cluster). See stacksjs/stx#1711.
  */
+function escapeJsSingleQuoted(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, '\\\'')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+    .replace(/<\/script/gi, '<\\/script')
+    .replace(/<!--/g, '<\\!--')
+}
+
+function escapeJsTemplateLiteral(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/`/g, '\\`')
+    .replace(/\$\{/g, '\\${')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+    .replace(/<\/script/gi, '<\\/script')
+    .replace(/<!--/g, '<\\!--')
+}
+
 export async function buildSuspenseResolveScript(name: string, promise: Promise<string>): Promise<string> {
+  const safeName = escapeJsSingleQuoted(name)
   try {
     const content = await promise
-    const escapedContent = content.replace(/`/g, '\\`').replace(/<\/script>/gi, '<\\/script>')
+    const escapedContent = escapeJsTemplateLiteral(content)
     return `
 <script>
-window.__stxSuspense.resolve('${name}', \`${escapedContent}\`);
+window.__stxSuspense.resolve('${safeName}', \`${escapedContent}\`);
 </script>`
   }
   catch (error: unknown) {
     const errorMsg = error instanceof Error ? error.message : String(error)
+    const errHtml = escapeJsSingleQuoted(`<div class="stx-error">Error loading content: ${escapeHtml(errorMsg)}</div>`)
     return `
 <script>
-window.__stxSuspense.resolve('${name}', '<div class="stx-error">Error loading content: ${escapeHtml(errorMsg)}</div>');
+window.__stxSuspense.resolve('${safeName}', '${errHtml}');
 </script>`
   }
 }

@@ -166,6 +166,7 @@ const BLOCKED_GLOBAL_NAMES = [
 
 const SHADOWED_GLOBAL_NAMES = [
   ...BLOCKED_GLOBAL_NAMES,
+  'eval',
   'Function',
   'setTimeout',
   'setInterval',
@@ -291,31 +292,85 @@ const DANGEROUS_BRACKET_KEYS = new Set([
 function stripStringLiteralsWithMap(expr: string): { text: string, map: number[] } {
   let result = ''
   const map: number[] = []
-  let inString: string | null = null
-  let escaped = false
-  for (let i = 0; i < expr.length; i++) {
-    const ch = expr[i]
-    if (escaped) { escaped = false; continue }
-    if (ch === '\\' && inString) { escaped = true; continue }
-    if (inString) {
-      // Template literals: preserve ${...} interpolations (they execute code)
-      if (inString === '`' && ch === '$' && i + 1 < expr.length && expr[i + 1] === '{') {
-        let tplDepth = 1
-        i += 2 // skip ${
-        while (i < expr.length && tplDepth > 0) {
-          if (expr[i] === '{') tplDepth++
-          else if (expr[i] === '}') tplDepth--
-          if (tplDepth > 0) { result += expr[i]; map.push(i); i++ }
-        }
+  // Stack of active template-literal interpolation brace depths. When the top
+  // frame reaches 0 on `}`, we resume scanning the enclosing template literal
+  // string instead of treating subsequent code as literal text.
+  const templateBraceStack: number[] = []
+  let inString: '\'' | '"' | '`' | null = null
+  let i = 0
+  const len = expr.length
+
+  while (i < len) {
+    const ch = expr[i]!
+
+    if (inString !== null) {
+      if (ch === '\\') {
+        i += 2
         continue
       }
-      if (ch === inString) inString = null
+      if (inString === '`' && ch === '$' && i + 1 < len && expr[i + 1] === '{') {
+        // Enter a real expression context inside `${...}` so strings, comments,
+        // and nested template literals inside the interpolation cannot confuse
+        // brace depth counting.
+        templateBraceStack.push(1)
+        inString = null
+        result += ' '
+        map.push(i)
+        i += 2
+        continue
+      }
+      if (ch === inString) {
+        inString = null
+      }
+      i++
       continue
     }
-    if (ch === '"' || ch === '\'' || ch === '`') { inString = ch; continue }
+
+    // Outside string literals: handle JS comments so quotes/braces in comments
+    // never desynchronize state.
+    if (ch === '/' && i + 1 < len && expr[i + 1] === '/') {
+      i += 2
+      while (i < len && expr[i] !== '\n' && expr[i] !== '\r')
+        i++
+      continue
+    }
+    if (ch === '/' && i + 1 < len && expr[i + 1] === '*') {
+      i += 2
+      while (i + 1 < len && !(expr[i] === '*' && expr[i + 1] === '/'))
+        i++
+      i = Math.min(len, i + 2)
+      continue
+    }
+
+    if (ch === '"' || ch === '\'' || ch === '`') {
+      inString = ch
+      i++
+      continue
+    }
+
+    if (templateBraceStack.length > 0) {
+      if (ch === '{') {
+        templateBraceStack[templateBraceStack.length - 1]++
+      }
+      else if (ch === '}') {
+        const nextDepth = templateBraceStack[templateBraceStack.length - 1]! - 1
+        if (nextDepth === 0) {
+          templateBraceStack.pop()
+          inString = '`'
+          result += ' '
+          map.push(i)
+          i++
+          continue
+        }
+        templateBraceStack[templateBraceStack.length - 1] = nextDepth
+      }
+    }
+
     result += ch
     map.push(i)
+    i++
   }
+
   return { text: result, map }
 }
 
@@ -488,6 +543,29 @@ function assertNoUnsafeIdentifierTokens(strippedExpression: string, originalExpr
   }
 }
 
+function decodeJsStringLiteral(raw: string): string {
+  if (!raw.includes('\\'))
+    return raw
+  return raw.replace(/\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|([0-7]{1,3})|(.))/g, (_m, uBrace, u4, x2, oct, ch) => {
+    if (uBrace) {
+      const cp = Number.parseInt(uBrace, 16)
+      return Number.isFinite(cp) && cp <= 0x10FFFF ? String.fromCodePoint(cp) : ''
+    }
+    if (u4) return String.fromCharCode(Number.parseInt(u4, 16))
+    if (x2) return String.fromCharCode(Number.parseInt(x2, 16))
+    if (oct) return String.fromCharCode(Number.parseInt(oct, 8))
+    switch (ch) {
+      case 'n': return '\n'
+      case 'r': return '\r'
+      case 't': return '\t'
+      case 'b': return '\b'
+      case 'f': return '\f'
+      case 'v': return '\v'
+      default: return ch
+    }
+  })
+}
+
 function assertSafeBracketAccess(expression: string, allowDynamicIdentifiers = true): string[] {
   if (!expression.includes('['))
     return []
@@ -517,7 +595,7 @@ function assertSafeBracketAccess(expression: string, allowDynamicIdentifiers = t
       continue
 
     if (singleQuoted || doubleQuoted) {
-      const key = keySource.slice(1, -1)
+      const key = decodeJsStringLiteral(keySource.slice(1, -1))
       if (DANGEROUS_BRACKET_KEYS.has(key))
         throw new UnsafeExpressionError(`bracket key ${key}`, expression)
       if (!currentConfig.allowBracketNotation) {
