@@ -41,14 +41,23 @@ export const T = SETTINGS_NATIVE
 
 @if($native)
   @if(nativeDeferred)
-    <SettingsDeferredPane
-      :id="paneId"
-      :title="title"
-      :keywords="keywords"
-      :parent="parent"
-      :searchRowsJson="searchRowsJson"
-      :className="className"
-    ><slot /></SettingsDeferredPane>
+    {{-- The scroll view stays here, a direct child of the content area, so it
+         hides with the class the window toggles. Inside a component with a
+         script it would sit in that component's wrapper, which takes a flex
+         share of the content area while its pane is hidden (#2402). --}}
+    <section
+      data-native="ScrollView"
+      data-settings-pane="{{ paneId }}"
+      data-settings-deferred="true"
+      @if(searchRowsJson)data-settings-rows="{{ searchRowsJson }}"@endif
+      data-title="{{ title }}"
+      data-keywords="{{ keywords }}"
+      data-parent="{{ parent }}"
+      aria-label="{{ title }}"
+      class="{{ T.pane }} hidden {{ className }}"
+    >
+      <SettingsDeferredPane><slot /></SettingsDeferredPane>
+    </section>
   @else
     <section
       data-native="ScrollView"
