@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1107...v0.2.1108)
+
+## 🐛 Bug Fixes
+
+- **signals**: restore useReactiveProp and attr serialization test contracts ([b4267a1](https://github.com/stacksjs/stx/commit/b4267a1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1108 ([96efe03](https://github.com/stacksjs/stx/commit/96efe03)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1106...v0.2.1107)
 
 ## ⚡ Performance Improvements
