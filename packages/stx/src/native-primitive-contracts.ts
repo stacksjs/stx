@@ -69,6 +69,7 @@ export const NATIVE_PRIMITIVE_CONTRACTS: Readonly<Record<string, NativePrimitive
   MapPolyline: { propsType: 'MapPolylineProps', nativeType: 'MapPolyline' },
   MapPolygon: { propsType: 'MapPolygonProps', nativeType: 'MapPolygon' },
   MapMarker: { propsType: 'MapMarkerProps', nativeType: 'MapMarker' },
+  RenderSurface: { propsType: 'RenderSurfaceProps', nativeType: 'RenderSurface' },
   FlatList: {
     propsType: 'FlatListProps<any>',
     nativeType: 'FlatList',

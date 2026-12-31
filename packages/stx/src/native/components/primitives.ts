@@ -759,6 +759,61 @@ export interface MapMarkerProps extends BaseProps {
   onMarkerPress?: (event: { nativeEvent: { id: string } }) => void
 }
 
+export interface RenderSurfaceMetricsEvent {
+  width: number
+  height: number
+  scale: number
+  pixelWidth: number
+  pixelHeight: number
+}
+
+export interface RenderSurfacePointerEvent {
+  x: number
+  y: number
+  nx: number
+  ny: number
+  pixelX: number
+  pixelY: number
+  width: number
+  height: number
+  scale: number
+  phase?: 'began' | 'changed' | 'ended' | 'cancelled'
+  dx?: number
+  dy?: number
+  tx?: number
+  ty?: number
+  vx?: number
+  vy?: number
+  pinchScale?: number
+  deltaScale?: number
+  velocity?: number
+}
+
+/** A native framebuffer surface drawn frame by frame via `craft.renderSurface.present` (craft-native/craft#578). */
+export interface RenderSurfaceProps extends BaseProps {
+  /** Unique surface name on the screen addressed by `craft.renderSurface.present(name, ...)`. */
+  surface?: string
+  /** Texture sampling filter when scaling frames to the surface bounds. */
+  filter?: 'nearest' | 'linear'
+  /** Whether the surface fills its bounds opaquely (`true` skips alpha blending). */
+  opaque?: boolean
+  /** Accessible label for the surface region. */
+  label?: string
+  /** Fallback text displayed when the host lacks surface rendering capability. */
+  unavailableText?: string
+  onReady?: (event: RenderSurfaceMetricsEvent) => void
+  onResize?: (event: RenderSurfaceMetricsEvent) => void
+  onLost?: (event: { reason?: string }) => void
+  onRestored?: () => void
+  onError?: (event: { code?: string, message?: string }) => void
+  onTap?: (event: RenderSurfacePointerEvent) => void
+  onPress?: (event: RenderSurfacePointerEvent) => void
+  onDoubleTap?: (event: RenderSurfacePointerEvent) => void
+  onLongPress?: (event: RenderSurfacePointerEvent) => void
+  onPan?: (event: RenderSurfacePointerEvent) => void
+  onPinch?: (event: RenderSurfacePointerEvent) => void
+}
+
 // ============================================================================
 // List Components
 // ============================================================================
@@ -916,6 +971,7 @@ export const ComponentRegistry = {
   MapPolyline: 'MapPolyline',
   MapPolygon: 'MapPolygon',
   MapMarker: 'MapMarker',
+  RenderSurface: 'RenderSurface',
 
   // Lists
   FlatList: 'FlatList',

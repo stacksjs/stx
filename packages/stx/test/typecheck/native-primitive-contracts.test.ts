@@ -145,6 +145,31 @@ const maxLines = state(2)
     expect(diags[0]!.message).toContain('bogusAttr')
   })
 
+  it('declares a RenderSurface primitive contract for surface, filter, opaque, and gesture/lifecycle events', async () => {
+    const { componentContractChecks } = await import('../../src/component-contract-checks')
+    const { NATIVE_PRIMITIVE_CONTRACTS } = await import('../../src/native-primitive-contracts')
+    expect(NATIVE_PRIMITIVE_CONTRACTS.RenderSurface).toEqual({
+      propsType: 'RenderSurfaceProps',
+      nativeType: 'RenderSurface',
+    })
+    const source = `<script client>
+function onReady() {}
+function onPan(e: unknown) { void e }
+</script>
+<RenderSurface surface="settlement" filter="nearest" opaque="true" @ready="onReady()" @pan="onPan($event)" />
+<RenderSurface filter="cubic" :bogus="1" />`
+    const res = componentContractChecks(source, source, {
+      filePath: '/virtual/screen.stx',
+      componentsDir: '/virtual/empty-components',
+      pluginComponentDirs: [],
+      scriptCode: () => '',
+    })
+    expect(res.declarations).toContain('__StxNativePrimitives')
+    expect(res.checks.some(c => c.statement.text.includes('RenderSurfaceProps'))).toBe(true)
+    expect(res.checks.some(c => c.statement.text.includes('bogus'))).toBe(true)
+    expect(res.checks.some(c => c.statement.text.includes('cubic'))).toBe(true)
+  })
+
   it('lets a local component override shadow the native primitive contract', async () => {
     const { page, result } = await checkSource(`<script client>
 const segs = ['24h', '7d']

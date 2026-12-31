@@ -55,6 +55,7 @@ interface CanvasSurface {
 
 interface NativeRenderSurface {
   present: (surface: string, pixels: Uint32Array, width: number, height: number) => boolean
+  presentRegion?: (surface: string, pixels: Uint32Array, x: number, y: number, width: number, height: number) => boolean
 }
 
 type AnyGlobal = typeof globalThis & {
@@ -129,6 +130,57 @@ export function presentFrame(surface: string, pixels: Uint32Array, width: number
   if (!target)
     throw surfaceError('NOT_FOUND', `No RenderSurface named "${surface}" is on the page`)
   drawToCanvas(target, pixels, width, height)
+  return true
+}
+
+/**
+ * Draw a dirty sub-rectangle `(x, y, width, height)` onto an already-presented surface.
+ * Uses `craft.renderSurface.presentRegion` on native hosts that support partial updates
+ * and `putImageData` at `(x, y)` on browser `<canvas>` surfaces.
+ */
+export function presentRegionFrame(
+  surface: string,
+  pixels: Uint32Array,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): boolean {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0)
+    throw new TypeError(`presentRegionFrame origin (${x}, ${y}) must be non-negative integers`)
+  checkFrame(surface, pixels, width, height)
+  if (onNativeScreen()) {
+    const host = root.craft?.renderSurface
+    if (!host || typeof host.presentRegion !== 'function')
+      return false
+    return host.presentRegion(surface, pixels, x, y, width, height)
+  }
+  const target = canvases().get(surface)
+  if (!target)
+    throw surfaceError('NOT_FOUND', `No RenderSurface named "${surface}" is on the page`)
+  const { context, opaque } = target
+  const region = context.createImageData(width, height)
+  const bytes = region.data
+  for (let i = 0, j = 0; i < pixels.length; i++, j += 4) {
+    const word = pixels[i]!
+    let a = word >>> 24
+    let r = (word >>> 16) & 0xFF
+    let g = (word >>> 8) & 0xFF
+    let b = word & 0xFF
+    if (opaque) {
+      a = 0xFF
+    }
+    else if (a > 0 && a < 0xFF) {
+      r = Math.min(0xFF, Math.round(r * 0xFF / a))
+      g = Math.min(0xFF, Math.round(g * 0xFF / a))
+      b = Math.min(0xFF, Math.round(b * 0xFF / a))
+    }
+    bytes[j] = r
+    bytes[j + 1] = g
+    bytes[j + 2] = b
+    bytes[j + 3] = a
+  }
+  context.putImageData(region, x, y)
   return true
 }
 
