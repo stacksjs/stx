@@ -782,6 +782,9 @@ export async function compilePagePlan(template: string, context: Context, filePa
 /** What is different each time without the components' scripts being different. */
 const STYLESHEET = /<meta name="stx-build"[^>]*>|<link\b[^>]*\srel="stylesheet"[^>]*>|<style\b[^>]*>[\s\S]*?<\/style>/g
 
+/** A component's script follows its markup after one line break or several. */
+const BEFORE_SCRIPT = /\n+(?=<script\b)/g
+
 /** The components' HTML in a rendered page, and the page around them. */
 function cutComponents(html: string, marks: ReadonlyArray<readonly [start: string, end: string]>): { regions: string[], around: string } {
   const regions: string[] = []
@@ -818,7 +821,7 @@ async function planComponents(marker: Marker, html: string, planContext: Context
   const alone = await renderComponentPage(planned, planContext, filePath, options, dependencies)
   const { regions, around } = cutComponents(alone, own)
   cutComponents(html, inPage).regions.forEach((region, i) => {
-    if (region !== regions[i]) throw new UnplannablePage(`${elements.filter(({ fed }) => fed)[i]!.source.split('\n')[0]} renders differently on its own`)
+    if (region.replace(BEFORE_SCRIPT, '\n') !== regions[i]!.replace(BEFORE_SCRIPT, '\n')) throw new UnplannablePage(`${elements.filter(({ fed }) => fed)[i]!.source.split('\n')[0]} renders differently on its own`)
   })
   planned.around = Bun.hash(around.replace(STYLESHEET, '')).toString(36)
   return planned

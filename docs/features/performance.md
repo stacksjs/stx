@@ -600,6 +600,10 @@ The compiled page is kept in memory and in `<state-dir>/page-plans`, and is
 made again when the view, a partial, a component, the styles or stx change. An
 app can ship the ones its build wrote. No request data is kept in one.
 
+A plan covers every branch, so with `externalizePageSetup` a page links the client
+code of the branches it did not show as well. Turn plans off for a view whose
+template should not reach everyone who can open it.
+
 A plan holds `@if`, `@foreach`, `@include`, `@includeWhen`, `{{ }}`, `{!! !!}`,
 server-side `:attr` bindings, components outside loops, and client scripts that
 take their data through `defineClientPayload`. A page that uses anything else is
