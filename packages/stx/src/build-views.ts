@@ -15,6 +15,8 @@ import path from 'node:path'
 import { extractVariables } from './variable-extractor'
 import { defaultConfig } from './config'
 import { processDirectives } from './process'
+import { renderMemo } from './render-memo'
+import { setStateDir } from './state-dir'
 import { emitStaticFragments } from './static-fragments'
 import type { StxOptions } from './types'
 
@@ -57,6 +59,35 @@ export interface BuildResult {
   duration: number
 }
 
+interface ViewSource {
+  scriptContent: string
+  templateContent: string
+  modified: number
+  size: number
+}
+
+const viewSources = renderMemo<ViewSource>(64)
+
+/** A view's server script and its markup, read again only when the file changes. */
+function readView(templatePath: string): ViewSource {
+  const { mtimeMs: modified, size } = fs.statSync(templatePath)
+  const known = viewSources.get(templatePath)
+  if (known?.modified === modified && known.size === size) return known
+
+  const content = fs.readFileSync(templatePath, 'utf8')
+  const script = /<script\s+server\s*>([\s\S]*?)<\/script>/i.exec(content)
+  const markup = script ? content.slice(0, script.index) + content.slice(script.index + script[0].length) : content
+  const source: ViewSource = {
+    scriptContent: script ? script[1]! : '',
+    // Replace <script client> with regular <script> for output
+    templateContent: markup.replace(/<script\s+client\s*>/gi, '<script>'),
+    modified,
+    size,
+  }
+  viewSources.set(templatePath, source)
+  return source
+}
+
 /**
  * Render a single STX template to HTML
  */
@@ -65,17 +96,9 @@ export async function renderView(
   props: Record<string, unknown> = {},
   options: Partial<StxOptions> = {},
 ): Promise<string> {
-  const content = await Bun.file(templatePath).text()
-
-  // Extract script content and template
-  const scriptMatch = content.match(/<script\s+server\s*>([\s\S]*?)<\/script>/i)
-  const scriptContent = scriptMatch ? scriptMatch[1] : ''
-  let templateContent = scriptMatch
-    ? content.replace(/<script\s+server\s*>[\s\S]*?<\/script>/i, '')
-    : content
-
-  // Replace <script client> with regular <script> for output
-  templateContent = templateContent.replace(/<script\s+client\s*>/gi, '<script>')
+  // Before anything is looked up there, or written.
+  if (options.stateDir) setStateDir(options.stateDir)
+  const { scriptContent, templateContent } = readView(templatePath)
 
   // Build context with props
   const context: Record<string, unknown> = {
