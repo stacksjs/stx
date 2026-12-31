@@ -13,7 +13,7 @@ import { generateCss, getCssConfigFingerprint } from './dev-server/ts-css'
 import { getCssServeAsset, registerCssServeAsset } from './dev-server/serve-css-assets'
 import { cacheEngineFingerprint } from './engine-fingerprint'
 import { isProduction } from './env'
-import { compilePagePlan, componentKey, type PagePlan, PlanBailout, type PlannedParts, planMarkup, renderPagePlan, renderPlanComponents, replacePlanAsset, SEO_VALUES, UnplannablePage } from './page-plan'
+import { compilePagePlan, componentKey, findHeadBlocks, type HeadBlocks, type PagePlan, PlanBailout, type PlannedParts, planMarkup, renderPagePlan, renderPlanComponents, replacePlanAsset, SEO_VALUES, settleHeadBlocks, UnplannablePage } from './page-plan'
 import { LRUCache } from './performance-utils'
 import { type DepSnapshot, depsUnchanged, registerRenderMemo, renderMemo, snapshotDeps } from './render-memo'
 import { stateDir } from './state-dir'
@@ -23,6 +23,8 @@ type Context = Record<string, any>
 
 interface KeptPlan {
   plan: PagePlan | null
+  /** The state directory its stylesheet and scripts were written to. */
+  state: string
   files: DepSnapshot[]
   classes: Set<string>
   /** The last stylesheet being made, for the next to wait on. */
@@ -47,6 +49,8 @@ const MAX_STORED_PLANS = 128
 const MAX_ADDED_CLASSES = 1024
 
 const plans = renderMemo<Promise<KeptPlan>>(MAX_PLANS)
+/** What decides each page's scripts and head tags. */
+const headBlocks = renderMemo<{ blocks: HeadBlocks | null }>(256)
 /** Whether a class has any CSS, by the project's stylesheet configuration. */
 const styled = registerRenderMemo(new Map<string, boolean>())
 
@@ -83,6 +87,7 @@ function assetsExist(plan: PagePlan): boolean {
 function keep(plan: PagePlan | null, files: Iterable<string>): KeptPlan {
   return {
     plan,
+    state: stateDir(),
     files: snapshotDeps(files),
     classes: new Set(plan?.classes),
     styling: Promise.resolve(),
@@ -246,10 +251,18 @@ async function fill(key: string, kept: KeptPlan, template: string, context: Cont
  */
 export async function renderPlannedPage(templateKey: string, template: string, context: Context, filePath: string, options: StxOptions): Promise<string | null> {
   if (context.__stx_runtime_head) return null
+  const pageKey = `${templateKey}\0${filePath}\0${options.partialsDir ?? ''}`
+  let head = headBlocks.get(pageKey)
+  if (!head) headBlocks.set(pageKey, head = { blocks: findHeadBlocks(template, filePath, options) })
+  const settled = head.blocks && settleHeadBlocks(head.blocks, context)
+  if (settled) {
+    template = settled.template
+    templateKey += `\0${settled.choices}`
+  }
   const key = planKey(templateKey, context, filePath, options)
   const current = plans.get(key)
   let kept = await current
-  if (kept && !depsUnchanged(kept.files)) {
+  if (kept && (kept.state !== stateDir() || !depsUnchanged(kept.files))) {
     // Another request may have started on the new version while this one waited.
     const newer = plans.get(key)
     kept = newer === current ? undefined : await newer

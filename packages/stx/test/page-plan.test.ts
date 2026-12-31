@@ -44,7 +44,7 @@ function visible(html: string): string {
 }
 
 /** Render with and without a plan, for each set of props, and compare. */
-async function expectSame(file: string, requests: Array<Record<string, unknown>>, full: Array<Record<string, unknown>> = [], options: Partial<StxOptions> = {}): Promise<string[]> {
+async function expectSame(file: string, requests: Array<Record<string, unknown>>, full: Array<Record<string, unknown>> = [], options: Partial<StxOptions> = {}, written = 1): Promise<string[]> {
   const pages: string[] = []
   const before = plansWritten()
   for (const props of requests) {
@@ -58,7 +58,7 @@ async function expectSame(file: string, requests: Array<Record<string, unknown>>
     expect(planned).not.toContain('stxzqmark')
     pages.push(planned)
   }
-  expect(plansWritten()).toBe(before + 1)
+  expect(plansWritten()).toBe(before + written)
   return pages
 }
 
@@ -214,6 +214,16 @@ export const parts = $props.parts || []
     expect(styled).not.toContain('thread-8')
   })
 
+  it('makes a plan again for another state directory', async () => {
+    const file = write('moved-state.stx', page('<p class="text-red-500">{{ name }}</p>', 'export const name = $props.name'))
+    const other = path.join(dir, 'other-state')
+    for (const stateDir of [state, other, state]) {
+      const html = await render(file, { name: 'x' }, true, { stateDir })
+      expect(fs.existsSync(path.join(stateDir, 'css-assets', `${/css\.([0-9a-f]+)\.css/.exec(html)![1]}.css`))).toBe(true)
+    }
+    expect(fs.readdirSync(path.join(other, 'page-plans'))).toHaveLength(1)
+  })
+
   it('keeps the plans used last on disk, and no more than it needs', async () => {
     const plansDir = path.join(state, 'page-plans')
     fs.mkdirSync(plansDir, { recursive: true })
@@ -230,6 +240,87 @@ export const parts = $props.parts || []
     expect(fs.existsSync(old[0]!)).toBe(false)
     expect(fs.existsSync(old[199]!)).toBe(true)
     for (const name of old) fs.rmSync(name, { force: true })
+  })
+
+  it('evaluates blocks and lists that have functions in them', async () => {
+    const file = write('arrows.stx', page(`@if(items.some(item => item.done))<b>some done</b>@endif
+@if(items.every((item, at) => at < 2 || item.done))<b>the rest too</b>@else<b>not all</b>@endif
+@foreach(items.filter(item => !item.done) as left)<p>{{ left.name }}</p>@endforeach`, 'export const items = $props.items'))
+    const item = (name: string, done: boolean): Record<string, unknown> => ({ name, done })
+    await expectSame(file, [{ items: [item('a', true), item('b', false)] }, { items: [] }, { items: [item('a', false), item('b', false), item('c', false)] }])
+  })
+
+  it('fills in a partial that has a client script', async () => {
+    write('partials/bell.stx', `<script client>
+const ringing = state(false)
+const places = useLocalStorage('places', source)
+</script>
+<div class="bell" data-room="{{ room }}">
+  @if(loud)<b>{{ room }} is loud</b>@endif
+  <button @click="ringing.set(!ringing())" :text="ringing() ? 'Stop' : 'Ring'"></button><i>{{ places() }}</i>
+</div>`)
+    const file = write('bell-page.stx', page(`@if(open)@include('bell')@endif
+<p :text="count()"></p><p>{{ room }}</p>
+<script client>
+const count = state(first)
+</script>`, 'export const room = $props.room\nexport const loud = $props.loud\nexport const open = $props.open !== false\ndefineClientPayload({ source: $props.source, first: 1 })'))
+    await expectSame(file, [
+      { room: 'Hall', loud: false, source: ['a'] },
+      { room: 'Attic <3', loud: true, source: ['b', 'c'] },
+      { room: 'Hall', loud: true, source: [] },
+    ])
+  })
+
+  it('has only the scripts and head tags whose conditions hold', async () => {
+    write('partials/chime.stx', `<script client>
+const chimes = state(0)
+</script>
+<button @click="chimes.set(chimes() + 1)" :text="chimes()"></button>`)
+    const body = `@if(preload)
+  <link rel="modulepreload" href="{{ preload }}">
+@endif
+<main><p :text="total()">{{ kind }}</p>
+@if(items.length > 1)<b>many</b>@else<b>few</b>@endif
+@if(chime)@include('chime')@endif</main>
+@if(kind === 'poll')
+<script client>
+const total = state(1)
+useInterval(() => total.set(total() + 1), 3000)
+</script>
+@elseif(items.some(item => item.open))
+<script client>
+const total = state(first)
+</script>
+@else
+<script client>
+const total = state(3)
+</script>
+@endif`
+    const file = write('scripts.stx', `<script server>
+export const kind = $props.kind
+export const items = $props.items
+export const chime = $props.chime
+export const preload = $props.preload
+defineClientPayload({ first: 2 })
+</script>
+${body}`)
+    const requests = [
+      { kind: 'poll', items: [], chime: false, preload: '' },
+      { kind: 'list', items: [{ open: false }, { open: true }], chime: true, preload: '/_stx/codec.1.js' },
+      { kind: 'list', items: [{ open: true }], chime: false, preload: '/_stx/codec.2.js' },
+      { kind: 'none', items: [{ open: false }], chime: true, preload: '' },
+    ]
+    await expectSame(file, requests, [], {}, requests.length)
+    const polls = await Promise.all(requests.map(async props => (await render(file, props, true)).includes('useInterval(() =>')))
+    expect(polls).toEqual([true, false, false, false])
+  })
+
+  it('does not plan a script that a list repeats', async () => {
+    const file = write('listed.stx', page(`@foreach(items as item)<p>{{ item }}</p>@if(item > 1)<script client>
+const seen = state(1)
+</script>@endif@endforeach`, 'export const items = $props.items\ndefineClientPayload({})'))
+    const requests = [{ items: [1, 2] }]
+    await expectSame(file, requests, requests, {}, 0)
   })
 
   it('notices an edited partial, and an edited page', async () => {

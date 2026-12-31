@@ -191,6 +191,133 @@ function loopNames(itemVar: string): { item: string, index: string | null, value
   return { item: itemVar, index: null, valueFirst: false }
 }
 
+/** What the arrow functions written in an expression call their arguments, when those are plain names. */
+function arrowParameters(expression: string): Context {
+  const names: Context = {}
+  for (const [, one, several] of expression.matchAll(/(?:([A-Za-z_$][\w$]*)|\(([\w$\s,]*)\))\s*=>/g)) {
+    for (const name of (one ?? several!).split(',')) if (name.trim()) names[name.trim()] = null
+  }
+  return names
+}
+
+/** A page's text, with the blocks that decide its scripts, styles, and head tags taken out. */
+type HeadPart = string | { branches: Array<{ condition: string | null, parts: HeadPart[] }> }
+
+export interface HeadBlocks { parts: HeadPart[], clientNames: ReadonlySet<string> }
+
+const HEAD_ELEMENTS = new Set(['html', 'head', 'title', 'base', 'link', 'meta', 'script', 'style'])
+
+function resolvePartial(name: string, from: string, options: StxOptions): string {
+  const file = name.endsWith('.stx') ? name : `${name}.stx`
+  return path.normalize(file.startsWith('./') || file.startsWith('../')
+    ? path.resolve(path.dirname(from), file)
+    : path.resolve(options.partialsDir ?? path.dirname(from), file))
+}
+
+/**
+ * Find the `@if` blocks that decide which scripts, styles, and head tags a page
+ * has. The pipeline gathers those from all over the page, so there is no one
+ * place in the finished page for a plan to put them back in. `null` without any.
+ */
+export function findHeadBlocks(template: string, filePath: string, options: StxOptions): HeadBlocks | null {
+  const text = template.replace(/\{\{--[\s\S]*?--\}\}/g, '')
+  interface Frame { isLoop: boolean, start: number, hasHead: boolean, branches: Array<{ condition: string | null, parts: HeadPart[] }>, cursor: number }
+  const page: Frame = { isLoop: false, start: 0, hasHead: false, branches: [{ condition: null, parts: [] }], cursor: 0 }
+  const open: Frame[] = [page]
+  const token = /<!--|<([a-z][\w-]*)|@(if|elseif|else|endif|foreach|endforeach|include)\b/gi
+  let isLeading = true
+  const holdHead = (): void => { for (const frame of open) frame.hasHead = true }
+  const finish = (frame: Frame, end: number): void => { frame.branches.at(-1)!.parts.push(text.slice(frame.cursor, end)) }
+
+  for (let found = token.exec(text); found; found = token.exec(text)) {
+    const at = found.index
+    if (found[0] === '<!--') {
+      const close = text.indexOf('-->', at)
+      if (close === -1) break
+      token.lastIndex = close + 3
+      continue
+    }
+    const element = found[1]?.toLowerCase()
+    if (element) {
+      if (!HEAD_ELEMENTS.has(element)) isLeading = false
+      if (element === 'script' || element === 'style') {
+        holdHead()
+        const close = new RegExp(`</${element}\\s*>`, 'gi')
+        close.lastIndex = at
+        if (!close.exec(text)) return null
+        token.lastIndex = close.lastIndex
+      }
+      else if (isLeading && (element === 'link' || element === 'meta')) { holdHead() }
+      continue
+    }
+
+    const name = found[2]!
+    let end = token.lastIndex
+    let args = ''
+    if (name !== 'else' && !name.startsWith('end')) {
+      while (text[end] === ' ') end++
+      if (text[end] !== '(') continue
+      const close = closingParen(text, end)
+      if (close === -1) return null
+      args = text.slice(end + 1, close).trim()
+      end = token.lastIndex = close + 1
+    }
+    const frame = open.at(-1)!
+    if (name === 'include') {
+      const partial = /^(['"])([^'"]+)\1/.exec(args)?.[2]
+      const file = partial && resolvePartial(partial, filePath, options)
+      if (open.length > 1 && file && existsSync(file) && /<script\b/i.test(readFileSync(file, 'utf8'))) holdHead()
+    }
+    else if (name === 'if' || name === 'foreach') {
+      open.push({ isLoop: name === 'foreach', start: at, hasHead: false, branches: [{ condition: args, parts: [] }], cursor: end })
+    }
+    else {
+      if (frame === page || frame.isLoop !== (name === 'endforeach')) return null
+      finish(frame, at)
+      if (name === 'elseif' || name === 'else') {
+        frame.branches.push({ condition: name === 'else' ? null : args, parts: [] })
+        frame.cursor = end
+        continue
+      }
+      open.pop()
+      // A block in a loop may be decided differently each time around.
+      if (frame.isLoop || !frame.hasHead || open.some(({ isLoop }) => isLoop)) continue
+      const outer = open.at(-1)!
+      finish(outer, frame.start)
+      outer.branches.at(-1)!.parts.push({ branches: frame.branches })
+      outer.cursor = end
+    }
+  }
+  if (open.length > 1 || page.branches[0]!.parts.length === 0) return null
+  finish(page, text.length)
+  return { parts: page.branches[0]!.parts, clientNames: extractClientSignalNames(text) }
+}
+
+/** The page with those blocks decided, and which way. `null` when the browser has a say in one. */
+export function settleHeadBlocks({ parts, clientNames }: HeadBlocks, context: Context): { choices: string, template: string } | null {
+  let choices = ''
+  const settle = (pieces: HeadPart[]): string | null => {
+    let settled = ''
+    for (const piece of pieces) {
+      if (typeof piece === 'string') { settled += piece; continue }
+      let chosen = -1
+      for (const [i, { condition }] of piece.branches.entries()) {
+        if (condition !== null && (readsAnyName(condition, clientNames) || !expressionUsesOnlyContextVars(condition, { ...context, ...arrowParameters(condition) }))) return null
+        if (condition !== null && !safeEvaluateCondition(condition, context)) continue
+        chosen = i
+        break
+      }
+      choices += `${chosen},`
+      const inner = chosen === -1 ? '' : settle(piece.branches[chosen]!.parts)
+      if (inner === null) return null
+      settled += inner
+    }
+    return settled
+  }
+  const template = settle(parts)
+  return template === null ? null : { choices, template }
+}
+
 /** Replaces the server's part of a page with marks. */
 class Marker {
   readonly marks: Mark[] = []
@@ -203,15 +330,19 @@ class Marker {
   /** Server values given to components, and the elements that take them. */
   readonly componentNames = new Set<string>()
   readonly components: Array<{ source: string, fed: boolean }> = []
-  private readonly chunks: string[] = []
+  /** Partials with a client script. The pipeline includes these, marks and all, for each is a scope of its own. */
+  readonly partials = new Map<string, string>()
+  private chunks: string[] = []
+  /** Blocks open around the text being marked, in every file. */
+  private openBlocks = 0
 
   constructor(
     private readonly files: Set<string>,
     private readonly options: StxOptions,
     /** The browser's signals, which decide who evaluates text and blocks. */
-    private readonly clientNames: ReadonlySet<string>,
+    private clientNames: ReadonlySet<string>,
     /** Everything the page's client scripts declare, which decides bindings. */
-    private readonly declaredNames: ReadonlySet<string>,
+    private declaredNames: ReadonlySet<string>,
   ) {}
 
   get output(): string { return this.chunks.join('') }
@@ -222,6 +353,27 @@ class Marker {
     if (pad) this.padded.add(id)
     if (position.quote) this.quotes.set(id, position.quote)
     this.chunks.push(pad ? ` ${planMark(id)} ` : planMark(id))
+  }
+
+  /** A partial with client code of its own, left for the pipeline to include. */
+  private markScriptedPartial(source: string, partial: string, target: RegExpExecArray, known: Context, local: ReadonlySet<string>, position: Position, depth: number): void {
+    const [, , written, variables] = target
+    if (this.openBlocks > 0) throw new UnplannablePage(`${partial}: a script in a block`)
+    if (/<script\b[^>]*\bserver\b/i.test(source)) throw new UnplannablePage(`${partial}: a server script`)
+    if (variables || local.size > 0) throw new UnplannablePage(`${partial}: a script in a partial given values`)
+    if (this.partials.has(partial)) throw new UnplannablePage(`${partial}: a partial with a script, included twice`)
+    if (position.tag !== null) throw new UnplannablePage(`${partial}: a script inside a tag`)
+    // Its path is written from there.
+    if (depth > 1) throw new UnplannablePage(`${partial}: a script in a partial of a partial`)
+    this.partials.set(partial, '')
+    const outer = { chunks: this.chunks, clientNames: this.clientNames, declaredNames: this.declaredNames }
+    this.chunks = []
+    this.clientNames = new Set([...outer.clientNames, ...extractClientSignalNames(source)])
+    this.declaredNames = new Set([...outer.declaredNames, ...clientScriptNames(source)])
+    this.mark(source, partial, known, local, position, false, depth)
+    this.partials.set(partial, this.output)
+    Object.assign(this, outer)
+    this.chunks.push(`@include('${written}')`)
   }
 
   /**
@@ -243,16 +395,17 @@ class Marker {
     }
     const clientNamesAt = (at: number): string[] => clientLoops.flatMap(loop => at >= loop.start && at < loop.end ? loop.names : [])
     /** Whether the server evaluates this, as the pipeline would decide it. */
-    const isServers = (expression: string, at: number): boolean => {
+    const isServers = (expression: string, at: number, readable = known): boolean => {
       const loops = clientNamesAt(at)
       const servers = !readsAnyName(expression, this.clientNames) && !(loops.length > 0 && readsAnyName(expression, loops))
-        && expressionUsesOnlyContextVars(expression, known)
+        && expressionUsesOnlyContextVars(expression, readable)
       if (!servers && local.size > 0 && readsAnyName(expression, local))
         throw new UnplannablePage(`${file}: "${expression}" reads both a server loop and the browser`)
       return servers
     }
+    /** For what a block or an include takes: the server runs it, with whatever functions are written in it. */
     const demandServers = (expression: string, at: number): void => {
-      if (!isServers(expression, at)) throw new UnplannablePage(`${file}: "${expression}" is not the server's alone`)
+      if (!isServers(expression, at, { ...known, ...arrowParameters(expression) })) throw new UnplannablePage(`${file}: "${expression}" is not the server's alone`)
     }
 
     /** The whole of a component that takes server data, between marks of its own. */
@@ -283,7 +436,8 @@ class Marker {
     }
 
     const skipRawBody = (element: string): void => {
-      if (!isPage) throw new UnplannablePage(`${file}: <${element}> in a partial`)
+      if (!isPage && !this.partials.has(file)) throw new UnplannablePage(`${file}: <${element}> in a partial`)
+      if (this.openBlocks > 0) throw new UnplannablePage(`${file}: <${element}> in a block`)
       const close = new RegExp(`</${element}\\s*>`, 'gi')
       close.lastIndex = cursor
       const found = close.exec(text)
@@ -435,7 +589,7 @@ class Marker {
           if (local.size === 0) this.pageValues.add(this.marks.length - 1)
           copied = end
         }
-        else if (!isPage && !readsAnyName(expression, this.clientNames)) {
+        else if (!isPage && !readsAnyName(expression, this.clientNames) && !(this.partials.has(file) && readsAnyName(expression, this.declaredNames))) {
           throw new UnplannablePage(`${file}: "${expression}" is unknown in a partial`)
         }
         cursor = end
@@ -465,6 +619,7 @@ class Marker {
         demandServers(args, at)
         replace({ type: 'if', condition: args })
         blocks.push({ type: 'if', at: { ...position }, known, local, closed: false })
+        this.openBlocks++
       }
       else if (name === 'elseif' || name === 'else' || name === 'endif') {
         const block = blocks.at(-1)
@@ -472,7 +627,10 @@ class Marker {
         samePlace(block)
         if (name === 'elseif') demandServers(args, at)
         replace(name === 'elseif' ? { type: 'elseif', condition: args } : { type: name })
-        if (name === 'endif') blocks.pop()
+        if (name === 'endif') {
+          blocks.pop()
+          this.openBlocks--
+        }
       }
       else if (name === 'foreach' && hasArguments) {
         const binding = parseLoopBinding(args)
@@ -481,6 +639,7 @@ class Marker {
         const names = loopNames(binding.itemVar)
         replace({ type: 'each', list: binding.arrayExpr, ...names })
         blocks.push({ type: 'each', at: { ...position }, known, local, closed: false })
+        this.openBlocks++
         const bound = [...loopBoundNames(args), 'loop', '$loop']
         known = { ...known, ...Object.fromEntries(bound.map(bind => [bind, null])) }
         local = new Set([...local, ...bound])
@@ -489,6 +648,7 @@ class Marker {
         const block = blocks.pop()
         if (block?.type !== 'each') throw new UnplannablePage(`${file}: @endforeach without @foreach`)
         samePlace(block)
+        this.openBlocks--
         replace({ type: 'endeach' })
         known = block.known
         local = block.local
@@ -503,6 +663,7 @@ class Marker {
           rest = args.slice(comma + 1).trim()
           copyTo(at)
           this.add({ type: 'if', condition: name === 'includeWhen' ? condition : `!(${condition})` }, position)
+          this.openBlocks++
         }
         else { copyTo(at) }
         const target = /^(['"])([^'"]+)\1\s*(?:,\s*([\s\S]+))?$/.exec(rest)
@@ -521,10 +682,14 @@ class Marker {
           innerLocal = new Set([...local, ...names])
         }
         const start = { ...position }
-        this.mark(source, partial, inner, innerLocal, position, false, depth + 1)
+        if (/<script\b/i.test(source)) this.markScriptedPartial(source, partial, target, inner, innerLocal, position, depth + 1)
+        else this.mark(source, partial, inner, innerLocal, position, false, depth + 1)
         if (start.tag !== position.tag || start.quote !== position.quote) throw new UnplannablePage(`${partial}: ends inside a tag`)
         if (target[3]) this.add({ type: 'endwith' }, position)
-        if (name !== 'include') this.add({ type: 'endif' }, position)
+        if (name !== 'include') {
+          this.add({ type: 'endif' }, position)
+          this.openBlocks--
+        }
         copied = cursor = end
       }
       else if (UNSUPPORTED_DIRECTIVES.has(name) && (hasArguments || !position.quote)) {
@@ -552,11 +717,8 @@ class Marker {
   }
 
   private resolve(name: string, from: string): string {
-    const file = name.endsWith('.stx') ? name : `${name}.stx`
     if (this.options._layerPartialDirs?.length) throw new UnplannablePage('layered partials')
-    const resolved = path.normalize(file.startsWith('./') || file.startsWith('../')
-      ? path.resolve(path.dirname(from), file)
-      : path.resolve(this.options.partialsDir ?? path.dirname(from), file))
+    const resolved = resolvePartial(name, from, this.options)
     if (!existsSync(resolved)) throw new UnplannablePage(`${from}: no partial ${name}`)
     return resolved
   }
@@ -730,7 +892,7 @@ export async function compilePagePlan(template: string, context: Context, filePa
   const payloadMark = (i: number): string => `payload ${planMark(marker.marks.length + i)}`
   if (payload) planContext.__stxClientPayload = Object.fromEntries(payloadNames.map((name, i) => [name, payloadMark(i)]))
 
-  let html = await processDirectives(marker.output, planContext, filePath, options, dependencies)
+  let html = await processDirectives(marker.output, planContext, filePath, { ...options, _partialSources: marker.partials }, dependencies)
 
   const cuts: Array<{ start: number, end: number, node: PlanNode }> = []
   const constant = new Map<string, string>()

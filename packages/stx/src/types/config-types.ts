@@ -1124,6 +1124,12 @@ export interface StxConfig {
   /** Internal: pre-scanned utility classes from configured CSS `content` globs (#2369). */
   _extraCssClasses?: readonly string[]
 
+  /**
+   * What to include in place of a partial's file, by its path.
+   * @internal
+   */
+  _partialSources?: ReadonlyMap<string, string>
+
   /** Minify client scripts independently of asset emission mode. Static builds enable this. */
   minifyClient?: boolean
 

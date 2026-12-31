@@ -1163,7 +1163,7 @@ catch (error: unknown) {
       // Check if the partial is cached
       // Always read from disk in dev mode — partials may have changed
       // The LRU cache is only useful for production builds
-      let partialContent: string | undefined
+      let partialContent = options._partialSources?.get(resolvedIncludePath)
 
       if (!partialContent) {
         try {
