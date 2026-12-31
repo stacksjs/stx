@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1108...v0.2.1109)
+
+## ✨ Features
+
+- **css**: add opt-in shared interaction baseline, link shortcuts, and audit helpers (#2389) ([6b3887b](https://github.com/stacksjs/stx/commit/6b3887b)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2389](https://github.com/stacksjs/stx/issues/2389))
+- **components**: add batched DataGridView.update() for single-pass refresh ([618f943](https://github.com/stacksjs/stx/commit/618f943)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **includes**: allocate one scope id per partial across client scripts (#2390) ([a22f0eb](https://github.com/stacksjs/stx/commit/a22f0eb)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2390](https://github.com/stacksjs/stx/issues/2390))
+- **router**: load component factory preludes before slot component invocations on navigation (#2391) ([be3ed67](https://github.com/stacksjs/stx/commit/be3ed67)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2391](https://github.com/stacksjs/stx/issues/2391))
+- **signals**: sync useColorMode instances sharing storageKey across the document (#2392) ([551fe11](https://github.com/stacksjs/stx/commit/551fe11)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2392](https://github.com/stacksjs/stx/issues/2392))
+- **ssg**: honor content globs, skip server script imports, and keep deferred fragment CSS isolated (#2393) ([d463bbd](https://github.com/stacksjs/stx/commit/d463bbd)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2393](https://github.com/stacksjs/stx/issues/2393))
+- **components**: ship SettingsDeferredPane and internal helper .stx templates in dist (#2394) ([b9ab473](https://github.com/stacksjs/stx/commit/b9ab473)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2394](https://github.com/stacksjs/stx/issues/2394))
+
+## 🔧 Chores
+
+- release v0.2.1109 ([4d1bf0e](https://github.com/stacksjs/stx/commit/4d1bf0e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1107...v0.2.1108)
 
 ## 🐛 Bug Fixes
