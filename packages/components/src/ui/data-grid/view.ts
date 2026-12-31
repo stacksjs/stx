@@ -53,6 +53,17 @@ export interface DataGridOptions<Row = any> {
   cellMeta?: GridCellMetaReader<Row> | null
 }
 
+/** Batched state update applied in a single render pass (for switching tabs or reloading a table). */
+export interface DataGridUpdate<Row = any> {
+  columns?: readonly GridColumn<Row>[] | null
+  columnState?: readonly GridColumnStateInput[] | null
+  cellMeta?: GridCellMetaReader<Row> | null
+  rows?: readonly Row[] | null
+  sort?: readonly GridSort[] | null
+  rowTotal?: number | null
+  loading?: boolean
+}
+
 export interface GridCellDetail<Row = any> {
   row: Row | undefined
   /** The row's place in the view. -1 on the header. */
@@ -434,6 +445,78 @@ export class DataGridView<Row = any> {
   setCellMeta(read: GridCellMetaReader<Row> | null | undefined): void {
     this.model.setCellMeta(read)
     this.settle()
+  }
+
+  /**
+   * Apply any combination of columns, columnState, cellMeta, sort, rows, rowTotal
+   * and loading in a single refresh pass so tab switches do not render four times.
+   */
+  update(patch: DataGridUpdate<Row>): void {
+    let needsRefresh = false
+    let dropSelection = false
+    const hadRows = 'rows' in patch
+    const hadColumns = 'columns' in patch
+    const hadColumnState = 'columnState' in patch
+    const hadSort = 'sort' in patch
+    const hadCellMeta = 'cellMeta' in patch
+    const hadRowTotal = 'rowTotal' in patch
+
+    if (hadCellMeta) {
+      this.model.setCellMeta(patch.cellMeta)
+      needsRefresh = true
+    }
+    if (hadColumns) {
+      this.model.setColumns(patch.columns)
+      needsRefresh = true
+      dropSelection = true
+    }
+    if (hadColumnState) {
+      this.model.setColumnState(patch.columnState)
+      needsRefresh = true
+      dropSelection = true
+    }
+    if (hadSort) {
+      this.model.setSort(patch.sort)
+      needsRefresh = true
+      if (!this.model.manual)
+        dropSelection = true
+    }
+    if (hadRows) {
+      this.model.setRows(patch.rows)
+      needsRefresh = true
+      dropSelection = true
+    }
+    if (hadRowTotal)
+      this.rowTotal = this.readTotal(patch.rowTotal)
+    if ('loading' in patch)
+      this.setLoading(Boolean(patch.loading))
+
+    if (hadRows) {
+      const row = this.model.manual && this.active.row < 0 ? -1 : Math.min(0, this.model.count - 1)
+      this.active = { row, column: Math.min(this.active.column, Math.max(0, this.model.columns.length - 1)) }
+      this.scroller.scrollTop = 0
+      this.endReported = false
+    }
+    else if (hadColumns || hadColumnState) {
+      this.active = {
+        row: Math.min(this.active.row, this.model.count - 1),
+        column: Math.min(this.active.column, Math.max(0, this.model.columns.length - 1)),
+      }
+    }
+    else if (hadCellMeta) {
+      this.active = { row: Math.min(this.active.row, this.model.count - 1), column: this.active.column }
+    }
+
+    if (dropSelection)
+      this.setRange(null)
+
+    if (needsRefresh) {
+      this.refresh()
+    }
+    else if (hadRowTotal) {
+      this.size()
+      this.paintStatus()
+    }
   }
 
   // The columns

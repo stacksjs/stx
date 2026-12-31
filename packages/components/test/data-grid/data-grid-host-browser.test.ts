@@ -638,6 +638,38 @@ describe('a hundred thousand rows with everything on', () => {
     expect(await page.errors()).toEqual([])
   })
 
+  it('batches columns, columnState, cellMeta, sort, and rows into one refresh via update()', async () => {
+    const result = await page.json(go(`
+      const a = api('host'), v = view('host')
+      let refreshes = 0
+      const realRefresh = v.refresh.bind(v)
+      v.refresh = () => { refreshes++; return realRefresh() }
+      a.update({
+        columns: [{ key: 'id', label: 'ID', type: 'number' }, { key: 'name', label: 'Name' }, { key: 'secret', label: 'Secret' }],
+        columnState: [{ key: 'id', pinned: true }, { key: 'name' }, { key: 'secret', hidden: true }],
+        cellMeta: (_row, col) => col.key === 'name' ? { kind: 'link', title: 'customers' } : undefined,
+        sort: [{ key: 'id', direction: 'desc' }],
+        rows: [{ id: 2, name: 'Grace', secret: 'x' }, { id: 1, name: 'Ada', secret: 'y' }],
+        rowTotal: 2,
+      })
+      v.refresh = realRefresh
+      return {
+        refreshes,
+        keys: keys('host'),
+        firstCell: cell('host', 0, 1).textContent,
+        firstKind: cell('host', 0, 1).getAttribute('data-kind'),
+        sortAria: head('host', 0).getAttribute('aria-sort'),
+      }
+    `))
+
+    expect(result.refreshes).toBe(1)
+    expect(result.keys).toEqual(['id', 'name'])
+    expect(result.firstCell).toBe('Grace')
+    expect(result.firstKind).toBe('link')
+    expect(result.sortAria).toBe('descending')
+    expect(await page.errors()).toEqual([])
+  })
+
   afterAll(() => {
     console.log(`\nDataGrid with pinned columns, cell kinds and cell ranges, 100,000 rows x 12 columns, ${page?.apple ? 'WebKit' : 'Chrome'} (headless):`)
     for (const [name, value] of Object.entries(numbers))
