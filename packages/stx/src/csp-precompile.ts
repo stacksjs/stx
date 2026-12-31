@@ -329,8 +329,18 @@ export function bindingRegistryCode(bindings: ReadonlyMap<string, string>, minif
   return { code: registry.bodies.size ? cspRegistryCode(registry, minify, false) : '', keys: new Set(registry.bodies.keys()) }
 }
 
-/** Whole numbers in an attribute, and the numbers a pattern has in their place. */
-const WHOLE_NUMBER = /(?<![\w$.\\&#])(?:0|[1-9]\d{0,14})(?![\w$.])/g
+const WHOLE_NUMBER = String.raw`(?<![\w$.\\&#])(?:0|[1-9]\d{0,14})(?![\w$.])`
+const QUOTED_ID = (quotes: string): string => String.raw`(?<=(?<quote>${quotes}|&quot;|&#39;|&#x27;|&apos;))(?=[\w-]*\d)\w[\w-]{6,}\w(?=\k<quote>)`
+/**
+ * What differs between two rows with one expression: whole numbers, and quoted
+ * ids such as 'toolu_01A7'. The quotes around the attribute itself hold code,
+ * so they are not among the quotes looked for.
+ */
+const ROW_VALUE = {
+  '"': new RegExp(`${QUOTED_ID('\'')}|${WHOLE_NUMBER}`, 'g'),
+  '\'': new RegExp(`${QUOTED_ID('"')}|${WHOLE_NUMBER}`, 'g'),
+}
+/** The number a pattern has in place of each. */
 const NUMBER_SLOT = /7330000(\d{4})9/g
 const numberSlot = (index: number): string => `7330000${String(index).padStart(4, '0')}9`
 
@@ -364,17 +374,17 @@ function requestBindingsOf(pattern: string): ReturnType<typeof cspRegistry> {
 /**
  * The registry tag for attributes a page plan wrote request values into.
  *
- * Compiling copies a number as it is written, so an attribute is compiled once
- * with slots for its numbers, and `open(7)` and `open(8)` are filled in.
+ * Compiling copies a number or a string as it is written, so an attribute is
+ * compiled once with slots for them, and `open(7)` and `open(8)` are filled in.
  */
 export function requestBindingsTag(attributes: readonly string[], minify: boolean): string {
   const registry = cspRegistry()
   for (const attribute of new Set(attributes)) {
-    const numbers: string[] = []
+    const values: string[] = []
     const pattern = attribute.search(NUMBER_SLOT) === -1
-      ? attribute.replace(WHOLE_NUMBER, number => numbers.length < 10_000 ? numberSlot(numbers.push(number) - 1) : number)
+      ? attribute.replace(ROW_VALUE[attribute[attribute.indexOf('=') + 1] === '\'' ? '\'' : '"'], value => values.length < 10_000 ? numberSlot(values.push(value) - 1) : value)
       : attribute
-    const fill = (text: string): string => numbers.length > 0 ? text.replace(NUMBER_SLOT, (_, index) => numbers[Number(index)]!) : text
+    const fill = (text: string): string => values.length > 0 ? text.replace(NUMBER_SLOT, (_, index) => values[Number(index)]!) : text
     const { bodies, globals } = requestBindingsOf(pattern)
     for (const [key, run] of bodies) {
       const own = fill(key)
