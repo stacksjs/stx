@@ -63,11 +63,13 @@ interface PayloadRead { type: 'payload-read', name: string }
 /** An attribute the browser evaluates that has server values written into it. */
 interface ClientExpression { type: 'client-expression', name: string, quote: string, children: PlanNode[] }
 interface RequestBindings { type: 'request-bindings' }
+/** Where styles go that only this request's components have: before one the page has, or after them all. */
+interface ComponentStyles { type: 'styles', before: string }
 
 /** What a component given server data rendered. */
 interface Component { type: 'component', index: number }
 
-type PlanNode = string | Component | Value | Binding | Choice | Loop | Scope | PayloadTable | PayloadRead | ClientExpression | RequestBindings | BuildId | SeoText
+type PlanNode = string | Component | Value | Binding | Choice | Loop | Scope | PayloadTable | PayloadRead | ClientExpression | RequestBindings | BuildId | SeoText | ComponentStyles
 
 type Mark =
   | Value
@@ -93,7 +95,6 @@ export interface PagePlan {
   addedClasses: number
   /** The generated files the page links. */
   assets: string[]
-  dependencies: string[]
 }
 
 /**
@@ -106,8 +107,12 @@ interface PlannedComponents {
   names: string[]
   clientNames: string[]
   signalNames: string[]
-  /** What the page around the components must keep saying, or their scripts changed. */
+  /** What the page around the components must keep saying, besides their styles and the files it links. */
   around: string
+  /** Whether the page loads the runtime without them. */
+  runtime: boolean
+  /** The styles they brought when the page was compiled. */
+  styles: string[]
 }
 
 /** Where the scanner is in the markup. */
@@ -747,6 +752,14 @@ export async function compilePagePlan(template: string, context: Context, filePa
   const request = REQUEST_TAG.exec(html)
   const bindingsAt = request ? request.index + request[0].length : html.search(/<script\b/i)
   if (bindingsAt !== -1) cuts.push({ start: bindingsAt, end: bindingsAt, node: { type: 'request-bindings' } })
+  if (components) {
+    const styles = [...html.matchAll(COMPONENT_STYLE)].filter(([style]) => components.styles.includes(styleKey(style)))
+    if (styles.length !== components.styles.length) throw new UnplannablePage('component styles the page does not have')
+    for (const { 0: style, index } of styles) cuts.push({ start: index, end: index, node: { type: 'styles', before: styleKey(style) } })
+    const last = styles.at(-1)
+    const end = last ? last.index + last[0].length : html.search(/<\/head\s*>/i)
+    if (end !== -1) cuts.push({ start: end, end, node: { type: 'styles', before: '' } })
+  }
 
   const written = (expression: string): SeoText => ({ type: 'seo', expression })
   SEO_VALUES.forEach((name, i) => {
@@ -775,15 +788,39 @@ export async function compilePagePlan(template: string, context: Context, filePa
     payload: [...constant],
     payloadNames,
     components,
-    dependencies: [...dependencies],
   }
 }
 
-/** What is different each time without the components' scripts being different. */
-const STYLESHEET = /<meta name="stx-build"[^>]*>|<link\b[^>]*\srel="stylesheet"[^>]*>|<style\b[^>]*>[\s\S]*?<\/style>/g
+/** What is different each time and says nothing about the components. */
+const UNRELATED = /<meta name="stx-build"[^>]*>|<link\b[^>]*\srel="stylesheet"[^>]*>/g
+const COMPONENT_STYLE = /<style data-stx-scoped\b[^>]*>[\s\S]*?<\/style>/g
+/** A file that registers expressions and setup functions. It runs nothing, so a page can link more of them than it needs. */
+const SHARED_SCRIPT = /<script\b[^>]*\sdata-stx-modules\b[^>]*\ssrc="([^"]*)"[^>]*><\/script>/g
+
+/** The runtime goes before a page's first script, wherever that is. */
+const RUNTIME_SCRIPT = /<script\b[^>]*\sdata-stx-runtime\b[^>]*>[\s\S]*?<\/script>/g
+
+const styleKey = (style: string): string => Bun.hash(style).toString(36)
+
+/** What the page around the components says, without what a filled page can be given more of. */
+function aroundKey(around: string): string {
+  return Bun.hash(around.replace(UNRELATED, '').replace(SHARED_SCRIPT, '').replace(RUNTIME_SCRIPT, '').replace(COMPONENT_STYLE, '').replace(/\s+/g, ' ')).toString(36)
+}
 
 /** A component's script follows its markup after one line break or several. */
-const BEFORE_SCRIPT = /\n+(?=<script\b)/g
+const BEFORE_SCRIPT = /\n+(?=<script\b|$)/g
+
+/**
+ * The components on their page, without what a document has in its head: here
+ * there is none, so styles, shared files and the runtime land in a component.
+ */
+function cutAlone(html: string, marks: ReadonlyArray<readonly [start: string, end: string]>): { regions: string[], around: string } {
+  const { regions, around } = cutComponents(html, marks)
+  const moved: string[] = []
+  const move = (tag: string): string => { moved.push(tag); return '' }
+  const own = regions.map(region => region.replace(SHARED_SCRIPT, move).replace(RUNTIME_SCRIPT, move).replace(COMPONENT_STYLE, move))
+  return { regions: own, around: around + moved.join('') }
+}
 
 /** The components' HTML in a rendered page, and the page around them. */
 function cutComponents(html: string, marks: ReadonlyArray<readonly [start: string, end: string]>): { regions: string[], around: string } {
@@ -817,13 +854,24 @@ async function planComponents(marker: Marker, html: string, planContext: Context
     clientNames: [...clientScriptNames(source)],
     signalNames: [...extractClientSignalNames(source)],
     around: '',
+    runtime: false,
+    styles: [],
   }
   const alone = await renderComponentPage(planned, planContext, filePath, options, dependencies)
-  const { regions, around } = cutComponents(alone, own)
-  cutComponents(html, inPage).regions.forEach((region, i) => {
-    if (region.replace(BEFORE_SCRIPT, '\n') !== regions[i]!.replace(BEFORE_SCRIPT, '\n')) throw new UnplannablePage(`${elements.filter(({ fed }) => fed)[i]!.source.split('\n')[0]} renders differently on its own`)
+  const { regions, around } = cutAlone(alone, own)
+  const page = cutComponents(html, inPage)
+  page.regions.forEach((region, i) => {
+    const there = region.replace(BEFORE_SCRIPT, '\n')
+    const here = regions[i]!.replace(BEFORE_SCRIPT, '\n')
+    if (there === here) return
+    let at = 0
+    while (there[at] === here[at]) at++
+    const near = (text: string): string => JSON.stringify(text.slice(Math.max(0, at - 40), at + 40))
+    throw new UnplannablePage(`${elements.filter(({ fed }) => fed)[i]!.source.split('\n')[0]} renders differently on its own: ${near(here)} is ${near(there)} on the page`)
   })
-  planned.around = Bun.hash(around.replace(STYLESHEET, '')).toString(36)
+  planned.around = aroundKey(around)
+  planned.runtime = page.around.search(RUNTIME_SCRIPT) !== -1
+  planned.styles = (around.match(COMPONENT_STYLE) ?? []).map(styleKey)
   return planned
 }
 
@@ -837,17 +885,34 @@ function renderComponentPage(planned: PlannedComponents, context: Context, fileP
   return processDirectives(planned.template, given, filePath, options, dependencies)
 }
 
-export interface PlannedParts { html: string[], classes: string[] }
+export interface PlannedParts {
+  html: string[]
+  classes: string[]
+  /** Shared files the page does not link yet. */
+  scripts: string
+  /** Styles the page does not have yet, by the one they go before. */
+  styles: ReadonlyMap<string, string>
+}
 
-/** What each component renders for this request. Throws `PlanBailout` when its scripts would change too. */
+/** What each component renders for this request. Throws `PlanBailout` when its data changes more than a page can be given. */
 export async function renderPlanComponents(plan: PagePlan, context: Context, filePath: string, options: StxOptions): Promise<PlannedParts> {
   const planned = plan.components
-  if (!planned) return { html: [], classes: [] }
+  if (!planned) return { html: [], classes: [], scripts: '', styles: new Map() }
   const html = await renderComponentPage(planned, context, filePath, options, new Set())
   const marks = (planned.template.match(planMarkPattern()) ?? [])
-  const { regions, around } = cutComponents(html, marks.flatMap((mark, i) => i % 2 ? [] : [[mark, marks[i + 1]!] as const]))
-  if (Bun.hash(around.replace(STYLESHEET, '')).toString(36) !== planned.around) throw new PlanBailout('a component whose scripts depend on its data')
-  return { html: regions, classes: [...classTokens(regions.join(''))] }
+  const { regions, around } = cutAlone(html, marks.flatMap((mark, i) => i % 2 ? [] : [[mark, marks[i + 1]!] as const]))
+  if (aroundKey(around) !== planned.around) throw new PlanBailout('a component whose scripts depend on its data')
+  if (!planned.runtime && around.search(RUNTIME_SCRIPT) !== -1) throw new PlanBailout('a component with the only script on the page')
+
+  const styles = new Map<string, string>()
+  let before = ''
+  for (const style of (around.match(COMPONENT_STYLE) ?? []).reverse()) {
+    const key = styleKey(style)
+    if (planned.styles.includes(key)) before = key
+    else styles.set(before, `${style}\n${styles.get(before) ?? ''}`)
+  }
+  const scripts = [...around.matchAll(SHARED_SCRIPT)].filter(([, src]) => !plan.assets.includes(src!)).map(([tag]) => `${tag}\n`).join('')
+  return { html: regions, classes: [...classTokens(regions.join(''))], scripts, styles }
 }
 
 /** The components' data, to keep what they rendered by. */
@@ -891,7 +956,7 @@ export function replacePlanAsset(plan: PagePlan, asset: string, replacement: str
 }
 
 /** Fill a plan in for one request. Throws `PlanBailout` when this request needs the full render. */
-export function renderPagePlan(plan: PagePlan, context: Context, options: StxOptions, components: readonly string[]): FilledPage {
+export function renderPagePlan(plan: PagePlan, context: Context, options: StxOptions, components: PlannedParts): FilledPage {
   const payload = new Map(plan.payload)
   const values = context.__stxClientPayload as Context | undefined
   const reads = new Map<string, string>()
@@ -972,7 +1037,7 @@ export function renderPagePlan(plan: PagePlan, context: Context, options: StxOpt
           break
         }
         case 'component':
-          out.push(components[node.index]!)
+          out.push(components.html[node.index]!)
           break
         case 'payload':
           out.push(clientPayloadTag(payload))
@@ -986,6 +1051,9 @@ export function renderPagePlan(plan: PagePlan, context: Context, options: StxOpt
         case 'request-bindings':
           bindingsAt = out.push('') - 1
           break
+        case 'styles':
+          out.push(components.styles.get(node.before) ?? '')
+          break
       }
     }
   }
@@ -995,9 +1063,9 @@ export function renderPagePlan(plan: PagePlan, context: Context, options: StxOpt
     if (error instanceof UnsafeInterpolationContextError) throw new PlanBailout(error.message)
     throw error
   }
-  if (bindings.length > 0) {
+  if (bindings.length > 0 || components.scripts) {
     if (bindingsAt === -1) throw new PlanBailout('client expressions on a page without scripts')
-    out[bindingsAt] = requestBindingsTag(bindings, minifiesClientCode(options.buildMode, options.minifyClient))
+    out[bindingsAt] = components.scripts + (bindings.length > 0 ? requestBindingsTag(bindings, minifiesClientCode(options.buildMode, options.minifyClient)) : '')
   }
   return { html: out.join(''), classes }
 }

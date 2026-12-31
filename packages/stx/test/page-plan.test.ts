@@ -153,6 +153,40 @@ describe('page plans', () => {
     await expectSame(file, [{ rows: ['a'], name: 'x' }, { rows: ['a'], name: 'y' }, { rows: ['b', 'c'], name: 'y' }])
   })
 
+  it('gives the page the styles and scripts of components only one request has', async () => {
+    for (const name of ['First', 'Second', 'Third']) {
+      write(`components/${name}.stx`, `<div class="${name.toLowerCase()}"><button @click="press()">{{ pressed() ? 'on' : 'off' }}</button></div>
+<script client>
+const pressed = state(false)
+function press() { pressed.set(pressed() ? false : '${name}') }
+</script>
+<style scoped>.${name.toLowerCase()} { color: red }</style>`)
+    }
+    write('components/Shelf.stx', `<script server>
+export const parts = $props.parts || []
+</script>
+<section>@if(parts.includes(1))<First />@endif @if(parts.includes(2))<Second />@endif @if(parts.includes(3))<Third />@endif</section>`)
+    const file = write('shelf.stx', page('<Shelf :parts="parts" /><p :text="count()"></p>\n<script client>\nconst count = state(0)\n</script>', 'export const parts = $props.parts\ndefineClientPayload({})'))
+    const requests = [{ parts: [2] }, { parts: [1, 2, 3] }, { parts: [] }, { parts: [3] }]
+    const warned = spyOn(console, 'warn').mockImplementation(() => {})
+    for (const props of requests) {
+      const planned = await render(file, props, true, { debug: true })
+      const full = await render(file, props, false)
+      const stylesOf = (html: string): string[] => [...html.matchAll(/<style data-stx-scoped[^>]*>\s*([\s\S]*?)<\/style>/g)].map(([, css]) => /\.(first|second|third)/.exec(css!)?.[1] ?? '').filter(Boolean)
+      const wanted = stylesOf(full)
+      expect(wanted).toHaveLength(props.parts.length)
+      // The first request's own styles stay on the page. The rest are the full render's, in its order.
+      expect(stylesOf(planned)).toEqual(['first', 'second', 'third'].filter(name => name === 'second' || wanted.includes(name)))
+      const factories = [...full.matchAll(/__stxComponentFactories[^"]*"([0-9a-f]{16})"/g)].map(([, id]) => id!)
+      expect(factories).toHaveLength(props.parts.length)
+      const linked = [...planned.matchAll(/\/_stx\/modules\.([0-9a-f]+)\.js/g)].map(([, hash]) => fs.readFileSync(path.join(state, 'module-bundles', `${hash}.js`), 'utf8')).join('')
+      for (const id of factories) expect(linked).toContain(`factories["${id}"]`)
+    }
+    const fullRenders = warned.mock.calls.filter(([message]) => /plan:/.test(String(message)))
+    warned.mockRestore()
+    expect(fullRenders).toEqual([])
+  })
+
   it('keeps the stylesheet complete for classes that come with a request', async () => {
     const file = write('styles.stx', page('<p class="{{ tone }}" id="p">x</p>@if(big)<p class="text-4xl">big</p>@endif', 'export const tone = $props.tone\nexport const big = $props.big'))
     const stylesheet = (html: string): string => fs.readFileSync(path.join(state, 'css-assets', `${/css\.([0-9a-f]+)\.css/.exec(html)![1]}.css`), 'utf8')

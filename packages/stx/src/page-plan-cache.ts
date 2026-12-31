@@ -187,7 +187,7 @@ async function fill(key: string, kept: KeptPlan, template: string, context: Cont
   let parts = kept.parts.get(partsKey)
   if (!parts) kept.parts.set(partsKey, parts = await renderPlanComponents(plan, context, filePath, options))
 
-  const page = renderPagePlan(plan, context, options, parts.html)
+  const page = renderPagePlan(plan, context, options, parts)
   const missing = await missingStyles([...page.classes, ...parts.classes], kept)
   if (missing.length === 0) return page.html
 
@@ -207,7 +207,7 @@ async function fill(key: string, kept: KeptPlan, template: string, context: Cont
   const styling = kept.styling.then(() => addStyles(key, kept, missing, parts, options))
   kept.styling = styling.catch(() => {})
   await styling
-  return renderPagePlan(plan, context, options, parts.html).html
+  return renderPagePlan(plan, context, options, parts).html
 }
 
 /**
