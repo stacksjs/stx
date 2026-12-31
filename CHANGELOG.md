@@ -1,5 +1,29 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1110...v0.2.1111)
+
+## ✨ Features
+
+- **native**: add RenderSurface primitive contract and presentRegionFrame helper ([1de47a8](https://github.com/stacksjs/stx/commit/1de47a8)) _(by Chris <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **typecheck**: validate native primitive props against primitives.ts (#2395) ([b93ea24](https://github.com/stacksjs/stx/commit/b93ea24)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2395](https://github.com/stacksjs/stx/issues/2395))
+
+## ⚡ Performance Improvements
+
+- **signals**: tighten appearance runtime to stay under 65KB gzip budget ([5872e30](https://github.com/stacksjs/stx/commit/5872e30)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1111 ([1c7acd7](https://github.com/stacksjs/stx/commit/1c7acd7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1109...v0.2.1110)
 
 ## 🐛 Bug Fixes
