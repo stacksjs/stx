@@ -57,11 +57,19 @@ function fakeMatchMedia(query: string) {
 
 const saved: Record<string, any> = {}
 
+/** What each useColorMode here listens to. No component ends them, so the next test file would still have them. */
+let followed: Array<Parameters<Window['addEventListener']>> = []
+
 beforeAll(() => {
   saved.localStorage = g.localStorage
   saved.matchMedia = g.matchMedia
   saved.windowLocalStorage = g.window?.localStorage
   saved.windowMatchMedia = g.window?.matchMedia
+  saved.addEventListener = g.window.addEventListener
+  g.window.addEventListener = (...listener: Parameters<Window['addEventListener']>) => {
+    followed.push(listener)
+    saved.addEventListener.apply(g.window, listener)
+  }
 
   g.localStorage = store
   g.matchMedia = fakeMatchMedia
@@ -75,6 +83,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+  g.window.addEventListener = saved.addEventListener
   g.localStorage = saved.localStorage
   g.matchMedia = saved.matchMedia
   if (g.window) {
@@ -101,7 +110,11 @@ beforeEach(() => {
   delete g.window.__STX_COLOR_MODE__
 })
 
-afterEach(reset)
+afterEach(() => {
+  for (const [type, listener] of followed) g.window.removeEventListener(type, listener)
+  followed = []
+  reset()
+})
 
 type Factory = (options?: Record<string, any>) => any
 
