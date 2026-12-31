@@ -68,57 +68,62 @@ ${hasUseReactiveProp ? `
     }
     return e;
   }
-  function _stxParseProp(v, kind, fallback) {
-    if (kind === 'string') return v == null ? '' : String(v);
-    if (kind === 'boolean') return v === '' || v === 'true' ? true : (v === 'false' || v == null ? false : Boolean(v));
+  function _stxParseProp(v, defaultValue) {
+    if (typeof defaultValue === 'string') return v == null ? '' : String(v);
+    if (typeof defaultValue === 'boolean') return v === '' || v === 'true' ? true : (v === 'false' || v == null ? false : Boolean(v));
     if (v === '' || v === 'true') return true;
     if (v === 'false') return false;
     if (typeof v === 'string' && (v.charCodeAt(0) === 91 || v.charCodeAt(0) === 123)) { try { return JSON.parse(v); } catch (e) {} }
-    return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : (kind === 'number' ? fallback : v);
+    return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : (typeof defaultValue === 'number' ? defaultValue : v);
   }
-  function _stxReadAttr(root, names) {
-    if (root && root.hasAttribute) for (var i = 0; i < names.length; i++) if (root.hasAttribute(names[i])) return { has: true, raw: root.getAttribute(names[i]) };
+  function _stxReadAttr(root, attributeNames) {
+    if (root && root.hasAttribute) {
+      for (var i = 0; i < attributeNames.length; i++) {
+        var candidate = attributeNames[i];
+        if (root.hasAttribute(candidate)) return { has: true, raw: root.getAttribute(candidate) };
+      }
+    }
     return { has: false, raw: null };
   }
   function _stxTakeDirect(d, target, fb) { for (var k in d) if (d[k] === target) delete d[k]; return target.missing ? fb : target.value; }
 
   function useReactiveProp(name, defaultValue, opts) {
     opts = opts || {};
-    var defKind = typeof defaultValue, parse = opts.parse || function(v) { return _stxParseProp(v, defKind, defaultValue); };
-    var root = window.__STX_CURRENT_ELEMENT__, meta = _stxPropMeta(name), attrs = meta.a, sv = defaultValue;
+    var parse = opts.parse || function(v) { return _stxParseProp(v, defaultValue); };
+    var root = window.__STX_CURRENT_ELEMENT__, meta = _stxPropMeta(name), attributeNames = meta.a, sv = defaultValue;
     if (root && root.getAttribute) {
       var sp = root.getAttribute('data-stx-props');
       if (sp) {
         try {
           var cached = root.__stx_pp, pp = cached && cached[0] === sp ? cached[1] : (root.__stx_pp = [sp, __stxParsedProps(sp)])[1];
-          if (__stxIsEnumerable.call(pp, name)) sv = pp[name];
-          else if (__stxIsEnumerable.call(pp, meta.c)) sv = pp[meta.c];
+          if (Object.prototype.hasOwnProperty.call(pp, name)) sv = pp[name];
+          else if (Object.prototype.hasOwnProperty.call(pp, meta.c)) sv = pp[meta.c];
           if (sv && typeof sv === 'object' && sv !== defaultValue) sv = JSON.parse(JSON.stringify(sv));
         } catch (e) {}
       }
     }
-    var fb = typeof sv === 'string' && (opts.parse || defKind !== 'string') ? parse(sv) : sv;
-    var init, lastRaw = null, ia = _stxReadAttr(root, attrs), idv = root && root.__stx_direct_prop_values, id = idv && (idv[name] || idv[meta.k] || idv[meta.l]);
+    var fb = typeof sv === 'string' && (opts.parse || typeof defaultValue !== 'string') ? parse(sv) : sv;
+    var init, lastRaw = null, ia = _stxReadAttr(root, attributeNames), idv = root && root.__stx_direct_prop_values, id = idv && (idv[name] || idv[meta.k] || idv[meta.l]);
     if (id && id.raw === ia.raw) { lastRaw = ia.raw; init = _stxTakeDirect(idv, id, fb); }
     else if (ia.has) { lastRaw = ia.raw; init = parse(lastRaw); }
     else init = fb;
     var s = state(init);
-    s.__stx_resetProp = function() { lastRaw = _stxReadAttr(root, attrs).raw; s.set(fb); };
+    s.__stx_resetProp = function() { lastRaw = _stxReadAttr(root, attributeNames).raw; s.set(fb); };
     s.__stx_syncAttr = function(raw) { lastRaw = raw; };
     if (!root) return s;
     var ps = root.__stx_reactive_prop_signals || (root.__stx_reactive_prop_signals = {});
     function reg() { ps[name] = ps[meta.k] = ps[meta.l] = s; }
     reg();
     function sync() {
-      var a = _stxReadAttr(root, attrs), raw = a.raw, dv = root.__stx_direct_prop_values, d = dv && (dv[name] || dv[meta.k] || dv[meta.l]);
+      var a = _stxReadAttr(root, attributeNames), raw = a.raw, dv = root.__stx_direct_prop_values, d = dv && (dv[name] || dv[meta.k] || dv[meta.l]);
       if (raw === lastRaw && !(d && d.raw === raw)) return;
       lastRaw = raw;
       var next = d && d.raw === raw ? _stxTakeDirect(dv, d, fb) : a.has ? parse(raw) : fb;
       if (next !== s()) s.set(next);
     }
-    var conn = true, stop = stxHost.observeAttributes(root, attrs, sync);
-    onMount(function() { if (!conn) { conn = true; reg(); stop = stxHost.observeAttributes(root, attrs, sync); sync(); } });
-    onDestroy(function() { conn = false; stop(); for (var i = 0; i < attrs.length; i++) if (ps[attrs[i]] === s) delete ps[attrs[i]]; });
+    var connected = true, stopObserving = stxHost.observeAttributes(root, attributeNames, sync);
+    onMount(function() { if (connected) return; connected = true; reg(); stopObserving = stxHost.observeAttributes(root, attributeNames, sync); sync(); });
+    onDestroy(function() { connected = false; stopObserving(); for (var i = 0; i < attributeNames.length; i++) if (ps[attributeNames[i]] === s) delete ps[attributeNames[i]]; });
     return s;
   }` : ''}
 ${hasUseEventListener ? `

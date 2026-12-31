@@ -531,8 +531,11 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
   // structured value kept structured for a native host. Shared by
   // processElement and the native row plans so both write a value one way.
   function _strAttrVal(v) {
-    if (typeof v !== 'object' || v === null) return v;
-    try { return JSON.stringify(v); } catch (e) { return String(v); }
+    var attrValue = v;
+    if (typeof v === 'object' && v !== null) {
+      try { attrValue = JSON.stringify(v); } catch (e) { attrValue = String(v); }
+    }
+    return attrValue;
   }
   function applyBoundAttribute(el, attrName, v, attributesVisible, urlWarning) {
     if (attrName === 'value' && 'value' in el) {
