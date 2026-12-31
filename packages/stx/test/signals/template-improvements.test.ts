@@ -368,7 +368,8 @@ describe('Minified runtime compatibility', () => {
   it('should produce valid minified output with new features', () => {
     const minified = generateSignalsRuntime()
     expect(() => new Function(minified)).not.toThrow()
-    expect(gzipSync(minified).length).toBeLessThan(65 * 1024)
+    // 66 KB since #2392 synced useColorMode instances across the document.
+    expect(gzipSync(minified).length).toBeLessThan(66 * 1024)
   })
 
   it('preserves the public formatting helpers after minification', () => {
