@@ -334,6 +334,65 @@ window.probe = { requested, heard }
   }, 30_000)
 })
 
+describe('<SettingsPane defer> native layout (#2402)', () => {
+  it('leaves the open pane the only laid-out child of the content area, before and after a switch', async () => {
+    const settingsDir = resolve(import.meta.dir, '../../src/ui/settings')
+    const source = `
+@import('SettingsWindow', '${settingsDir}/SettingsWindow.stx')
+@import('SettingsSidebarGroup', '${settingsDir}/SettingsSidebarGroup.stx')
+@import('SettingsSidebarItem', '${settingsDir}/SettingsSidebarItem.stx')
+@import('SettingsPane', '${settingsDir}/SettingsPane.stx')
+<SettingsWindow id="prefs" title="Settings">
+  <template #sidebar>
+    <SettingsSidebarGroup>
+      <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" />
+      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" />
+      <SettingsSidebarItem id="appearance" label="Appearance" symbol="paintbrush.fill" />
+    </SettingsSidebarGroup>
+  </template>
+  <SettingsPane id="workspaces" title="Workspaces" active>
+    <span data-native="Text" testID="workspaces-body">Workspaces</span>
+  </SettingsPane>
+  <SettingsPane id="general" title="General" defer>
+    <span data-native="Text" testID="general-body">General</span>
+  </SettingsPane>
+  <SettingsPane id="appearance" title="Appearance" defer>
+    <span data-native="Text" testID="appearance-body">Appearance</span>
+  </SettingsPane>
+</SettingsWindow>`
+
+    const { code } = await compileNativeScreen(source, { minify: false })
+    const host = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+    try {
+      await host.settle()
+      const content = () => {
+        const open = host.all().find(node => node.props['data-settings-pane'] === 'workspaces')!
+        return host.all().find(node => node.children.includes(open))!
+      }
+      // Every child of the content area takes a flex share unless it is hidden, so a deferred
+      // pane must be hidden on the node that sits there, not only on a node inside it.
+      const laidOut = () => content().children
+        .filter((child): child is Exclude<typeof child, string> => typeof child !== 'string' && child.style.display !== 'none')
+        .map(child => child.props['data-settings-pane'] ?? child.type)
+      expect(laidOut()).toEqual(['workspaces'])
+
+      host.press(host.byTestID('settings-item-general')!)
+      await host.settle()
+      expect(laidOut()).toEqual(['general'])
+      expect(host.byTestID('general-body')).toBeDefined()
+      expect(host.byTestID('appearance-body')).toBeUndefined()
+
+      host.press(host.byTestID('settings-item-appearance')!)
+      await host.settle()
+      expect(laidOut()).toEqual(['appearance'])
+      expect(host.mutationErrors).toEqual([])
+    }
+    finally {
+      host.unmount()
+    }
+  }, 30_000)
+})
+
 describe('SettingsWindowView web preload APIs', () => {
   it('honors explicit pane ahead of initialPane and storageKey in SettingsWindowView (#2382)', () => {
     const root = document.createElement('div')
