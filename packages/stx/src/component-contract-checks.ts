@@ -4,6 +4,15 @@ import type { TemplateExpression } from './stx-virtual-ts'
 import { componentContract, COMPONENT_CONTRACT_HELPERS } from './component-contract'
 import { buildStxIndex, componentImportCandidates, resolveComponentFileSync, resolvePackageDir } from './component-resolution'
 import { rendersAsElement } from './component-tags'
+import {
+  findNativePrimitivesModule,
+  isUniversalPrimitiveAttribute,
+  NATIVE_PRIMITIVE_CONTRACT_HELPERS,
+  NATIVE_PRIMITIVE_CONTRACTS,
+  nativePrimitiveEventProp,
+  normalizeNativePrimitiveProp,
+  staticNativeBagType,
+} from './native-primitive-contracts'
 import { stripCommentsAndLiterals } from './strip-literals'
 
 interface ComponentAttribute {
@@ -75,6 +84,7 @@ export interface ContractCheckOptions {
   filePath: string
   componentsDir?: string
   projectRoot?: string
+  pluginComponentDirs?: readonly string[]
   readComponent?: (file: string) => string | undefined
   scriptCode: (source: string, file: string) => string
 }
@@ -131,6 +141,8 @@ export function componentContractChecks(source: string, masked: string, options:
   }
   const context = { __importedComponents: imported }
   const contracts = new Map<string, ReturnType<typeof componentContract>>()
+  let nativePrimitivesModule: string | null | undefined
+  let nativePrimitivesImported = false
   const position = (offset: number, code: string, attribute?: string): TemplateExpression => {
     const before = source.slice(0, offset)
     return { code, offset, attribute, anchor: true, kind: 'directive', line: before.split('\n').length, column: offset - before.lastIndexOf('\n') }
@@ -142,7 +154,81 @@ export function componentContractChecks(source: string, masked: string, options:
   for (const tag of componentOpenTags(masked)) {
     if (rendersAsElement(tag.name) || tag.name === 'component') continue
     const file = resolveComponentFileSync(tag.name, options.filePath, options, context)
-    if (!file) continue
+    if (!file) {
+      const primitive = NATIVE_PRIMITIVE_CONTRACTS[tag.name]
+      if (!primitive) continue
+      if (nativePrimitivesModule === undefined)
+        nativePrimitivesModule = findNativePrimitivesModule(options.filePath)
+      if (!nativePrimitivesModule) continue
+      if (!nativePrimitivesImported) {
+        nativePrimitivesImported = true
+        declarations.push(
+          `import type * as __StxNativePrimitives from ${JSON.stringify(nativePrimitivesModule)};`,
+          NATIVE_PRIMITIVE_CONTRACT_HELPERS,
+        )
+      }
+      const baseType = `__StxNativeNormalize<__StxNativePrimitives.${primitive.propsType}>`
+      const propsType = primitive.extraPropsType ? `${baseType} & ${primitive.extraPropsType}` : baseType
+      const present: string[] = []
+      let hasDynamicSpread = false
+      for (const attribute of tag.attributes) {
+        const { name, offset } = attribute
+        const value = attribute.value === true ? 'true' : attribute.value
+        if (name === 'v-bind' || name.startsWith('...')) {
+          hasDynamicSpread = true
+          continue
+        }
+        if (name.startsWith('@') || name.startsWith('v-on:') || name.startsWith('x-on:')) {
+          const eventProp = nativePrimitiveEventProp(name)
+          if (eventProp) {
+            present.push(eventProp)
+            if (attribute.value !== true)
+              events.set(offset, `__StxNativeEvent<__StxNativePrimitives.${primitive.propsType}, ${JSON.stringify(eventProp)}>`)
+          }
+          continue
+        }
+        const model = /^(?:v|x)-model(?::([\w-]+))?(?:\.[\w-]+)*$/.exec(name)
+        if (model) {
+          const modelProp = normalizeNativePrimitiveProp(model[1] || 'value', primitive)
+          present.push(modelProp)
+          check(position(offset, value, name), `;void (({ ${JSON.stringify(modelProp)}: (`, `) }) satisfies Partial<${propsType}>);`)
+          continue
+        }
+        if (name.startsWith('v-') && !name.startsWith('v-bind:')) continue
+        if (name.startsWith('x-') && !name.startsWith('x-bind:')) continue
+        if (/^:(?:if|for|show|key|else)(?:$|[.:-])/.test(name)) continue
+        const rawProp = name.replace(/^:|^v-bind:|^x-bind:/, '')
+        const prop = normalizeNativePrimitiveProp(rawProp, primitive)
+        present.push(prop)
+        const dynamic = name.startsWith(':') || name.startsWith('v-bind:') || name.startsWith('x-bind:') || attribute.braced
+        const isUniversal = isUniversalPrimitiveAttribute(name, prop)
+        if (isUniversal) {
+          if (prop === 'class' || prop === 'className' || prop === 'style') {
+            const code = dynamic ? value : attribute.value !== true ? JSON.stringify(value) : 'true'
+            check(position(offset, code, name), `;void (({ ${JSON.stringify(prop)}: (`, `) }) satisfies Partial<${propsType}>);`)
+          }
+          continue
+        }
+        if (dynamic) {
+          check(position(offset, value, name), `;void (({ ${JSON.stringify(prop)}: (`, `) }) satisfies Partial<${propsType}>);`)
+        }
+        else if (attribute.value !== true && value.includes('{{')) {
+          // Interpolated static attributes still validate the prop name without rejecting the template string as a non-string type.
+          check(position(offset, 'undefined as any', name), `;void (({ ${JSON.stringify(prop)}: (`, `) }) satisfies Partial<${propsType}>);`)
+        }
+        else {
+          const code = attribute.value !== true ? JSON.stringify(value) : 'true'
+          const bagType = attribute.value !== true ? staticNativeBagType(propsType, value) : `Partial<${propsType}>`
+          check(position(offset, code, name), `;void (({ ${JSON.stringify(prop)}: (`, `) }) satisfies ${bagType});`)
+        }
+      }
+      if (!hasDynamicSpread) {
+        const fields = [...new Set(present)].map(name => `${JSON.stringify(name)}: undefined as any`).join(', ')
+        const expression = position(tag.offset, `<${tag.name}>`)
+        checks.push({ expression, statement: { text: `;void ({ ${fields} } satisfies ${propsType} & Record<string, unknown>);`, prefixLength: 0 } })
+      }
+      continue
+    }
     let contract = contracts.get(file)
     if (!contract) {
       let child: string | undefined
@@ -182,5 +268,5 @@ export function componentContractChecks(source: string, masked: string, options:
       checks.push({ expression, statement: { text: `;void ({ ${fields} } satisfies ${contract.props} & Record<string, unknown>);`, prefixLength: 0 } })
     }
   }
-  return { declarations: contracts.size ? declarations.join('\n') : '', checks, events, dependencies }
+  return { declarations: (contracts.size || nativePrimitivesImported) ? declarations.join('\n') : '', checks, events, dependencies }
 }
