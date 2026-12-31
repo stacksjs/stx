@@ -28,6 +28,8 @@ import path from 'node:path'
 import type { CssContentGlobIndex } from './dev-server/ts-css'
 import { tagAttributes } from './document-tags'
 import { extractPageMetaFromSource } from './page-meta'
+import { classifyAllScripts } from './script-classifier'
+import { hasDeferredFragmentSlot, stripDeferredFragmentBodies, stripTagBodies } from './static-fragments'
 
 export interface SsgCssScopeRoute {
   filePath: string
@@ -159,6 +161,7 @@ function uniqueDirs(projectRoot: string, candidates: Array<string | undefined>):
 
 interface StaticFileInspection {
   refs: string[]
+  excludedRefs: string[]
   layoutPath: string | null
   directGroup: string | null
 }
@@ -198,6 +201,7 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
   // Exact name / kebab-case matches at shallower paths win first so an unrelated
   // component in another directory is never pulled in by accident.
   const componentLookup = new Map<string, string>()
+  const componentFileBaseNames = new Map<string, string>()
   const registerComponentFile = (absFile: string, baseDir: string): void => {
     const ext = path.extname(absFile).toLowerCase()
     if (ext !== '.stx')
@@ -208,6 +212,8 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
     const baseName = parsed.base.toLowerCase() === 'index' && parsed.dir
       ? path.basename(parsed.dir)
       : parsed.base
+    if (baseName && !componentFileBaseNames.has(absFile))
+      componentFileBaseNames.set(absFile, baseName)
     const keys = [
       baseName,
       baseName.toLowerCase(),
@@ -330,7 +336,13 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
   const resolveRelativeImport = (specifier: string, fromFile: string): string | null => {
     const base = path.resolve(path.dirname(fromFile), specifier)
     const resolved = resolveWithExtensions(base, ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.stx'])
-    if (resolved && isTrackableProjectFile(resolved))
+    if (!resolved)
+      return null
+    // Never follow imports into non-code/non-template assets such as package.json (#2393).
+    const ext = path.extname(resolved).toLowerCase()
+    if (!SCRIPT_EXTS.has(ext) && !TEMPLATE_EXTS.has(ext))
+      return null
+    if (isTrackableProjectFile(resolved))
       return resolved
     return null
   }
@@ -356,6 +368,26 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
     }
   }
 
+  // Identify local project components that wrap `<slot>` inside a
+  // `data-stx-defer-fragment` host (for example `<WorkspaceDeferredContent>`),
+  // so their caller slot contents stay deferred and are not pulled back into
+  // eager page CSS (#2393).
+  const deferredWrapperTags = new Set<string>()
+  for (const [absFile, baseName] of componentFileBaseNames) {
+    const componentSource = readSource(absFile)
+    if (componentSource && hasDeferredFragmentSlot(componentSource)) {
+      deferredWrapperTags.add(baseName)
+      deferredWrapperTags.add(toKebabCase(baseName))
+    }
+  }
+
+  const eagerTemplateSource = (source: string): string => {
+    let eager = stripDeferredFragmentBodies(source)
+    if (deferredWrapperTags.size > 0)
+      eager = stripTagBodies(eager, deferredWrapperTags)
+    return eager
+  }
+
   const inspectionCache = new Map<string, StaticFileInspection>()
   const inspectFile = (filePath: string): StaticFileInspection => {
     const abs = path.resolve(filePath)
@@ -366,12 +398,13 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
     const ext = path.extname(abs).toLowerCase()
     const source = readSource(abs)
     if (!source) {
-      const empty: StaticFileInspection = { refs: [], layoutPath: null, directGroup: null }
+      const empty: StaticFileInspection = { refs: [], excludedRefs: [], layoutPath: null, directGroup: null }
       inspectionCache.set(abs, empty)
       return empty
     }
 
     const refs = new Set<string>()
+    const excludedRefs = new Set<string>()
     let layoutPath: string | null = null
     let directGroup: string | null = null
 
@@ -417,11 +450,16 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
         }
       }
 
+      // Strip deferred fragment bodies before collecting eager component,
+      // partial, and client-script edges so deferred subtrees do not leak back
+      // into the initial stylesheet (#2393).
+      const eagerSource = eagerTemplateSource(source)
+
       // 2. @include / @includeIf / @includeWhen / @includeUnless / @includeFirst / @component
       for (const re of [INCLUDE_SINGLE_RE, INCLUDE_COND_RE]) {
         re.lastIndex = 0
         let incMatch: RegExpExecArray | null
-        while ((incMatch = re.exec(source)) !== null) {
+        while ((incMatch = re.exec(eagerSource)) !== null) {
           const resolved = resolvePartialName(incMatch[1]!, abs)
           if (resolved)
             refs.add(resolved)
@@ -429,7 +467,7 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
       }
       INCLUDE_FIRST_RE.lastIndex = 0
       let firstMatch: RegExpExecArray | null
-      while ((firstMatch = INCLUDE_FIRST_RE.exec(source)) !== null) {
+      while ((firstMatch = INCLUDE_FIRST_RE.exec(eagerSource)) !== null) {
         QUOTED_LITERAL_RE.lastIndex = 0
         let qMatch: RegExpExecArray | null
         while ((qMatch = QUOTED_LITERAL_RE.exec(firstMatch[1]!)) !== null) {
@@ -439,9 +477,9 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
         }
       }
 
-      // 3. Local <PascalCase> component tags
+      // 3. Local <PascalCase> component tags (eager markup only)
       if (componentLookup.size > 0) {
-        const stripped = source.replace(HTML_COMMENT_RE, '')
+        const stripped = eagerSource.replace(HTML_COMMENT_RE, '')
         PASCAL_TAG_RE.lastIndex = 0
         let tagMatch: RegExpExecArray | null
         while ((tagMatch = PASCAL_TAG_RE.exec(stripped)) !== null) {
@@ -455,17 +493,63 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
         }
       }
 
-      // 4. Relative imports in <script> blocks
-      if (source.includes('<script')) {
-        RELATIVE_IMPORT_RE.lastIndex = 0
-        let impMatch: RegExpExecArray | null
-        while ((impMatch = RELATIVE_IMPORT_RE.exec(source)) !== null) {
-          const spec = impMatch[1] ?? impMatch[2]
-          if (!spec)
-            continue
-          const resolved = resolveRelativeImport(spec, abs)
-          if (resolved)
-            refs.add(resolved)
+      // 4. Relative imports in client/signals <script> blocks only.
+      // Never crawl <script server> imports into backend modules such as
+      // app/Services/**, app/Support/**, config/**, or package.json (#2393).
+      if (eagerSource.includes('<script')) {
+        const { client, signals, server } = classifyAllScripts(eagerSource)
+        for (const block of [...client, ...signals]) {
+          RELATIVE_IMPORT_RE.lastIndex = 0
+          let impMatch: RegExpExecArray | null
+          while ((impMatch = RELATIVE_IMPORT_RE.exec(block.content)) !== null) {
+            const spec = impMatch[1] ?? impMatch[2]
+            if (!spec)
+              continue
+            const resolved = resolveRelativeImport(spec, abs)
+            if (resolved)
+              refs.add(resolved)
+          }
+        }
+        for (const block of server) {
+          RELATIVE_IMPORT_RE.lastIndex = 0
+          let impMatch: RegExpExecArray | null
+          while ((impMatch = RELATIVE_IMPORT_RE.exec(block.content)) !== null) {
+            const spec = impMatch[1] ?? impMatch[2]
+            if (!spec)
+              continue
+            const resolved = resolveRelativeImport(spec, abs)
+            if (resolved && !refs.has(resolved))
+              excludedRefs.add(resolved)
+          }
+        }
+      }
+
+      // Record components/partials referenced ONLY inside stripped deferred
+      // fragment bodies so runtime build-cache dependencies from deferred
+      // subtrees are not pulled back into eager CSS (#2393).
+      if (eagerSource !== source) {
+        if (componentLookup.size > 0) {
+          const strippedAll = source.replace(HTML_COMMENT_RE, '')
+          PASCAL_TAG_RE.lastIndex = 0
+          let tagMatch: RegExpExecArray | null
+          while ((tagMatch = PASCAL_TAG_RE.exec(strippedAll)) !== null) {
+            const tag = tagMatch[1]!
+            const target = componentLookup.get(tag)
+              ?? componentLookup.get(tag.toLowerCase())
+              ?? componentLookup.get(toKebabCase(tag))
+              ?? componentLookup.get(normalizeKey(tag))
+            if (target && !refs.has(target) && isTrackableProjectFile(target))
+              excludedRefs.add(target)
+          }
+        }
+        for (const re of [INCLUDE_SINGLE_RE, INCLUDE_COND_RE]) {
+          re.lastIndex = 0
+          let incMatch: RegExpExecArray | null
+          while ((incMatch = re.exec(source)) !== null) {
+            const resolved = resolvePartialName(incMatch[1]!, abs)
+            if (resolved && !refs.has(resolved))
+              excludedRefs.add(resolved)
+          }
         }
       }
     }
@@ -484,6 +568,7 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
 
     const inspection: StaticFileInspection = {
       refs: [...refs],
+      excludedRefs: [...excludedRefs],
       layoutPath,
       directGroup,
     }
@@ -623,15 +708,23 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
     }
   }
 
-  // Compute cache-salt fingerprint for unrendered files and group topology.
-  const unrenderedFiles = new Set<string>(ungroupedFallbackFiles)
-  for (const bucket of dynamicFilesByGroup.values()) {
-    for (const file of bucket)
+  // Compute cache-salt fingerprint for unrendered files matched by content globs.
+  const unrenderedFiles = new Set<string>()
+  for (const file of ungroupedFallbackFiles) {
+    if (contentIndex.fileSet.has(file))
       unrenderedFiles.add(file)
   }
+  for (const bucket of dynamicFilesByGroup.values()) {
+    for (const file of bucket) {
+      if (contentIndex.fileSet.has(file))
+        unrenderedFiles.add(file)
+    }
+  }
   for (const bucket of dynamicFilesByLayout.values()) {
-    for (const file of bucket)
-      unrenderedFiles.add(file)
+    for (const file of bucket) {
+      if (contentIndex.fileSet.has(file))
+        unrenderedFiles.add(file)
+    }
   }
   const unrenderedClassesDigest = contentIndex.fingerprintFiles(unrenderedFiles)
   const unrenderedFingerprint = [
@@ -639,18 +732,62 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
     unrenderedClassesDigest,
   ].filter(Boolean).join(':')
 
+  const eagerClassesCache = new Map<string, readonly string[]>()
+  const scanMatchedFile = async (file: string): Promise<readonly string[]> => {
+    const ext = path.extname(file).toLowerCase()
+    if (deferredWrapperTags.size > 0 && TEMPLATE_EXTS.has(ext) && contentIndex.scanSource) {
+      const cached = eagerClassesCache.get(file)
+      if (cached)
+        return cached
+      const raw = readSource(file)
+      if (raw) {
+        const strippedDirect = stripDeferredFragmentBodies(raw)
+        const strippedAll = stripTagBodies(strippedDirect, deferredWrapperTags)
+        if (strippedAll !== strippedDirect) {
+          const extracted = contentIndex.scanSource(strippedAll)
+          eagerClassesCache.set(file, extracted)
+          return extracted
+        }
+      }
+    }
+    return contentIndex.scanFile(file)
+  }
+
   const resolveForPage = async (
     routeFilePath: string,
     runtimeDependencies?: Iterable<string>,
     renderedGroup?: string,
   ): Promise<ScopedPageCssClasses> => {
-    const entryFiles: string[] = [path.resolve(routeFilePath)]
+    const pageFiles = collectGraph([routeFilePath])
     if (runtimeDependencies) {
-      for (const dep of runtimeDependencies)
-        entryFiles.push(path.resolve(dep))
+      // Collect files reachable only from stripped deferred fragments or
+      // `<script server>` blocks so build-cache dependencies recorded during
+      // rendering do not pull deferred or server-only files back into eager CSS (#2393).
+      const excludedSeeds: string[] = []
+      for (const file of pageFiles) {
+        for (const ref of inspectFile(file).excludedRefs) {
+          if (!pageFiles.has(ref))
+            excludedSeeds.push(ref)
+        }
+      }
+      const excludedGraph = excludedSeeds.length > 0 ? collectGraph(excludedSeeds) : new Set<string>()
+      const extraEntries: string[] = []
+      for (const dep of runtimeDependencies) {
+        const abs = path.resolve(dep)
+        if (pageFiles.has(abs) || excludedGraph.has(abs))
+          continue
+        const ext = path.extname(abs).toLowerCase()
+        if (!TEMPLATE_EXTS.has(ext) && !SCRIPT_EXTS.has(ext))
+          continue
+        extraEntries.push(abs)
+      }
+      if (extraEntries.length > 0) {
+        for (const file of collectGraph(extraEntries)) {
+          if (!excludedGraph.has(file))
+            pageFiles.add(file)
+        }
+      }
     }
-
-    const pageFiles = collectGraph(entryFiles)
     const group = renderedGroup !== undefined ? renderedGroup.trim() : resolveStaticGroup(routeFilePath)
     const layout = inspectFile(routeFilePath).layoutPath
 
@@ -675,10 +812,11 @@ export function createSsgCssScope(options: SsgCssScopeOptions): SsgCssScope {
       }
     }
 
-    const sortedFiles = [...pageFiles].sort()
+    // Only scan files that actually match config/css.ts `content` globs (#2393).
+    const sortedFiles = [...pageFiles].filter(file => contentIndex.fileSet.has(file)).sort()
     const classSet = new Set<string>()
     for (const file of sortedFiles) {
-      const classes = await contentIndex.scanFile(file)
+      const classes = await scanMatchedFile(file)
       for (const cls of classes)
         classSet.add(cls)
     }

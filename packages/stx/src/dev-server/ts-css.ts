@@ -12,6 +12,7 @@ import { hasLocalConfig } from 'bunfig'
 import { getServeModuleBundle } from '../caching'
 import { mergeCssConfig, renderFontCSS } from '../ts-css-config'
 import { stateDir } from '../state-dir'
+import { stripDeferredFragmentBodies } from '../static-fragments'
 import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-scoping'
 import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../document-styles'
 import { colors } from './terminal-colors'
@@ -827,6 +828,8 @@ export interface CssContentGlobIndex {
   isExcluded: (filePath: string) => boolean
   /** Read and cache extracted utility classes for a file (empty if excluded or unreadable). */
   scanFile: (filePath: string) => Promise<readonly string[]>
+  /** Extract sorted unique utility classes directly from an already-filtered source string. */
+  scanSource?: (source: string) => readonly string[]
   /** Stable digest over the extracted classes of the provided files (or all matched files). */
   fingerprintFiles: (files?: Iterable<string>) => string
 }
@@ -954,6 +957,12 @@ export async function indexCssContentGlobs(
     ? hw.extractClasses(source)
     : extractClassNames(source)
 
+  const scanSource = (source: string): readonly string[] => {
+    if (!source)
+      return []
+    return [...extractHtmlUtilityClasses(source, extract)].sort()
+  }
+
   const classesByFile = new Map<string, string[]>()
   const scanFile = async (filePath: string): Promise<readonly string[]> => {
     const abs = path.resolve(filePath)
@@ -970,7 +979,10 @@ export async function indexCssContentGlobs(
         classesByFile.set(abs, [])
         return []
       }
-      const source = await fs.promises.readFile(abs, 'utf8')
+      let source = await fs.promises.readFile(abs, 'utf8')
+      const ext = path.extname(abs).toLowerCase()
+      if ((ext === '.stx' || ext === '.html' || ext === '.htm') && source.includes('data-stx-defer-fragment'))
+        source = stripDeferredFragmentBodies(source)
       const extracted = [...extractHtmlUtilityClasses(source, extract)].sort()
       classesByFile.set(abs, extracted)
       return extracted
@@ -1006,6 +1018,7 @@ export async function indexCssContentGlobs(
     classesByFile,
     isExcluded,
     scanFile,
+    scanSource,
     fingerprintFiles,
   }
 }
