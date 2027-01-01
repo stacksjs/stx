@@ -525,6 +525,11 @@ export function installCraftBridge(
     }
     craft.desktop = {
       openWindow: (options: AnyRecord) => request('Desktop', 'openWindow', [options]),
+      // Starts a window's screen ahead of time, hidden, so openWindow() with the same route and params
+      // shows it already mounted (craft-native/craft#695). Only on a host that says it can.
+      ...(capabilities.has('preloadWindow')
+        ? { preloadWindow: (options: AnyRecord) => request('Desktop', 'preloadWindow', [options]) }
+        : {}),
       closeWindow: () => request('Desktop', 'closeWindow', []),
       quit: () => request('Desktop', 'quit', []).then(Boolean),
       appearance: {
