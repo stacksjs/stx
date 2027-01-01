@@ -1115,6 +1115,18 @@ export interface StxConfig {
    */
   pagePlans?: boolean
 
+  /**
+   * With `pagePlans`, keep what each page's components rendered last in the
+   * state directory, for the first request after a restart.
+   *
+   * That output holds the request's data, so this is for an app whose state
+   * directory is as private as its database, and for components that render the
+   * same for the same props: one that shows the time would show an old one.
+   *
+   * @default false
+   */
+  keepRenderedComponents?: boolean
+
   /** Inline generated CSS up to this UTF-8 byte limit in served documents. */
   inlineGeneratedCssBytes?: number
 

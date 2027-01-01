@@ -26,6 +26,8 @@ interface KeptPlan {
   /** The state directory its stylesheet and scripts were written to. */
   state: string
   files: DepSnapshot[]
+  /** What those files held, or null when stx cannot tell which release it is. */
+  version: string | null
   classes: Set<string>
   /** The last stylesheet being made, for the next to wait on. */
   styling: Promise<unknown>
@@ -38,6 +40,14 @@ interface StoredPlan {
   css: string
   files: Array<[file: string, hash: string]>
   plan: PagePlan
+}
+
+/** What a page's components rendered last, on disk, and the data they did it from. */
+interface StoredParts {
+  engine: string
+  version: string
+  data: string
+  parts: Omit<PlannedParts, 'styles'> & { styles: Array<[string, string]> }
 }
 
 /** Pages times the shapes of data they are given. Each holds about the page's own size. */
@@ -74,11 +84,13 @@ function planKey(templateKey: string, context: Context, filePath: string, option
 
 const planFile = (key: string): string => stateDir(process.cwd(), 'page-plans', `${key}.json`)
 
+const partsFile = (key: string): string => stateDir(process.cwd(), 'page-components', `${key}.json`)
+
 const engine = (): string => `${cacheEngineFingerprint()} bun ${Bun.version}`
 
-function assetsExist(plan: PagePlan): boolean {
+function assetsExist(assets: readonly string[]): boolean {
   // Reading one also keeps it from being swept as unused.
-  return plan.assets.every((asset) => {
+  return assets.every((asset) => {
     const [, kind, hash] = /(modules|css)\.([0-9a-f]+)/.exec(asset)!
     return (kind === 'css' ? getCssServeAsset(hash!) : getServeModuleBundle(hash!)) !== undefined
   })
@@ -89,11 +101,14 @@ function keep(plan: PagePlan | null, files: Iterable<string>): KeptPlan {
     plan,
     state: stateDir(),
     files: snapshotDeps(files),
+    version: null,
     classes: new Set(plan?.classes),
     styling: Promise.resolve(),
     parts: new LRUCache(MAX_PARTS),
   }
 }
+
+const versionOf = ({ css, files }: Pick<StoredPlan, 'css' | 'files'>): string => hashOf(JSON.stringify([css, files]))
 
 async function readPlan(key: string): Promise<KeptPlan | null> {
   if (cacheEngineFingerprint() === 'unknown') return null
@@ -101,16 +116,31 @@ async function readPlan(key: string): Promise<KeptPlan | null> {
     const stored = JSON.parse(fs.readFileSync(planFile(key), 'utf8')) as StoredPlan
     if (stored.engine !== engine() || stored.css !== await getCssConfigFingerprint()) return null
     const files = stored.files.map(([file, hash]) => [path.resolve(file), hash] as const)
-    if (!files.every(([file, hash]) => hashOf(fs.readFileSync(file)) === hash) || !assetsExist(stored.plan)) return null
+    if (!files.every(([file, hash]) => hashOf(fs.readFileSync(file)) === hash) || !assetsExist(stored.plan.assets)) return null
     const now = new Date()
     // Says it was used. An install that cannot be written to is never swept either.
     try { fs.utimesSync(planFile(key), now, now) }
     catch { /* read-only */ }
-    return keep(stored.plan, files.map(([file]) => file))
+    return { ...keep(stored.plan, files.map(([file]) => file)), version: versionOf(stored) }
   }
   catch {
     // Not there yet, or not readable. It is compiled as before.
     return null
+  }
+}
+
+/** Write a file whole or not at all, and let those used longest ago go. Its owner alone can read it. */
+function store(file: string, value: unknown): void {
+  const temporary = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 })
+    fs.renameSync(temporary, file)
+    sweepPlans(path.dirname(file))
+  }
+  catch {
+    // Best effort: the next start works it out again.
+    fs.rmSync(temporary, { force: true })
   }
 }
 
@@ -127,24 +157,36 @@ function sweepPlans(directory: string): void {
 
 async function writePlan(key: string, kept: KeptPlan): Promise<void> {
   if (!kept.plan || cacheEngineFingerprint() === 'unknown') return
+  // Before waiting: loading the project's configuration can name another state directory.
   const file = planFile(key)
-  const temporary = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
   try {
-    const stored: StoredPlan = {
-      engine: engine(),
-      css: await getCssConfigFingerprint(),
-      files: kept.files.map(({ path: name }) => [path.relative(process.cwd(), name), hashOf(fs.readFileSync(name))]),
-      plan: kept.plan,
-    }
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(temporary, JSON.stringify(stored))
-    fs.renameSync(temporary, file)
-    sweepPlans(path.dirname(file))
+    const css = await getCssConfigFingerprint()
+    const files = kept.files.map(({ path: name }): [string, string] => [path.relative(process.cwd(), name), hashOf(fs.readFileSync(name))])
+    kept.version = versionOf({ css, files })
+    store(file, { engine: engine(), css, files, plan: kept.plan } satisfies StoredPlan)
   }
   catch {
-    // Best effort: the next start compiles the page again.
-    fs.rmSync(temporary, { force: true })
+    // A file that is gone again. The next start compiles the page.
   }
+}
+
+const linkedFiles = (scripts: string): string[] => [...scripts.matchAll(/\/_stx\/(?:modules|css)\.[0-9a-f]+/g)].map(([file]) => file)
+
+/** What the components rendered for this data before the server last stopped. */
+function readParts(key: string, kept: KeptPlan, data: string): PlannedParts | null {
+  if (!kept.version) return null
+  try {
+    const stored = JSON.parse(fs.readFileSync(partsFile(key), 'utf8')) as StoredParts
+    // The data itself is compared, not a hash of it: this may be one reader's.
+    if (stored.engine !== engine() || stored.version !== kept.version || stored.data !== data || !assetsExist(linkedFiles(stored.parts.scripts))) return null
+    return { ...stored.parts, styles: new Map(stored.parts.styles) }
+  }
+  catch { return null }
+}
+
+function writeParts(key: string, kept: KeptPlan, data: string, parts: PlannedParts): void {
+  if (!kept.version) return
+  store(partsFile(key), { engine: engine(), version: kept.version, data, parts: { ...parts, styles: [...parts.styles] } } satisfies StoredParts)
 }
 
 async function compile(key: string, template: string, context: Context, filePath: string, options: StxOptions): Promise<KeptPlan> {
@@ -220,7 +262,15 @@ async function fill(key: string, kept: KeptPlan, template: string, context: Cont
   const plan = kept.plan!
   const partsKey = componentKey(plan, context)
   let parts = kept.parts.get(partsKey)
-  if (!parts) kept.parts.set(partsKey, parts = await renderPlanComponents(plan, context, filePath, options))
+  if (!parts) {
+    const isKept = options.keepRenderedComponents === true && plan.components !== null
+    parts = (isKept && readParts(key, kept, partsKey)) || undefined
+    if (!parts) {
+      parts = await renderPlanComponents(plan, context, filePath, options)
+      if (isKept) writeParts(key, kept, partsKey, parts)
+    }
+    kept.parts.set(partsKey, parts)
+  }
 
   const page = renderPagePlan(plan, context, options, parts)
   const missing = await missingStyles([...page.classes, ...parts.classes], kept)

@@ -610,6 +610,12 @@ take their data through `defineClientPayload`. A page that uses anything else is
 rendered in full, and so is a single request whose values need it. Set
 `debug: true` to have stx say which page, and why.
 
+Components are rendered again when the data they read changes, and after a
+restart. An app whose state directory is as private as its database, such as a
+desktop app, can set `keepRenderedComponents: true` to keep what each page's
+components rendered last in `<state-dir>/page-components` and start from that.
+It holds request data, and a component that shows the time would show an old one.
+
 ### Sharing client code between dynamic pages
 
 A dynamically served page repeats its client code in every response. Set

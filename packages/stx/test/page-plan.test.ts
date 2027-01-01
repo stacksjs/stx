@@ -153,6 +153,35 @@ describe('page plans', () => {
     await expectSame(file, [{ rows: ['a'], name: 'x' }, { rows: ['a'], name: 'y' }, { rows: ['b', 'c'], name: 'y' }])
   })
 
+  it('keeps what components rendered last for the next start, when an app asks for it', async () => {
+    write('components/Kept.stx', '<div class="kept">@foreach(rows as row)<b>{{ row }}</b>@endforeach</div>')
+    const file = write('kept-parts.stx', page('<Kept :rows="rows" />\n<p>{{ name }}</p>', 'export const rows = $props.rows\nexport const name = $props.name'))
+    const folder = path.join(state, 'page-components')
+    await render(file, { rows: ['a'], name: 'x' }, true)
+    expect(fs.existsSync(folder)).toBe(false)
+
+    const options = { keepRenderedComponents: true }
+    const first = await render(file, { rows: ['a'], name: 'x' }, true, options)
+    const [name] = fs.readdirSync(folder)
+    const stored = path.join(folder, name!)
+    expect(fs.statSync(stored).mode & 0o777).toBe(0o600)
+    const restart = (): void => {
+      fs.writeFileSync(stored, fs.readFileSync(stored, 'utf8').replace('<b>a</b>', '<b>from disk</b>'))
+      clearRenderMemos()
+    }
+    restart()
+    expect(await render(file, { rows: ['a'], name: 'x' }, true, options)).toBe(first.replace('<b>a</b>', '<b>from disk</b>'))
+    // Other data, and another version of the component, are rendered.
+    restart()
+    expect(await render(file, { rows: ['b'], name: 'x' }, true, options)).toContain('<b>b</b>')
+    await render(file, { rows: ['a'], name: 'x' }, true, options)
+    write('components/Kept.stx', '<div class="kept newer">@foreach(rows as row)<b>{{ row }}</b>@endforeach</div>')
+    restart()
+    const newer = await render(file, { rows: ['a'], name: 'x' }, true, options)
+    expect(newer).toContain('newer')
+    expect(newer).toContain('<b>a</b>')
+  })
+
   it('gives the page the styles and scripts of components only one request has', async () => {
     for (const name of ['First', 'Second', 'Third']) {
       write(`components/${name}.stx`, `<div class="${name.toLowerCase()}"><button @click="press()">{{ pressed() ? 'on' : 'off' }}</button></div>
