@@ -419,3 +419,25 @@ const chosen = state('')
   }
   finally { screen.unmount() }
 })
+
+it('makes a sidebar item a button, so Tab and VoiceOver reach it', async () => {
+  const { code } = await compileNativeScreen(`<script client>
+const opened = state('')
+</script>
+<DesktopWindow><DesktopLayout>
+  <DesktopSidebar>
+    <DesktopSidebarList>
+      <DesktopSidebarItem testID="row" @click="opened.set('realtime')"><DesktopSidebarLabel :text="'Realtime'" /></DesktopSidebarItem>
+      <DesktopSidebarItem testID="named" accessibilityLabel="Realtime, 37 live" @click="opened.set('live')"><DesktopSidebarLabel :text="'Realtime'" /></DesktopSidebarItem>
+    </DesktopSidebarList>
+  </DesktopSidebar>
+</DesktopLayout></DesktopWindow>`, { minify: true })
+  const screen = mountNativeScreen(code, 'Screen', { platform: 'macos' })
+  try {
+    await screen.settle()
+    expect(screen.byTestID('row')!.props.accessibilityRole).toBe('button')
+    expect(screen.byTestID('named')!.props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Realtime, 37 live' })
+    expect(screen.mutationErrors).toEqual([])
+  }
+  finally { screen.unmount() }
+})
