@@ -371,6 +371,23 @@ function requestBindingsOf(pattern: string): ReturnType<typeof cspRegistry> {
   return registry
 }
 
+/** What an attribute registers with its values in. Most on a page are the same for every request. */
+const filledBindings = new LRUCache<string, { bodies: Array<[key: string, run: string]>, globals: Array<[name: string, writes: boolean]> }>(4096)
+
+function filledBindingsOf(attribute: string): { bodies: Array<[key: string, run: string]>, globals: Array<[name: string, writes: boolean]> } {
+  const cached = filledBindings.get(attribute)
+  if (cached) return cached
+  const values: string[] = []
+  const pattern = attribute.search(NUMBER_SLOT) === -1
+    ? attribute.replace(ROW_VALUE[attribute[attribute.indexOf('=') + 1] === '\'' ? '\'' : '"'], value => values.length < 10_000 ? numberSlot(values.push(value) - 1) : value)
+    : attribute
+  const fill = (text: string): string => values.length > 0 ? text.replace(NUMBER_SLOT, (_, index) => values[Number(index)]!) : text
+  const { bodies, globals } = requestBindingsOf(pattern)
+  const filled = { bodies: Array.from(bodies, ([key, run]): [string, string] => [fill(key), fill(run)]), globals: Array.from(globals) }
+  filledBindings.set(attribute, filled)
+  return filled
+}
+
 /**
  * The registry tag for attributes a page plan wrote request values into.
  *
@@ -380,17 +397,11 @@ function requestBindingsOf(pattern: string): ReturnType<typeof cspRegistry> {
 export function requestBindingsTag(attributes: readonly string[], minify: boolean): string {
   const registry = cspRegistry()
   for (const attribute of new Set(attributes)) {
-    const values: string[] = []
-    const pattern = attribute.search(NUMBER_SLOT) === -1
-      ? attribute.replace(ROW_VALUE[attribute[attribute.indexOf('=') + 1] === '\'' ? '\'' : '"'], value => values.length < 10_000 ? numberSlot(values.push(value) - 1) : value)
-      : attribute
-    const fill = (text: string): string => values.length > 0 ? text.replace(NUMBER_SLOT, (_, index) => values[Number(index)]!) : text
-    const { bodies, globals } = requestBindingsOf(pattern)
+    const { bodies, globals } = filledBindingsOf(attribute)
     for (const [key, run] of bodies) {
-      const own = fill(key)
-      if (!registry.bodies.has(own)) registry.bodies.set(own, fill(run))
+      if (!registry.bodies.has(key)) registry.bodies.set(key, run)
     }
-    addGlobals(registry.globals, Array.from(globals))
+    addGlobals(registry.globals, globals)
   }
   return registry.bodies.size ? emitCspRegistry(registry, minify, false, false, true) : ''
 }
