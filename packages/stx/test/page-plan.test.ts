@@ -250,6 +250,22 @@ export const parts = $props.parts || []
     await expectSame(file, [{ items: [item('a', true), item('b', false)] }, { items: [] }, { items: [item('a', false), item('b', false), item('c', false)] }])
   })
 
+  it('copies an object once for all the conditions that read it', async () => {
+    const file = write('copies.stx', `<main>${Array.from({ length: 12 }, (_, n) => `@if(thread.count > ${n} && thread.open)<p>${n}</p>@endif`).join('')}</main>`)
+    const thread = (reads: { count: number }): Record<string, unknown> => ({ count: 7, get open() { reads.count++; return true } })
+    await expectSame(file, [{ thread: thread({ count: 0 }) }])
+    const reads = { count: 0 }
+    expect(await render(file, { thread: thread(reads) }, true)).toContain('<p>6</p>')
+    expect(reads.count).toBeLessThan(4)
+  })
+
+  it('does not show one condition what another did to its values', async () => {
+    const reversed = `@if(order.items.reverse()[0] === 3)<p>reversed</p>@endif`
+    const file = write('changes.stx', `<main>${reversed}${reversed}@if(order.items.pop() === 3)<p>last</p>@endif@if(order.items.length === 3 && order.items[0] === 1)<p>whole</p>@endif</main>`)
+    const [page] = await expectSame(file, [{ order: { items: [1, 2, 3] } }])
+    expect(page).toContain('<p>reversed</p><p>reversed</p><p>last</p><p>whole</p>')
+  })
+
   it('fills in a partial that has a client script', async () => {
     write('partials/bell.stx', `<script client>
 const ringing = state(false)

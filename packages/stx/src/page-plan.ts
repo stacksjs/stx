@@ -1091,6 +1091,13 @@ function listOf(node: Loop, context: Context): { items: unknown[], entries: bool
   throw new PlanBailout(`${node.list} is not iterable`)
 }
 
+/** Calls that change the array they are made on. */
+const CHANGES_ITS_DATA = /\.\s*(?:copyWithin|fill|pop|push|reverse|shift|sort|splice|unshift)\s*\(/
+
+/** An expression that changes its values gets copies of its own, or the next one to read them would see that. */
+const scopeFor = (expression: string, scope: Context): Context =>
+  CHANGES_ITS_DATA.test(expression) ? { ...scope, [SANITIZE_CACHE]: undefined } : scope
+
 export interface FilledPage {
   html: string
   /** Classes that came with the request's values. */
@@ -1172,7 +1179,7 @@ export function renderPagePlan(plan: PagePlan, context: Context, options: StxOpt
           break
         }
         case 'if': {
-          const branch = node.branches.find(({ condition }) => condition === null || safeEvaluateCondition(condition, scope))
+          const branch = node.branches.find(({ condition }) => condition === null || safeEvaluateCondition(condition, scopeFor(condition, scope)))
           if (branch) walk(branch.children, scope)
           break
         }
@@ -1190,7 +1197,7 @@ export function renderPagePlan(plan: PagePlan, context: Context, options: StxOpt
           break
         }
         case 'with':
-          walk(node.children, { ...scope, ...safeEvaluateObject(node.variables, scope) })
+          walk(node.children, { ...scope, ...safeEvaluateObject(node.variables, scopeFor(node.variables, scope)) })
           break
         case 'client-expression': {
           const start = out.length
@@ -1219,7 +1226,9 @@ export function renderPagePlan(plan: PagePlan, context: Context, options: StxOpt
       }
     }
   }
-  try { walk(plan.nodes, context) }
+  // Nothing else runs until the page is filled, so the conditions on it can
+  // share one sanitized copy of each object, as the rows of a loop do.
+  try { walk(plan.nodes, { ...context, [SANITIZE_CACHE]: new WeakMap() }) }
   catch (error) {
     // The full render reports an unsafe value where it was written.
     if (error instanceof UnsafeInterpolationContextError) throw new PlanBailout(error.message)
