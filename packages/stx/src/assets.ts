@@ -2,9 +2,9 @@
 import type { StxOptions, SyntaxHighlightTheme } from './types'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHighlighter } from 'ts-syntax-highlighter'
 import { config } from './config'
 import { parseFrontmatter, parseMarkdown } from './internal-markdown'
+import { importOnce } from './lazy-module'
 import { createDetailedErrorMessage, fileExists } from './utils'
 
 // Define a cache for markdown files to avoid repeated file reads
@@ -125,10 +125,14 @@ let highlighterCache: any = null
 async function applyCodeHighlighting(html: string, theme: SyntaxHighlightTheme, highlightUnknown: boolean): Promise<string> {
   // Find all code blocks in the HTML
   const codeRegex = /<pre><code( class="language-([^"]+)")?>([^<]+)<\/code><\/pre>/g
+  if (html.search(codeRegex) === -1) return html
 
   // Initialize highlighter if needed
   if (!highlighterCache) {
     try {
+      // Every server imports this file, and the highlighter with all its
+      // languages takes longer to load than most pages take to render.
+      const { createHighlighter } = await importOnce('ts-syntax-highlighter', () => import('ts-syntax-highlighter'))
       highlighterCache = await createHighlighter({
         theme: theme || 'github-dark',
         cache: true,
