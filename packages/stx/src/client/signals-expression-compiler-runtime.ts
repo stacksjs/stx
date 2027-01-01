@@ -24,7 +24,7 @@ export const SIGNALS_EXPRESSION_COMPILER_RUNTIME = `  // Compiled expression fun
     var values = Object.create(null);
     names.forEach(function(name) {
       var value = scope[name];
-      values[name] = value && typeof value === 'function' && (value._isSignal || value._isDerived)
+      values[name] = isSigFn(value)
         && (assignment || value._isStxLoopItem || (!expressionCallsSignal(expression, name) && !expressionUsesSignalApi(expression, name))) ? value() : value;
     });
     values.$event = event;
@@ -124,5 +124,52 @@ export const SIGNALS_EXPRESSION_COMPILER_RUNTIME = `  // Compiled expression fun
     const args = new Array(keys.length);
     for (let i = 0; i < keys.length; i++) args[i] = scope[keys[i]];
     return args;
+  }
+
+  function isSigFn(v) { return v && typeof v === 'function' && (v._isSignal || v._isDerived); }
+  function _stxReportErr(e, expr, scope, el, label, audit) {
+    reportUnknownBinding(e, expr, scope, el);
+    if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn(label, expr, e);
+    else if (audit) noteExprFailure(expr, e);
+  }
+  var __STX_DIRECT_SIG_RE = /^(!?)\\s*([A-Za-z_$][\\w$]*)\\s*(?:\\(\\s*\\))?$/;
+  function __stxMakeBoundEval(scope, expr, el, label, fallback, audit, unwrapResult, subscribeAll) {
+    var m = !subscribeAll && typeof expr === 'string' && __STX_DIRECT_SIG_RE.exec(expr.trim()), s = m && scope[m[2]], run;
+    if (isSigFn(s) && !s._isStxLoopItem) {
+      run = m[1] ? function() { return !s(); } : s;
+    } else {
+      var own = !window.__STX_CSP__ && __stxOwnOf.get(scope);
+      if (!own || own[__STX_HIDDEN] !== undefined) return null;
+      var body = 'return (' + expr + ')', names = __stxNamesIn(body), keys = [], layers = [], uses = [], fn;
+      for (var i = 0; i < names.length; i++) {
+        var l = __stxLayerOf(own, names[i]);
+        if (l !== null) { keys.push(names[i]); layers.push(l); uses.push(expressionSignalUse(expr, names[i])); }
+      }
+      try { fn = __stxCompile(keys, body); } catch (e) { return null; }
+      var len = keys.length, sh = null;
+      run = function() {
+        var args = new Array(len);
+        for (var i = 0; i < len; i++) {
+          var v = layers[i][keys[i]];
+          if (isSigFn(v)) {
+            if (subscribeAll) v();
+            args[i] = v._isStxLoopItem || uses[i] === 0 ? v() : uses[i] === 1 || expressionKeepsSignal(expr, keys[i], v) ? v : v();
+          } else args[i] = v && typeof v === 'object' && v._isStxStore ? new Proxy(v, sh || (sh = new StxAutoUnwrapHandler(null, expr))) : v;
+        }
+        try { return fn.apply(null, args); }
+        catch (e1) {
+          for (var j = 0; j < len; j++) args[j] = layers[j][keys[j]];
+          return fn.apply(null, args);
+        }
+      };
+    }
+    return function() {
+      try {
+        var v = run();
+        if (unwrapResult && isSigFn(v)) v = v();
+        if (audit) noteExprSuccess(expr);
+        return v;
+      } catch (e) { _stxReportErr(e, expr, scope, el, label, audit); return fallback; }
+    };
   }
 `

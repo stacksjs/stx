@@ -64,6 +64,10 @@ const emit = defineEmits(['pane', 'search', 'navigate'])
 
 const asText = value => (value == null ? '' : String(value))
 const openPane = useModel('pane', { default: {{ pane }}, parse: asText })
+// Capture the component scope root during setup so we can tell two-way
+// `v-model:pane` (`update:pane` in `data-stx-parent-events`, #2293 / #2312)
+// apart from a one-way explicit `:pane` / `pane` override (#2382).
+const scopeRoot = typeof window !== 'undefined' ? window.__STX_CURRENT_ELEMENT__ : null
 
 const rootRef = useRef('settings')
 let settings = null
@@ -196,10 +200,27 @@ onMount(() => {
   if (!root) return
   if (storageKey) rememberedPane = useLocalStorage(settingsStorageName(storageKey), '', { serializer: paneAsIs })
 
+  // Distinguish one-way explicit `:pane` / `pane` (wins ahead of `initialPane`
+  // and `storageKey`, #2382) from two-way `v-model:pane` (whose initial value
+  // is a fallback beneath `initialPane` and `storageKey`, #2293 / #2312).
+  const readParentEvents = (el) => {
+    if (!el)
+      return ''
+    if (typeof el.getAttribute === 'function')
+      return String(el.getAttribute('data-stx-parent-events') || '')
+    if (native && window.stx && window.stx._host && typeof window.stx._host.getAttribute === 'function')
+      return String(window.stx._host.getAttribute(el, 'data-stx-parent-events') || '')
+    return ''
+  }
+  const rawParentEvents = readParentEvents(scopeRoot) || readParentEvents(root)
+  const isPaneModel = rawParentEvents.split(/\s+/).includes('update:pane')
+  const paneValue = asText(openPane())
+
   if (native) {
     const craftHost = typeof craft === 'undefined' ? null : craft
     settings = new SettingsWindowTree(window.stx._host, root, {
-      pane: asText(openPane()),
+      pane: isPaneModel ? '' : paneValue,
+      modelPane: isPaneModel ? paneValue : '',
       initialPane: {{ initialPane }},
       storageKey,
       storage: paneStorage,
@@ -245,7 +266,8 @@ onMount(() => {
     }
 
     settings = new SettingsWindowView(root, {
-      pane: asText(openPane()),
+      pane: isPaneModel ? '' : paneValue,
+      modelPane: isPaneModel ? paneValue : '',
       initialPane: requestedPane,
       storageKey,
       storage: paneStorage,

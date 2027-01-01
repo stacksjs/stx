@@ -14,6 +14,7 @@
  */
 
 import type { CraftComponentConfig } from './craft-components'
+import { collapseInterTagWhitespace } from './html-minify'
 import { createSafeFunction, isExpressionSafe, SIMPLE_PATH_MISS, tryEvaluateSimplePath } from './safe-evaluator'
 import { toScriptJson } from './script-json'
 
@@ -864,12 +865,29 @@ function escapeHTML(str: string): string {
  * Minify HTML
  */
 function minifyHTML(html: string): string {
-  return html
-    .replace(/\s+/g, ' ')
-    .replace(/>\s+</g, '><')
+  const preserved: string[] = []
+  let out = html
+    .replace(/<(pre|code|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+      preserved.push(m)
+      return `__STX_SSR_PRESERVE_${preserved.length - 1}__`
+    })
+    .replace(/\b(?:x-data|data-stx-xdata|x-init|data-stx-xinit|x-destroy|data-stx-xdestroy)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (m) => {
+      preserved.push(m)
+      return `__STX_SSR_PRESERVE_${preserved.length - 1}__`
+    })
+
+  out = collapseInterTagWhitespace(out.replace(/\s+/g, ' '))
     .replace(/\s+>/g, '>')
     .replace(/<\s+/g, '<')
-    .trim()
+
+  for (let i = 0; i < preserved.length; i++) {
+    const marker = `__STX_SSR_PRESERVE_${i}__`
+    const idx = out.indexOf(marker)
+    if (idx !== -1)
+      out = out.slice(0, idx) + preserved[i]! + out.slice(idx + marker.length)
+  }
+
+  return out.trim()
 }
 
 /**

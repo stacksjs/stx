@@ -79,7 +79,7 @@ import { existsSync } from 'node:fs'
 import { processConditionals } from './conditionals'
 import { isProduction, isTest } from './env'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
-import { skipLeadingHtmlTrivia } from './html-masking'
+import { scanHtmlScriptElements, skipLeadingHtmlTrivia } from './html-masking'
 import { processExpressions, usesSignalsInScript } from './expressions'
 import { buildRuntimeGlobalsDestructure } from './runtime-globals'
 import { rendersAsElement } from './component-renderer'
@@ -383,9 +383,9 @@ function keepOwnerStampOf(scripts: string, ownerId: string | null): string {
  * The scope-registering IIFE a partial's `<script client>` ships as, for the
  * signal and the non-signal branch alike.
  */
-function transformScopedScript(scriptContent: string, scopeId: string): string {
+function transformScopedScript(scriptContent: string, scopeId: string, resetScope = true): string {
   const tail = buildScopeRegistrationTail(scriptContent, scopeId)
-  return wrapScopedInclude(wrapClientScript(scriptContent, tail), scopeId)
+  return wrapScopedInclude(wrapClientScript(scriptContent, tail), scopeId, resetScope)
 }
 
 /**
@@ -393,9 +393,9 @@ function transformScopedScript(scriptContent: string, scopeId: string): string {
  * scope already registered.
  *
  * Set __STX_CURRENT_ELEMENT__ to this scope's root element while the body runs,
- * so element-aware primitives invoked at partial-scope time — useQuery/useFetch
- * ({ suspense: true }) registering with the nearest <Suspense> boundary,
- * defineProps/defineEmits — resolve against the right element (#1742). The
+ * so element-aware primitives invoked at partial-scope time (useQuery/useFetch
+ * with suspense registering with the nearest <Suspense> boundary,
+ * defineProps/defineEmits) resolve against the right element (#1742). The
  * scope element is already in the DOM when this inline script executes. The
  * try/finally wraps the IIFE call so __STX_CURRENT_ELEMENT__ is always restored.
  *
@@ -407,10 +407,16 @@ function transformScopedScript(scriptContent: string, scopeId: string): string {
  * global destroy queue wholesale: an in-container partial had its NEW
  * instance's onDestroy run before its onMount on every navigation, and a
  * partial whose root outlives the navigation lost its listeners at the first
- * one. The entry starts empty, as the tail's wholesale replacement always
- * made it, so a stale __mounted from an earlier instance cannot carry over.
+ * one. The first client script of a partial resets the entry to empty so a
+ * stale __mounted from an earlier instance cannot carry over; any subsequent
+ * client script in the same partial reuses that entry and chains effect
+ * disposal so every script shares the single scope id stamped on the root
+ * element (#2390).
  */
-function wrapScopedInclude(body: string, scopeId: string): string {
+function wrapScopedInclude(body: string, scopeId: string, resetScope = true): string {
+  const initScope = resetScope
+    ? `window.stx._scopes['${scopeId}'] = {};`
+    : `window.stx._scopes['${scopeId}'] = window.stx._scopes['${scopeId}'] || {};`
   const head = `
 (function() {
   var __stxScopeEl = (typeof document !== 'undefined') ? document.querySelector('[data-stx-scope="${scopeId}"]') : null;
@@ -418,7 +424,7 @@ function wrapScopedInclude(body: string, scopeId: string): string {
   if (__stxScopeEl && typeof window !== 'undefined') window.__STX_CURRENT_ELEMENT__ = __stxScopeEl;
   if (__stxScopeEl && typeof window !== 'undefined' && window.stx) {
     if (!window.stx._scopes) window.stx._scopes = {};
-    window.stx._scopes['${scopeId}'] = {};
+    ${initScope}
   }
   var __stxEndEffects = (typeof window !== 'undefined' && window.stx && window.stx._beginEffects) ? window.stx._beginEffects() : null;
   try {`
@@ -429,7 +435,12 @@ function wrapScopedInclude(body: string, scopeId: string): string {
     if (__stxEndEffects) {
       var __stxDisposeEffects = __stxEndEffects();
       var __stxRegistered = __stxScopeEl && window.stx._scopes && window.stx._scopes['${scopeId}'];
-      if (__stxRegistered) __stxRegistered.__disposeEffects = __stxDisposeEffects;
+      if (__stxRegistered) {
+        var __stxPrevDispose = __stxRegistered.__disposeEffects;
+        __stxRegistered.__disposeEffects = typeof __stxPrevDispose === 'function'
+          ? function() { __stxPrevDispose(); __stxDisposeEffects(); }
+          : __stxDisposeEffects;
+      }
       else if (window.stx._destroyCallbacks) window.stx._destroyCallbacks.push(__stxDisposeEffects);
     }
     if (typeof window !== 'undefined') window.__STX_CURRENT_ELEMENT__ = __stxPrevEl;
@@ -1152,7 +1163,7 @@ catch (error: unknown) {
       // Check if the partial is cached
       // Always read from disk in dev mode — partials may have changed
       // The LRU cache is only useful for production builds
-      let partialContent: string | undefined
+      let partialContent = options._partialSources?.get(resolvedIncludePath)
 
       if (!partialContent) {
         try {
@@ -1243,15 +1254,23 @@ catch (error: unknown) {
       if (templateBlock)
         workingContent = templateBlock.content.trim()
 
-      // Strip script blocks first, then extract / remove styles. The
-      // `<style>` extractor below uses a regex that doesn't understand
-      // script-tag boundaries, so a literal `<style…>` substring inside
-      // a `<script>` comment (`// <style data-x>` etc.) used to match
-      // as if it were a real opening tag and slurp everything up to the
-      // next real `</style>` — leaking the script body + downstream
-      // markup into `preservedStyle`. Stripping scripts first guarantees
-      // the style regex only ever sees real style tags.
-      const partialContentNoScripts = partialContent.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+      // Strip script blocks first using comment-aware scanning, then extract /
+      // remove styles. The `<style>` extractor below uses a regex that doesn't
+      // understand script-tag boundaries, so a literal `<style...>` substring
+      // inside a `<script>` comment used to match as if it were a real opening
+      // tag and slurp everything up to the next real `</style>`.
+      const partialScripts = scanHtmlScriptElements(partialContent)
+      let partialContentNoScripts = partialContent
+      if (partialScripts.length > 0) {
+        const chunks: string[] = []
+        let cursor = 0
+        for (const s of partialScripts) {
+          chunks.push(partialContent.slice(cursor, s.start))
+          cursor = s.end
+        }
+        chunks.push(partialContent.slice(cursor))
+        partialContentNoScripts = chunks.join('')
+      }
 
       // Extract <style> content
       const styleMatch = partialContentNoScripts.match(/<style\b([^>]*)>([\s\S]*?)<\/style>/i)
@@ -1276,19 +1295,28 @@ catch (error: unknown) {
       // run the partial's own <script server>, so the placeholder goes back
       // after it; any @if around it is resolved later, like the rest.
       const dataBlocks: { attrs: string, body: string }[] = []
-      workingContent = workingContent.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (_tag, attrs: string, body: string) => {
-        if (!isDataBlockScript(attrs))
-          return ''
-        dataBlocks.push({ attrs, body })
-        return `__STX_DATA_BLOCK_${dataBlocks.length - 1}__`
-      })
+      const workingScripts = scanHtmlScriptElements(workingContent)
+      if (workingScripts.length > 0) {
+        const chunks: string[] = []
+        let cursor = 0
+        for (const s of workingScripts) {
+          chunks.push(workingContent.slice(cursor, s.start))
+          if (isDataBlockScript(s.attrs)) {
+            dataBlocks.push({ attrs: s.attrs, body: workingContent.slice(s.bodyStart, s.bodyEnd) })
+            chunks.push(`__STX_DATA_BLOCK_${dataBlocks.length - 1}__`)
+          }
+          cursor = s.end
+        }
+        chunks.push(workingContent.slice(cursor))
+        workingContent = chunks.join('')
+      }
       workingContent = workingContent.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
 
       // Create a new context with local variables
       // Make sure parent variables are accessible in includes
       const includeContext = { ...context }
       // #1800: the partial's <script> was stripped above, so stamp the gate from
-      // the PRE-strip source. Plain assignment, not a merge — the gate describes
+      // the PRE-strip source. Plain assignment, not a merge: the gate describes
       // THIS partial, and any parent-scoped override still ORs in separately
       // inside processExpressions.
       includeContext.__stx_signals_gate = usesSignalsInScript(partialContent, includeFilePath)
@@ -1298,17 +1326,19 @@ catch (error: unknown) {
         includeContext[key] = value
       }
 
-      // Extract <script> content (look in original content)
-      // Handle server-side, client-side, and signal scripts
-      const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+      // Extract <script> content (look in original content) using the same
+      // comment- and string-aware scanner so HTML-commented scripts never
+      // allocate scope ids or emit stray setup blocks (#2390).
       // Complete the per-include server context before preparing any client
       // setup, regardless of the physical order of the SFC script blocks.
       // Stable sorting preserves the relative order within both groups.
-      const scriptMatches = [...partialContent.matchAll(scriptRegex)].sort((a, b) => {
-        const aServer = scriptAttributes(a[1] || '').has('server')
-        const bServer = scriptAttributes(b[1] || '').has('server')
-        return Number(bServer) - Number(aServer)
-      })
+      const scriptMatches = partialScripts
+        .map(s => ({ attrs: s.attrs, body: partialContent.slice(s.bodyStart, s.bodyEnd) }))
+        .sort((a, b) => {
+          const aServer = scriptAttributes(a.attrs).has('server')
+          const bServer = scriptAttributes(b.attrs).has('server')
+          return Number(bServer) - Number(aServer)
+        })
       let preservedScript = ''
       // Setups to serve from a file, as the exact text emitted below.
       const sharedScripts = sharedClientScripts(context)
@@ -1324,16 +1354,23 @@ catch (error: unknown) {
       let registersBindings = false
 
       for (const scriptMatch of scriptMatches) {
-        const scriptAttrs = scriptMatch[1] || ''
-        let scriptContent = scriptMatch[2] || ''
+        const scriptAttrs = scriptMatch.attrs
+        let scriptContent = scriptMatch.body
 
         // Data blocks stayed in `workingContent` above; nothing here applies.
         if (isDataBlockScript(scriptAttrs))
           continue
 
         const isServerScript = scriptAttributes(scriptAttrs).has('server')
+        // External `<script src="...">` tags load remote/static code rather
+        // than executing an inline body. Keep them verbatim so they neither
+        // allocate a scope id nor get wrapped in a dead scope IIFE (#2390).
+        if (!isServerScript && /\bsrc\s*=/i.test(scriptAttrs)) {
+          preservedScript += `<script${scriptAttrs}>${scriptContent}</script>\n`
+          continue
+        }
         const shouldTranspile = shouldTranspileTypeScript(scriptAttrs)
-        if (!isServerScript && !/\bsrc\s*=/i.test(scriptAttrs))
+        if (!isServerScript)
           validateClientScript(scriptContent, includeFilePath, options.strict)
 
         // Interpolate `{{ expr }}` / `{!! expr !!}` against the include's
@@ -1474,15 +1511,17 @@ catch (error: unknown) {
         // Handle signal scripts - transform them for client-side reactivity
         if (isSignalScript && !isServerScript) {
           declaresSignals = true
-          // Generate unique scope ID for this component
-          signalScopeId = includeScopeId(includeFilePath, context)
+          // Allocate one scope id per @include so every client script in this
+          // partial targets the same root element (#2390).
+          const isFirstScopeScript = signalScopeId === null
+          signalScopeId ??= includeScopeId(includeFilePath, context)
 
           // Transform store imports after bundling (the bundler leaves @stores
           // imports external; this rewrites them to the runtime store accessor).
           const resolvedContent = transformStoreImports(scriptContent)
           // Transform the script to register scope variables
           // Add data-stx-scoped attribute to prevent re-processing by processScriptSetup
-          const transformedScript = transformScopedScript(resolvedContent, signalScopeId)
+          const transformedScript = transformScopedScript(resolvedContent, signalScopeId, isFirstScopeScript)
           if (authored)
             shareable.push({ text: transformedScript, scopeId: signalScopeId, bridge, bindings })
           preservedScript += `${vendorStyleTags}<script data-stx-scoped data-stx-run="always" data-stx-owner="${signalScopeId}">${transformedScript}</script>\n`
@@ -1512,40 +1551,19 @@ catch (e) {
         // already stripped CSS imports; emit the resolved `<style>` blocks here too.
         if (!isServerScript && !isSignalScript) {
           const extraAttrs = scriptAttrs.replace(/\bclient\b/i, '').trim()
-          // Generate the same kind of scope ID the signal branch uses.
-          // Non-signal scripts that call `useRef`/`useEventListener`/etc.
-          // still need a `data-stx-scope` root for the runtime to bind
-          // refs and events into — without it, `useRef("foo").current`
-          // is always null because nothing populates `componentScope.$refs`
-          // for this subtree. The registration MUST exist, since the
-          // runtime's scope walker short-circuits on a missing entry in
-          // `window.stx._scopes`.
-          signalScopeId = includeScopeId(includeFilePath, context)
+          // Reuse this partial's single scope id when an earlier client script
+          // already allocated one so every script matches the stamped root (#2390).
+          const isFirstScopeScript = signalScopeId === null
+          signalScopeId ??= includeScopeId(includeFilePath, context)
 
-          // Pass through transformStoreImports for parity — non-signal scripts
+          // Pass through transformStoreImports for parity: non-signal scripts
           // may still `import { x } from '@stores'`, which the bundler marks
           // external and this rewrites to the runtime store accessor.
           const resolvedContent = transformStoreImports(scriptContent)
           // Wrap in the same IIFE-with-stx-globals shell the signal branch
-          // uses. Without this wrapper, top-level `useRef`/`onMount` calls
-          // in user code lookup against the page's global scope and crash
-          // with `ReferenceError: useRef is not defined` — those names live
-          // on `window.stx`, not the bare global.
-          //
-          // Register this script's top-level declarations too (#1766): a
-          // non-signal script still names things templates bind to — a
-          // `useStore(...)` handle, plain `function` handlers — and emitting
-          // an empty registration made every one of those bindings resolve to
-          // `''` and every handler inert, with no console output. Uses the
-          // SAME builder as the signal branch so the two can't drift; it also
-          // emits the `window.stx._scopes['...']` single-quote form verbatim,
-          // which the downstream merge step below rewrites.
-          //
-          // And the same scoped shell (#1958): the root as the current element
-          // and the scope registered up front, so this branch's onMount and
-          // onDestroy land on its own scope instead of the global queues that
-          // every stx:load drains.
-          const wrapped = transformScopedScript(resolvedContent, signalScopeId)
+          // uses, registering top-level declarations (#1766) under the shared
+          // scope root (#1958, #2390).
+          const wrapped = transformScopedScript(resolvedContent, signalScopeId, isFirstScopeScript)
           if (authored)
             shareable.push({ text: wrapped, scopeId: signalScopeId, bridge, bindings })
           if (/__scopeRegistration\["(?!__stx)[^"]+"\]\s*=|Object\.defineProperty\(__scopeRegistration, "(?!__stx)/.test(wrapped))
@@ -1634,15 +1652,12 @@ catch (e) {
           }
         }
 
-        // Each script was stamped data-stx-owner with its own id, and only the
-        // one whose id the root now carries binds a root on the page. Keep
-        // that stamp and drop the rest (#1958). The router skips an owned
-        // script whose root stayed on the page, which is what keeps a partial
-        // the LAYOUT includes from being set up again on every navigation; a
-        // script whose root is elsewhere or nowhere (a partial with two client
-        // scripts gets two ids and one root) must keep running as it always
-        // has. The merge rewrite above already moved the owning script's stamp
-        // to the merged id.
+        // Keep the data-stx-owner stamp on every client script belonging to
+        // this partial's stamped root element (#1958, #2390). The router skips
+        // owned scripts whose root stayed on the page, so a layout partial is
+        // not re-initialized on every navigation. The merge rewrite above
+        // already moved the stamp to the merged id when the root already
+        // carried a scope.
         //
         // A root that is a component tag keeps no stamp either: the component
         // renders in its place without the id, so no element carries it, and

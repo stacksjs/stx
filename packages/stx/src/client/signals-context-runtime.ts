@@ -24,10 +24,7 @@ ${hasDollarWatch ? `
   function $watch(deps, fn) {
     effect(() => {
       // Access all dependencies to track them
-      const values = Array.isArray(deps) ? deps.map(d => {
-        if (typeof d === 'function' && (d._isSignal || d._isDerived)) return d();
-        return d;
-      }) : (typeof deps === 'function' && (deps._isSignal || deps._isDerived)) ? [deps()] : [deps];
+      const values = Array.isArray(deps) ? deps.map(d => isSigFn(d) ? d() : d) : isSigFn(deps) ? [deps()] : [deps];
 
       fn(...values);
     });

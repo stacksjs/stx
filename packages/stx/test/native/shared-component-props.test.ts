@@ -4,7 +4,6 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { compileSharedScreenBundle } from '../../src/native/compiler/bundle'
 import { createTempDir } from '../../src/temp-dir'
-import { findRendered, firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 async function boot(source: string, components: Record<string, string>) {
   const root = createTempDir('stx-shared-props-')
@@ -29,26 +28,27 @@ async function boot(source: string, components: Record<string, string>) {
   vm.runInNewContext(code, scope)
   const settle = async () => { await Bun.sleep(5); scope.__stx_host.flush() }
   await settle()
-  // Handler ids arrive with the first render (stacksjs/stx#2384), or with
-  // the mutation that created or rebound the node afterwards.
+  const renderNodes = () => {
+    const nodes: any[] = []
+    const visit = (node: any) => { if (!node || typeof node === 'string') return; nodes.push(node); (node.children ?? []).forEach(visit) }
+    messages.filter(m => m.type === 'RENDER').forEach(m => visit(m.payload.document))
+    return nodes
+  }
   const press = async () => {
-    const handler = findRendered(firstRender(messages), node => !!node.events?.onPress)?.events.onPress
-      ?? messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).find(op => op.patch?.events?.onPress)?.patch.events.onPress
-    expect(handler).toBeTruthy()
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: handler, nativeEvent: {} } }))
+    const mutated = messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).findLast(op => op.patch?.events?.onPress)?.patch.events.onPress
+    const handlerId = mutated ?? renderNodes().find(node => node.events?.onPress)?.events.onPress
+    expect(handlerId).toBeTruthy()
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId, nativeEvent: {} } }))
     await settle()
   }
   const fireControl = async (type: string, event: string, payload: unknown) => {
-    const nodes: any[] = []
-    const visit = (node: any) => { if (typeof node === 'string') return; nodes.push(node); node.children.forEach(visit) }
-    messages.filter(m => m.type === 'RENDER').forEach(m => visit(m.payload.document))
-    const control = nodes.find(n => n.type === type)
+    const control = renderNodes().find(n => n.type === type)
     expect(control).toBeTruthy()
     const operations = messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations)
-    const handler = operations.slice().reverse().find(op => op.id === control.id && op.patch?.events?.[event])?.patch.events[event]
-      ?? control.events?.[event]
-    expect(handler).toBeTruthy()
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: handler, nativeEvent: payload } }))
+    const mutated = operations.findLast(op => op.id === control.id && op.patch?.events?.[event])?.patch.events[event]
+    const handlerId = mutated ?? control.events?.[event]
+    expect(handlerId).toBeTruthy()
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId, nativeEvent: payload } }))
     await settle()
   }
   return { scope, errors, messages, settle, press, fireControl, stop: () => scope.__stxNativeUnmount() }
@@ -187,12 +187,15 @@ const item = useReactiveProp('item', { label: 'Default' })
 </script><p :text="item().label" />`,
     })
     try {
-      const texts = () => [
-        ...app.messages.filter(m => m.type === 'RENDER').flatMap(m => renderedNodes(m.payload.document).map(renderedText)),
-        ...app.messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).flatMap(op => op.patch?.children ?? []),
-      ]
-      expect(texts()).toContain('First')
-      expect(texts()).toContain('Second')
+      const renderTexts = (node: any): string[] => {
+        if (!node) return []
+        if (typeof node === 'string') return [node]
+        return (node.children ?? []).flatMap(renderTexts)
+      }
+      const initialTexts = renderTexts(app.messages.find(m => m.type === 'RENDER')?.payload.document)
+      expect(initialTexts).toContain('First')
+      expect(initialTexts).toContain('Second')
+      const texts = () => app.messages.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations).flatMap(op => op.patch?.children ?? [])
       app.messages.length = 0
       app.scope.probe.first.set({ label: 'Changed' })
       await app.settle()

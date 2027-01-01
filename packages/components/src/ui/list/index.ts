@@ -5,6 +5,8 @@ export interface ListProps {
   /** Viewport utilities, including bounds that override the browser's one-viewport default. */
   className?: string
   horizontal?: boolean
+  /** Web, vertical only: the page scrolls instead of the list, and end-reached watches the browser viewport. */
+  pageScroll?: boolean
   testID?: string
   refreshing?: boolean
   onRefresh?: () => void

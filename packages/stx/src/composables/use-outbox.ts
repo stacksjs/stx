@@ -98,7 +98,15 @@ export interface OutboxOptions {
   /** Called when the server refused a queued entry (4xx): it is dropped. */
   onRejected?: (entry: OutboxEntry, response: Response) => void
   /** Give up on one attempt after this long, ms, and keep the entry. Default 15000. */
-  timeoutMs?: number
+  timeoutMs?: number | ((entry: OutboxEntry) => number)
+  /** Respect server `Retry-After` headers (seconds or HTTP-date) on 429/503 responses. Default true. */
+  honorRetryAfter?: boolean
+  /**
+   * Partition ordering by key (e.g. per-resource or per-workout). Entries with
+   * the same key stay strictly in FIFO order; a failed or rate-limited entry
+   * for one key does not block entries for other keys.
+   */
+  orderKey?: (entry: OutboxEntry) => string
   /** Send `Idempotency-Key` with every entry. Default true. */
   idempotency?: boolean
   /** Named overlays, for entries sent with `overlay: 'name'`. */
@@ -156,6 +164,15 @@ function defaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
 /** Whether an answer means "try again later" rather than "done" or "no". */
 function retryable(response: Response): boolean {
   return response.status >= 500 || response.status === 408 || response.status === 429 || response.status === 401
+}
+
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into ms from `now`, or null. */
+function retryAfterMs(response: Response, now = Date.now()): number | null {
+  const raw = response.headers?.get?.('retry-after')?.trim()
+  if (!raw) return null
+  if (/^\d+$/.test(raw)) return Math.max(0, Number(raw) * 1000)
+  const at = Date.parse(raw)
+  return Number.isFinite(at) ? Math.max(0, at - now) : null
 }
 
 function headersOf(init: RequestInit | undefined): Record<string, string> {
@@ -296,8 +313,9 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
   }
 
   /** One attempt, given up on after timeoutMs. Throws when there is no answer. */
-  async function attempt(url: string, init: RequestInit): Promise<Response> {
-    const limit = timeoutSignal(opts.timeoutMs ?? 15_000, init.signal)
+  async function attempt(url: string, init: RequestInit, entry: OutboxEntry): Promise<Response> {
+    const ms = typeof opts.timeoutMs === 'function' ? opts.timeoutMs(entry) : (opts.timeoutMs ?? 15_000)
+    const limit = timeoutSignal(ms, init.signal)
     try {
       return await sender()(url, { ...init, signal: limit.signal })
     }
@@ -309,8 +327,13 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
   const sender = (): ((url: string, init: RequestInit) => Promise<Response>) =>
     opts.fetch ?? ((url, init) => fetch(url, init))
 
-  const delayFor = (attempts: number): number =>
-    Math.min(opts.maxDelayMs ?? 300_000, (opts.retryDelayMs ?? 5000) * 2 ** Math.max(0, attempts - 1))
+  const delayFor = (attempts: number, response?: Response | null): number => {
+    const backoff = Math.min(opts.maxDelayMs ?? 300_000, (opts.retryDelayMs ?? 5000) * 2 ** Math.max(0, attempts - 1))
+    if (opts.honorRetryAfter === false || !response || (response.status !== 429 && response.status !== 503))
+      return backoff
+    const hinted = retryAfterMs(response)
+    return hinted == null ? backoff : Math.max(backoff, hinted)
+  }
 
   let stopped = false
 
@@ -324,29 +347,52 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
     timer = setTimeout(() => { if (!stopped) void flush() }, Math.max(1000, soonest - Date.now()))
   }
 
-  async function deliver(entry: OutboxEntry): Promise<'sent' | 'rejected' | 'kept'> {
+  async function deliver(entry: OutboxEntry): Promise<{ status: 'sent' | 'rejected' | 'kept', response?: Response }> {
     let response: Response
     try {
-      response = await attempt(entry.url, { method: entry.method, headers: withKey(entry, entry.headers), body: entry.body ?? undefined })
+      response = await attempt(entry.url, { method: entry.method, headers: withKey(entry, entry.headers), body: entry.body ?? undefined }, entry)
     }
     catch {
-      return 'kept'
+      return { status: 'kept' }
     }
-    if (retryable(response)) return 'kept'
+    if (retryable(response)) {
+      void response.body?.cancel().catch(() => {})
+      return { status: 'kept', response }
+    }
     if (response.ok) opts.onSent?.(entry, response)
     else opts.onRejected?.(entry, response)
-    return response.ok ? 'sent' : 'rejected'
+    return { status: response.ok ? 'sent' : 'rejected', response }
   }
 
+  let flushQueued = false
+  let forceQueued = false
+  const inFlightLanes = new Set<string>()
+
   async function flush(force = false): Promise<void> {
-    if (flushing) return flushing
-    flushing = opts.lock && read().length ? lockedFlush(opts.lock, force) : sendDue(force)
-    try {
-      await flushing
+    if (flushing) {
+      flushQueued = true
+      if (force) forceQueued = true
+      return flushing
     }
-    finally {
-      flushing = null
-    }
+    let nextForce = force
+    const run = (async (): Promise<void> => {
+      try {
+        do {
+          flushQueued = false
+          forceQueued = false
+          if (opts.lock && read().length)
+            await lockedFlush(opts.lock, nextForce)
+          else
+            await sendDue(nextForce)
+          nextForce = forceQueued
+        } while (flushQueued && !stopped)
+      }
+      finally {
+        flushing = null
+      }
+    })()
+    flushing = run
+    return run
   }
 
   async function lockedFlush(lock: NonNullable<OutboxOptions['lock']>, force: boolean): Promise<void> {
@@ -369,23 +415,33 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
   }
 
   async function sendDue(force: boolean): Promise<void> {
-    // One at a time and in order: a later write may depend on an earlier one.
+    // One at a time and in order (globally, or per orderKey when configured).
+    const blockedKeys = new Set<string>()
     for (const entry of read()) {
-      if (!force && entry.nextAt > Date.now()) break
+      const lane = opts.orderKey ? opts.orderKey(entry) : '__global__'
+      if (blockedKeys.has(lane)) continue
+      if (!force && entry.nextAt > Date.now()) {
+        if (!opts.orderKey) break
+        blockedKeys.add(lane)
+        continue
+      }
       const outcome = await deliver(entry)
       const list = read()
       const at = list.findIndex(item => item.id === entry.id)
-      if (outcome === 'kept') {
+      if (outcome.status === 'kept') {
         if (at >= 0) {
-          list[at] = { ...list[at]!, attempts: list[at]!.attempts + 1, nextAt: Date.now() + delayFor(list[at]!.attempts + 1) }
+          const nextAttempts = list[at]!.attempts + 1
+          list[at] = { ...list[at]!, attempts: nextAttempts, nextAt: Date.now() + delayFor(nextAttempts, outcome.response) }
           write(list)
         }
-        break
+        if (!opts.orderKey) break
+        blockedKeys.add(lane)
+        continue
       }
       if (at >= 0) {
         // Heard while the entry is still listed, so a cached query can keep
         // showing it until its refetch includes it.
-        if (outcome === 'sent')
+        if (outcome.status === 'sent')
           announce(name, list, list[at])
         list.splice(at, 1)
         write(list)
@@ -426,24 +482,40 @@ export function useOutbox(name: string, options: OutboxOptions = {}): Outbox {
       setTimeout(() => { if (!stopped) void flush() }, 0)
       return result
     }
-    // Behind something already waiting, a write must wait its turn too.
-    if (read().length) {
+    // Behind something already waiting or currently in flight (in the same lane),
+    // a write must wait its turn so writes never overtake each other out of order.
+    const pendingList = read()
+    const entryLane = opts.orderKey ? opts.orderKey(entry) : null
+    const laneKey = entryLane ?? '__global__'
+    const blockedByPending = inFlightLanes.has(laneKey) || (entryLane == null
+      ? pendingList.length > 0
+      : pendingList.some(item => opts.orderKey!(item) === entryLane))
+    if (blockedByPending) {
       const result = keep(Date.now())
-      void flush()
+      if (!inFlightLanes.has(laneKey))
+        void flush()
       return result
     }
+    inFlightLanes.add(laneKey)
     let response: Response
     try {
-      response = await attempt(url, { ...requestInit, method: entry.method, headers: withKey(entry, entry.headers) })
+      response = await attempt(url, { ...requestInit, method: entry.method, headers: withKey(entry, entry.headers) }, entry)
     }
     catch {
+      inFlightLanes.delete(laneKey)
       return keep(Date.now() + delayFor(1))
     }
-    if (retryable(response))
-      return keep(Date.now() + delayFor(1))
-    // Reached the server at once: the reads it changed fetch again.
+    inFlightLanes.delete(laneKey)
+    if (retryable(response)) {
+      void response.body?.cancel().catch(() => {})
+      return keep(Date.now() + delayFor(1, response))
+    }
+    // Reached the server at once: the reads it changed fetch again, and any
+    // same-lane writes queued while we were in flight can drain now.
     if (response.ok && entry.affects)
       announce(name, read(), entry)
+    if (read().length > 0 && !stopped)
+      void flush()
     return response.ok ? { status: 'sent', response } : { status: 'rejected', response }
   }
 

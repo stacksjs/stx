@@ -10,24 +10,25 @@
 import { afterEach, expect, it } from 'bun:test'
 import { join } from 'node:path'
 import { compileNativeScreen, mountNativeScreen, unmountAllNativeScreens } from '../../src/native/testing'
-import { firstRender, renderedNodes } from '../../test-utils/first-render'
 
 const ui = join(import.meta.dir, '../../../components/src/ui')
 
 afterEach(() => unmountAllNativeScreens())
 
 type Created = { op: string, id?: string, node?: { key?: string, props?: Record<string, unknown> } }
-type Phone = ReturnType<typeof mountNativeScreen>
-/**
- * Every key a node was created with on the host: the rows of the first
- * render (stacksjs/stx#2384) and every row a later mutation created.
- */
-const createdKeys = (phone: Phone) => [
-  ...renderedNodes(firstRender(phone.messages)).filter(node => node.key !== undefined).map(node => node.key),
-  ...(phone.operations() as Created[])
-    .filter(operation => operation.op === 'createNode' && operation.node?.key !== undefined)
-    .map(operation => operation.node!.key),
-]
+const createdKeys = (operations: Created[]) => operations
+  .filter(operation => operation.op === 'createNode' && operation.node?.key !== undefined)
+  .map(operation => operation.node!.key)
+const renderedKeys = (messages: Array<{ type: string, payload?: { document?: any } }>): string[] => {
+  const keys: string[] = []
+  const visit = (node: any): void => {
+    if (!node || typeof node !== 'object') return
+    if (node.key !== undefined) keys.push(node.key)
+    for (const child of node.children ?? []) visit(child)
+  }
+  visit(messages.find(message => message.type === 'RENDER')?.payload?.document)
+  return keys
+}
 
 it.each(['ios', 'android'] as const)('creates each :for row with its key on %s, including rows added later', async (platform) => {
   const { code } = await compileNativeScreen(`<script client>
@@ -48,8 +49,10 @@ globalThis.keyProbe = { people }
   await phone.settle()
   expect(['a', 'b'].map(id => phone.byTestID(id)!.id)).toEqual(originalIds)
   expect(['a', 'b', 'c'].map(id => phone.byTestID(id)!.key)).toEqual(['person:a', 'person:b', 'person:c'])
-  // A reused row keeps the node, and so the key, it was created with.
-  expect(createdKeys(phone).sort()).toEqual(['person:a', 'person:b', 'person:c'])
+  // Initial rows arrive keyed in the first RENDER, and only newly added rows
+  // produce createNode mutations; reused rows keep their node and key.
+  expect(renderedKeys(phone.messages).sort()).toEqual(['person:a', 'person:b'])
+  expect(createdKeys(phone.operations() as Created[]).sort()).toEqual(['person:c'])
   expect(phone.mutationErrors).toEqual([])
 })
 
@@ -92,7 +95,8 @@ globalThis.duplicateProbe = { rows }
   await phone.settle()
   expect(phone.byTestID('row-4')!.key).toBe('x')
   expect(phone.byTestID('row-5')!.key).toBeUndefined()
-  expect(createdKeys(phone)).toEqual(['x'])
+  expect(renderedKeys(phone.messages)).toEqual(['x'])
+  expect(createdKeys(phone.operations() as Created[])).toEqual([])
   expect(phone.mutationErrors).toEqual([])
 })
 
@@ -107,7 +111,8 @@ const rows = state([{ id: 0, labels: ['first'] }, { id: 42, labels: ['second'] }
   await phone.settle()
   expect(phone.byTestID('row-0')!.key).toBe('0')
   expect(phone.byTestID('row-42')!.key).toBe('42')
-  expect(createdKeys(phone).sort()).toEqual(['0', '42'])
+  expect(renderedKeys(phone.messages).sort()).toEqual(['0', '42'])
+  expect(createdKeys(phone.operations() as Created[])).toEqual([])
   expect(phone.texts()).toEqual(expect.arrayContaining(['first', 'second']))
   expect(phone.mutationErrors).toEqual([])
 })
@@ -124,6 +129,6 @@ const rows = state([{ id: 'a' }, { id: 'b' }])
   const nodes = ['unkeyed-a', 'unkeyed-b', 'first-a', 'second-a', 'first-b', 'second-b'].map(id => phone.byTestID(id)!)
   expect(nodes.every(node => node && node.key === undefined)).toBe(true)
   expect(new Set(nodes.map(node => node.id)).size).toBe(6)
-  expect(createdKeys(phone)).toEqual([])
+  expect(createdKeys(phone.operations() as Created[])).toEqual([])
   expect(phone.mutationErrors).toEqual([])
 })

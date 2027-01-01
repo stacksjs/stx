@@ -94,7 +94,7 @@ describe('transitive CSS collection in client script bundler', () => {
 </body>
 </html>`)
 
-    const html = await renderTemplate(pagePath)
+    const html = await renderTemplate(pagePath, { injectCSS: true })
     expect(html).toContain('data-stx-vendor=')
     expect(html).toContain('@layer vendor')
     expect(html).toContain('.vendor-widget-box')
@@ -120,5 +120,45 @@ describe('transitive CSS collection in client script bundler', () => {
     expect(cssOutput).toBeDefined()
     const emitted = await Bun.file(cssOutput!.path).text()
     expect(emitted.match(/\.dup-rule/g)?.length).toBe(1)
+  })
+
+  it('declares @layer tc-base, vendor and places vendor styles after app and generated stylesheets (#2404)', async () => {
+    const dir = makeTempDir('stx-vendor-layer-order-')
+    const cssPath = path.join(dir, 'ts-maps.css')
+    const helperPath = path.join(dir, 'maps-entry.ts')
+    const pagePath = path.join(dir, 'index.stx')
+
+    fs.writeFileSync(cssPath, '.tsmap-control-attribution a:hover { text-decoration: underline; }\n')
+    fs.writeFileSync(helperPath, `import './ts-maps.css'\nexport function bootMap() { return 'ok' }\n`)
+    fs.writeFileSync(pagePath, `<!DOCTYPE html>
+<html>
+<head>
+  <title>Maps</title>
+  <script>window.__boot = true</script>
+  <link rel="stylesheet" href="/tokens.css">
+  <style data-app-layers>@layer tc-base, app, vendor;</style>
+</head>
+<body>
+  <div class="p-4 text-sm">{{ status() }}</div>
+  <script client>
+    import { bootMap } from './maps-entry'
+    const status = state(bootMap())
+  </script>
+</body>
+</html>`)
+
+    const html = await renderTemplate(pagePath, { injectCSS: true })
+    const headClose = html.indexOf('</head>')
+    const head = html.slice(0, headClose)
+    const appLinkAt = head.indexOf('href="/tokens.css"')
+    const appLayerAt = head.indexOf('data-app-layers')
+    const generatedAt = head.indexOf('data-css="generated"')
+    const vendorAt = head.indexOf('data-stx-vendor=')
+
+    expect(appLinkAt).toBeGreaterThan(-1)
+    expect(appLayerAt).toBeGreaterThan(appLinkAt)
+    expect(generatedAt).toBeGreaterThan(appLayerAt)
+    expect(vendorAt).toBeGreaterThan(generatedAt)
+    expect(head).toContain('@layer tc-base, vendor;\n@layer vendor {')
   })
 })

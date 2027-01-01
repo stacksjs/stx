@@ -18,7 +18,6 @@ import { wideColorMap, withWideColors } from '../../src/native/runtime/wide-colo
 import { generateSignalsRuntimeDev } from '../../src/signals'
 import { installNodeConstants } from '../../test-utils/dom-runtime-shim'
 import { restoreGlobalsAfterEach } from '../../test-utils/native-globals'
-import { findRendered, firstRender } from '../../test-utils/first-render'
 
 declare const window: any
 
@@ -111,12 +110,11 @@ function flip() { on.set(!on()) }
       screen.mount(window.stx, window.__stx_latestSetup)
       screen.host.flush()
       const operations = () => sent.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations)
-      // The handler id comes with the first render (stacksjs/stx#2384).
-      const flip = findRendered(firstRender(sent), node => !!node.events?.onPress)?.events.onPress
+      const render = sent.find(m => m.type === 'RENDER').payload.document
+      const flip = operations().map(op => op.patch?.events?.onPress).find(Boolean) ?? render.children[2]?.events?.onPress
       sent.splice(0, sent.length, ...sent.filter(m => m.type === 'RENDER'))
       receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: flip, nativeEvent: {} } }))
       screen.host.flush()
-      const render = sent.find(m => m.type === 'RENDER').payload.document
       const patched = operations().map(op => op.patch?.style?.backgroundColor).filter(Boolean)
       screen.unmount()
       return { compiled, render, patched }

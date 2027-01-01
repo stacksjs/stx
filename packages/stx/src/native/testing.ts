@@ -886,6 +886,27 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
   /** A message from the host, as Craft sends one. */
   const send = (type: string, payload: Record<string, unknown> = {}) => receive(JSON.stringify({ type, payload }))
   const all = () => [...nodes.values()]
+  const visibleNodes = (): NativeNode[] => {
+    const childIds = new Set<string>()
+    for (const node of nodes.values()) {
+      for (const child of node.children || []) {
+        if (typeof child !== 'string') childIds.add(child.id)
+      }
+    }
+    const out: NativeNode[] = []
+    const walk = (node: NativeNode) => {
+      if (node.style?.display === 'none' || node.props?.hidden === true) return
+      if (node.type === 'Modal' && !modalVisible(node)) return
+      out.push(node)
+      for (const child of node.children || []) {
+        if (typeof child !== 'string') walk(child)
+      }
+    }
+    for (const node of nodes.values()) {
+      if (!childIds.has(node.id)) walk(node)
+    }
+    return out
+  }
   const press = (node: NativeNode, event = 'onPress', nativeEvent: Record<string, unknown> = {}) => {
     if (!node) throw new Error(`nothing to ${event}`)
     if (event === 'onPress' || event === 'onClick') {
@@ -919,8 +940,8 @@ export function mountNativeScreen(code: string, screen: string, options: NativeS
     /** The node with this `testID`. */
     byTestID: (id: string) => all().find(node => node.props?.testID === id),
     ofType: (type: string) => all().filter(node => node.type === type),
-    /** Every text on screen, in no particular order. */
-    texts: () => all().flatMap(node => node.children.filter((child): child is string => typeof child === 'string')),
+    /** Every text on screen, in no particular order (excludes `display: 'none'` and hidden subtrees). */
+    texts: () => visibleNodes().flatMap(node => node.children.filter((child): child is string => typeof child === 'string')),
     /** Tap with host handler ownership, or deliver another named native event. */
     press,
     /** Type into a text input: its `onChangeText` with the whole new text. */

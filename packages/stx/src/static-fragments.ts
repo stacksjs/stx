@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { RequestFragmentStore } from './request-fragment-store'
-import { decodeHTMLAttribute, escapeAttribute } from 'entities'
+import { decodeHTMLAttribute, escapeAttribute } from './html-entities'
 import { parseAttributes } from './component-processing'
 import { addNonceToInlineContent } from './csp'
 import { documentCspNonce, finalizeCspDocument, unifyDocumentNonces } from './csp-hashes'
@@ -121,6 +121,82 @@ function withDeferred(html: string, start: number, end: number, ranges: Fragment
     cursor = range.closeStart
   }
   pieces.push(html.slice(cursor, end))
+  return pieces.join('')
+}
+
+/**
+ * Strip the inner bodies of `data-stx-defer-fragment` hosts while keeping each
+ * host element's own outer tag and attributes. Used by SSG CSS scoping so
+ * deferred fragment icons and utilities do not leak back into eager page CSS
+ * (#2393).
+ */
+export function stripDeferredFragmentBodies(html: string): string {
+  if (!html.includes(marker))
+    return html
+  const ranges = staticFragmentRanges(html)
+  if (!ranges.length)
+    return html
+  return withDeferred(html, 0, html.length, ranges, () => '')
+}
+
+/**
+ * True when a component template renders `<slot>` inside a
+ * `data-stx-defer-fragment` host (for example `<WorkspaceDeferredContent>`),
+ * meaning caller children passed to that component are deferred.
+ */
+export function hasDeferredFragmentSlot(source: string): boolean {
+  if (!source.includes(marker) || !source.includes('<slot'))
+    return false
+  for (const range of everyStaticFragmentRange(source)) {
+    if (/<slot\b/i.test(source.slice(range.openEnd, range.closeStart)))
+      return true
+  }
+  return false
+}
+
+/**
+ * Strip the inner bodies of any non-self-closing elements whose tag name
+ * matches `tagNames` (case-insensitive), keeping their opening and closing tags.
+ */
+export function stripTagBodies(html: string, tagNames: ReadonlySet<string>): string {
+  if (tagNames.size === 0 || !html.includes('<'))
+    return html
+  const normalized = new Set<string>()
+  for (const name of tagNames)
+    normalized.add(name.toLowerCase())
+
+  const ranges: Array<{ openEnd: number, closeStart: number }> = []
+  let active: { name: string, depth: number, openEnd: number } | null = null
+  for (const tag of scanHtmlTags(html)) {
+    const lower = tag.name.toLowerCase()
+    if (active) {
+      if (lower === active.name) {
+        if (tag.closing) {
+          active.depth--
+          if (active.depth === 0) {
+            ranges.push({ openEnd: active.openEnd, closeStart: tag.start })
+            active = null
+          }
+        }
+        else if (!tag.selfClosing) {
+          active.depth++
+        }
+      }
+      continue
+    }
+    if (!tag.closing && !tag.selfClosing && normalized.has(lower))
+      active = { name: lower, depth: 1, openEnd: tag.end }
+  }
+  if (!ranges.length)
+    return html
+
+  const pieces: string[] = []
+  let cursor = 0
+  for (const range of ranges) {
+    pieces.push(html.slice(cursor, range.openEnd))
+    cursor = range.closeStart
+  }
+  pieces.push(html.slice(cursor))
   return pieces.join('')
 }
 

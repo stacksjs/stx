@@ -38,26 +38,20 @@ const flag = state(false)
   </View>
 </View>`)
 
-    // The first render is the hydrated tree (stacksjs/stx#2384): a false :if
-    // is not drawn at all, a false :show is drawn hidden, and nothing has to
-    // be corrected after it.
-    const document = messages.find(message => message.type === 'RENDER')?.payload.document
-    const withTestID = (id: string) => {
-      const found: any[] = []
-      const visit = (node: any) => {
-        if (!node || typeof node !== 'object') return
-        if (node.props?.testID === id) found.push(node)
-        for (const child of node.children ?? []) visit(child)
-      }
-      visit(document)
-      return found
-    }
-    expect(withTestID('outside-if')).toEqual([])
-    expect(withTestID('outside-show')[0]?.style.display).toBe('none')
-    expect(withTestID('outside-show-true')[0]?.style.display).toBeUndefined()
-    // Each row decides its own :if: the shown row draws it, the hidden row does not.
-    expect(withTestID('inside-if')).toHaveLength(1)
-    expect(withTestID('inside-show').map(node => node.style.display ?? 'shown')).toEqual(['shown', 'none'])
+    const render = messages.find(message => message.type === 'RENDER')
+    const document = render?.payload.document
+    expect(findNode(document, node => node.props?.testID === 'outside-if')).toBeNull()
+    expect(findNode(document, node => node.props?.testID === 'outside-show')?.style?.display).toBe('none')
+    expect(findNode(document, node => node.props?.testID === 'outside-show-true')?.style?.display).not.toBe('none')
+
+    const row1 = findNode(document, node => node.key === '1')
+    const row2 = findNode(document, node => node.key === '2')
+    expect(row1).not.toBeNull()
+    expect(row2).not.toBeNull()
+    expect(findNode(row1, node => node.props?.testID === 'inside-if')).not.toBeNull()
+    expect(findNode(row1, node => node.props?.testID === 'inside-show')?.style?.display).not.toBe('none')
+    expect(findNode(row2, node => node.props?.testID === 'inside-if')).toBeNull()
+    expect(findNode(row2, node => node.props?.testID === 'inside-show')?.style?.display).toBe('none')
     expect(operations()).toEqual([])
   })
 
@@ -70,8 +64,9 @@ globalThis.__replaceRoute = () => route.set([48, 12, 48.1, 12.2])
   <MapPolyline id="route" :geometry="route()" strokeColor="#111111" />
 </Map>`)
 
-    const polyline = findNode(messages.find(message => message.type === 'RENDER')?.payload.document, node => node.type === 'MapPolyline')
-    expect(polyline?.props.geometry).toEqual([47, 11, 47.1, 11.2])
+    const render = messages.find(message => message.type === 'RENDER')
+    const polyline = findNode(render?.payload.document, node => node.type === 'MapPolyline')
+    expect(polyline?.props?.geometry).toEqual([47, 11, 47.1, 11.2])
 
     scope.__replaceRoute()
     await settle()

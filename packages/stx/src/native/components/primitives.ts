@@ -53,6 +53,8 @@ export interface AccessibilityState {
   disabled?: boolean
   selected?: boolean
   checked?: boolean
+  expanded?: boolean
+  busy?: boolean
 }
 
 export type AccessibilityRole =
@@ -105,6 +107,8 @@ export interface ViewProps extends BaseProps {
   collapsed?: boolean
   /** AppKit appearance inherited by native controls on a fixed-color surface. */
   appearance?: 'light' | 'dark' | 'system'
+  /** Transition animation preset for animated containers and overlays. */
+  animationType?: string
   /** Press handler */
   onPress?: () => void
   /** DOM-compatible press alias accepted by the maintained native hosts. */
@@ -175,6 +179,12 @@ export interface ScrollViewProps extends ViewProps {
    * margin requests extra space in points around the target where possible.
    */
   scrollTarget?: string | { id: string, key?: string | number, animated?: boolean, margin?: number } | null
+  /** Imperative scroll offset target (`{ x, y, key, animated }`). */
+  scrollPosition?: { x?: number, y?: number, key?: string | number, animated?: boolean } | null
+  /** Keep the scroll host pinned to the bottom as content grows. */
+  autoScrollBottom?: boolean
+  /** Key identifying a scroll position restoration slot. */
+  scrollKey?: string | number
   /** Controlled viewport-sized pages; requires a host with nativePager support. */
   pageIndex?: number
   onPageSelected?: (event: { nativeEvent: { index: number, count: number } }) => void
@@ -213,6 +223,8 @@ export interface TextSpan {
 }
 
 export interface TextProps extends BaseProps {
+  /** Text content passed as a prop when no child text is supplied. */
+  text?: string
   /** One paragraph in several styles, drawn in place of the children (craft-native/craft#689). */
   spans?: readonly TextSpan[]
   /** Number of lines before truncating */
@@ -289,6 +301,21 @@ export interface TextInputProps extends BaseProps {
   autoComplete?: string
   /** The rules a suggested strong password follows (`minlength: 12; required: digit;`). */
   passwordRules?: string
+  /** Anchored suggestions list for single-line inputs (craft-native/craft#623). */
+  suggestions?: unknown
+  suggestionsLoading?: boolean
+  suggestionsEmptyText?: string
+  suggestionsMaxHeight?: number
+  /** Inline completion drawn after the caret of a multi-line input. */
+  ghostText?: string
+  /** Select all contents when the input gains focus. */
+  selectTextOnFocus?: boolean
+  onAcceptCompletion?: () => void
+  onSelectionChange?: (event: { start: number, end: number }) => void
+  onKeyPress?: (event: { key: string, shiftKey?: boolean, text?: string }) => void
+  onSuggestionHighlight?: (event: { id: string, index: number }) => void
+  onSuggestionSelect?: (event: { id: string, index: number, title?: string }) => void
+  onSuggestionsDismiss?: () => void
 }
 
 export type KeyboardType =
@@ -333,6 +360,12 @@ export interface ButtonProps extends BaseProps {
   disabled?: boolean
   /** Button color (iOS) */
   color?: string
+  /** Render the button as its glyph alone, keeping its label for accessibility. */
+  iconOnly?: boolean
+  /** Native symbol name (e.g. SF Symbol). */
+  symbol?: string
+  /** Host button style variant (e.g. toolbar). */
+  variant?: string
 }
 
 /** An underlined navigation action. Craft resolves `href`/`to` in the host. */
@@ -567,7 +600,9 @@ export interface VideoProps extends BaseProps {
   autoPlay?: boolean
   autoplay?: boolean
   loop?: boolean
+  repeat?: boolean
   muted?: boolean
+  poster?: string
   /** Controlled playback position in seconds. */
   currentTime?: number
   /** Paused while true, playing (when `autoplay` is set) once false again. */
@@ -722,6 +757,61 @@ export interface MapMarkerProps extends BaseProps {
   bearing?: number
   onPress?: (event: { nativeEvent: { id: string } }) => void
   onMarkerPress?: (event: { nativeEvent: { id: string } }) => void
+}
+
+export interface RenderSurfaceMetricsEvent {
+  width: number
+  height: number
+  scale: number
+  pixelWidth: number
+  pixelHeight: number
+}
+
+export interface RenderSurfacePointerEvent {
+  x: number
+  y: number
+  nx: number
+  ny: number
+  pixelX: number
+  pixelY: number
+  width: number
+  height: number
+  scale: number
+  phase?: 'began' | 'changed' | 'ended' | 'cancelled'
+  dx?: number
+  dy?: number
+  tx?: number
+  ty?: number
+  vx?: number
+  vy?: number
+  pinchScale?: number
+  deltaScale?: number
+  velocity?: number
+}
+
+/** A native framebuffer surface drawn frame by frame via `craft.renderSurface.present` (craft-native/craft#578). */
+export interface RenderSurfaceProps extends BaseProps {
+  /** Unique surface name on the screen addressed by `craft.renderSurface.present(name, ...)`. */
+  surface?: string
+  /** Texture sampling filter when scaling frames to the surface bounds. */
+  filter?: 'nearest' | 'linear'
+  /** Whether the surface fills its bounds opaquely (`true` skips alpha blending). */
+  opaque?: boolean
+  /** Accessible label for the surface region. */
+  label?: string
+  /** Fallback text displayed when the host lacks surface rendering capability. */
+  unavailableText?: string
+  onReady?: (event: RenderSurfaceMetricsEvent) => void
+  onResize?: (event: RenderSurfaceMetricsEvent) => void
+  onLost?: (event: { reason?: string }) => void
+  onRestored?: () => void
+  onError?: (event: { code?: string, message?: string }) => void
+  onTap?: (event: RenderSurfacePointerEvent) => void
+  onPress?: (event: RenderSurfacePointerEvent) => void
+  onDoubleTap?: (event: RenderSurfacePointerEvent) => void
+  onLongPress?: (event: RenderSurfacePointerEvent) => void
+  onPan?: (event: RenderSurfacePointerEvent) => void
+  onPinch?: (event: RenderSurfacePointerEvent) => void
 }
 
 // ============================================================================
@@ -881,6 +971,7 @@ export const ComponentRegistry = {
   MapPolyline: 'MapPolyline',
   MapPolygon: 'MapPolygon',
   MapMarker: 'MapMarker',
+  RenderSurface: 'RenderSurface',
 
   // Lists
   FlatList: 'FlatList',

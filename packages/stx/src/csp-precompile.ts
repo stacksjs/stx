@@ -1,11 +1,13 @@
-import { parse, type Node } from 'acorn'
-import { decodeHTML, decodeHTMLAttribute } from 'entities'
+import type { Node } from 'acorn'
+import { parse } from './js-parser'
+import { decodeHTML, decodeHTMLAttribute } from './html-entities'
 import { createHash } from 'node:crypto'
 import { parseAttributes, decodeAttributeEntities } from './component-processing'
 import { compileCspExpressionPartsCached, emitCspGlobalAccessors } from './csp-expression'
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'
 import { splitByPipe } from './parser'
 import { LRUCache } from './performance-utils'
+import { hasPlanMark } from './plan-marks'
 import { escapeScriptBody } from './script-emit'
 import { staticFragmentRanges } from './static-fragments'
 
@@ -143,7 +145,7 @@ function addGlobals(into: Map<string, boolean>, globals: ReturnType<typeof compi
 
 function decodeAttrValue(raw: string | boolean | undefined): string {
   if (typeof raw !== 'string' || !raw) return ''
-  return raw.includes('&') ? decodeHTMLAttribute(raw) : raw
+  return decodeHTMLAttribute(raw)
 }
 
 interface BindingSink {
@@ -191,7 +193,7 @@ function scanBindings(html: string, { add, alias, at, scope: onScope }: BindingS
     const segments = text.includes('<!--') ? text.split(/<!--[\s\S]*?-->/g) : [text]
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i]!
-      const decoded = segment.includes('&') ? decodeHTML(segment) : segment
+      const decoded = decodeHTML(segment)
       if (!decoded.includes('{{')) continue
       for (const match of decoded.matchAll(/\{\{\s*([\s\S]+?)\s*\}\}/g)) read(match[1])
     }
@@ -328,6 +330,83 @@ export function bindingRegistryCode(bindings: ReadonlyMap<string, string>, minif
   return { code: registry.bodies.size ? cspRegistryCode(registry, minify, false) : '', keys: new Set(registry.bodies.keys()) }
 }
 
+const WHOLE_NUMBER = String.raw`(?<![\w$.\\&#])(?:0|[1-9]\d{0,14})(?![\w$.])`
+const QUOTED_ID = (quotes: string): string => String.raw`(?<=(?<quote>${quotes}|&quot;|&#39;|&#x27;|&apos;))(?=[\w-]*\d)\w[\w-]{6,}\w(?=\k<quote>)`
+/**
+ * What differs between two rows with one expression: whole numbers, and quoted
+ * ids such as 'toolu_01A7'. The quotes around the attribute itself hold code,
+ * so they are not among the quotes looked for.
+ */
+const ROW_VALUE = {
+  '"': new RegExp(`${QUOTED_ID('\'')}|${WHOLE_NUMBER}`, 'g'),
+  '\'': new RegExp(`${QUOTED_ID('"')}|${WHOLE_NUMBER}`, 'g'),
+}
+/** The number a pattern has in place of each. */
+const NUMBER_SLOT = /7330000(\d{4})9/g
+const numberSlot = (index: number): string => `7330000${String(index).padStart(4, '0')}9`
+
+/** What a page plan's attribute registers, by its pattern. The rows of a list have one pattern between them. */
+const requestBindings = new LRUCache<string, ReturnType<typeof cspRegistry>>(1024)
+
+function requestBindingsOf(pattern: string): ReturnType<typeof cspRegistry> {
+  const cached = requestBindings.get(pattern)
+  if (cached) return cached
+  const registry = cspRegistry()
+  scanBindings(`<i ${pattern}>`, {
+    add(key, body = key) {
+      const existing = registry.bodies.get(key)
+      if (existing !== undefined) return existing
+      try {
+        const compiled = compileCspExpressionPartsCached(body)
+        addGlobals(registry.globals, compiled.globals)
+        registry.bodies.set(key, compiled.run)
+        return compiled.run
+      }
+      catch { return '' }
+    },
+    alias(key, _source, compiled) { if (!registry.bodies.has(key)) registry.bodies.set(key, compiled) },
+    at() {},
+    scope() {},
+  })
+  requestBindings.set(pattern, registry)
+  return registry
+}
+
+/** What an attribute registers with its values in. Most on a page are the same for every request. */
+const filledBindings = new LRUCache<string, { bodies: Array<[key: string, run: string]>, globals: Array<[name: string, writes: boolean]> }>(4096)
+
+function filledBindingsOf(attribute: string): { bodies: Array<[key: string, run: string]>, globals: Array<[name: string, writes: boolean]> } {
+  const cached = filledBindings.get(attribute)
+  if (cached) return cached
+  const values: string[] = []
+  const pattern = attribute.search(NUMBER_SLOT) === -1
+    ? attribute.replace(ROW_VALUE[attribute[attribute.indexOf('=') + 1] === '\'' ? '\'' : '"'], value => values.length < 10_000 ? numberSlot(values.push(value) - 1) : value)
+    : attribute
+  const fill = (text: string): string => values.length > 0 ? text.replace(NUMBER_SLOT, (_, index) => values[Number(index)]!) : text
+  const { bodies, globals } = requestBindingsOf(pattern)
+  const filled = { bodies: Array.from(bodies, ([key, run]): [string, string] => [fill(key), fill(run)]), globals: Array.from(globals) }
+  filledBindings.set(attribute, filled)
+  return filled
+}
+
+/**
+ * The registry tag for attributes a page plan wrote request values into.
+ *
+ * Compiling copies a number or a string as it is written, so an attribute is
+ * compiled once with slots for them, and `open(7)` and `open(8)` are filled in.
+ */
+export function requestBindingsTag(attributes: readonly string[], minify: boolean): string {
+  const registry = cspRegistry()
+  for (const attribute of new Set(attributes)) {
+    const { bodies, globals } = filledBindingsOf(attribute)
+    for (const [key, run] of bodies) {
+      if (!registry.bodies.has(key)) registry.bodies.set(key, run)
+    }
+    addGlobals(registry.globals, globals)
+  }
+  return registry.bodies.size ? emitCspRegistry(registry, minify, false, false, true) : ''
+}
+
 /** Compile the finished author template, never data later written by a binding. */
 export function precompileCspBindings(html: string, minify = false, emitIslandChunks = false, deferFragments: boolean | 'named' = false, strict = true, shared?: SharedBindings): string {
   if (html.includes('data-stx-csp')) {
@@ -364,6 +443,8 @@ export function precompileCspBindings(html: string, minify = false, emitIslandCh
     const { bodies, globals, sources } = current
     const existing = bodies.get(key)
     if (existing !== undefined) return existing
+    // A page plan compiles these for each request, with the values in place.
+    if (hasPlanMark(body)) return ''
     let compiled: ReturnType<typeof compileCspExpressionPartsCached>
     try {
       compiled = compileCspExpressionPartsCached(body)

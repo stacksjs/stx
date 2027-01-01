@@ -1355,9 +1355,8 @@ export async function bundleClientScript(
 }
 
 /**
- * The name one build's virtual entry and output directory go by: the script's
- * hash, this process and a fresh token. Workers and separately loaded copies
- * share a PID but have independent counters and build queues, so a module-local
+ * The name one build's output directory goes by: the script's hash, this
+ * process and a fresh token. Workers and separately loaded copies share a PID but have independent counters and build queues, so a module-local
  * counter let one isolate remove another's output while it was being read.
  */
 export function tempBuildName(hash: string): string {
@@ -1472,7 +1471,10 @@ async function buildBundle(
   // Only build outputs live in the configured state directory.
   const tmpDir = stateDir(projectRoot, 'bundle-tmp')
   const tmpName = tempBuildName(hash)
-  const tmpEntry = path.join(projectRoot, `.stx-client-${tmpName}.ts`)
+  // The bundle says this name in a comment, and what a page links is named by
+  // its content: a name of the build's own gave the same code a new address on
+  // every build.
+  const tmpEntry = path.join(projectRoot, '.stx-client.ts')
   const tmpOutDir = path.join(tmpDir, 'out', tmpName)
   fs.mkdirSync(tmpOutDir, { recursive: true })
 

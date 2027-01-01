@@ -694,15 +694,19 @@ describe('states every control shares', () => {
     expect(found.ring).toContain('0 0 0 3px')
   })
 
-  it('stops moving under reduced motion, and gains lines under more contrast', async () => {
+  it('stops moving under reduced motion, keeps paint fades active, and gains lines under more contrast', async () => {
     const found = await page.json(on(`
       const media = word => rules().filter(rule => rule.media && rule.media.mediaText.includes(word)).flatMap(rule => Array.from(rule.cssRules))
       const still = media('prefers-reduced-motion').filter(rule => rule.style && rule.style.getPropertyValue('transition') === 'none').map(rule => rule.selectorText).join(', ')
       const lined = media('prefers-contrast').map(rule => rule.selectorText || '').join(', ')
-      return { still: ['.stx-mac-switch', '.stx-mac-switch-knob', '.stx-mac-popup-disc', '.stx-mac-segment', '.stx-mac-checkbox', '.stx-mac-radio::before', '.stx-mac-button', '.stx-mac-field'].filter(s => !still.includes(s)), lined: ['.stx-mac-switch', '.stx-mac-popup-disc', '.stx-mac-segmented', '.stx-mac-checkbox', '.stx-mac-radio', '.stx-mac-button', '.stx-mac-stepper-buttons'].filter(s => !lined.includes(s)) }
+      return {
+        still: ['.stx-mac-switch-knob', '.stx-mac-popup-disc', '.stx-mac-checkbox', '.stx-mac-radio::before', '.stx-mac-button', '.stx-mac-field'].filter(s => !still.includes(s)),
+        paintKept: ['.stx-mac-switch', '.stx-mac-segment'].filter(s => still.split(',').map(part => part.trim()).includes(s)),
+        lined: ['.stx-mac-switch', '.stx-mac-popup-disc', '.stx-mac-segmented', '.stx-mac-checkbox', '.stx-mac-radio', '.stx-mac-button', '.stx-mac-stepper-buttons'].filter(s => !lined.includes(s)),
+      }
     `))
 
-    expect(found).toEqual({ still: [], lined: [] })
+    expect(found).toEqual({ still: [], paintKept: [], lined: [] })
   })
 
   it('draws from the dark values under a dark class', async () => {

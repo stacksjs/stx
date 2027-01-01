@@ -172,3 +172,49 @@ describe('#2017 — a filter chip is active for its own query', () => {
     }
   })
 })
+
+describe('#2401 - section nav link with data-stx-active-match keeps aria-current under query strings', () => {
+  const NAV = '<nav aria-label="Sections">'
+    + '<a href="/dashboard" data-stx-link data-stx-active-match="/dashboard" class="app-nav-link" aria-current="page" id="logs">Logs</a>'
+    + '<a href="/analytics" data-stx-link data-stx-active-match="/analytics" class="app-nav-link" id="analytics">Analytics</a>'
+    + '</nav>'
+
+  const NAV_FILES = {
+    'layouts/app.stx': layout(NAV),
+    'pages/dashboard.stx': page('app', '<script client>const ready = state(true)</script><div id="dash">dashboard</div>'),
+    'pages/analytics.stx': page('app', '<script client>const ready = state(true)</script><div id="ana">analytics</div>'),
+  }
+
+  const NAV_ROUTES = {
+    '/dashboard': 'pages/dashboard.stx',
+    '/analytics': 'pages/analytics.stx',
+  }
+
+  it('preserves aria-current="page" on /dashboard?range=7d and updates cleanly on SPA navigation', async () => {
+    const app = await renderApp(NAV_FILES, NAV_ROUTES)
+    const browser = await boot(app, '/dashboard?range=7d')
+    await settle()
+    const read = (id: string) => {
+      const el = browser.window.document.getElementById(id)
+      return {
+        classes: (el?.getAttribute('class') || '').split(/\s+/).filter(Boolean),
+        current: el?.getAttribute('aria-current') ?? null,
+      }
+    }
+    try {
+      expect(read('logs').current).toBe('page')
+      expect(read('logs').classes).toContain('active')
+      expect(read('analytics').current).toBeNull()
+      expect(read('analytics').classes).not.toContain('active')
+
+      await browser.navigate('/analytics?range=30d')
+      expect(read('logs').current).toBeNull()
+      expect(read('logs').classes).not.toContain('active')
+      expect(read('analytics').current).toBe('page')
+      expect(read('analytics').classes).toContain('active')
+    }
+    finally {
+      await app.dispose()
+    }
+  })
+})

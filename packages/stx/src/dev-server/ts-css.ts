@@ -12,8 +12,9 @@ import { hasLocalConfig } from 'bunfig'
 import { getServeModuleBundle } from '../caching'
 import { mergeCssConfig, renderFontCSS } from '../ts-css-config'
 import { stateDir } from '../state-dir'
+import { stripDeferredFragmentBodies } from '../static-fragments'
 import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-scoping'
-import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../document-styles'
+import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, placeHeadVendorStylesLast, planHoistDocumentStyles } from '../document-styles'
 import { colors } from './terminal-colors'
 import { nameSetFormat, persistedMemo } from '../persisted-memo'
 import { renderMemo } from '../render-memo'
@@ -86,15 +87,50 @@ function installedEngine(file: string): string | null {
   return null
 }
 
-function stampEngine(file: string): void {
+function engineStampOf(file: string): string {
   try {
     const resolved = file.startsWith('file:') ? new URL(file).pathname : file
-    cssEngineStamp = installedEngine(resolved) ?? `${resolved}@${Math.trunc(fs.statSync(resolved).mtimeMs)}`
+    return installedEngine(resolved) ?? `${resolved}@${Math.trunc(fs.statSync(resolved).mtimeMs)}`
   }
   catch {
-    cssEngineStamp = file
+    return file
   }
 }
+
+function stampEngine(file: string): void {
+  cssEngineStamp = engineStampOf(file)
+}
+
+/** The engine a load would find, by the directory it was looked up from. */
+const engineStamps = new Map<string, string>()
+
+/**
+ * Which engine compiles this project's CSS, without loading it. What was
+ * compiled before can then be checked, and used, by a server that has no
+ * new classes to compile. Empty when there is no engine.
+ */
+export function getCssEngineStamp(): string {
+  if (cssEngineStamp) return cssEngineStamp
+  const from = `${process.env.CROSSWIND_SRC ?? ''}\0${process.cwd()}`
+  let stamp = engineStamps.get(from)
+  if (stamp === undefined) {
+    const candidates = process.env.CROSSWIND_SRC ? [path.resolve(process.env.CROSSWIND_SRC)] : findProjectCssPaths()
+    const file = candidates.find(candidate => fs.existsSync(candidate)) ?? resolveOwnEngine()
+      ?? findDevCssPaths().find(candidate => fs.existsSync(candidate))
+    engineStamps.set(from, stamp = file ? engineStampOf(file) : '')
+  }
+  return stamp
+}
+
+/** The engine stx itself depends on, for a project that installs none. */
+function resolveOwnEngine(): string | undefined {
+  for (const specifier of ENGINE_SPECIFIERS) {
+    try { return import.meta.resolve(specifier) }
+    catch { /* not installed under this name */ }
+  }
+  return undefined
+}
+
 // The one load of the engine, shared by every caller. It used to be a flag
 // set before the first await, so a second page rendered while the engine was
 // still importing saw the flag, got `null` back, and compiled to no utility
@@ -827,6 +863,8 @@ export interface CssContentGlobIndex {
   isExcluded: (filePath: string) => boolean
   /** Read and cache extracted utility classes for a file (empty if excluded or unreadable). */
   scanFile: (filePath: string) => Promise<readonly string[]>
+  /** Extract sorted unique utility classes directly from an already-filtered source string. */
+  scanSource?: (source: string) => readonly string[]
   /** Stable digest over the extracted classes of the provided files (or all matched files). */
   fingerprintFiles: (files?: Iterable<string>) => string
 }
@@ -954,6 +992,12 @@ export async function indexCssContentGlobs(
     ? hw.extractClasses(source)
     : extractClassNames(source)
 
+  const scanSource = (source: string): readonly string[] => {
+    if (!source)
+      return []
+    return [...extractHtmlUtilityClasses(source, extract)].sort()
+  }
+
   const classesByFile = new Map<string, string[]>()
   const scanFile = async (filePath: string): Promise<readonly string[]> => {
     const abs = path.resolve(filePath)
@@ -970,7 +1014,10 @@ export async function indexCssContentGlobs(
         classesByFile.set(abs, [])
         return []
       }
-      const source = await fs.promises.readFile(abs, 'utf8')
+      let source = await fs.promises.readFile(abs, 'utf8')
+      const ext = path.extname(abs).toLowerCase()
+      if ((ext === '.stx' || ext === '.html' || ext === '.htm') && source.includes('data-stx-defer-fragment'))
+        source = stripDeferredFragmentBodies(source)
       const extracted = [...extractHtmlUtilityClasses(source, extract)].sort()
       classesByFile.set(abs, extracted)
       return extracted
@@ -1006,6 +1053,7 @@ export async function indexCssContentGlobs(
     classesByFile,
     isExcluded,
     scanFile,
+    scanSource,
     fingerprintFiles,
   }
 }
@@ -1875,9 +1923,10 @@ export function injectCssWithPrecomputed(
   ) {
     const headClose = headCloseIndex(htmlContent)
     if (headClose !== -1 && (!hoistStyles || !hasBodyStyleTagAfter(htmlContent, headClose + 7))) {
-      if (serveHash)
-        return `${htmlContent.slice(0, headClose)}<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">\n${htmlContent.slice(headClose)}`
-      return `${htmlContent.slice(0, headClose)}<style data-css="generated">\n${css}\n</style>\n${htmlContent.slice(headClose)}`
+      const injected = serveHash
+        ? `${htmlContent.slice(0, headClose)}<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">\n${htmlContent.slice(headClose)}`
+        : `${htmlContent.slice(0, headClose)}<style data-css="generated">\n${css}\n</style>\n${htmlContent.slice(headClose)}`
+      return placeHeadVendorStylesLast(injected)
     }
   }
 
@@ -1886,7 +1935,7 @@ export function injectCssWithPrecomputed(
     : `<style data-css="generated">\n${css}\n</style>`
 
   if (dedupeRenderedScopedStyles || hoistStyles)
-    return injectCssAndDocumentStyles(htmlContent, assetTag, dedupeRenderedScopedStyles, hoistStyles)
+    return placeHeadVendorStylesLast(injectCssAndDocumentStyles(htmlContent, assetTag, dedupeRenderedScopedStyles, hoistStyles))
 
   // If one or more generated styles already exist (e.g. from the composed
   // shell, or a recursive layout render), replace the first with the complete
@@ -1901,12 +1950,12 @@ export function injectCssWithPrecomputed(
       return assetTag
     })
     if (placed)
-      return replaced
+      return placeHeadVendorStylesLast(replaced)
   }
 
   // Try to inject before </head>
   if (htmlContent.includes('</head>')) {
-    return insertBeforeHeadClose(htmlContent, assetTag)
+    return placeHeadVendorStylesLast(insertBeforeHeadClose(htmlContent, assetTag))
   }
 
   // Fallback: inject at the beginning of <body> or at the start

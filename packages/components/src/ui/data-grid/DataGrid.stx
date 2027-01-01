@@ -81,6 +81,22 @@ const api = {
   setColumns: (next) => { if (grid) grid.setColumns(Array.isArray(next) && next.length ? next : null) },
   getColumnState: () => (grid ? grid.getColumnState() : []),
   setColumnState: (state) => { if (grid) grid.setColumnState(Array.isArray(state) ? state : null) },
+  update: (patch) => {
+    if (!grid || !patch || typeof patch !== 'object')
+      return
+    const next = { ...patch }
+    if ('rows' in next)
+      next.rows = asList(next.rows)
+    if ('columns' in next)
+      next.columns = Array.isArray(next.columns) && next.columns.length ? next.columns : null
+    if ('columnState' in next)
+      next.columnState = Array.isArray(next.columnState) ? next.columnState : null
+    if ('sort' in next)
+      next.sort = asList(next.sort)
+    if ('rowTotal' in next)
+      next.rowTotal = asTotal(next.rowTotal)
+    grid.update(next)
+  },
   moveColumn: (key, index) => { if (grid) grid.moveColumn(key, index) },
   pinColumn: (key, pinned) => { if (grid) grid.pinColumn(key, pinned !== false) },
   hideColumn: (key, hidden) => { if (grid) grid.hideColumn(key, hidden !== false) },

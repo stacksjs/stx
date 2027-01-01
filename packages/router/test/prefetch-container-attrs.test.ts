@@ -19,7 +19,6 @@ const originalGlobals = {
   document: globalThis.document,
   location: globalThis.location,
   history: globalThis.history,
-  fetch: globalThis.fetch,
   CustomEvent: globalThis.CustomEvent,
   Event: globalThis.Event,
   DOMParser: globalThis.DOMParser,
@@ -49,13 +48,14 @@ function installRouter(html: string, fetchImpl: typeof fetch, config: Record<str
     document: window.document,
     location: window.location,
     history: window.history,
-    fetch: fetchImpl,
     CustomEvent: window.CustomEvent,
     Event: window.Event,
     DOMParser: window.DOMParser,
   })
 
-  new Function(getRouterScript())()
+  // Its own fetch: a router another test file left running prefetches the links
+  // of its page through the global one, and would be counted here.
+  new Function('fetch', getRouterScript())(fetchImpl)
 
   // eslint-disable-next-line ts/no-explicit-any
   return window as Window & { stxRouter: any }

@@ -74,8 +74,6 @@ function updateMap() { tilted.set(false); pin.set('#2878c8'); route.set([37,-119
       const [map, button] = root.children
       const [line, marker] = map.children
       const operations = () => sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-      // The first render is the hydrated tree, bound props and handler ids
-      // included (stacksjs/stx#2384).
       expect(map.props.pitchEnabled).toBe(true)
       expect(marker.props.pinColor).toBe('#24724b')
       const handler = button.events.onPress

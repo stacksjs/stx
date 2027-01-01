@@ -72,8 +72,8 @@ function onRecoveryCode(event) {
 }
 </script>
 
-<div class="{{ containerClasses }}">
-  <div class="mx-auto max-w-sm rounded-control px-8 py-4 shadow-md bg-panel">
+<div data-stx-auth class="{{ containerClasses }}">
+  <div data-stx-auth-card class="mx-auto max-w-sm rounded-control px-8 py-4 shadow-md bg-panel">
     <div class="card-body">
       <div>
         <h3 class="text-center text-sm text-fg font-semibold">
@@ -91,7 +91,7 @@ function onRecoveryCode(event) {
                 maxlength="1"
                 name="code-{{ i }}"
                 placeholder="-"
-                class="block w-full border-0 rounded-control px-2 py-2 text-center text-fg ring-1 ring-line-strong ring-inset sm:text-sm placeholder:text-fg-soft sm:leading-6 focus:ring-2 focus:ring-accent focus:ring-inset bg-field"
+                class="block w-full border-0 rounded-control px-2 py-2 text-center text-fg ring-1 ring-line-strong ring-inset transition-colors duration-150 ease-in-out sm:text-sm placeholder:text-fg-soft sm:leading-6 focus:ring-2 focus:ring-accent focus:ring-inset bg-field"
                 @input="onCodeInput($event, {{ i }})"
                 @keydown="onKeyDown($event, {{ i }})"
               />
@@ -100,7 +100,7 @@ function onRecoveryCode(event) {
           <div class="py-4">
             <button
               type="submit"
-              class="relative h-8 w-full flex items-center justify-center rounded-full bg-accent-solid px-4 text-accent-ink font-semibold hover:bg-accent-solid-hover focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-panel"
+              class="stx-auth-submit relative h-8 w-full flex cursor-pointer items-center justify-center rounded-full bg-accent-solid px-4 text-accent-ink font-semibold shadow-sm transition-colors duration-150 ease-in-out hover:bg-accent-solid-hover hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 focus-visible:outline focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-panel"
             >
               Verify
             </button>
@@ -119,7 +119,7 @@ function onRecoveryCode(event) {
             <button
               type="button"
               @click="onRecoveryCode($event)"
-              class="text-xs text-link hover:underline"
+              class="cursor-pointer rounded-sm text-xs text-link underline decoration-transparent underline-offset-4 transition-colors duration-150 ease-in-out hover:text-link-hover hover:decoration-current focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 focus-visible:outline"
             >
               Use recovery code instead
             </button>
@@ -129,3 +129,55 @@ function onRecoveryCode(event) {
     </div>
   </div>
 </div>
+
+<style data-native-exclude data-stx-public-style>
+[data-stx-auth] .stx-auth-submit,
+[data-stx-auth-card] button[type="submit"] {
+  transition:
+    background-color var(--t-interactive, 150ms ease-in-out),
+    color var(--t-interactive, 150ms ease-in-out),
+    box-shadow var(--t-interactive, 150ms ease-in-out),
+    filter var(--t-interactive, 150ms ease-in-out),
+    transform var(--t-interactive, 150ms ease-in-out);
+}
+[data-stx-auth] .stx-auth-submit:not(:disabled):hover,
+[data-stx-auth-card] button[type="submit"]:not(:disabled):hover {
+  filter: brightness(1.04);
+}
+[data-stx-auth] .stx-auth-submit:disabled:hover,
+[data-stx-auth-card] button[type="submit"]:disabled:hover {
+  background-color: var(--stx-accent-solid);
+  box-shadow: none;
+  filter: none;
+}
+[data-stx-auth] a,
+[data-stx-auth-card] a {
+  transition:
+    color var(--t-interactive, 150ms ease-in-out),
+    text-decoration-color var(--t-interactive, 150ms ease-in-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-stx-auth] .stx-auth-submit:not(:disabled):hover,
+  [data-stx-auth-card] button[type="submit"]:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+  [data-stx-auth] .stx-auth-submit:not(:disabled):active,
+  [data-stx-auth-card] button[type="submit"]:not(:disabled):active {
+    transform: translateY(0) scale(0.99);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-auth] .stx-auth-submit,
+  [data-stx-auth-card] button[type="submit"] {
+    transition:
+      background-color var(--t-interactive, 150ms ease-in-out),
+      color var(--t-interactive, 150ms ease-in-out),
+      box-shadow var(--t-interactive, 150ms ease-in-out),
+      filter var(--t-interactive, 150ms ease-in-out);
+  }
+}
+[data-stx-auth] :is(a, button, input, label):focus-visible,
+[data-stx-auth-card] :is(a, button, input, label):focus-visible {
+  outline-color: var(--focus-ring, var(--stx-accent));
+}
+</style>

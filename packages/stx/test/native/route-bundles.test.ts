@@ -11,7 +11,6 @@ import vm from 'node:vm'
 import { compileNativeBundle, NATIVE_RUNTIME_ROUTE } from '../../src/native/compiler/bundle'
 import { NATIVE_APP_ROUTE } from '../../src/native/runtime/shared-screen'
 import { createTempDir } from '../../src/temp-dir'
-import { firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 const root = createTempDir('stx-route-bundles-')
 await Bun.write(path.join(root, 'Home.stx'), '<script client>const homeOnlyMarker = "home-screen-code"</script><View><Text>Home</Text></View>')
@@ -143,10 +142,10 @@ const commentedScreenCount = state(1)
     expect(code).not.toContain('A comment that only the source has')
     expect(code).not.toContain('commentedScreenCount = state(1)')
     const { sent } = run(code, 'Commented', minified.runtime!)
-    expect(sent.some(message => message.type === 'RENDER')).toBe(true)
-    // The binding still reads the setup's signal: the compiled code runs, and
-    // the first render is drawn with its value (stacksjs/stx#2384).
-    expect(renderedNodes(firstRender(sent)).map(renderedText)).toContain('1')
+    const render = sent.find(message => message.type === 'RENDER')
+    expect(render).toBeTruthy()
+    // The binding still reads the setup's signal: the compiled code runs.
+    expect(JSON.stringify(render?.payload.document)).toContain('"1"')
   })
 
   it('still builds the one-file bundle beside the routes when outFile is given', async () => {

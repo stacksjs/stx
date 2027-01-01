@@ -32,7 +32,7 @@ export const SIGNALS_MANIFEST_HYDRATION_RUNTIME = `  /**
       var node = resolvedNodes
         ? (typeof resolvedNodes.get === 'function' ? resolvedNodes.get(id) : resolvedNodes[id])
         : null;
-      if (!node && root) {
+      if (!node && !resolvedNodes && root) {
         node = root.getAttribute && root.getAttribute('data-stx-b') === String(id)
           ? root
           : (root.querySelector ? root.querySelector('[data-stx-b="' + id + '"]') : null);

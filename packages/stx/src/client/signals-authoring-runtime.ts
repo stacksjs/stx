@@ -57,158 +57,73 @@ ${hasUseReactiveProp ? `
   // still emit events (@input / @change / @close) and the parent
   // updates its source signal. The signal's own .set() won't propagate back
   // through the attribute by design; that prevents observer feedback loops.
-  function useReactiveProp(name, defaultValue, opts) {
-    opts = opts || {};
-    var parse = opts.parse || function(v) {
-      // Infer the prop's intended scalar type from its default. A string prop
-      // with an empty value must stay "", not become the boolean true. This
-      // mirrors typed component props and keeps form/error text stable when a
-      // parent forwards an empty signal value through a DOM attribute.
-      if (typeof defaultValue === 'string') return v == null ? '' : String(v);
-      if (typeof defaultValue === 'boolean') {
-        if (v === '' || v === 'true') return true;
-        if (v === 'false' || v === null || v === undefined) return false;
-        return Boolean(v);
-      }
-      if (v === '' || v === 'true') return true;
-      if (v === 'false') return false;
-      if (typeof v === 'string' && (v.charAt(0) === '[' || v.charAt(0) === '{')) {
-        try { return JSON.parse(v); }
-        catch (e) {}
-      }
-      if (typeof defaultValue === 'number')
-        return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : defaultValue;
-      if (v != null && v !== '' && !isNaN(Number(v))) return Number(v);
-      return v;
-    };
-    var root = window.__STX_CURRENT_ELEMENT__;
-    var kebabName = __stxKebab(name);
-    var lowerName = name.toLowerCase();
-    var attributeNames = [name];
-    if (kebabName !== name) attributeNames.push(kebabName);
-    if (lowerName !== name && lowerName !== kebabName) attributeNames.push(lowerName);
-    function readAttribute() {
-      if (!root || !root.hasAttribute) return { has: false, raw: null };
+  var __stxPM = Object.create(null);
+  function _stxPropMeta(name) {
+    var e = __stxPM[name];
+    if (!e) {
+      var k = __stxKebab(name), l = name.toLowerCase(), a = [name];
+      if (k !== name) a.push(k);
+      if (l !== name && l !== k) a.push(l);
+      e = __stxPM[name] = { k: k, l: l, c: __stxCamel(name), a: a };
+    }
+    return e;
+  }
+  function _stxParseProp(v, defaultValue) {
+    if (typeof defaultValue === 'string') return v == null ? '' : String(v);
+    if (typeof defaultValue === 'boolean') return v === '' || v === 'true' ? true : (v === 'false' || v == null ? false : Boolean(v));
+    if (v === '' || v === 'true') return true;
+    if (v === 'false') return false;
+    if (typeof v === 'string' && (v.charCodeAt(0) === 91 || v.charCodeAt(0) === 123)) { try { return JSON.parse(v); } catch (e) {} }
+    return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : (typeof defaultValue === 'number' ? defaultValue : v);
+  }
+  function _stxReadAttr(root, attributeNames) {
+    if (root && root.hasAttribute) {
       for (var i = 0; i < attributeNames.length; i++) {
         var candidate = attributeNames[i];
-        if (root.hasAttribute(candidate))
-          return { has: true, raw: root.getAttribute(candidate) };
+        if (root.hasAttribute(candidate)) return { has: true, raw: root.getAttribute(candidate) };
       }
-      return { has: false, raw: null };
     }
-    var staticValue = defaultValue;
+    return { has: false, raw: null };
+  }
+  function _stxTakeDirect(d, target, fb) { for (var k in d) if (d[k] === target) delete d[k]; return target.missing ? fb : target.value; }
+
+  function useReactiveProp(name, defaultValue, opts) {
+    opts = opts || {};
+    var parse = opts.parse || function(v) { return _stxParseProp(v, defaultValue); };
+    var root = window.__STX_CURRENT_ELEMENT__, meta = _stxPropMeta(name), attributeNames = meta.a, sv = defaultValue;
     if (root && root.getAttribute) {
-      var serializedProps = root.getAttribute('data-stx-props');
-      if (serializedProps) {
+      var sp = root.getAttribute('data-stx-props');
+      if (sp) {
         try {
-          var parsedProps = __stxParsedProps(serializedProps);
-          var camelName = __stxCamel(name);
-          if (Object.prototype.hasOwnProperty.call(parsedProps, name)) staticValue = parsedProps[name];
-          else if (Object.prototype.hasOwnProperty.call(parsedProps, camelName)) staticValue = parsedProps[camelName];
-          // A structured value is this instance's own, as a fresh parse made it.
-          if (staticValue && typeof staticValue === 'object' && staticValue !== defaultValue)
-            staticValue = JSON.parse(JSON.stringify(staticValue));
-        }
-        catch (e) {}
+          var cached = root.__stx_pp, pp = cached && cached[0] === sp ? cached[1] : (root.__stx_pp = [sp, __stxParsedProps(sp)])[1];
+          if (Object.prototype.hasOwnProperty.call(pp, name)) sv = pp[name];
+          else if (Object.prototype.hasOwnProperty.call(pp, meta.c)) sv = pp[meta.c];
+          if (sv && typeof sv === 'object' && sv !== defaultValue) sv = JSON.parse(JSON.stringify(sv));
+        } catch (e) {}
       }
     }
-    function missingPropValue() {
-      return typeof staticValue === 'string' && (opts.parse || typeof defaultValue !== 'string')
-        ? parse(staticValue) : staticValue;
-    }
-    function _findDirect(dict) {
-      return dict && (dict[name] || dict[kebabName] || dict[lowerName]);
-    }
-    function _clearDirect(dict, target) {
-      for (var k in dict) {
-        if (dict[k] === target) delete dict[k];
-      }
-    }
-    var initial;
-    var lastRaw = null;
-    var initialAttribute = readAttribute();
-    var initialDirectValues = root && root.__stx_direct_prop_values;
-    var initialDirect = _findDirect(initialDirectValues);
-    if (initialDirect && initialDirect.raw === initialAttribute.raw) {
-      lastRaw = initialAttribute.raw;
-      initial = initialDirect.missing ? missingPropValue() : initialDirect.value;
-      _clearDirect(initialDirectValues, initialDirect);
-    } else if (initialAttribute.has) {
-      lastRaw = initialAttribute.raw;
-      initial = parse(lastRaw);
-    } else if (typeof staticValue === 'string' && (opts.parse || typeof defaultValue !== 'string')) {
-      // A prop written as a plain attribute is serialized as the string it was
-      // written as, so it gets the same parse an attribute does. Taken raw,
-      // currentPage="1" reached Pagination as "1": "1" + 1 is "11", the
-      // range maths took the wrong branch, and ten pages rendered as
-      // 1 ... 1 2 3 4 5 6 7 8 9 10 ... 10. A string prop stays a string.
-      initial = parse(staticValue);
-    } else {
-      initial = staticValue;
-    }
-    var s = state(initial);
-    // A typed missing prop can leave the DOM attribute already absent (null
-    // -> undefined). The parent bridge must still restore this prop's default.
-    s.__stx_resetProp = function() {
-      lastRaw = readAttribute().raw;
-      s.set(missingPropValue());
-    };
-    // Keep the attribute observer in lockstep when the parent bridge delivers
-    // a prop synchronously so the queued MutationObserver callback from that
-    // same setAttribute() does not replay a stale value over later input.
-    s.__stx_syncAttr = function(raw) {
-      lastRaw = raw;
-    };
+    var fb = typeof sv === 'string' && (opts.parse || typeof defaultValue !== 'string') ? parse(sv) : sv;
+    var init, lastRaw = null, ia = _stxReadAttr(root, attributeNames), idv = root && root.__stx_direct_prop_values, id = idv && (idv[name] || idv[meta.k] || idv[meta.l]);
+    if (id && id.raw === ia.raw) { lastRaw = ia.raw; init = _stxTakeDirect(idv, id, fb); }
+    else if (ia.has) { lastRaw = ia.raw; init = parse(lastRaw); }
+    else init = fb;
+    var s = state(init);
+    s.__stx_resetProp = function() { lastRaw = _stxReadAttr(root, attributeNames).raw; s.set(fb); };
+    s.__stx_syncAttr = function(raw) { lastRaw = raw; };
     if (!root) return s;
-    var propSignals = root.__stx_reactive_prop_signals
-      || (root.__stx_reactive_prop_signals = {});
-    function register() {
-      propSignals[name] = s;
-      propSignals[kebabName] = s;
-      propSignals[lowerName] = s;
-    }
-    register();
+    var ps = root.__stx_reactive_prop_signals || (root.__stx_reactive_prop_signals = {});
+    function reg() { ps[name] = ps[meta.k] = ps[meta.l] = s; }
+    reg();
     function sync() {
-      var attribute = readAttribute();
-      var hasAttr = attribute.has;
-      var raw = attribute.raw;
-      var directValues = root.__stx_direct_prop_values;
-      var directValue = _findDirect(directValues);
-      // A pending typed write may change false/null/default without changing
-      // the absent DOM attribute, especially while this scope is suspended.
-      if (raw === lastRaw && !(directValue && directValue.raw === raw)) return;
+      var a = _stxReadAttr(root, attributeNames), raw = a.raw, dv = root.__stx_direct_prop_values, d = dv && (dv[name] || dv[meta.k] || dv[meta.l]);
+      if (raw === lastRaw && !(d && d.raw === raw)) return;
       lastRaw = raw;
-      var next;
-      if (directValue && directValue.raw === raw) {
-        next = directValue.missing ? missingPropValue() : directValue.value;
-        _clearDirect(directValues, directValue);
-      }
-      else {
-        next = hasAttr ? parse(raw) : missingPropValue();
-      }
+      var next = d && d.raw === raw ? _stxTakeDirect(dv, d, fb) : a.has ? parse(raw) : fb;
       if (next !== s()) s.set(next);
     }
-    var connected = true;
-    function _obs() { return stxHost.observeAttributes(root, attributeNames, sync); }
-    var stopObserving = _obs();
-    // An :if hides a component and shows it again with the same setup, so
-    // the link to the parent is dropped on unmount and made again on mount.
-    // Disconnected for good, a component re-shown in an :if kept the prop it
-    // had when it hid: a chat header's avatar showed the previous person.
-    onMount(function() {
-      if (connected) return;
-      connected = true;
-      register();
-      stopObserving = _obs();
-      sync();
-    });
-    onDestroy(function() {
-      connected = false;
-      stopObserving();
-      attributeNames.forEach(function(attributeName) {
-        if (propSignals[attributeName] === s) delete propSignals[attributeName];
-      });
-    });
+    var connected = true, stopObserving = stxHost.observeAttributes(root, attributeNames, sync);
+    onMount(function() { if (connected) return; connected = true; reg(); stopObserving = stxHost.observeAttributes(root, attributeNames, sync); sync(); });
+    onDestroy(function() { connected = false; stopObserving(); for (var i = 0; i < attributeNames.length; i++) if (ps[attributeNames[i]] === s) delete ps[attributeNames[i]]; });
     return s;
   }` : ''}
 ${hasUseEventListener ? `

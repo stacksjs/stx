@@ -343,6 +343,32 @@ export { extractClassNames, generateCss, getCssConfigFingerprint, getCssServeAss
 // One css merge shared by every render path (#1867)
 export { deepMergeThemes, mergeCssConfig, type MergedCssConfig, renderFontCSS } from './ts-css-config'
 
+// Opt-in shared interaction baseline, link shortcuts, transition freeze, and audit helpers (#2389)
+export {
+  auditInteractionSnapshot,
+  CSS_EASE_IN_OUT,
+  DEFAULT_INTERACTIONS_CONFIG,
+  FREEZE_TRANSITIONS_CSS,
+  freezeTransitionsCss,
+  INTERACTION_LAYER_NAME,
+  INTERACTION_SHORTCUTS,
+  INTERACTIVE_CONTROL_SELECTOR,
+  INTERACTIVE_TRANSITION_PROPERTIES,
+  interactionBaselineCSS,
+  interactionShortcuts,
+  interactionsPreset,
+  REDUCED_MOTION_TRANSITION_PROPERTIES,
+  resolveInteractionsConfig,
+  TAILWIND_EASE_IN_OUT,
+  type InteractionAuditIssue,
+  type InteractionAuditOptions,
+  type InteractionAuditResult,
+  type InteractionStyleSnapshot,
+  type InteractionsConfig,
+  type InteractionsOption,
+  type ResolvedInteractionsConfig,
+} from './interactions'
+
 // Dev-mode invalidation for the store/composable bundles (#1877)
 export { clearStoreCache, getStoreScript } from './store-loader'
 export { clearComposableCache } from './composable-loader'

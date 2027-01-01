@@ -256,3 +256,162 @@ window.probe = { spacing, horizontal }
   }
   finally { view.close(); server.stop(true) }
 }, 30_000)
+
+// Records the root each end-reached observer measures against, before the
+// runtime mounts any List.
+const recordObserverRoots = `<script>(() => {
+  const Native = window.IntersectionObserver;
+  window.observerRoots = [];
+  window.IntersectionObserver = function (callback, options) {
+    window.observerRoots.push(options && 'root' in options ? options.root : 'unset');
+    return new Native(callback, options);
+  };
+  window.IntersectionObserver.prototype = Native.prototype;
+})()</script>`
+
+it('measures end-reached against the browser viewport only for a page-scroll list', async () => {
+  const root = join(import.meta.dir, '..')
+  const html = (await processDirectives(`@import('List', '${root}/src/ui/list/List.stx')
+<!doctype html><html><head><style>body{margin:0}.flex-1{flex:1 1 0%}.min-h-0{min-height:0}.overflow-y-auto{overflow-y:auto}.bounded{height:200px}</style></head><body>
+<List pageScroll :hasMore="false" testID="page"><div :for="n in [1,2]" :key="n">Row</div></List>
+<List className="bounded" :hasMore="false" testID="own"><div :for="n in [1,2]" :key="n">Row</div></List>
+<List horizontal pageScroll :hasMore="false" testID="across"><div :for="n in [1,2]" :key="n" style="width:200px">Card</div></List>
+</body></html>`, {}, join(root, 'list-observer-root.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())).replace('<head>', `<head>${recordObserverRoots}`)
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
+  const view = new WebView(browserOptions())
+  try {
+    await view.navigate(server.url.href)
+    let roots: Array<string | null> | undefined
+    for (let attempt = 0; attempt < 100; attempt++) {
+      roots = await view.evaluate(`window.observerRoots && window.observerRoots.length === 3 ? window.observerRoots.map(root => root === null ? null : root === 'unset' ? 'unset' : root.getAttribute('data-stx-list-scroll') + ':' + root.getAttribute('data-stx-list-direction')) : undefined`)
+      if (roots) break
+      await Bun.sleep(25)
+    }
+    expect(roots?.sort()).toEqual([null, 'list:horizontal', 'list:vertical'].sort())
+  }
+  finally { view.close(); server.stop(true) }
+}, 30_000)
+
+it('lets a page-scroll list grow with the document and asks for the next page once, near the bottom', async () => {
+  const root = join(import.meta.dir, '..')
+  const html = await processDirectives(`@import('List', '${root}/src/ui/list/List.stx')
+<!doctype html><html><head><style>
+body { margin:0; } .flex-1 { flex:1 1 0%; } .min-h-0 { min-height:0; } .overflow-y-auto { overflow-y:auto; }
+</style></head><body>
+<script client>
+const rows = state(Array.from({ length:60 }, (_, index) => index + 1))
+const loading = state(false)
+const more = state(true)
+let requests = 0
+async function next() {
+  if (loading() || !more()) return
+  loading.set(true)
+  requests++
+  await new Promise(resolve => setTimeout(resolve, 10))
+  rows.set([...rows(), ...Array.from({ length:20 }, (_, index) => rows().length + index + 1)])
+  loading.set(false)
+}
+window.probe = { requests: () => requests, rows, loading }
+</script>
+<List pageScroll className="flex-1" :contentContainerStyle="{ paddingBottom:40 }" :loading="loading" :hasMore="more" @end-reached="next()">
+  <header listRole="header" key="header" data-header style="height:60px">Library</header>
+  <div :for="row in rows" :key="row" style="height:40px" :data-row="row">Row</div>
+  <footer listRole="footer" key="footer" data-footer style="height:30px">End</footer>
+</List></body></html>`, {}, join(root, 'list-page-scroll-browser.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
+  const view = new WebView(browserOptions())
+  async function until(expression: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await view.evaluate(expression)) return
+      await Bun.sleep(25)
+    }
+    expect(await view.evaluate(expression)).toBe(true)
+  }
+  try {
+    await view.navigate(server.url.href)
+    await until('!!window.probe && document.querySelectorAll("[data-row]").length === 60')
+    const metrics = await view.evaluate(`(() => {
+      const list = document.querySelector('[data-stx-list]');
+      const style = getComputedStyle(list);
+      const children = [...list.children];
+      return {
+        maximum: style.maxHeight, overflow: style.overflowY,
+        clipped: list.scrollHeight > list.clientHeight,
+        documentScrolls: document.scrollingElement.scrollHeight > innerHeight + 1000,
+        listHeight: list.getBoundingClientRect().height,
+        header: children[0].hasAttribute('data-header'),
+        footerAfterRows: children.indexOf(list.querySelector('[data-footer]')) > children.indexOf(list.querySelector('[data-row="60"]')),
+      };
+    })()`)
+    expect(metrics).toEqual({ maximum: 'none', overflow: 'visible', clipped: false, documentScrolls: true, listHeight: 60 + 60 * 40 + 30 + 40 + 1, header: true, footerAfterRows: true })
+    // Rows below the fold do not load the next page on their own.
+    await Bun.sleep(150)
+    expect(await view.evaluate('window.probe.requests()')).toBe(0)
+    // Halfway down the end is still far off the page.
+    await view.evaluate('scrollTo(0, document.scrollingElement.scrollHeight / 2 - innerHeight)')
+    await Bun.sleep(150)
+    expect(await view.evaluate('window.probe.requests()')).toBe(0)
+    // Near the bottom of the document it asks once, and the new rows push
+    // the end out of view again rather than chaining requests.
+    await view.evaluate('scrollTo(0, document.scrollingElement.scrollHeight - innerHeight - 100)')
+    await until('window.probe.requests() === 1 && document.querySelectorAll("[data-row]").length === 80 && !window.probe.loading()')
+    await Bun.sleep(200)
+    expect(await view.evaluate('window.probe.requests()')).toBe(1)
+    expect(await view.evaluate('document.querySelector("[data-stx-list]").scrollTop')).toBe(0)
+  }
+  finally { view.close(); server.stop(true) }
+}, 30_000)
+
+// Scroll anchoring keeps the first visible box in place while content changes.
+// At the bottom of a page-scroll list that box can be its footer or what the
+// page puts after the list; rows inserted above it then scroll the page down
+// by their own height, the end stays in view, and every page loads at once.
+// WebKit has no scroll anchoring; CI runs this in Chrome.
+it('loads one page at the bottom of a page-scroll list whose footer and page content stay in view', async () => {
+  const root = join(import.meta.dir, '..')
+  const html = await processDirectives(`@import('List', '${root}/src/ui/list/List.stx')
+<!doctype html><html><head><style>body { margin:0; }</style></head><body>
+<script client>
+const rows = state(Array.from({ length:12 }, (_, index) => index + 1))
+const loading = state(false)
+const more = state(true)
+let requests = 0
+function next() {
+  if (loading() || !more()) return
+  requests++
+  rows.set([...rows(), ...Array.from({ length:12 }, (_, index) => rows().length + index + 1)])
+  if (rows().length >= 48) more.set(false)
+}
+window.probe = { requests: () => requests, rows }
+</script>
+<header style="height:120px">Library</header>
+<List pageScroll :contentContainerStyle="{ paddingBottom:120 }" :loading="loading" :hasMore="more" @end-reached="next()">
+  <div :for="row in rows" :key="row" style="height:80px" :data-row="row">Row</div>
+  <div listRole="footer" key="footer" style="height:60px"><button type="button">Show more</button></div>
+</List>
+<footer style="height:700px">Page footer</footer></body></html>`, {}, join(root, 'list-page-scroll-anchor.stx'), { ...defaultConfig, root, cache: false, debug: false }, new Set())
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'Content-Type': 'text/html' } }) })
+  const view = new WebView(browserOptions())
+  async function until(expression: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await view.evaluate(expression)) return
+      await Bun.sleep(25)
+    }
+    expect(await view.evaluate(expression)).toBe(true)
+  }
+  try {
+    await view.navigate(server.url.href)
+    await until('!!window.probe && document.querySelectorAll("[data-row]").length === 12')
+    await Bun.sleep(150)
+    expect(await view.evaluate('window.probe.requests()')).toBe(0)
+    // The list's footer is the first box in view, with the end below it.
+    await view.evaluate('scrollTo(0, document.querySelector("[listrole=footer]").getBoundingClientRect().top + scrollY + 10)')
+    await until('window.probe.requests() >= 1')
+    await Bun.sleep(400)
+    expect(await view.evaluate('window.probe.requests()')).toBe(1)
+    expect(await view.evaluate('document.querySelectorAll("[data-row]").length')).toBe(24)
+    // Anchoring is back on for everything else on the page.
+    await until("!document.documentElement.style.overflowAnchor")
+  }
+  finally { view.close(); server.stop(true) }
+}, 30_000)

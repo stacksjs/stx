@@ -1,3 +1,4 @@
+import { minifyClassicScript } from './env'
 import { isMemberDot } from './member-dot'
 import { rememberAsyncBody, requiresAsyncBody } from './module-syntax'
 /**
@@ -412,8 +413,11 @@ try {` : `__stxBundles[${bundleKey}] = true;`,
 
   // The wrapper awaits exactly when the body needed it; the tag builder asks
   // about the wrapped text, which would otherwise be analysed again.
-  rememberAsyncBody(wrapped, asynchronous)
-  return wrapped
+  // Minifying whitespace here runs after bundleClientScript's line-based passes
+  // are done, stripping indentation and blank lines from the final registry.
+  const emitted = options.minify ? minifyClassicScript(wrapped) : wrapped
+  rememberAsyncBody(emitted, asynchronous)
+  return emitted
 }
 
 /** One route's registry: the modules its scripts read, and what they are read for. */

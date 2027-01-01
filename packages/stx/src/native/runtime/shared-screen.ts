@@ -150,14 +150,12 @@ export function prepareSharedNativeScreen(
       // carries build metadata and scripts, but treating that envelope as a
       // node silently produces an empty fallback View in the UIKit host.
       dispose = runtime.hydrateHost(tree.root, setup, manifest, tree.nodes)
-      // Bindings must be installed before the first render reaches the host.
-      // Otherwise native lifecycle events see the source expression (for
-      // example `modalRequested()`) instead of the handler id registered by
-      // the shared runtime. The first render is the hydrated tree, not the
-      // compiled template: a subtree behind a false `:if` is never sent, so
-      // the host neither decodes nor lays it out only to remove it in the
-      // next batch (stacksjs/stx#2384). The snapshot also drops the queued
-      // mutations it already includes, so the flush sends only what is left.
+      // Bindings must be installed before the first render reaches the host so
+      // hydrated values, real handler ids, and false `:if` exclusions land in
+      // that first RENDER message instead of shipping static template subtrees
+      // and removing them on the next mutation batch (#2384). `host.snapshot()`
+      // also clears the queued hydration mutations already reflected in the
+      // snapshot.
       protocol.render(toHost(host.snapshot(tree.root)))
       rendered = true
       host.flush()

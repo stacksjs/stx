@@ -53,6 +53,15 @@ describe('relocatable bundle cache', () => {
       await fs.promises.rm(TMP, { recursive: true, force: true })
   })
 
+  it('builds the same bytes again without the cache', async () => {
+    await writeRelease(releaseA, 'USD')
+    const build = (cache: string): Promise<string> => bundleClientScript(script, path.join(releaseA, 'pages', 'index.stx'), { projectRoot: releaseA, cacheDir: path.join(cacheDir, cache), externalizeUserModules: false })
+    const first = await build('first')
+    clearRenderMemos()
+    expect(first).toContain('USD')
+    expect(await build('second')).toBe(first)
+  })
+
   it('serves the next release an unchanged page from the cache the previous one wrote', async () => {
     await writeRelease(releaseA, 'SAME')
     const first = await bundleClientScript(script, path.join(releaseA, 'pages', 'index.stx'), { projectRoot: releaseA, cacheDir, externalizeUserModules: false })

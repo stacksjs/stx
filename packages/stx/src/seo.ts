@@ -724,6 +724,9 @@ function readDescriptionFromTags(tags: readonly string[]): string {
   return ''
 }
 
+/** How the tags write a value, for a page plan to write one the same way. */
+export const escapeSeoText = (value: unknown): string => escapeHtml(value)
+
 const bunEscapeHtml: ((str: string) => string) | null
   = typeof Bun !== 'undefined' && typeof Bun.escapeHTML === 'function' ? Bun.escapeHTML : null
 

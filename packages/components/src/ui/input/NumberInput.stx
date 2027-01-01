@@ -331,7 +331,7 @@ defineExpose({ value: inputValue, increment, decrement })
   -webkit-appearance: none;
   appearance: none;
   outline: none;
-  transition: box-shadow 150ms ease;
+  transition: box-shadow var(--t-interactive, 150ms ease-in-out);
 }
 
 .stx-mac-field::placeholder {
@@ -415,6 +415,17 @@ defineExpose({ value: inputValue, increment, decrement })
   appearance: none;
   cursor: default;
   outline: none;
+  transition: background-color var(--t-interactive, 150ms ease-in-out), color var(--t-interactive, 150ms ease-in-out);
+}
+
+.stx-mac-stepper-button:not(:disabled):hover {
+  background: var(--stx-mac-hover);
+}
+
+.stx-mac-stepper-button:focus-visible {
+  background: color-mix(in srgb, var(--stx-mac-accent) 14%, transparent);
+  outline: 2px solid var(--focus-ring, var(--stx-mac-accent));
+  outline-offset: -2px;
 }
 
 .stx-mac-stepper-button:active {

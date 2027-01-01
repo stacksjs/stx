@@ -72,6 +72,15 @@ const marker = crypto.randomUUID()
 </script>
 <main>transient-marker:{{ marker }}</main>
 `)
+  for (const [name, hint] of [['slow', ''], ['slow-transient', 'const __stx_skip_cache = Boolean(\'skip\')']]) {
+    await Bun.write(path.join(fixtureDir, 'views', `${name}.stx`), `<script server>
+await Bun.sleep(400)
+${hint}
+const marker = crypto.randomUUID()
+</script>
+<main>marker:{{ marker }}</main>
+`)
+  }
   // A page that renders its record server-side must not share a render.
   await Bun.write(path.join(fixtureDir, 'views', 'post', '[slug].stx'), `<script server>
 const heading = 'post-' + params.slug
@@ -220,6 +229,21 @@ describe('opt-in rendered HTML cache', () => {
 
     expect(first).toBe(second)
     expect(first).toContain('data:alpha')
+  })
+
+  test('requests that arrive together for an uncached page share one render', async () => {
+    const together = async (address: string): Promise<Set<string>> => new Set(await Promise.all(
+      Array.from({ length: 6 }, async () => /marker:([\w-]+)/.exec(await (await fetch(`${BASE}/${address}`)).text())![1]!),
+    ))
+    const shared = await together('slow')
+    expect(shared.size).toBe(1)
+    // What they were given is what is kept.
+    expect(await together('slow')).toEqual(shared)
+
+    // A page that is not kept is rendered for each, and not one after another.
+    const started = performance.now()
+    expect((await together('slow-transient')).size).toBe(6)
+    expect(performance.now() - started).toBeLessThan(6 * 400)
   })
 
   test('page metadata keeps request-specific HTML out of the source cache', async () => {

@@ -3,7 +3,6 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { compileNativeBundle } from '../../src/native/compiler/bundle'
 import { createTempDir } from '../../src/temp-dir'
-import { firstRender, renderedNodes, renderedText } from '../../test-utils/first-render'
 
 // An inlined module's returned regex must not change the setup scope. The
 // browser and device compiler both run this scope-extraction path.
@@ -33,9 +32,9 @@ const text = state(label('}'))
       }
       vm.runInNewContext(result.code, scope)
       await Bun.sleep(0)
-      expect(messages.some(message => message.type === 'RENDER')).toBe(true)
-      // The first render is the hydrated tree (stacksjs/stx#2384).
-      expect(renderedNodes(firstRender(messages)).map(renderedText)).toContain('matched')
+      const render = messages.find(message => message.type === 'RENDER')
+      expect(render).toBeTruthy()
+      expect(render.payload.document.children[0].children).toEqual(['matched'])
     })
   }
 })

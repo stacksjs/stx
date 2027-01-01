@@ -1,5 +1,367 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1120...v0.2.1121)
+
+## 🐛 Bug Fixes
+
+- **serve**: render an uncached page once for requests that arrive together ([4dc716e](https://github.com/stacksjs/stx/commit/4dc716e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1121 ([5c874d7](https://github.com/stacksjs/stx/commit/5c874d7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1119...v0.2.1120)
+
+## 🐛 Bug Fixes
+
+- **css**: compile a saved page again when the CSS engine changes ([de079d7](https://github.com/stacksjs/stx/commit/de079d7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **csp**: load the JavaScript parser with the first parse ([c3f731d](https://github.com/stacksjs/stx/commit/c3f731d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1120 ([86cbdd8](https://github.com/stacksjs/stx/commit/86cbdd8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1118...v0.2.1119)
+
+## ⚡ Performance Improvements
+
+- **scripts**: check brackets without visiting every character ([c25ac5d](https://github.com/stacksjs/stx/commit/c25ac5d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **csp**: decode common entities without the table of all of them ([c4f789a](https://github.com/stacksjs/stx/commit/c4f789a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1119 ([f55e293](https://github.com/stacksjs/stx/commit/f55e293)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1117...v0.2.1118)
+
+## ⚡ Performance Improvements
+
+- **expressions**: read a plain path's parts once ([7a63ee6](https://github.com/stacksjs/stx/commit/7a63ee6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **pages**: keep what components rendered for each kind of data ([e4accc9](https://github.com/stacksjs/stx/commit/e4accc9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1118 ([1180b1a](https://github.com/stacksjs/stx/commit/1180b1a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1116...v0.2.1117)
+
+## ⚡ Performance Improvements
+
+- **pages**: keep where a page's head blocks are between starts ([b3eede1](https://github.com/stacksjs/stx/commit/b3eede1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **pages**: reuse what an attribute registers, and look names up in place ([9b9e3ce](https://github.com/stacksjs/stx/commit/9b9e3ce)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1117 ([134705c](https://github.com/stacksjs/stx/commit/134705c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1115...v0.2.1116)
+
+## ✨ Features
+
+- **pages**: keep what a page's components rendered last between starts ([47c8836](https://github.com/stacksjs/stx/commit/47c8836)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **pages**: copy each object once for the conditions on a compiled page ([533df0f](https://github.com/stacksjs/stx/commit/533df0f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1116 ([06e59f0](https://github.com/stacksjs/stx/commit/06e59f0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1114...v0.2.1115)
+
+## ⚡ Performance Improvements
+
+- **render**: keep the variables a server script declares between starts ([7b90a05](https://github.com/stacksjs/stx/commit/7b90a05)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **markdown**: load the highlighter when a page has code to highlight ([66dcde6](https://github.com/stacksjs/stx/commit/66dcde6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **render**: read a server script for project imports only when it has one ([af54b30](https://github.com/stacksjs/stx/commit/af54b30)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1115 ([7127b30](https://github.com/stacksjs/stx/commit/7127b30)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1113...v0.2.1114)
+
+## ✨ Features
+
+- **build**: let a build save what its renders worked out ([d1d175a](https://github.com/stacksjs/stx/commit/d1d175a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **security**: evaluate expressions again, and find code behind comments and regexes ([9c45ba3](https://github.com/stacksjs/stx/commit/9c45ba3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **page-plan**: compile an expression once for rows with different ids ([867dd1c](https://github.com/stacksjs/stx/commit/867dd1c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: read an expression once to find the signals it calls ([7798cbc](https://github.com/stacksjs/stx/commit/7798cbc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **offline**: check what the worker keeps and how it answers ranges ([ac7a7c3](https://github.com/stacksjs/stx/commit/ac7a7c3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1114 ([34bfb15](https://github.com/stacksjs/stx/commit/34bfb15)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1112...v0.2.1113)
+
+## ✨ Features
+
+- **page-plans**: plan pages with conditional scripts and scripted partials ([848457c](https://github.com/stacksjs/stx/commit/848457c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **outbox**: honor Retry-After headers, support per-key orderKey lanes, and allow dynamic timeoutMs ([9f12267](https://github.com/stacksjs/stx/commit/9f12267)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **build-views**: compile a page once and fill it in for each request ([62c51c7](https://github.com/stacksjs/stx/commit/62c51c7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **security,streaming,outbox,sw**: harden eval/Suspense/sanitizer/outbox/SW ([2313435](https://github.com/stacksjs/stx/commit/2313435)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **style-scoping**: keep a component's scope name when the app moves ([61666bb](https://github.com/stacksjs/stx/commit/61666bb)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **timer**: treat a lone function given to useInterval as the callback ([0924ee9](https://github.com/stacksjs/stx/commit/0924ee9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **security**: allow SVG data URLs in images again ([7635d76](https://github.com/stacksjs/stx/commit/7635d76)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **security,offline**: harden url-safety, SSR storage, keptState, SSE streams, and timers ([7768bc5](https://github.com/stacksjs/stx/commit/7768bc5)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: keep only the plans used last on disk ([778dda7](https://github.com/stacksjs/stx/commit/778dda7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: give a page the styles and scripts its components bring later ([26bda84](https://github.com/stacksjs/stx/commit/26bda84)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: keep options that are URLs out of the paths a plan is found by ([111e362](https://github.com/stacksjs/stx/commit/111e362)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **client-bundles**: give the same code the same address on every build ([d39b651](https://github.com/stacksjs/stx/commit/d39b651)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: find saved plans wherever an app is installed ([04951a7](https://github.com/stacksjs/stx/commit/04951a7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: accept a component whose script follows a blank line ([b1fc903](https://github.com/stacksjs/stx/commit/b1fc903)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **page-plans**: look up all of a page's new classes at once ([ae865d0](https://github.com/stacksjs/stx/commit/ae865d0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **page-plans**: compile the bindings of a list's rows once ([dbbc0a2](https://github.com/stacksjs/stx/commit/dbbc0a2)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **css**: step from mark to mark when splitting a stylesheet ([eff23ab](https://github.com/stacksjs/stx/commit/eff23ab)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **build-views**: read a view once until its file changes ([881d423](https://github.com/stacksjs/stx/commit/881d423)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **router**: give the prefetch tests a fetch of their own ([33ab314](https://github.com/stacksjs/stx/commit/33ab314)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **color-mode**: end what the parity tests follow ([2dba5b4](https://github.com/stacksjs/stx/commit/2dba5b4)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1113 ([996cf37](https://github.com/stacksjs/stx/commit/996cf37)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1111...v0.2.1112)
+
+## ✨ Features
+
+- **components**: sidebar rows and sections take status glyphs, counts, colours and actions ([6d4e3e0](https://github.com/stacksjs/stx/commit/6d4e3e0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **stx**: keep terminal colour codes out of page errors and report the right line ([f7f51e1](https://github.com/stacksjs/stx/commit/f7f51e1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: keep a deferred native settings pane out of the window's layout (#2406) ([7bc5aab](https://github.com/stacksjs/stx/commit/7bc5aab)) _(by Glenn Michael Torregosa <gtorregosa@gmail.com>)_ ([#2402](https://github.com/stacksjs/stx/issues/2402), [#2406](https://github.com/stacksjs/stx/issues/2406))
+- **components**: add hover states, focus rings, and 150ms ease-in-out timing to settings, auth, and segmented controls ([ae633c4](https://github.com/stacksjs/stx/commit/ae633c4)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2397](https://github.com/stacksjs/stx/issues/2397), [#2398](https://github.com/stacksjs/stx/issues/2398), [#2399](https://github.com/stacksjs/stx/issues/2399))
+
+## 🔧 Chores
+
+- release v0.2.1112 ([dac3b07](https://github.com/stacksjs/stx/commit/dac3b07)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _Glenn Michael Torregosa <gtorregosa@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1110...v0.2.1111)
+
+## ✨ Features
+
+- **native**: add RenderSurface primitive contract and presentRegionFrame helper ([1de47a8](https://github.com/stacksjs/stx/commit/1de47a8)) _(by Chris <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **typecheck**: validate native primitive props against primitives.ts (#2395) ([b93ea24](https://github.com/stacksjs/stx/commit/b93ea24)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2395](https://github.com/stacksjs/stx/issues/2395))
+
+## ⚡ Performance Improvements
+
+- **signals**: tighten appearance runtime to stay under 65KB gzip budget ([5872e30](https://github.com/stacksjs/stx/commit/5872e30)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1111 ([1c7acd7](https://github.com/stacksjs/stx/commit/1c7acd7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1109...v0.2.1110)
+
+## 🐛 Bug Fixes
+
+- **components**: keep scroll anchoring from loading every page of a page-scroll List ([8220592](https://github.com/stacksjs/stx/commit/8220592)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## ✅ Tests
+
+- **signals**: raise the minified runtime budget to 66 KB ([722cb78](https://github.com/stacksjs/stx/commit/722cb78)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2392](https://github.com/stacksjs/stx/issues/2392))
+
+## 🔧 Chores
+
+- release v0.2.1110 ([cdb5e28](https://github.com/stacksjs/stx/commit/cdb5e28)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1108...v0.2.1109)
+
+## ✨ Features
+
+- **css**: add opt-in shared interaction baseline, link shortcuts, and audit helpers (#2389) ([6b3887b](https://github.com/stacksjs/stx/commit/6b3887b)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2389](https://github.com/stacksjs/stx/issues/2389))
+- **components**: add batched DataGridView.update() for single-pass refresh ([618f943](https://github.com/stacksjs/stx/commit/618f943)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **includes**: allocate one scope id per partial across client scripts (#2390) ([a22f0eb](https://github.com/stacksjs/stx/commit/a22f0eb)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2390](https://github.com/stacksjs/stx/issues/2390))
+- **router**: load component factory preludes before slot component invocations on navigation (#2391) ([be3ed67](https://github.com/stacksjs/stx/commit/be3ed67)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2391](https://github.com/stacksjs/stx/issues/2391))
+- **signals**: sync useColorMode instances sharing storageKey across the document (#2392) ([551fe11](https://github.com/stacksjs/stx/commit/551fe11)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2392](https://github.com/stacksjs/stx/issues/2392))
+- **ssg**: honor content globs, skip server script imports, and keep deferred fragment CSS isolated (#2393) ([d463bbd](https://github.com/stacksjs/stx/commit/d463bbd)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2393](https://github.com/stacksjs/stx/issues/2393))
+- **components**: ship SettingsDeferredPane and internal helper .stx templates in dist (#2394) ([b9ab473](https://github.com/stacksjs/stx/commit/b9ab473)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2394](https://github.com/stacksjs/stx/issues/2394))
+
+## 🔧 Chores
+
+- release v0.2.1109 ([4d1bf0e](https://github.com/stacksjs/stx/commit/4d1bf0e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+- _glennmichael123 <gtorregosa@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1107...v0.2.1108)
+
+## 🐛 Bug Fixes
+
+- **signals**: restore useReactiveProp and attr serialization test contracts ([b4267a1](https://github.com/stacksjs/stx/commit/b4267a1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1108 ([96efe03](https://github.com/stacksjs/stx/commit/96efe03)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1106...v0.2.1107)
+
+## ⚡ Performance Improvements
+
+- **native**: eliminate startup hydration, style-cache, and reactive-eval overhead ([c8cd492](https://github.com/stacksjs/stx/commit/c8cd492)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1107 ([493381a](https://github.com/stacksjs/stx/commit/493381a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1105...v0.2.1106)
+
+## 🐛 Bug Fixes
+
+- **bun-plugin**: attach CSRF cookie after onResponse and skip shared cache ([1d79515](https://github.com/stacksjs/stx/commit/1d79515)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **stx**: minify static site client scripts and tree-shake single-page modules ([856079d](https://github.com/stacksjs/stx/commit/856079d)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1106 ([bd465e2](https://github.com/stacksjs/stx/commit/bd465e2)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1104...v0.2.1105)
+
+## 🐛 Bug Fixes
+
+- **native**: ignore hidden subtrees in texts() and keep native :show clicks live ([40381f3](https://github.com/stacksjs/stx/commit/40381f3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1105 ([d5cbfc0](https://github.com/stacksjs/stx/commit/d5cbfc0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1103...v0.2.1104)
+
+## ✨ Features
+
+- **components**: let a List hand vertical scrolling to the page ([2ee540d](https://github.com/stacksjs/stx/commit/2ee540d)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1102...v0.2.1103)
+
+## ✨ Features
+
+- **native**: ship mobileAppearance and readable status colors (#2383) ([27af3e8](https://github.com/stacksjs/stx/commit/27af3e8)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2383](https://github.com/stacksjs/stx/issues/2383))
+- **native**: expose craft.cardScanner capability in bridge and types (#2386) ([c5bf309](https://github.com/stacksjs/stx/commit/c5bf309)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2386](https://github.com/stacksjs/stx/issues/2386))
+
+## 🐛 Bug Fixes
+
+- **settings**: honor explicit :pane precedence and index deferred native rows (#2382) ([bacd24a](https://github.com/stacksjs/stx/commit/bacd24a)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2382](https://github.com/stacksjs/stx/issues/2382))
+- **ssg**: preserve significant inline whitespace during HTML minification (#2385) ([e43c95a](https://github.com/stacksjs/stx/commit/e43c95a)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2385](https://github.com/stacksjs/stx/issues/2385))
+
+## ⚡ Performance Improvements
+
+- **native**: send hydrated host snapshot on first RENDER (#2384) ([c246919](https://github.com/stacksjs/stx/commit/c246919)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2384](https://github.com/stacksjs/stx/issues/2384))
+
+## 🔧 Chores
+
+- release v0.2.1103 ([6f80673](https://github.com/stacksjs/stx/commit/6f80673)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1101...v0.2.1102)
 
 ## 🐛 Bug Fixes

@@ -7,9 +7,9 @@
  * did not, so a partial the layout @includes was still re-run, and a re-run
  * whose hooks landed on the global queues left the component frozen.
  *
- * Exactly one script may carry it: the one whose id the root carries. A
- * partial with two client scripts gets two ids and one root, and the script
- * whose id is on no element must keep running as it always has.
+ * All client scripts in a partial share the single scope id stamped on the
+ * partial's root element (#2390), so every script in that partial carries
+ * data-stx-owner naming that root when the root renders as an element.
  *
  * The router reads a missing root as one that stayed, so an owner no element
  * carries is skipped on every navigation. A partial whose root is a component
@@ -83,16 +83,19 @@ describe('an @include\'s script names the root it binds (#1958)', () => {
     expect(html).not.toMatch(/stx_scope_merged_\d+/)
   })
 
-  it('stamps only the script whose id the root carries', async () => {
+  it('shares one scope id and owner stamp across all client scripts in a partial (#2390)', async () => {
     const html = await render('two')
-    // The partial's two, not the runtime the page also gets.
+    // The partial's two scripts, not the runtime the page also gets.
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
       .filter(m => /\bdata-stx-run="always"/.test(m[1]))
     expect(scripts).toHaveLength(2)
+    const rootIds = roots(html)
+    expect(rootIds).toHaveLength(1)
     const stamped = scripts.filter(m => /\bdata-stx-owner=/.test(m[1]))
-    expect(stamped).toHaveLength(1)
-    expect(stamped[0][2]).toContain('const second = state(2)')
-    expect(owners(html)).toEqual(roots(html))
+    expect(stamped).toHaveLength(2)
+    expect(stamped[0][2]).toContain('const first = state(1)')
+    expect(stamped[1][2]).toContain('const second = state(2)')
+    expect(owners(html)).toEqual([rootIds[0], rootIds[0]])
   })
 
   it('stamps the actual root after several leading comments', async () => {

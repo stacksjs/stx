@@ -68,32 +68,22 @@ export function signalsProcessElementRuntime(
   }
   function _evalProcessExpr(expr, activeScope, errEl, warnLabel, trackAudit, noUnwrap, fallback) {
     var errFallback = arguments.length >= 7 ? fallback : '';
-    try {
-      var unwrapScope = createExpressionAutoUnwrapProxy(activeScope, expr);
-      var fn = __stxCompileScoped(unwrapScope, [], 'return (' + expr + ')');
-      var v = fn(...__stxArgs(fn, unwrapScope));
+    function run(s) {
+      var fn = __stxCompileScoped(s, [], 'return (' + expr + ')');
+      var v = fn(...__stxArgs(fn, s));
       if (!noUnwrap) v = maybeUnwrapSignal(v);
       if (trackAudit) noteExprSuccess(expr);
       return v;
     }
+    try { return run(createExpressionAutoUnwrapProxy(activeScope, expr)); }
     catch (e) {
-      // Retry without auto-unwrap so explicit signal calls (e.g. err().msg) stay callable.
-      try {
-        var fn2 = __stxCompileScoped(activeScope, [], 'return (' + expr + ')');
-        var v2 = fn2(...__stxArgs(fn2, activeScope));
-        if (!noUnwrap) v2 = maybeUnwrapSignal(v2);
-        if (trackAudit) noteExprSuccess(expr);
-        return v2;
-      }
+      try { return run(activeScope); }
       catch (e2) {
-        reportUnknownBinding(e2, expr, activeScope, errEl);
-        if (!(e2 instanceof ReferenceError) && !(e2 instanceof TypeError)) console.warn(warnLabel, expr, e2);
-        else if (trackAudit) noteExprFailure(expr, e2);
+        _stxReportErr(e2, expr, activeScope, errEl, warnLabel, trackAudit);
         return errFallback;
       }
     }
   }
-  function isSigFn(v) { return v && typeof v === 'function' && (v._isSignal || v._isDerived); }
   function maybeUnwrapSignal(v) { return isSigFn(v) ? v() : v; }
   function _keepSigFn(v, value, k) {
     return v && typeof v === 'function' && ((v._isSignal && !v._isStxLoopItem) || v._isDerived)
@@ -256,9 +246,8 @@ else if (part) {
     if (el.nodeType !== Node.ELEMENT_NODE) return;
     if (isForeignToLoopRow(el, scope)) return;
 
-    // Alpine x-ignore / x-ignore.self directives
-    if (el.hasAttribute && el.hasAttribute('x-ignore')) return;
-    if (el.hasAttribute && el.hasAttribute('x-ignore.self')) {
+    if (el.hasAttribute('x-ignore')) return;
+    if (el.hasAttribute('x-ignore.self')) {
       if (!skipChildren && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE') _walkChildren(el, scope);
       return;
     }
@@ -305,7 +294,6 @@ ${suspense ? `    // <Suspense> boundary — coordinate descendant suspense quer
       // If else/else-if siblings follow, drive the whole chain with one
       // mutually-exclusive effect; otherwise the single-element fast path.
       var ifChain = findIfChain(el, ifAttr);
-      console.log('[stx] :if dispatch on', el.tagName, ifAttr + '="' + el.getAttribute(ifAttr) + '"', 'chainLen:', ifChain.length, 'branches:', ifChain.map(function(c) { return c.attr; }).join(','));
       if (ifChain.length > 1) bindIfChain(ifChain, scope);
       else bindIf(el, scope, ifAttr);
       return;
@@ -349,9 +337,13 @@ ${suspense ? `    // <Suspense> boundary — coordinate descendant suspense quer
     // appearing in the Proxy Object.keys), call it to get the value.
     // Without this, :text="step" sets textContent to the stringified
     // signal function instead of the value.
+    const evalCache = Object.create(null);
     const evalAttrExpr = (rawExpr, evaluationScope) => {
       const activeScope = evaluationScope || attrCapturedScope;
-      // Decode HTML entities that browsers may encode in attribute values
+      if (activeScope === attrCapturedScope) {
+        var cached = evalCache[rawExpr];
+        if (cached) return cached();
+      }
       var expr = rawExpr.indexOf('&') === -1 ? rawExpr : rawExpr.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&#x27;/g,"'");
       if (/^__[A-Z_]+__$/.test(expr.trim())) return expr;
 ${pipes ? `      try {
@@ -363,6 +355,11 @@ ${pipes ? `      try {
           return piped;
         }
       } catch (ep) { /* fall through to standard eval */ }` : ''}
+      var runner = __stxMakeBoundEval(activeScope, expr, el, '[STX] Attribute expression error:', '', true, true);
+      if (runner) {
+        if (activeScope === attrCapturedScope) evalCache[rawExpr] = runner;
+        return runner();
+      }
       return _evalProcessExpr(expr, activeScope, el, '[STX] Attribute expression error:', true);
     };
 
@@ -454,58 +451,26 @@ ${native ? `          if (stxHost.isNative && stxHost.setMarkup) stxHost.setMark
         el.removeAttribute(name);
       }
 else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data-stx-ref') {
-        // A page ref can be projected through a component whose own $refs
-        // replaced the compatibility scope's map. The compiler retains the
-        // receiver boundary so named and signal refs use the same caller.
-        var refRoot = stxHost.scopeOf(el);
-        var refCaller = el.getAttribute('data-stx-ref-caller');
-        var refOwnerScope = findElementBindingScope(el, '$refs');
+        var refRoot = stxHost.scopeOf(el), refCaller = el.getAttribute('data-stx-ref-caller'), refOwnerScope = findElementBindingScope(el, '$refs');
         if (refCaller) {
           refOwnerScope = null;
-          var nextRefParent = function(node) {
-            return (stxHost.parent ? stxHost.parent(node) : null) || (node && (node.parentElement || node.parentNode));
+          var isCaller = function(n) {
+            var a = function(k) { return stxHost.getAttribute ? stxHost.getAttribute(n, k) : (n && n.getAttribute ? n.getAttribute(k) : null); };
+            return a('data-stx-scope') === refCaller || a('data-stx-template-scope') === refCaller;
           };
-          var readRefAttr = function(node, attr) {
-            return stxHost.getAttribute ? stxHost.getAttribute(node, attr) : (node && node.getAttribute ? node.getAttribute(attr) : null);
-          };
-          var receiver = el;
-          while (receiver && receiver !== document) {
-            if (receiver !== el && receiver.__stx_page_scope) {
-              refOwnerScope = receiver.__stx_page_scope;
-              break;
-            }
-            if (receiver !== el && receiver.__stx_scope && receiver.__stx_scope.$refs && !readRefAttr(receiver, 'data-stx-scope')) {
-              refOwnerScope = receiver.__stx_scope;
-              break;
-            }
-            if (readRefAttr(receiver, 'data-stx-scope') === refCaller
-              || readRefAttr(receiver, 'data-stx-template-scope') === refCaller) {
-              refOwnerScope = receiver.__stx_parent_scope;
-              break;
-            }
-            receiver = nextRefParent(receiver);
+          for (var r = el; r && r !== document; r = (stxHost.parent && stxHost.parent(r)) || r.parentElement || r.parentNode) {
+            if (r !== el && r.__stx_page_scope) { refOwnerScope = r.__stx_page_scope; break; }
+            if (r !== el && r.__stx_scope && r.__stx_scope.$refs && !(stxHost.getAttribute ? stxHost.getAttribute(r, 'data-stx-scope') : r.getAttribute && r.getAttribute('data-stx-scope'))) { refOwnerScope = r.__stx_scope; break; }
+            if (isCaller(r)) { refOwnerScope = r.__stx_parent_scope; break; }
           }
-          if (!refOwnerScope && refRoot && (readRefAttr(refRoot, 'data-stx-scope') === refCaller || readRefAttr(refRoot, 'data-stx-template-scope') === refCaller)) {
-            refOwnerScope = refRoot.__stx_parent_scope;
-          }
+          if (!refOwnerScope && refRoot && isCaller(refRoot)) refOwnerScope = refRoot.__stx_parent_scope;
         }
-        // The compatibility scope may still carry a sibling's map when a
-        // deferred subtree hydrates. Write only to the owner of this ref.
         var refScope = refOwnerScope || (scope.$refs ? scope : componentScope);
         if (refScope.$refs) refScope.$refs[value] = el;
-        // Also fill a same-named signal declared in the script block, so the
-        // documented ref() + x-ref pair works and reading the signal returns
-        // the element. Without this the signal stayed empty and every read of
-        // it silently returned undefined. Only populate when the signal is
-        // currently empty (null/undefined) or already holds an Element, so an
-        // x-data data property (e.g. { foo: 'bar' }) sharing a name with
-        // x-ref="foo" is not overwritten with the DOM node.
         var refTarget = refScope[value];
         if (isSigFn(refTarget) && typeof refTarget.set === 'function') {
           var currentRefVal = typeof refTarget.peek === 'function' ? refTarget.peek() : refTarget();
-          if (currentRefVal == null || (typeof currentRefVal === 'object' && currentRefVal.nodeType === 1)) {
-            refTarget.set(el);
-          }
+          if (currentRefVal == null || (typeof currentRefVal === 'object' && currentRefVal.nodeType === 1)) refTarget.set(el);
         }
       }
       else if (name.startsWith('@') || name.startsWith(':') || name.startsWith('x-on:')) {
@@ -565,17 +530,16 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
   // live properties for form controls, strings for aria-/data- booleans, a
   // structured value kept structured for a native host. Shared by
   // processElement and the native row plans so both write a value one way.
+  function _strAttrVal(v) {
+    var attrValue = v;
+    if (typeof v === 'object' && v !== null) {
+      try { attrValue = JSON.stringify(v); } catch (e) { attrValue = String(v); }
+    }
+    return attrValue;
+  }
   function applyBoundAttribute(el, attrName, v, attributesVisible, urlWarning) {
-    // Form control values are live DOM properties. Setting only the HTML
-    // attribute does not update a <select>'s chosen option and can leave
-    // inputs displaying stale text after a reactive update.
     if (attrName === 'value' && 'value' in el) {
-      var controlValue = v;
-      if (typeof v === 'object' && v !== null) {
-        try { controlValue = JSON.stringify(v); }
-        catch (e) { controlValue = String(v); }
-      }
-      controlValue = v === false || v === null || v === undefined ? '' : String(controlValue);
+      var controlValue = v === false || v === null || v === undefined ? '' : String(_strAttrVal(v));
       el.__stx_bound_value = controlValue;
       var applyControlValue = function() {
         if (!attributesVisible()) return;
@@ -626,13 +590,8 @@ else if (name === 'ref' || name === ':ref' || name === 'x-ref' || name === 'data
     else if (v === null || v === undefined) {
       stxHost.removeAttribute(el, attrName);
     }
-else {
-      var attrValue = v;
-      if (typeof v === 'object' && v !== null) {
-        try { attrValue = JSON.stringify(v); }
-        catch (e) { attrValue = String(v); }
-      }
-      var attrValueSafe = __stxSafeUrlAttr(attrName, attrValue, urlWarning);
+    else {
+      var attrValueSafe = __stxSafeUrlAttr(attrName, _strAttrVal(v), urlWarning);
       // Keep structured values structured for non-DOM hosts. The DOM
       // host serializes them at its boundary, preserving web output.
       var hostValue = (typeof v === 'object' && v !== null) ? v : attrValueSafe;
@@ -694,7 +653,8 @@ else {
       // this frame. A click whose target is inside the revealed subtree is
       // a real interaction and must not be discarded, especially for
       // async lists whose controls are usable as soon as they render.
-      if (eventName === 'click') {
+      // Native hosts dispatch targeted control events without DOM bubbling.
+      if (eventName === 'click' && !stxHost.isNative) {
         var ancestor = el;
         while (ancestor) {
           if (ancestor.__stx_shown_at
@@ -703,16 +663,8 @@ else {
           ancestor = ancestor.parentElement;
         }
       }
-      // System key modifiers
-      if (modifiers.includes('self') && event.target !== el) return;
-      if (modifiers.includes('ctrl') && !event.ctrlKey) return;
-      if (modifiers.includes('alt') && !event.altKey) return;
-      if (modifiers.includes('shift') && !event.shiftKey) return;
-      if (modifiers.includes('meta') && !event.metaKey) return;
-      // Key modifiers
-      for (var mi = 0; mi < modifiers.length; mi++) {
-        if (KEY_MAP[modifiers[mi]] && event.key !== KEY_MAP[modifiers[mi]]) return;
-      }
+      if ((modifiers.includes('self') && event.target !== el) || (modifiers.includes('ctrl') && !event.ctrlKey) || (modifiers.includes('alt') && !event.altKey) || (modifiers.includes('shift') && !event.shiftKey) || (modifiers.includes('meta') && !event.metaKey)) return;
+      for (var mi = 0; mi < modifiers.length; mi++) if (KEY_MAP[modifiers[mi]] && event.key !== KEY_MAP[modifiers[mi]]) return;
       if (modifiers.includes('prevent')) event.preventDefault();
       if (modifiers.includes('stop')) event.stopPropagation();
       // Execute with captured scope (includes @for loop variables)
@@ -739,9 +691,7 @@ else {
             return el.dispatchEvent(new CustomEvent(evtName, init));
           },
         });
-        var handlerNames = __stxNamesIn(value).filter(function(k) {
-          return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k) && (k in handlerScope);
-        });
+        var handlerNames = __stxNamesIn(value).filter(function(k) { return k in handlerScope; });
         var hasSignals = handlerNames.some(function(k) {
           return isSigFn(handlerScope[k]);
         });

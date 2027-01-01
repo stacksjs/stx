@@ -30,7 +30,7 @@ import { parseAttributes } from './component-processing'
 import { isUsableParamName } from './safe-evaluator'
 
 /** Boolean HTML attributes that should render as attribute-present/absent */
-const BOOLEAN_ATTRS = new Set([
+export const BOOLEAN_ATTRS = new Set([
   'disabled', 'checked', 'readonly', 'required', 'autofocus', 'autoplay',
   'controls', 'default', 'defer', 'formnovalidate', 'hidden', 'inert', 'ismap',
   'loop', 'multiple', 'muted', 'nomodule', 'novalidate', 'open',
@@ -289,7 +289,7 @@ export function siblingMarginChildren(template: string): Map<number, string> {
   return later
 }
 
-const SERVER_BINDING_BUILTINS = new Set([
+export const SERVER_BINDING_BUILTINS = new Set([
   'true', 'false', 'null', 'undefined', 'Math', 'JSON', 'String', 'Number',
   'Array', 'Object', 'Date', 'parseInt', 'parseFloat',
 ])
@@ -311,7 +311,7 @@ function bindingCacheKey(contextKeys: readonly string[], expression: string): st
  * Resolve a :class binding value to a class string.
  * Supports object syntax, array syntax, and string expressions.
  */
-function resolveClassBinding(value: unknown): string {
+export function resolveClassBinding(value: unknown): string {
   if (typeof value === 'string') return value
   if (Array.isArray(value)) {
     const parts: string[] = []

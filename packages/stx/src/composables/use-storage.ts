@@ -389,21 +389,24 @@ export const KEPT_STATE_PREFIX = 'stx:kept:'
 export interface KeptStateOptions {
   /**
    * Whose value this is, such as the signed-in account's id, so one person's
-   * data is never shown to another. `false`, `null` or `''` keeps nothing: a
-   * plain state, for a visitor or a page that should leave no data behind.
-   * Left out, the scope given to `setKeptScope` (none, if it was not called).
+   * data is never shown to another. May be a getter so the key follows account
+   * switches instead of freezing at store creation. `false`, `null` or `''`
+   * keeps nothing: a plain state, for a visitor or a page that should leave no
+   * data behind. Left out, follows `queryCache().scope()`.
    */
-  scope?: string | number | false | null
+  scope?: string | number | false | null | (() => string | number | false | null | undefined)
 }
 
-function keptPrefix(scope: KeptStateOptions['scope']): string {
+function keptPrefix(scope: string | number | false | null | undefined): string {
   return `${KEPT_STATE_PREFIX}${scope === undefined || scope === null || scope === '' || scope === false ? '' : `${scope}:`}`
 }
 
 /** The key a kept value uses. */
-export function keptStateKey(name: string, scope?: KeptStateOptions['scope']): string {
+export function keptStateKey(name: string, scope?: string | number | false | null): string {
   return `${keptPrefix(scope)}${name}`
 }
+
+let keptForgetEpoch = 0
 
 /**
  * A value kept between visits, for a phone app between launches: a tab opened
@@ -416,30 +419,56 @@ export function keptStateKey(name: string, scope?: KeptStateOptions['scope']): s
  *
  * @example
  * ```ts
- * const calendar = keptState('calendar', {}, { scope: user()?.id ?? false })
+ * const calendar = keptState('calendar', {}, { scope: () => user()?.id ?? false })
  * ```
  */
 export function keptState<T>(name: string, initialValue: T, options: KeptStateOptions = {}): Signal<T> {
-  const scope = options.scope === undefined ? queryCache().scope() : options.scope
-  // Nothing is kept on the server: a module-level store there would be
-  // shared by every request.
-  if (scope === false || scope === null || scope === '' || typeof window === 'undefined')
+  if (typeof window === 'undefined')
     return state<T>(initialValue)
-  const key = keptStateKey(name, scope)
+
+  const resolveScope = (): string | number | false | null | undefined => {
+    if (options.scope === undefined) return queryCache().scope()
+    return typeof options.scope === 'function' ? options.scope() : options.scope
+  }
+  const activeKey = (): string | null => {
+    const sc = resolveScope()
+    if (sc === false || sc === null || sc === '' || sc === undefined) return null
+    return keptStateKey(name, sc)
+  }
+
   const kept = keptStore()
-  const hit = kept.peek(key)
+  const initialKey = activeKey()
+  const hit = initialKey ? kept.peek(initialKey) : undefined
   const signal = state<T>(hit ? hit.value as T : initialValue)
   let restored: unknown = {}
   let touched = false
+  let boundKey = initialKey
+  let boundEpoch = keptForgetEpoch
+
   signal.subscribe((value) => {
     if (value === restored)
       return
     touched = true
+    const key = activeKey()
+    // If forgetKeptState() just ran (e.g. sign-out store reset) or there is
+    // currently no signed-in scope, do not re-write the wiped key.
+    if (!key) {
+      boundKey = null
+      boundEpoch = keptForgetEpoch
+      return
+    }
+    if (boundEpoch !== keptForgetEpoch && key === boundKey) {
+      boundEpoch = keptForgetEpoch
+      return
+    }
+    boundKey = key
+    boundEpoch = keptForgetEpoch
     kept.set(key, value)
   })
-  if (!hit) {
-    void kept.load(key).then((found) => {
-      if (!found || touched)
+  if (initialKey && !hit) {
+    const loadEpoch = keptForgetEpoch
+    void kept.load(initialKey).then((found) => {
+      if (!found || touched || loadEpoch !== keptForgetEpoch || activeKey() !== initialKey)
         return
       restored = found.value
       signal.set(found.value as T)
@@ -449,7 +478,8 @@ export function keptState<T>(name: string, initialValue: T, options: KeptStateOp
 }
 
 /** Remove a scope's kept values, or every kept value: what signing out leaves behind is nothing. */
-export function forgetKeptState(scope?: KeptStateOptions['scope']): Promise<void> {
+export function forgetKeptState(scope?: string | number | false | null): Promise<void> {
+  keptForgetEpoch++
   if (typeof window === 'undefined')
     return Promise.resolve()
   return keptStore().forget(keptPrefix(scope))

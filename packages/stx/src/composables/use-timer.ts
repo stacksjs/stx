@@ -256,28 +256,54 @@ export const useThrottleFn = useThrottle
  */
 export function useInterval(
   interval: number | ((counter: number) => void) = 1000,
-  options: IntervalOptions | number = {},
+  options: IntervalOptions | number | (() => number) = {},
+  thirdOptions?: IntervalOptions & { whileVisible?: boolean, enabled?: boolean | (() => boolean) },
 ): IntervalRef {
-  // Accept the callback-first form too — `useInterval(() => …, 1000)` is what
-  // most callers reach for, and silently ignoring the callback (the previous
-  // behaviour) produced a timer that ticked into the void.
+  // Accept callback-first form (`useInterval(cb, 1000, { whileVisible: true })`)
+  // as well as dynamic delay getters (`useInterval(cb, () => delayMs)`).
   let callback: ((counter: number) => void) | null = null
+  let delaySource: number | (() => number) = 1000
+  let config: IntervalOptions & { whileVisible?: boolean, enabled?: boolean | (() => boolean) } = {}
+
   if (typeof interval === 'function') {
-    callback = interval
-    interval = typeof options === 'number' ? options : 1000
-    options = {}
+    // A lone function is the callback. Nothing tells it from a delay getter
+    // without calling it, so a getter comes second, after the callback.
+    const isDelay = typeof options === 'number' || typeof options === 'function'
+    callback = interval as (counter: number) => void
+    delaySource = isDelay ? options as number | (() => number) : 1000
+    config = thirdOptions ?? (isDelay ? {} : options as IntervalOptions)
+  }
+  else {
+    delaySource = interval
+    config = (typeof options === 'object' && options !== null ? options : {}) as IntervalOptions & { whileVisible?: boolean, enabled?: boolean | (() => boolean) }
   }
 
-  const delay = (interval as number) || 1000
-  const config: IntervalOptions = typeof options === 'number' ? {} : options
+  const resolveDelay = (): number => {
+    const raw = typeof delaySource === 'function' ? delaySource() : delaySource
+    return Number.isFinite(raw) && raw > 0 ? raw : 1000
+  }
 
   let count = 0
-  let id: ReturnType<typeof setInterval> | null = null
+  let id: ReturnType<typeof setTimeout> | null = null
   let running = false
   const listeners: Set<(counter: number) => void> = new Set()
   if (callback) listeners.add(callback)
 
+  const scheduleNext = () => {
+    if (!running) return
+    id = setTimeout(() => {
+      id = null
+      if (!running) return
+      tick()
+      scheduleNext()
+    }, resolveDelay())
+  }
+
   const tick = () => {
+    if (config.whileVisible && typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      return
+    if (typeof config.enabled === 'function' ? !config.enabled() : config.enabled === false)
+      return
     count++
     listeners.forEach(fn => fn(count))
   }
@@ -285,15 +311,15 @@ export function useInterval(
   const resume = () => {
     if (running) return
     running = true
-    id = setInterval(tick, delay)
     if (config.immediate) tick()
+    scheduleNext()
   }
 
   const pause = () => {
     if (!running) return
     running = false
     if (id !== null) {
-      clearInterval(id)
+      clearTimeout(id)
       id = null
     }
   }
@@ -305,8 +331,9 @@ export function useInterval(
     resume()
   }
 
-  // Start immediately
-  resume()
+  // Start immediately unless explicitly disabled
+  if (typeof config.enabled === 'function' ? config.enabled() : config.enabled !== false)
+    resume()
 
   const cleanup = () => {
     pause()
