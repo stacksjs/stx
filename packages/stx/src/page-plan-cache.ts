@@ -42,7 +42,7 @@ interface StoredPlan {
   plan: PagePlan
 }
 
-/** What a page's components rendered last, on disk, and the data they did it from. */
+/** What a page's components rendered, on disk, and the data they did it from. */
 interface StoredParts {
   engine: string
   version: string
@@ -55,6 +55,8 @@ const MAX_PLANS = 64
 const MAX_PARTS = 32
 /** An edited page is another plan, so what is on disk is kept to those read or written last. */
 const MAX_STORED_PLANS = 128
+/** One page is often given a few kinds of data in turn, such as with and without something open. */
+const MAX_STORED_PARTS = 4
 /** Data that keeps bringing new styled classes would keep the stylesheet growing. */
 const MAX_ADDED_CLASSES = 1024
 
@@ -84,7 +86,7 @@ function planKey(templateKey: string, context: Context, filePath: string, option
 
 const planFile = (key: string): string => stateDir(process.cwd(), 'page-plans', `${key}.json`)
 
-const partsFile = (key: string): string => stateDir(process.cwd(), 'page-components', `${key}.json`)
+const partsFile = (key: string, data: string): string => stateDir(process.cwd(), 'page-components', `${key}.${hashOf(data)}.json`)
 
 const engine = (): string => `${cacheEngineFingerprint()} bun ${Bun.version}`
 
@@ -117,10 +119,7 @@ async function readPlan(key: string): Promise<KeptPlan | null> {
     if (stored.engine !== engine() || stored.css !== await getCssConfigFingerprint()) return null
     const files = stored.files.map(([file, hash]) => [path.resolve(file), hash] as const)
     if (!files.every(([file, hash]) => hashOf(fs.readFileSync(file)) === hash) || !assetsExist(stored.plan.assets)) return null
-    const now = new Date()
-    // Says it was used. An install that cannot be written to is never swept either.
-    try { fs.utimesSync(planFile(key), now, now) }
-    catch { /* read-only */ }
+    markUsed(planFile(key))
     return { ...keep(stored.plan, files.map(([file]) => file)), version: versionOf(stored) }
   }
   catch {
@@ -129,14 +128,22 @@ async function readPlan(key: string): Promise<KeptPlan | null> {
   }
 }
 
-/** Write a file whole or not at all, and let those used longest ago go. Its owner alone can read it. */
+/** Keep a file that was read from being swept as one of those used longest ago. */
+function markUsed(file: string): void {
+  const now = new Date()
+  // An install that cannot be written to is never swept either.
+  try { fs.utimesSync(file, now, now) }
+  catch { /* read-only */ }
+}
+
+/** Write a file whole or not at all. Its owner alone can read it. */
 function store(file: string, value: unknown): void {
   const temporary = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 })
     fs.renameSync(temporary, file)
-    sweepPlans(path.dirname(file))
+    sweep(path.dirname(file), MAX_STORED_PLANS)
   }
   catch {
     // Best effort: the next start works it out again.
@@ -144,14 +151,14 @@ function store(file: string, value: unknown): void {
   }
 }
 
-/** Remove the plans no start has used for longest. A page that is still wanted is compiled again. */
-function sweepPlans(directory: string): void {
-  const stored = fs.readdirSync(directory).filter(name => name.endsWith('.json'))
-  if (stored.length <= MAX_STORED_PLANS) return
+/** Remove the files no start has used for longest. What is still wanted is worked out again. */
+function sweep(directory: string, max: number, prefix = ''): void {
+  const stored = fs.readdirSync(directory).filter(name => name.startsWith(prefix) && name.endsWith('.json'))
+  if (stored.length <= max) return
   stored.map(name => path.join(directory, name))
     .map(file => ({ file, used: fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
     .sort((a, b) => b.used - a.used)
-    .slice(MAX_STORED_PLANS)
+    .slice(max)
     .forEach(({ file }) => fs.rmSync(file, { force: true }))
 }
 
@@ -176,9 +183,10 @@ const linkedFiles = (scripts: string): string[] => [...scripts.matchAll(/\/_stx\
 function readParts(key: string, kept: KeptPlan, data: string): PlannedParts | null {
   if (!kept.version) return null
   try {
-    const stored = JSON.parse(fs.readFileSync(partsFile(key), 'utf8')) as StoredParts
+    const stored = JSON.parse(fs.readFileSync(partsFile(key, data), 'utf8')) as StoredParts
     // The data itself is compared, not a hash of it: this may be one reader's.
     if (stored.engine !== engine() || stored.version !== kept.version || stored.data !== data || !assetsExist(linkedFiles(stored.parts.scripts))) return null
+    markUsed(partsFile(key, data))
     return { ...stored.parts, styles: new Map(stored.parts.styles) }
   }
   catch { return null }
@@ -186,7 +194,9 @@ function readParts(key: string, kept: KeptPlan, data: string): PlannedParts | nu
 
 function writeParts(key: string, kept: KeptPlan, data: string, parts: PlannedParts): void {
   if (!kept.version) return
-  store(partsFile(key), { engine: engine(), version: kept.version, data, parts: { ...parts, styles: [...parts.styles] } } satisfies StoredParts)
+  const file = partsFile(key, data)
+  store(file, { engine: engine(), version: kept.version, data, parts: { ...parts, styles: [...parts.styles] } } satisfies StoredParts)
+  sweep(path.dirname(file), MAX_STORED_PARTS, `${key}.`)
 }
 
 async function compile(key: string, template: string, context: Context, filePath: string, options: StxOptions): Promise<KeptPlan> {

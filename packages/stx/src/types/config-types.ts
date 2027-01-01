@@ -1116,8 +1116,8 @@ export interface StxConfig {
   pagePlans?: boolean
 
   /**
-   * With `pagePlans`, keep what each page's components rendered last in the
-   * state directory, for the first request after a restart.
+   * With `pagePlans`, keep what each page's components rendered for the data
+   * they were given last in the state directory, for the requests after a restart.
    *
    * That output holds the request's data, so this is for an app whose state
    * directory is as private as its database, and for components that render the

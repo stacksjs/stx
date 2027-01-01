@@ -182,6 +182,29 @@ describe('page plans', () => {
     expect(newer).toContain('<b>a</b>')
   })
 
+  it('keeps what components rendered for each kind of data a page is given', async () => {
+    write('components/Turns.stx', '<div class="turns"><b>{{ shown }}</b></div>')
+    const file = write('turns.stx', page('<Turns :shown="shown" />', 'export const shown = $props.shown'))
+    const folder = path.join(state, 'page-components')
+    const before = new Set(fs.existsSync(folder) ? fs.readdirSync(folder) : [])
+    const kept = (): string[] => fs.readdirSync(folder).filter(name => !before.has(name))
+    const options = { keepRenderedComponents: true }
+    for (const shown of ['open', 'closed']) await render(file, { shown }, true, options)
+    expect(kept()).toHaveLength(2)
+    for (const name of kept()) {
+      const stored = path.join(folder, name)
+      fs.writeFileSync(stored, fs.readFileSync(stored, 'utf8').replace(/<b>(open|closed)<\/b>/, '<b>$1 from disk</b>'))
+    }
+    clearRenderMemos()
+    for (const shown of ['open', 'closed', 'open']) expect(await render(file, { shown }, true, options)).toContain(`<b>${shown} from disk</b>`)
+
+    // Data that keeps changing leaves only the last few.
+    for (let count = 0; count < 9; count++) await render(file, { shown: `number ${count}` }, true, options)
+    expect(kept()).toHaveLength(4)
+    clearRenderMemos()
+    expect(await render(file, { shown: 'open' }, true, options)).toContain('<b>open</b>')
+  })
+
   it('gives the page the styles and scripts of components only one request has', async () => {
     for (const name of ['First', 'Second', 'Third']) {
       write(`components/${name}.stx`, `<div class="${name.toLowerCase()}"><button @click="press()">{{ pressed() ? 'on' : 'off' }}</button></div>
