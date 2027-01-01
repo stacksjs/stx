@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1118...v0.2.1119)
+
+## ⚡ Performance Improvements
+
+- **scripts**: check brackets without visiting every character ([c25ac5d](https://github.com/stacksjs/stx/commit/c25ac5d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **csp**: decode common entities without the table of all of them ([c4f789a](https://github.com/stacksjs/stx/commit/c4f789a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1119 ([f55e293](https://github.com/stacksjs/stx/commit/f55e293)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1117...v0.2.1118)
 
 ## ⚡ Performance Improvements
