@@ -1,5 +1,32 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1113...v0.2.1114)
+
+## ✨ Features
+
+- **build**: let a build save what its renders worked out ([d1d175a](https://github.com/stacksjs/stx/commit/d1d175a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🐛 Bug Fixes
+
+- **security**: evaluate expressions again, and find code behind comments and regexes ([9c45ba3](https://github.com/stacksjs/stx/commit/9c45ba3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **page-plan**: compile an expression once for rows with different ids ([867dd1c](https://github.com/stacksjs/stx/commit/867dd1c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **components**: read an expression once to find the signals it calls ([7798cbc](https://github.com/stacksjs/stx/commit/7798cbc)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- **offline**: check what the worker keeps and how it answers ranges ([ac7a7c3](https://github.com/stacksjs/stx/commit/ac7a7c3)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1114 ([34bfb15](https://github.com/stacksjs/stx/commit/34bfb15)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1112...v0.2.1113)
 
 ## ✨ Features
