@@ -87,15 +87,50 @@ function installedEngine(file: string): string | null {
   return null
 }
 
-function stampEngine(file: string): void {
+function engineStampOf(file: string): string {
   try {
     const resolved = file.startsWith('file:') ? new URL(file).pathname : file
-    cssEngineStamp = installedEngine(resolved) ?? `${resolved}@${Math.trunc(fs.statSync(resolved).mtimeMs)}`
+    return installedEngine(resolved) ?? `${resolved}@${Math.trunc(fs.statSync(resolved).mtimeMs)}`
   }
   catch {
-    cssEngineStamp = file
+    return file
   }
 }
+
+function stampEngine(file: string): void {
+  cssEngineStamp = engineStampOf(file)
+}
+
+/** The engine a load would find, by the directory it was looked up from. */
+const engineStamps = new Map<string, string>()
+
+/**
+ * Which engine compiles this project's CSS, without loading it. What was
+ * compiled before can then be checked, and used, by a server that has no
+ * new classes to compile. Empty when there is no engine.
+ */
+export function getCssEngineStamp(): string {
+  if (cssEngineStamp) return cssEngineStamp
+  const from = `${process.env.CROSSWIND_SRC ?? ''}\0${process.cwd()}`
+  let stamp = engineStamps.get(from)
+  if (stamp === undefined) {
+    const candidates = process.env.CROSSWIND_SRC ? [path.resolve(process.env.CROSSWIND_SRC)] : findProjectCssPaths()
+    const file = candidates.find(candidate => fs.existsSync(candidate)) ?? resolveOwnEngine()
+      ?? findDevCssPaths().find(candidate => fs.existsSync(candidate))
+    engineStamps.set(from, stamp = file ? engineStampOf(file) : '')
+  }
+  return stamp
+}
+
+/** The engine stx itself depends on, for a project that installs none. */
+function resolveOwnEngine(): string | undefined {
+  for (const specifier of ENGINE_SPECIFIERS) {
+    try { return import.meta.resolve(specifier) }
+    catch { /* not installed under this name */ }
+  }
+  return undefined
+}
+
 // The one load of the engine, shared by every caller. It used to be a flag
 // set before the first await, so a second page rendered while the engine was
 // still importing saw the flag, got `null` back, and compiled to no utility

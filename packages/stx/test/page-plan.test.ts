@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { renderView } from '../src/build-views'
+import * as tsCss from '../src/dev-server/ts-css'
+import { dropPersistedMemos, savePersistedMemos } from '../src/persisted-memo'
 import { clearRenderMemos } from '../src/render-memo'
 import { setStateDir, stateDirName } from '../src/state-dir'
 import type { StxOptions } from '../src/types'
@@ -264,6 +266,45 @@ export const parts = $props.parts || []
     const styled = stylesheet(await render(file, { names: 'thread-8 w-1/2 w-1.5 -mt-2 !mt-3 bg-[#f7f5f1]/92 hover:underline 2xl:grid' }, true))
     for (const selector of ['.w-1\\/2', '.w-1\\.5', '.-mt-2', '.\\!mt-3', '.bg-\\[\\#f7f5f1\\]\\/92', '.hover\\:underline', '.\\32 xl\\:grid']) expect(styled).toContain(selector)
     expect(styled).not.toContain('thread-8')
+  })
+
+  it('remembers after a restart which classes have a style', async () => {
+    const file = write('known-styles.stx', page('<p class="p-1 {{ names }}">x</p>', 'export const names = $props.names'))
+    const first = await render(file, { names: 'thread-70 block i-nowhere-none' }, true)
+    const generated = spyOn(tsCss, 'generateCss')
+    try {
+      const restart = (): void => {
+        clearRenderMemos()
+        savePersistedMemos()
+        dropPersistedMemos()
+      }
+      restart()
+      expect(await render(file, { names: 'thread-70 block' }, true)).toBe(first.replace(' i-nowhere-none', ''))
+      expect(generated).not.toHaveBeenCalled()
+      // Its set may have been installed since.
+      restart()
+      await render(file, { names: 'i-nowhere-none' }, true)
+      expect(generated).toHaveBeenCalled()
+    }
+    finally { generated.mockRestore() }
+  })
+
+  it('compiles a page again for another CSS engine', async () => {
+    const file = write('engine.stx', page('<p class="p-2">engine {{ n }}</p>', 'export const n = $props.n'))
+    await render(file, { n: 1 }, true)
+    const folder = path.join(state, 'page-plans')
+    for (const name of fs.readdirSync(folder)) {
+      const plan = path.join(folder, name)
+      fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('>engine ', '>from disk '))
+    }
+    clearRenderMemos()
+    expect(await render(file, { n: 2 }, true)).toContain('from disk 2')
+    const upgraded = spyOn(tsCss, 'getCssEngineStamp').mockReturnValue('@stacksjs/ts-css@99.0.0#0')
+    try {
+      clearRenderMemos()
+      expect(await render(file, { n: 3 }, true)).toContain('engine 3')
+    }
+    finally { upgraded.mockRestore() }
   })
 
   it('makes a plan again for another state directory', async () => {

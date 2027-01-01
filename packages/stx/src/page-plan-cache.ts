@@ -9,12 +9,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getServeModuleBundle } from './caching'
-import { generateCss, getCssConfigFingerprint } from './dev-server/ts-css'
+import { generateCss, getCssConfigFingerprint, getCssEngineStamp } from './dev-server/ts-css'
 import { getCssServeAsset, registerCssServeAsset } from './dev-server/serve-css-assets'
 import { cacheEngineFingerprint } from './engine-fingerprint'
 import { isProduction } from './env'
 import { compilePagePlan, componentKey, findHeadBlocks, type HeadBlocks, type PagePlan, PlanBailout, type PlannedParts, planMarkup, renderPagePlan, renderPlanComponents, replacePlanAsset, SEO_VALUES, settleHeadBlocks, UnplannablePage } from './page-plan'
 import { LRUCache } from './performance-utils'
+import { flagFormat, persistedMemo } from './persisted-memo'
 import { type DepSnapshot, depsUnchanged, registerRenderMemo, renderMemo, snapshotDeps } from './render-memo'
 import { stateDir } from './state-dir'
 import type { StxOptions } from './types'
@@ -63,8 +64,12 @@ const MAX_ADDED_CLASSES = 1024
 const plans = renderMemo<Promise<KeptPlan>>(MAX_PLANS)
 /** What decides each page's scripts and head tags. */
 const headBlocks = renderMemo<{ blocks: HeadBlocks | null }>(256)
-/** Whether a class has any CSS, by the project's stylesheet configuration. */
-const styled = registerRenderMemo(new Map<string, boolean>())
+/** Whether a class has any CSS, by what compiles the project's stylesheet. Kept, or each start would load the engine to ask again. */
+const styled = persistedMemo('styled-classes', 4096, flagFormat)
+/** The same, for answers that hold only until the next start. */
+const styledForNow = registerRenderMemo(new Map<string, boolean>())
+/** A class every engine has a rule for, to tell its answers from none. */
+const PROBE_CLASS = 'block'
 
 const hashOf = (text: string | Uint8Array): string => Bun.hash(text).toString(36)
 
@@ -89,6 +94,9 @@ const planFile = (key: string): string => stateDir(process.cwd(), 'page-plans', 
 const partsFile = (key: string, data: string): string => stateDir(process.cwd(), 'page-components', `${key}.${hashOf(data)}.json`)
 
 const engine = (): string => `${cacheEngineFingerprint()} bun ${Bun.version}`
+
+/** What decides the CSS a class compiles to: the engine and the project's configuration. */
+const stylesheetVersion = async (): Promise<string> => hashOf(`${await getCssConfigFingerprint()}\0${getCssEngineStamp()}`)
 
 function assetsExist(assets: readonly string[]): boolean {
   // Reading one also keeps it from being swept as unused.
@@ -116,7 +124,7 @@ async function readPlan(key: string): Promise<KeptPlan | null> {
   if (cacheEngineFingerprint() === 'unknown') return null
   try {
     const stored = JSON.parse(fs.readFileSync(planFile(key), 'utf8')) as StoredPlan
-    if (stored.engine !== engine() || stored.css !== await getCssConfigFingerprint()) return null
+    if (stored.engine !== engine() || stored.css !== await stylesheetVersion()) return null
     const files = stored.files.map(([file, hash]) => [path.resolve(file), hash] as const)
     if (!files.every(([file, hash]) => hashOf(fs.readFileSync(file)) === hash) || !assetsExist(stored.plan.assets)) return null
     markUsed(planFile(key))
@@ -167,7 +175,7 @@ async function writePlan(key: string, kept: KeptPlan): Promise<void> {
   // Before waiting: loading the project's configuration can name another state directory.
   const file = planFile(key)
   try {
-    const css = await getCssConfigFingerprint()
+    const css = await stylesheetVersion()
     const files = kept.files.map(({ path: name }): [string, string] => [path.relative(process.cwd(), name), hashOf(fs.readFileSync(name))])
     kept.version = versionOf({ css, files })
     store(file, { engine: engine(), css, files, plan: kept.plan } satisfies StoredPlan)
@@ -238,14 +246,18 @@ async function missingStyles(classes: Iterable<string>, kept: KeptPlan): Promise
   })
 
   // All of them at once: a stylesheet costs about the same for one class as for many.
-  const config = await getCssConfigFingerprint()
-  const untried = unknown.filter(name => !styled.has(`${config}\0${name}`))
+  const config = await stylesheetVersion()
+  const keyOf = (name: string): string => `${config}\0${name}`
+  const answerFor = (name: string): boolean | undefined => styled.get(keyOf(name)) ?? styledForNow.get(keyOf(name))
+  const untried = unknown.filter(name => answerFor(name) === undefined)
   if (untried.length > 0) {
-    const css = await generateCss('', undefined, undefined, untried)
-    for (const name of untried) styled.set(`${config}\0${name}`, hasRule(css, name))
+    const css = await generateCss('', undefined, undefined, [...untried, PROBE_CLASS])
+    const isAnswered = hasRule(css, PROBE_CLASS)
+    // An icon has a rule once its set is installed, which the key does not say.
+    for (const name of untried) (isAnswered && !/(?:^|:)i-/.test(name) ? styled : styledForNow).set(keyOf(name), hasRule(css, name))
   }
   return unknown.filter((name) => {
-    if (styled.get(`${config}\0${name}`)) return true
+    if (answerFor(name)) return true
     kept.classes.add(name)
     return false
   })
