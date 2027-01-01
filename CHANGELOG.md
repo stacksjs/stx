@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1119...v0.2.1120)
+
+## 🐛 Bug Fixes
+
+- **css**: compile a saved page again when the CSS engine changes ([de079d7](https://github.com/stacksjs/stx/commit/de079d7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **csp**: load the JavaScript parser with the first parse ([c3f731d](https://github.com/stacksjs/stx/commit/c3f731d)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1120 ([86cbdd8](https://github.com/stacksjs/stx/commit/86cbdd8)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1118...v0.2.1119)
 
 ## ⚡ Performance Improvements
