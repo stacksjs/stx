@@ -349,19 +349,17 @@ function escapeAttr(value: string): string {
 
 /**
  * Render collected vendor CSS as one `<style>` tag per resolved source,
- * each wrapped in `@layer vendor { … }` so the styles can never out-specificity
- * utility classes (assuming the consuming app declares the layer order in
- * its global stylesheet, e.g. `@layer vendor, components, utilities;`).
- *
- * Wrapping in a layer at emit time means consumers get correct ordering even
- * if they forget to declare the layer order — anonymous layers still rank
- * below un-layered rules, so vendor styles default to lowest precedence.
+ * each wrapped in `@layer vendor { ... }` after declaring
+ * `@layer tc-base, vendor;` so the ts-css reset (`@layer tc-base`) never
+ * outranks package stylesheets even when a vendor style tag lands first
+ * in `<head>` (#2404), while unlayered utilities still outrank vendor CSS.
  */
 export function renderVendorStyleTags(styles: VendorCssImport[]): string {
   if (styles.length === 0)
     return ''
   return `${styles.map((s) => {
     return `<style data-stx-vendor="${escapeAttr(s.source)}" data-stx-layer="vendor">
+@layer tc-base, vendor;
 @layer vendor {
 ${s.contents}
 }

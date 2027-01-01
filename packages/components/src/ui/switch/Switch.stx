@@ -51,9 +51,11 @@ const sizeConfig = {
 // a SyntaxError that killed the whole component rather than mis-sizing it.
 export const config = sizeConfig[size] || sizeConfig.md
 
-export const trackBaseClasses = 'relative inline-flex shrink-0 cursor-pointer border-2 border-transparent rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel'
+export const labelRowBaseClasses = 'inline-flex items-center gap-3 text-fg-strong transition-colors duration-150 ease-in-out'
+export const labelRowInitialClasses = `${labelRowBaseClasses} ${disabled ? 'cursor-not-allowed' : 'group cursor-pointer hover:text-fg'}`
+export const trackBaseClasses = 'relative inline-flex shrink-0 cursor-pointer border-2 border-transparent rounded-full transition duration-150 ease-in-out motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel'
 export const trackDisabledClasses = 'opacity-50 cursor-not-allowed pointer-events-none'
-export const thumbBaseClasses = 'pointer-events-none inline-block transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out'
+export const thumbBaseClasses = 'pointer-events-none inline-block transform rounded-full bg-white shadow-lg ring-0 transition duration-150 ease-in-out motion-reduce:transition-none'
 </script>
 
 <script client>
@@ -66,6 +68,7 @@ function currentAccessibleName() {
   return currentAccessibilityLabel() || currentAriaLabel() || currentLabel() || null
 }
 const config = {{ config }}
+const labelRowBase = {{ labelRowBaseClasses }}
 const trackBase = {{ trackBaseClasses }}
 const trackDisabled = {{ trackDisabledClasses }}
 const thumbBase = {{ thumbBaseClasses }}
@@ -79,11 +82,20 @@ function toggle() {
   emit('change', isChecked())
 }
 
+function labelRowClasses() {
+  return `${labelRowBase} ${isDisabled() ? 'cursor-not-allowed' : 'group cursor-pointer hover:text-fg'}`
+}
+
 function trackClasses() {
+  const off = isDisabled()
   const stateClass = isChecked()
-    ? 'bg-accent-solid'
-    : 'bg-neutral-400 dark:bg-neutral-600'
-  return `${trackBase} ${stateClass} ${isDisabled() ? trackDisabled : ''} ${config.track} ${extraClass}`.trim()
+    ? off
+      ? 'bg-accent-solid'
+      : 'bg-accent-solid hover:bg-accent-solid-hover group-hover:bg-accent-solid-hover hover:ring-2 hover:ring-accent/30 group-hover:ring-2 group-hover:ring-accent/30'
+    : off
+      ? 'bg-neutral-400 dark:bg-neutral-600'
+      : 'bg-neutral-400 dark:bg-neutral-600 hover:ring-2 hover:ring-line-hover group-hover:ring-2 group-hover:ring-line-hover'
+  return `${trackBase} ${stateClass} ${off ? trackDisabled : ''} ${config.track} ${extraClass}`.trim()
 }
 
 // The platform's switch reports its new value itself (a native host's
@@ -180,8 +192,8 @@ defineExpose({ isChecked, toggle })
   </button>
 </label>
 @else
-<label class="inline-flex items-center gap-3 cursor-pointer">
-  <span :if="currentLabel()" :text="currentLabel()" class="text-sm font-medium text-fg-strong">
+<label class="{{ labelRowInitialClasses }}" :class="labelRowClasses()">
+  <span :if="currentLabel()" :text="currentLabel()" class="text-sm font-medium">
     {{ label }}
   </span>
 

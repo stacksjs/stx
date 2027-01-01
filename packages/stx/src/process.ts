@@ -19,7 +19,7 @@ import path from 'node:path'
 import type { HtmlEdit } from './dev-server/ts-css'
 import { getCachedGeneratedCss, injectCss, injectCssWithPrecomputed, planCssAndDocumentStylesEdits } from './dev-server/ts-css'
 import { namedCssGroup } from './build-css-bundles'
-import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges } from './document-styles'
+import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, placeHeadVendorStylesLast } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
 import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, withHtmlMaskMemos } from './html-masking'
@@ -2117,6 +2117,9 @@ async function renderDirectives(
         const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
         result = dedupeAndHoistDocumentStyles(result, !preservesFragmentStyles, deferredStyles)
       }
+
+      if (isTopLevel && result.includes('data-stx-vendor='))
+        result = placeHeadVendorStylesLast(result)
 
       // Restore @@ escape placeholders to literal @ AFTER all directive processing
       if (result.includes('\x00STX_ESCAPED_AT\x00'))

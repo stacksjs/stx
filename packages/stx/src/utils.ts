@@ -50,7 +50,7 @@ import { processScopedStyles } from './style-scoping'
 import { readComponentStyles } from './component-styles'
 import { findSfcTemplateBlock } from './sfc-template'
 import { importOnce } from './lazy-module'
-import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stripRawTextElements } from './html-masking'
+import { scanAtElementPosition, scanHtmlScriptElements, skipLeadingHtmlTrivia, stripRawTextElements, stripTemplateComments } from './html-masking'
 import { hasReactiveDirectives } from './reactive'
 import { markProjectedRefs, markProjectedSlotRoots } from './misc-directives'
 import { clientScriptNames, collectBlockDeclarations } from './stx-virtual-ts'
@@ -1957,7 +1957,7 @@ export async function renderComponentWithSlot(
         // Stamped BEFORE the read: a write that lands in between leaves a stale
         // stamp, so the next request reads again rather than trusting the content.
         const stamp = currentStamp || fileStamp(componentFilePath)
-        componentContent = normalizeVueSetupScripts(await Bun.file(componentFilePath).text(), componentFilePath)
+        componentContent = normalizeVueSetupScripts(stripTemplateComments(await Bun.file(componentFilePath).text()), componentFilePath)
         // Cache for future use
         componentsCache.set(componentFilePath, componentContent)
         componentStamps.set(componentFilePath, stamp)

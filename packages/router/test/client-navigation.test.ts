@@ -912,6 +912,20 @@ describe('which links are current', () => {
     expect(current(links[1])).toBeNull()
   })
 
+  it('keeps aria-current="page" on a section link with data-stx-active-match when the URL has a query string (#2401)', () => {
+    const links = at('http://localhost/dashboard?range=7d', `
+      <a data-stx-link href="/dashboard" data-stx-active-match="/dashboard" aria-current="page">Logs</a>
+      <a data-stx-link href="/analytics" data-stx-active-match="/analytics">Analytics</a>
+      <a data-stx-link href="/dashboard">Bare</a>
+    `)
+    expect(cls(links[0])).toBe('active')
+    expect(current(links[0])).toBe('page')
+    expect(cls(links[1])).toBe('')
+    expect(current(links[1])).toBeNull()
+    // Without data-stx-active-match, a bare link still yields under a query (#2017).
+    expect(current(links[2])).toBeNull()
+  })
+
   it('leaves links it does not own exactly as rendered', () => {
     const links = at('http://localhost/pricing', `
       <a data-stx-link href="https://example.com/pricing" class="active" aria-current="page">Elsewhere</a>

@@ -349,3 +349,86 @@ export function dedupeAndHoistDocumentStyles(
   chunks[chunk] = html.slice(cursor)
   return chunks.join('')
 }
+
+const headVendorTags = new Set(['head', 'style', 'link'])
+
+/**
+ * Move any `<style data-stx-vendor>` tags already inside `<head>` to right
+ * before `</head>` (after app stylesheets and generated CSS) so an app's own
+ * `@layer` order statement and `@layer tc-base` reset always precede vendor
+ * styles (#2404). Deduplicates identical vendor tags along the way.
+ */
+export function placeHeadVendorStylesLast(html: string): string {
+  if (!html.includes('data-stx-vendor='))
+    return html
+  const firstHeadClose = html.indexOf('</head>')
+  const headCloseAt = firstHeadClose !== -1 ? firstHeadClose : html.search(/<\/head\s*>/i)
+  if (headCloseAt === -1)
+    return html
+  const headOpenAt = html.search(/<head\b[^>]*>/i)
+  if (headOpenAt === -1 || headOpenAt >= headCloseAt)
+    return html
+  const headVendorAt = html.indexOf('data-stx-vendor=', headOpenAt)
+  if (headVendorAt === -1 || headVendorAt >= headCloseAt)
+    return html
+
+  const headSlice = html.slice(0, headCloseAt)
+  const tags = scanHtmlTags(headSlice, headVendorTags, (_h, _s, _e, name) => name === 'style' || name === 'link')
+  const vendorRanges: SourceRange[] = []
+  let lastNonVendorStyleEnd = -1
+  for (let index = 0; index < tags.length; index++) {
+    const tag = tags[index]!
+    if (tag.start < headOpenAt)
+      continue
+    const name = tag.name.toLowerCase()
+    if (name === 'link' && !tag.closing) {
+      const attrs = tagAttributes(tag.attributes)
+      const rel = (attrs.rel || '').toLowerCase().split(/\s+/)
+      if (rel.includes('stylesheet'))
+        lastNonVendorStyleEnd = Math.max(lastNonVendorStyleEnd, tag.end)
+      continue
+    }
+    if (name !== 'style' || tag.closing)
+      continue
+    const close = tags[index + 1]
+    if (!close || close.name.toLowerCase() !== 'style' || !close.closing)
+      continue
+    index++
+    if (tag.attributes.includes('data-stx-vendor')) {
+      vendorRanges.push({ start: tag.start, end: close.end })
+    }
+    else {
+      lastNonVendorStyleEnd = Math.max(lastNonVendorStyleEnd, close.end)
+    }
+  }
+  if (vendorRanges.length === 0)
+    return html
+  // Already after every app stylesheet and generated <style> in <head> with no duplicates.
+  const needsMove = lastNonVendorStyleEnd > vendorRanges[0]!.start
+  const seen = new Set<string>()
+  const uniqueVendors: string[] = []
+  let hasDuplicate = false
+  for (const range of vendorRanges) {
+    const block = html.slice(range.start, range.end)
+    if (seen.has(block)) {
+      hasDuplicate = true
+      continue
+    }
+    seen.add(block)
+    uniqueVendors.push(block)
+  }
+  if (!needsMove && !hasDuplicate)
+    return html
+
+  const chunks: string[] = []
+  let cursor = 0
+  for (const range of vendorRanges) {
+    chunks.push(html.slice(cursor, range.start))
+    cursor = range.end
+  }
+  chunks.push(html.slice(cursor, headCloseAt))
+  if (headCloseAt > 0 && html.charCodeAt(headCloseAt - 1) !== 10)
+    chunks.push('\n')
+  chunks.push(uniqueVendors.join('\n'), '\n', html.slice(headCloseAt))
+  return chunks.join('')
+}

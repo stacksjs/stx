@@ -429,6 +429,45 @@ export function matchHtmlComment(html: string, i: number): number {
 }
 
 /**
+ * Strip STX `{{-- ... --}}` template comments outside `<script>`, `<style>`,
+ * and HTML comments so tag names or directives written inside a comment
+ * (for example `{{-- Markup and the <style> travel together. --}}`) cannot
+ * disrupt script/style extraction or raw-text masking (#2400).
+ */
+export function stripTemplateComments(source: string): string {
+  if (!source.includes('{{--'))
+    return source
+  let out = ''
+  let cursor = 0
+  let i = 0
+  const n = source.length
+  while (i < n) {
+    const commentAt = source.indexOf('{{--', i)
+    if (commentAt === -1)
+      break
+    const ltAt = source.indexOf('<', i)
+    if (ltAt !== -1 && ltAt < commentAt) {
+      const opaqueEnd = matchOpaqueRegion(source, ltAt)
+      if (opaqueEnd > ltAt) {
+        i = opaqueEnd
+        continue
+      }
+      i = ltAt + 1
+      continue
+    }
+    const closeAt = source.indexOf('--}}', commentAt + 4)
+    if (closeAt === -1) {
+      out += source.slice(cursor, commentAt)
+      return out
+    }
+    out += source.slice(cursor, commentAt)
+    cursor = closeAt + 4
+    i = cursor
+  }
+  return cursor === 0 ? source : out + source.slice(cursor)
+}
+
+/**
  * Return the end of an opaque HTML region at `i`.
  *
  * Comments and raw-text elements are opaque to the browser tokenizer. A

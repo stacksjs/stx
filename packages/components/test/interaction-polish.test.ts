@@ -201,3 +201,31 @@ describe('SegmentedControl unselected hover state and 150ms ease-in-out timing (
     expect(extractReducedMotionBlock(css)).not.toContain('.stx-mac-segment')
   })
 })
+
+describe('web Switch hover states and 150ms ease-in-out timing (#2405)', () => {
+  it('renders 150ms ease-in-out timing and hover feedback on enabled label and track', async () => {
+    const html = await renderMarkup('<Switch label="Dark mode" />', path.join(UI_DIR, 'switch'))
+    const generated = await generateCss(html)
+
+    expect(html).not.toContain('duration-200')
+    expect(html).toContain('duration-150 ease-in-out')
+    expect(html).toContain('group cursor-pointer hover:text-fg')
+    expect(html).toContain('hover:ring-2 hover:ring-line-hover group-hover:ring-2 group-hover:ring-line-hover')
+    expect(html).toContain('hover:bg-accent-solid-hover group-hover:bg-accent-solid-hover hover:ring-2 hover:ring-accent/30 group-hover:ring-2 group-hover:ring-accent/30')
+    expect(html).toContain('motion-reduce:transition-none')
+    expect(generated).toContain('.hover\\:text-fg:hover')
+    expect(generated).toContain('.hover\\:ring-line-hover:hover')
+    expect(generated).toContain('.group:hover .group-hover\\:ring-line-hover')
+    expect(generated).toContain('.hover\\:bg-accent-solid-hover:hover')
+  })
+
+  it('omits label pointer cursor and hover styling when disabled', async () => {
+    const html = await renderMarkup('<Switch disabled label="Locked" />', path.join(UI_DIR, 'switch'))
+    const labelTag = html.match(/<label\b[^>]*>/)?.[0] ?? ''
+
+    expect(labelTag).toContain('cursor-not-allowed')
+    expect(labelTag).not.toContain('cursor-pointer')
+    expect(labelTag).not.toContain('hover:text-fg')
+    expect(labelTag).not.toContain('group')
+  })
+})

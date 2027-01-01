@@ -4521,7 +4521,12 @@ ${prefetchVisibleBlock}
     return {
       exact:sameQuery&&path===cur,
       active:q&&(path==='/'?cur==='/':(cur===path||cur.indexOf(path+'/')===0))||matched,
-      matched:matched
+      matched:matched,
+      // Section links opting into data-stx-active-match keep aria-current="page"
+      // on their own path even when the URL carries query params (#2401), while
+      // sub-pages matched by prefix (path !== cur) and bare filter chips without
+      // active-match keep #2017 semantics.
+      current:q&&path===cur&&(sameQuery||matched)
     };
   }
 
@@ -4571,7 +4576,7 @@ ${prefetchVisibleBlock}
       setCls(link,eac,false);
       if(st.exact)setCls(link,eac,true);
       if(st.active)setCls(link,ac,true);
-      markCurrent(link,st.exact);
+      markCurrent(link,st.current);
     });
   }
 

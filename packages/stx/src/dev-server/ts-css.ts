@@ -14,7 +14,7 @@ import { mergeCssConfig, renderFontCSS } from '../ts-css-config'
 import { stateDir } from '../state-dir'
 import { stripDeferredFragmentBodies } from '../static-fragments'
 import { dedupeScopedStyles, findDuplicateScopedStyleRanges } from '../style-scoping'
-import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, planHoistDocumentStyles } from '../document-styles'
+import { dedupeAndHoistDocumentStyles, hoistDocumentStyles, placeHeadVendorStylesLast, planHoistDocumentStyles } from '../document-styles'
 import { colors } from './terminal-colors'
 import { nameSetFormat, persistedMemo } from '../persisted-memo'
 import { renderMemo } from '../render-memo'
@@ -1923,9 +1923,10 @@ export function injectCssWithPrecomputed(
   ) {
     const headClose = headCloseIndex(htmlContent)
     if (headClose !== -1 && (!hoistStyles || !hasBodyStyleTagAfter(htmlContent, headClose + 7))) {
-      if (serveHash)
-        return `${htmlContent.slice(0, headClose)}<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">\n${htmlContent.slice(headClose)}`
-      return `${htmlContent.slice(0, headClose)}<style data-css="generated">\n${css}\n</style>\n${htmlContent.slice(headClose)}`
+      const injected = serveHash
+        ? `${htmlContent.slice(0, headClose)}<link data-css="generated" rel="stylesheet" href="/_stx/css.${serveHash}.css">\n${htmlContent.slice(headClose)}`
+        : `${htmlContent.slice(0, headClose)}<style data-css="generated">\n${css}\n</style>\n${htmlContent.slice(headClose)}`
+      return placeHeadVendorStylesLast(injected)
     }
   }
 
@@ -1934,7 +1935,7 @@ export function injectCssWithPrecomputed(
     : `<style data-css="generated">\n${css}\n</style>`
 
   if (dedupeRenderedScopedStyles || hoistStyles)
-    return injectCssAndDocumentStyles(htmlContent, assetTag, dedupeRenderedScopedStyles, hoistStyles)
+    return placeHeadVendorStylesLast(injectCssAndDocumentStyles(htmlContent, assetTag, dedupeRenderedScopedStyles, hoistStyles))
 
   // If one or more generated styles already exist (e.g. from the composed
   // shell, or a recursive layout render), replace the first with the complete
@@ -1949,12 +1950,12 @@ export function injectCssWithPrecomputed(
       return assetTag
     })
     if (placed)
-      return replaced
+      return placeHeadVendorStylesLast(replaced)
   }
 
   // Try to inject before </head>
   if (htmlContent.includes('</head>')) {
-    return insertBeforeHeadClose(htmlContent, assetTag)
+    return placeHeadVendorStylesLast(insertBeforeHeadClose(htmlContent, assetTag))
   }
 
   // Fallback: inject at the beginning of <body> or at the start
