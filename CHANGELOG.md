@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1121...v0.2.1122)
+
+## 🐛 Bug Fixes
+
+- resolve Switch hover, vendor CSS cascade, query aria-current, and comment tags ([e1edd11](https://github.com/stacksjs/stx/commit/e1edd11)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2405](https://github.com/stacksjs/stx/issues/2405), [#2404](https://github.com/stacksjs/stx/issues/2404), [#2401](https://github.com/stacksjs/stx/issues/2401), [#2400](https://github.com/stacksjs/stx/issues/2400), [#2017](https://github.com/stacksjs/stx/issues/2017))
+
+## ⚡ Performance Improvements
+
+- **css**: hoist shared icon mask base rule and tail-group SVG icon vars ([bf07614](https://github.com/stacksjs/stx/commit/bf07614)) _(by glennmichael123 <gtorregosa@gmail.com>)_ ([#2403](https://github.com/stacksjs/stx/issues/2403))
+
+## 🔧 Chores
+
+- release v0.2.1122 ([f6eb9f2](https://github.com/stacksjs/stx/commit/f6eb9f2)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+
+## Contributors
+
+- _glennmichael123 <gtorregosa@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1120...v0.2.1121)
 
 ## 🐛 Bug Fixes
