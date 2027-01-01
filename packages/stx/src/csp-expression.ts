@@ -1,5 +1,5 @@
-import { parse, type Node } from 'acorn'
-import { analyze } from 'eslint-scope'
+import type { Node } from 'acorn'
+import { analyzeScopes, parse } from './js-parser'
 import { persistedMemo } from './persisted-memo'
 
 interface CachedCspParts {
@@ -56,7 +56,7 @@ export function compileCspExpressionParts(body: string): { run: string, globals:
   const prefix = '(function(){\n'
   const source = prefix + body + '\n})'
   const ast = parse(source, { ecmaVersion: 'latest', ranges: true })
-  const scopes = analyze(ast as Parameters<typeof analyze>[0], { ecmaVersion: 2024, sourceType: 'script', optimistic: true, ignoreEval: true })
+  const scopes = analyzeScopes(ast as Parameters<typeof analyzeScopes>[0], { ecmaVersion: 2024, sourceType: 'script', optimistic: true, ignoreEval: true })
   const parents = new Map<Node, Node>()
   const visit = (node: Node): void => {
     for (const key in node) {

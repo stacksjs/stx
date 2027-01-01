@@ -1,4 +1,5 @@
-import { parse, type Node } from 'acorn'
+import type { Node } from 'acorn'
+import { parse } from './js-parser'
 import { decodeHTML, decodeHTMLAttribute } from './html-entities'
 import { createHash } from 'node:crypto'
 import { parseAttributes, decodeAttributeEntities } from './component-processing'
