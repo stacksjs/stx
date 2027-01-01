@@ -2245,6 +2245,8 @@ export async function serve(options: ServeOptions): Promise<void> {
   // than URL. Concurrent misses must share a completed render, not race to
   // replace the cache with independently evaluated server scripts.
   const pendingShellRenders = new Map<string, Promise<void>>()
+  // The same for static pages, by the key each is cached under.
+  const pendingPageRenders = new Map<string, Promise<void>>()
   // Dynamic routes whose last render read their params, with the signature of
   // the sources it read them in. Such a page renders per address, so it is
   // not queued behind another address's render for a shell it will not keep.
@@ -3679,7 +3681,7 @@ function __stxOverlay(errs){
     return renderAdmission.run(() => renderTemplate(filePath, reqCtx), reqCtx?.request?.signal, await renderAdmission.priorityOf(reqCtx?.request), reqCtx?.request)
   }
 
-  async function renderTemplate(filePath: string, reqCtx?: ServeRequestContext): Promise<string> {
+  async function renderTemplate(filePath: string, reqCtx?: ServeRequestContext, hasWaited = false): Promise<string> {
     const ticket = await renderTicket(reqCtx)
     const content = await Bun.file(filePath).text()
     if (reqCtx)
@@ -3714,9 +3716,38 @@ function __stxOverlay(errs){
         return cachedEntry.html
       }
     }
+    // One render at a time for an address that is not cached yet. Each of the
+    // requests that arrive together would render its own, and the last to
+    // finish would replace the page the first reader has. Waiting once is
+    // enough: a page that turns out not to be kept is then rendered for all
+    // of them at the same time.
+    const pending = cacheKey === undefined || hasWaited ? undefined : pendingPageRenders.get(cacheKey)
+    if (pending) {
+      await pending
+      return renderTemplate(filePath, reqCtx, true)
+    }
     if (reqCtx && ENABLE_HTML_CACHE)
       reqCtx.renderCache ??= cacheKey === undefined ? 'bypass' : 'miss'
 
+    const isFirst = cacheKey !== undefined && !pendingPageRenders.has(cacheKey)
+    let release: (() => void) | undefined
+    if (isFirst) pendingPageRenders.set(cacheKey, new Promise<void>((resolve) => { release = resolve }))
+    try { return await renderUncached(filePath, content, { cacheKey, ticket, isMutating, skipCacheHint }, reqCtx) }
+    finally {
+      if (release) {
+        pendingPageRenders.delete(cacheKey!)
+        release()
+      }
+    }
+  }
+
+  /** Render a page's source, and keep the result under its key if it may be. */
+  async function renderUncached(
+    filePath: string,
+    content: string,
+    { cacheKey, ticket, isMutating, skipCacheHint }: { cacheKey: string | undefined, ticket: RenderTicket | undefined, isMutating: boolean, skipCacheHint: boolean },
+    reqCtx?: ServeRequestContext,
+  ): Promise<string> {
     // Extract server script bodies for variable extraction, and remove only
     // server scripts from the template. Client scripts (including <script client>
     // with signals) must remain in the template for processDirectives to transform.
