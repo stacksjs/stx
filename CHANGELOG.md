@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1117...v0.2.1118)
+
+## ⚡ Performance Improvements
+
+- **expressions**: read a plain path's parts once ([7a63ee6](https://github.com/stacksjs/stx/commit/7a63ee6)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **pages**: keep what components rendered for each kind of data ([e4accc9](https://github.com/stacksjs/stx/commit/e4accc9)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1118 ([1180b1a](https://github.com/stacksjs/stx/commit/1180b1a)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1116...v0.2.1117)
 
 ## ⚡ Performance Improvements
