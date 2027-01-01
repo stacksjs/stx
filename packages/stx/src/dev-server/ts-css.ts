@@ -1622,89 +1622,420 @@ function splitCssDeclarations(blockBody: string): string[] {
   return decls
 }
 
-function dedupeIconMaskBlock(blockBody: string): string | null {
-  if (!blockBody.includes('-webkit-mask') || !blockBody.includes('data:image/svg+xml') || blockBody.includes('--stx-icon'))
+function optimizeIconSvgDataUrl(urlToken: string): string {
+  if (!urlToken.includes('data:image/svg+xml') || !urlToken.includes('viewBox='))
+    return urlToken
+
+  let svgStart = urlToken.indexOf('%3Csvg')
+  let closeToken = '%3E'
+  if (svgStart === -1) {
+    svgStart = urlToken.indexOf('<svg')
+    closeToken = '>'
+  }
+  if (svgStart === -1)
+    return urlToken
+
+  const svgEnd = urlToken.indexOf(closeToken, svgStart)
+  if (svgEnd === -1)
+    return urlToken
+
+  const openTag = urlToken.slice(svgStart, svgEnd)
+  const vbMatch = /\bviewBox=(['"]|%27|%22)(?:\s|%20)*(-?\d+(?:\.\d+)?)(?:\s|%20)+(-?\d+(?:\.\d+)?)(?:\s|%20)+(\d+(?:\.\d+)?)(?:\s|%20)+(\d+(?:\.\d+)?)(?:\s|%20)*\1/.exec(openTag)
+  if (!vbMatch)
+    return urlToken
+
+  const vbWidth = Number(vbMatch[4])
+  const vbHeight = Number(vbMatch[5])
+  const widthPattern = /(?:\s|%20)+width=(['"]|%27|%22)(\d+(?:\.\d+)?)\1/
+  const heightPattern = /(?:\s|%20)+height=(['"]|%27|%22)(\d+(?:\.\d+)?)\1/
+  const wMatch = widthPattern.exec(openTag)
+  const hMatch = heightPattern.exec(openTag)
+  if (!wMatch || !hMatch)
+    return urlToken
+  if (Number(wMatch[2]) !== vbWidth || Number(hMatch[2]) !== vbHeight)
+    return urlToken
+
+  const cleanedTag = openTag.replace(widthPattern, '').replace(heightPattern, '')
+  return `${urlToken.slice(0, svgStart)}${cleanedTag}${urlToken.slice(svgEnd)}`
+}
+
+function stripLeadingCssCommentsAndSpace(css: string, start: number, limit: number): number {
+  let i = start
+  while (i < limit) {
+    const code = css.charCodeAt(i)
+    if (isCssSpace(code)) {
+      i++
+      continue
+    }
+    if (code === 47 && i + 1 < limit && css.charCodeAt(i + 1) === 42) {
+      const end = css.indexOf('*/', i + 2)
+      i = end === -1 || end + 2 > limit ? limit : end + 2
+      continue
+    }
+    break
+  }
+  return i
+}
+
+function normalizeCssFragment(raw: string): string {
+  const out: string[] = []
+  let pendingSpace = false
+  let hasOutput = false
+  const len = raw.length
+  for (let i = 0; i < len; i++) {
+    const code = raw.charCodeAt(i)
+    if (code === 47 && i + 1 < len && raw.charCodeAt(i + 1) === 42) {
+      const end = raw.indexOf('*/', i + 2)
+      i = end === -1 ? len - 1 : end + 1
+      pendingSpace = true
+      continue
+    }
+    if (code === 34 || code === 39) {
+      if (pendingSpace && hasOutput)
+        out.push(' ')
+      pendingSpace = false
+      const qStart = i
+      const quote = code
+      i++
+      while (i < len) {
+        const qCode = raw.charCodeAt(i)
+        if (qCode === 92) {
+          i += 2
+          continue
+        }
+        if (qCode === quote)
+          break
+        i++
+      }
+      out.push(raw.slice(qStart, i < len ? i + 1 : len))
+      hasOutput = true
+      continue
+    }
+    if (isCssSpace(code)) {
+      pendingSpace = true
+      continue
+    }
+    if (pendingSpace && hasOutput)
+      out.push(' ')
+    pendingSpace = false
+    out.push(raw[i]!)
+    hasOutput = true
+  }
+  return out.join('')
+}
+
+function normalizeMaskVarSpacing(value: string): string {
+  return value.replace(/var\(--stx-icon\)(?=[a-zA-Z0-9_-])/g, 'var(--stx-icon) ')
+}
+
+function normalizeBaseKeyValue(value: string): string {
+  return normalizeMaskVarSpacing(value).replace(/(^|[\s:(,-])0(\.\d)/g, '$1$2')
+}
+
+function computeIconBaseKey(entries: ReadonlyArray<{ prop: string, val: string }>): string {
+  const seen = new Set<string>()
+  let allUnique = true
+  for (const entry of entries) {
+    if (seen.has(entry.prop)) {
+      allUnique = false
+      break
+    }
+    seen.add(entry.prop)
+  }
+  const keyParts = entries.map(entry => `${entry.prop}:${normalizeBaseKeyValue(entry.val)}`)
+  if (!allUnique)
+    return keyParts.join(';')
+
+  const propIndex = new Map<string, number>()
+  for (let i = 0; i < entries.length; i++)
+    propIndex.set(entries[i]!.prop, i)
+
+  const orderFlags: string[] = []
+  const wm = propIndex.get('-webkit-mask')
+  const wms = propIndex.get('-webkit-mask-size')
+  if (wm !== undefined && wms !== undefined)
+    orderFlags.push(wm < wms ? 'wm<wms' : 'wms<wm')
+  const m = propIndex.get('mask')
+  const ms = propIndex.get('mask-size')
+  if (m !== undefined && ms !== undefined)
+    orderFlags.push(m < ms ? 'm<ms' : 'ms<m')
+
+  keyParts.sort()
+  return orderFlags.length > 0 ? `${keyParts.join(';')}|${orderFlags.join(',')}` : keyParts.join(';')
+}
+
+function parsePureWhereSelector(rawSelector: string): string[] | null {
+  const trimmed = normalizeCssFragment(rawSelector)
+  if (!trimmed.startsWith(':where(') || !trimmed.endsWith(')'))
+    return null
+
+  const selectors: string[] = []
+  let parenDepth = 1
+  let bracketDepth = 0
+  let partStart = 7
+  for (let i = 7; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i)
+    if (code === 92) {
+      i++
+      continue
+    }
+    if (code === 34 || code === 39) {
+      const quote = code
+      i++
+      while (i < trimmed.length) {
+        const qCode = trimmed.charCodeAt(i)
+        if (qCode === 92) {
+          i += 2
+          continue
+        }
+        if (qCode === quote)
+          break
+        i++
+      }
+      continue
+    }
+    if (code === 91) {
+      bracketDepth++
+    }
+    else if (code === 93) {
+      if (bracketDepth > 0)
+        bracketDepth--
+    }
+    else if (code === 40) {
+      parenDepth++
+    }
+    else if (code === 41) {
+      parenDepth--
+      if (parenDepth === 0) {
+        if (i !== trimmed.length - 1)
+          return null
+        const part = trimmed.slice(partStart, i).trim()
+        if (part)
+          selectors.push(part)
+        return selectors.length > 0 ? selectors : null
+      }
+    }
+    else if (code === 44 && parenDepth === 1 && bracketDepth === 0) {
+      const part = trimmed.slice(partStart, i).trim()
+      if (!part)
+        return null
+      selectors.push(part)
+      partStart = i + 1
+    }
+  }
+  return null
+}
+
+const PLAIN_ICON_SELECTOR_RE = /^\.i-[A-Za-z0-9_-]+$/
+
+function isPlainIconSelector(selector: string): boolean {
+  return PLAIN_ICON_SELECTOR_RE.test(selector)
+}
+
+interface ParsedCssDecl {
+  index: number
+  raw: string
+  prop: string
+  colonOffset: number
+  rawVal: string
+  normVal: string
+  url: string | null
+}
+
+type IconMaskBlockAnalysis
+  = | { kind: 'combined', iconUrl: string, baseKey: string, baseCss: string, dedupedBody: string }
+    | { kind: 'hoisted-base', baseKey: string, baseCss: string }
+    | { kind: 'hoisted-var', iconUrl: string }
+
+const ICON_MASK_PROP_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['-webkit-mask', 'mask'],
+  ['-webkit-mask-image', 'mask-image'],
+]
+
+function analyzeIconMaskBlock(blockBody: string): IconMaskBlockAnalysis | null {
+  const hasWebkitMask = blockBody.includes('-webkit-mask')
+  const hasIconVar = blockBody.includes('--stx-icon')
+  if (!hasWebkitMask && !hasIconVar)
     return null
 
   const decls = splitCssDeclarations(blockBody)
-  interface ParsedDecl {
-    index: number
-    prop: string
-    colonOffset: number
-    url: string | null
-  }
-  const parsed: ParsedDecl[] = []
+  const parsed: ParsedCssDecl[] = []
   for (let i = 0; i < decls.length; i++) {
     const raw = decls[i]!
-    // Strip leading comments when reading property name
-    let p = 0
-    while (p < raw.length) {
-      const code = raw.charCodeAt(p)
-      if (isCssSpace(code)) {
-        p++
-        continue
-      }
-      if (code === 47 && p + 1 < raw.length && raw.charCodeAt(p + 1) === 42) {
-        const end = raw.indexOf('*/', p + 2)
-        p = end === -1 ? raw.length : end + 2
-        continue
-      }
-      break
-    }
+    const p = stripLeadingCssCommentsAndSpace(raw, 0, raw.length)
     const colon = raw.indexOf(':', p)
     if (colon === -1)
       continue
     const prop = raw.slice(p, colon).trim().toLowerCase()
-    if (prop === '-webkit-mask' || prop === 'mask' || prop === '-webkit-mask-image' || prop === 'mask-image') {
-      const value = raw.slice(colon + 1)
-      parsed.push({ index: i, prop, colonOffset: colon, url: extractSvgDataUrlToken(value) })
+    if (!prop)
+      continue
+    const rawVal = raw.slice(colon + 1)
+    const normVal = normalizeCssFragment(rawVal)
+    const isMaskOrVar = prop === '--stx-icon'
+      || prop === '-webkit-mask'
+      || prop === 'mask'
+      || prop === '-webkit-mask-image'
+      || prop === 'mask-image'
+    parsed.push({
+      index: i,
+      raw,
+      prop,
+      colonOffset: colon,
+      rawVal,
+      normVal,
+      url: isMaskOrVar ? extractSvgDataUrlToken(rawVal) : null,
+    })
+  }
+
+  if (parsed.length === 0)
+    return null
+
+  const varDecl = parsed.find(entry => entry.prop === '--stx-icon')
+
+  // Hoisted var-only rule: `:where(.i-foo){--stx-icon:url("data:image/svg+xml;...")}`
+  if (parsed.length === 1 && varDecl && varDecl.url !== null && varDecl.normVal === varDecl.url) {
+    return {
+      kind: 'hoisted-var',
+      iconUrl: optimizeIconSvgDataUrl(varDecl.url),
     }
   }
 
-  if (parsed.length < 2)
-    return null
+  // Raw icon rule: matching (-webkit-mask, mask) or (-webkit-mask-image, mask-image) with identical SVG data URL
+  if (!varDecl && hasWebkitMask && blockBody.includes('data:image/svg+xml')) {
+    for (const [webkitProp, stdProp] of ICON_MASK_PROP_PAIRS) {
+      const webkitDecl = parsed.find(entry => entry.prop === webkitProp && entry.url !== null)
+      const stdDecl = parsed.find(entry => entry.prop === stdProp && entry.url !== null)
+      if (!webkitDecl || !stdDecl || webkitDecl.url !== stdDecl.url)
+        continue
 
-  const pairs: Array<[string, string]> = [
-    ['-webkit-mask', 'mask'],
-    ['-webkit-mask-image', 'mask-image'],
-  ]
-  for (const [webkitProp, stdProp] of pairs) {
-    const webkitDecl = parsed.find(entry => entry.prop === webkitProp && entry.url !== null)
-    const stdDecl = parsed.find(entry => entry.prop === stdProp && entry.url !== null)
-    if (!webkitDecl || !stdDecl || webkitDecl.url !== stdDecl.url)
-      continue
+      const sharedUrl = webkitDecl.url!
+      const cleanUrl = optimizeIconSvgDataUrl(sharedUrl)
+      const nextDecls = decls.slice()
+      const rewrite = (entry: ParsedCssDecl): string => {
+        const replacedVal = entry.rawVal.replace(sharedUrl, 'var(--stx-icon)')
+        return `${entry.raw.slice(0, entry.colonOffset + 1)}${replacedVal}`
+      }
+      nextDecls[webkitDecl.index] = rewrite(webkitDecl)
+      nextDecls[stdDecl.index] = rewrite(stdDecl)
 
-    const sharedUrl = webkitDecl.url!
-    const nextDecls = decls.slice()
-    const rewrite = (entry: ParsedDecl): string => {
-      const raw = nextDecls[entry.index]!
-      const val = raw.slice(entry.colonOffset + 1)
-      const replacedVal = val.replace(sharedUrl, 'var(--stx-icon)')
-      return `${raw.slice(0, entry.colonOffset + 1)}${replacedVal}`
+      const insertAt = Math.min(webkitDecl.index, stdDecl.index)
+      nextDecls.splice(insertAt, 0, `--stx-icon:${cleanUrl}`)
+
+      const baseEntries: Array<{ prop: string, val: string }> = []
+      for (const entry of parsed) {
+        const val = entry === webkitDecl || entry === stdDecl
+          ? normalizeMaskVarSpacing(entry.normVal.replace(sharedUrl, 'var(--stx-icon)'))
+          : entry.normVal
+        baseEntries.push({ prop: entry.prop, val })
+      }
+
+      return {
+        kind: 'combined',
+        iconUrl: cleanUrl,
+        baseKey: computeIconBaseKey(baseEntries),
+        baseCss: baseEntries.map(entry => `${entry.prop}:${entry.val}`).join(';'),
+        dedupedBody: nextDecls.join(';'),
+      }
     }
-    nextDecls[webkitDecl.index] = rewrite(webkitDecl)
-    nextDecls[stdDecl.index] = rewrite(stdDecl)
+    return null
+  }
 
-    const insertAt = Math.min(webkitDecl.index, stdDecl.index)
-    nextDecls.splice(insertAt, 0, `--stx-icon:${sharedUrl}`)
-    return nextDecls.join(';')
+  // Already-deduped combined rule OR already-hoisted base rule referencing `var(--stx-icon)`
+  if (hasWebkitMask && blockBody.includes('var(--stx-icon)')) {
+    let hasVarMaskPair = false
+    for (const [webkitProp, stdProp] of ICON_MASK_PROP_PAIRS) {
+      const webkitDecl = parsed.find(entry => entry.prop === webkitProp && entry.normVal.includes('var(--stx-icon)'))
+      const stdDecl = parsed.find(entry => entry.prop === stdProp && entry.normVal.includes('var(--stx-icon)'))
+      if (webkitDecl && stdDecl) {
+        hasVarMaskPair = true
+        break
+      }
+    }
+    if (!hasVarMaskPair)
+      return null
+
+    const baseEntries: Array<{ prop: string, val: string }> = []
+    for (const entry of parsed) {
+      if (entry.prop === '--stx-icon')
+        continue
+      baseEntries.push({ prop: entry.prop, val: normalizeMaskVarSpacing(entry.normVal) })
+    }
+    const baseCss = baseEntries.map(entry => `${entry.prop}:${entry.val}`).join(';')
+    const baseKey = computeIconBaseKey(baseEntries)
+
+    if (!varDecl) {
+      if (blockBody.includes('data:image/svg+xml'))
+        return null
+      return { kind: 'hoisted-base', baseKey, baseCss }
+    }
+
+    if (varDecl.url !== null && varDecl.normVal === varDecl.url) {
+      const cleanUrl = optimizeIconSvgDataUrl(varDecl.url)
+      let dedupedBody = blockBody
+      if (cleanUrl !== varDecl.url) {
+        const nextDecls = decls.slice()
+        nextDecls[varDecl.index] = `${varDecl.raw.slice(0, varDecl.colonOffset + 1)}${varDecl.rawVal.replace(varDecl.url, cleanUrl)}`
+        dedupedBody = nextDecls.join(';')
+      }
+      return {
+        kind: 'combined',
+        iconUrl: cleanUrl,
+        baseKey,
+        baseCss,
+        dedupedBody,
+      }
+    }
   }
 
   return null
 }
 
+function orderIconSelectors(selectors: Iterable<string>): string[] {
+  const plain: string[] = []
+  const variants: string[] = []
+  for (const sel of selectors) {
+    if (isPlainIconSelector(sel))
+      plain.push(sel)
+    else
+      variants.push(sel)
+  }
+  plain.sort()
+  return [...plain, ...variants]
+}
+
 /**
  * Deduplicate identical inline SVG data URIs repeated across `-webkit-mask`
- * and `mask` (or `-webkit-mask-image` and `mask-image`) inside the same CSS
- * rule block by hoisting the URI once into `--stx-icon` (#2381).
+ * and `mask` (or `-webkit-mask-image` and `mask-image`) inside CSS rules via
+ * `--stx-icon` (#2381), strip redundant SVG `width`/`height` attributes
+ * matching `viewBox`, hoist the shared base rule across top-level `:where(...)`
+ * icons, and group sorted `:where(.i-...)` `--stx-icon` rules at the tail of
+ * the stylesheet for better gzip compression (#2403).
  */
 export function dedupeIconMaskUrls(css: string): string {
-  if (!css || !css.includes('-webkit-mask') || !css.includes('data:image/svg+xml'))
+  if (!css || (!css.includes('-webkit-mask') && !css.includes('--stx-icon')) || !css.includes('data:image/svg+xml'))
     return css
 
-  const edits: Array<{ start: number, end: number, replacement: string }> = []
-  const stack: Array<{ start: number, hasNested: boolean }> = []
+  interface Edit {
+    start: number
+    end: number
+    replacement: string
+  }
+  interface TopLevelIconRule {
+    selectorStart: number
+    ruleEnd: number
+    openBrace: number
+    closeBrace: number
+    whereSelectors: string[]
+    analysis: IconMaskBlockAnalysis
+    rawBody: string
+  }
+
+  const inPlaceEdits: Edit[] = []
+  const topLevelIcons: TopLevelIconRule[] = []
+  const stack: Array<{ openBrace: number, stmtStart: number, hasNested: boolean }> = []
   const len = css.length
+  let stmtStart = 0
+  let parenDepth = 0
 
   for (let i = 0; i < len; i++) {
     const code = css.charCodeAt(i)
@@ -1728,33 +2059,212 @@ export function dedupeIconMaskUrls(css: string): string {
       }
       continue
     }
-    if (code === 123) {
+    if (code === 40) {
+      parenDepth++
+    }
+    else if (code === 41) {
+      if (parenDepth > 0)
+        parenDepth--
+    }
+    else if (code === 59 && stack.length === 0 && parenDepth === 0) {
+      stmtStart = i + 1
+    }
+    else if (code === 123) {
       if (stack.length > 0)
         stack[stack.length - 1]!.hasNested = true
-      stack.push({ start: i, hasNested: false })
+      stack.push({ openBrace: i, stmtStart, hasNested: false })
     }
     else if (code === 125 && stack.length > 0) {
       const frame = stack.pop()!
+      if (stack.length === 0)
+        stmtStart = i + 1
       if (!frame.hasNested) {
-        const body = css.slice(frame.start + 1, i)
-        const deduped = dedupeIconMaskBlock(body)
-        if (deduped !== null)
-          edits.push({ start: frame.start + 1, end: i, replacement: deduped })
+        const body = css.slice(frame.openBrace + 1, i)
+        const analysis = analyzeIconMaskBlock(body)
+        if (!analysis)
+          continue
+
+        if (stack.length === 0) {
+          const selectorStart = stripLeadingCssCommentsAndSpace(css, frame.stmtStart, frame.openBrace)
+          const whereSelectors = parsePureWhereSelector(css.slice(selectorStart, frame.openBrace))
+          if (whereSelectors) {
+            topLevelIcons.push({
+              selectorStart,
+              ruleEnd: i + 1,
+              openBrace: frame.openBrace,
+              closeBrace: i,
+              whereSelectors,
+              analysis,
+              rawBody: body,
+            })
+            continue
+          }
+        }
+
+        if (analysis.kind === 'combined' && analysis.dedupedBody !== body) {
+          inPlaceEdits.push({
+            start: frame.openBrace + 1,
+            end: i,
+            replacement: analysis.dedupedBody,
+          })
+        }
       }
     }
   }
 
-  if (edits.length === 0)
+  interface BaseGroup {
+    baseCss: string
+    selectors: Set<string>
+    hasHoistedBase: boolean
+    entries: TopLevelIconRule[]
+  }
+
+  const baseGroups = new Map<string, BaseGroup>()
+  const hoistedVarEntries: TopLevelIconRule[] = []
+
+  for (const entry of topLevelIcons) {
+    if (entry.analysis.kind === 'hoisted-var') {
+      hoistedVarEntries.push(entry)
+      continue
+    }
+    const { baseKey, baseCss } = entry.analysis
+    let group = baseGroups.get(baseKey)
+    if (!group) {
+      group = { baseCss, selectors: new Set<string>(), hasHoistedBase: false, entries: [] }
+      baseGroups.set(baseKey, group)
+    }
+    if (entry.analysis.kind === 'hoisted-base')
+      group.hasHoistedBase = true
+    for (const sel of entry.whereSelectors)
+      group.selectors.add(sel)
+    group.entries.push(entry)
+  }
+
+  const hoistedBaseGroups: BaseGroup[] = []
+  const removedEntries = new Set<TopLevelIconRule>()
+  const plainVars = new Map<string, string>()
+  const variantVars = new Map<string, string>()
+
+  const recordVar = (selector: string, iconUrl: string): void => {
+    if (isPlainIconSelector(selector)) {
+      plainVars.set(selector, iconUrl)
+    }
+    else {
+      // Preserve last-occurrence relative order for variant selectors (e.g. dark:, hover:)
+      if (variantVars.has(selector))
+        variantVars.delete(selector)
+      variantVars.set(selector, iconUrl)
+    }
+  }
+
+  for (const group of baseGroups.values()) {
+    const shouldHoist = group.hasHoistedBase || group.selectors.size >= 2
+    if (shouldHoist) {
+      hoistedBaseGroups.push(group)
+      for (const entry of group.entries) {
+        removedEntries.add(entry)
+        if (entry.analysis.kind === 'combined') {
+          for (const sel of entry.whereSelectors)
+            recordVar(sel, entry.analysis.iconUrl)
+        }
+      }
+    }
+    else {
+      for (const entry of group.entries) {
+        if (entry.analysis.kind === 'combined' && entry.analysis.dedupedBody !== entry.rawBody) {
+          inPlaceEdits.push({
+            start: entry.openBrace + 1,
+            end: entry.closeBrace,
+            replacement: entry.analysis.dedupedBody,
+          })
+        }
+      }
+    }
+  }
+
+  const shouldTailGroupVars = hoistedBaseGroups.length > 0 || hoistedVarEntries.length >= 2
+  if (shouldTailGroupVars) {
+    for (const entry of hoistedVarEntries) {
+      removedEntries.add(entry)
+      if (entry.analysis.kind === 'hoisted-var') {
+        for (const sel of entry.whereSelectors)
+          recordVar(sel, entry.analysis.iconUrl)
+      }
+    }
+  }
+  else {
+    for (const entry of hoistedVarEntries) {
+      if (entry.analysis.kind === 'hoisted-var') {
+        const nextBody = `--stx-icon:${entry.analysis.iconUrl}`
+        if (nextBody !== entry.rawBody) {
+          inPlaceEdits.push({
+            start: entry.openBrace + 1,
+            end: entry.closeBrace,
+            replacement: nextBody,
+          })
+        }
+      }
+    }
+  }
+
+  if (inPlaceEdits.length === 0 && removedEntries.size === 0)
     return css
+
+  const allEdits: Edit[] = inPlaceEdits.slice()
+  for (const entry of removedEntries) {
+    let start = entry.selectorStart
+    // Absorb leading spaces/tabs on the same line if nothing precedes the rule on that line
+    let lineScan = start
+    while (lineScan > 0 && (css.charCodeAt(lineScan - 1) === 32 || css.charCodeAt(lineScan - 1) === 9))
+      lineScan--
+    if (lineScan === 0 || css.charCodeAt(lineScan - 1) === 10 || css.charCodeAt(lineScan - 1) === 13)
+      start = lineScan
+
+    let end = entry.ruleEnd
+    if (end < len && css.charCodeAt(end) === 13)
+      end++
+    if (end < len && css.charCodeAt(end) === 10)
+      end++
+
+    allEdits.push({ start, end, replacement: '' })
+  }
+
+  allEdits.sort((a, b) => a.start - b.start)
 
   const out: string[] = []
   let cursor = 0
-  for (const edit of edits) {
-    out.push(css.slice(cursor, edit.start), edit.replacement)
-    cursor = edit.end
+  for (const edit of allEdits) {
+    const start = Math.max(cursor, edit.start)
+    if (start > cursor)
+      out.push(css.slice(cursor, start))
+    if (edit.replacement)
+      out.push(edit.replacement)
+    cursor = Math.max(cursor, edit.end)
   }
-  out.push(css.slice(cursor))
-  return out.join('')
+  if (cursor < len)
+    out.push(css.slice(cursor))
+
+  const remaining = out.join('')
+  if (hoistedBaseGroups.length === 0 && plainVars.size === 0 && variantVars.size === 0)
+    return remaining
+
+  const tailRules: string[] = []
+  for (const group of hoistedBaseGroups) {
+    const ordered = orderIconSelectors(group.selectors)
+    tailRules.push(`:where(${ordered.join(',')}){${group.baseCss}}`)
+  }
+
+  for (const sel of [...plainVars.keys()].sort())
+    tailRules.push(`:where(${sel}){--stx-icon:${plainVars.get(sel)!}}`)
+
+  for (const [sel, iconUrl] of variantVars)
+    tailRules.push(`:where(${sel}){--stx-icon:${iconUrl}}`)
+
+  const useNewlines = css.includes('\n')
+  const joiner = useNewlines ? '\n' : ''
+  const trimmedRemaining = remaining.trimEnd()
+  const tailBlock = tailRules.join(joiner)
+  return trimmedRemaining ? `${trimmedRemaining}${joiner}${tailBlock}` : tailBlock
 }
 
 /**
