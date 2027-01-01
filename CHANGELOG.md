@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1120...v0.2.1121)
+
+## 🐛 Bug Fixes
+
+- **serve**: render an uncached page once for requests that arrive together ([4dc716e](https://github.com/stacksjs/stx/commit/4dc716e)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1121 ([5c874d7](https://github.com/stacksjs/stx/commit/5c874d7)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1119...v0.2.1120)
 
 ## 🐛 Bug Fixes
