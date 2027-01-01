@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { RequestFragmentStore } from './request-fragment-store'
-import { decodeHTMLAttribute, escapeAttribute } from 'entities'
+import { decodeHTMLAttribute, escapeAttribute } from './html-entities'
 import { parseAttributes } from './component-processing'
 import { addNonceToInlineContent } from './csp'
 import { documentCspNonce, finalizeCspDocument, unifyDocumentNonces } from './csp-hashes'

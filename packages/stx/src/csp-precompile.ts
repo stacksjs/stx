@@ -1,5 +1,5 @@
 import { parse, type Node } from 'acorn'
-import { decodeHTML, decodeHTMLAttribute } from 'entities'
+import { decodeHTML, decodeHTMLAttribute } from './html-entities'
 import { createHash } from 'node:crypto'
 import { parseAttributes, decodeAttributeEntities } from './component-processing'
 import { compileCspExpressionPartsCached, emitCspGlobalAccessors } from './csp-expression'
@@ -144,7 +144,7 @@ function addGlobals(into: Map<string, boolean>, globals: ReturnType<typeof compi
 
 function decodeAttrValue(raw: string | boolean | undefined): string {
   if (typeof raw !== 'string' || !raw) return ''
-  return raw.includes('&') ? decodeHTMLAttribute(raw) : raw
+  return decodeHTMLAttribute(raw)
 }
 
 interface BindingSink {
@@ -192,7 +192,7 @@ function scanBindings(html: string, { add, alias, at, scope: onScope }: BindingS
     const segments = text.includes('<!--') ? text.split(/<!--[\s\S]*?-->/g) : [text]
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i]!
-      const decoded = segment.includes('&') ? decodeHTML(segment) : segment
+      const decoded = decodeHTML(segment)
       if (!decoded.includes('{{')) continue
       for (const match of decoded.matchAll(/\{\{\s*([\s\S]+?)\s*\}\}/g)) read(match[1])
     }
