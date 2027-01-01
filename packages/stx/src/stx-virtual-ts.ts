@@ -396,6 +396,21 @@ const UNWRAP_HELPER_DECL
     + ` ? (T extends () => infer V ? T & V : T)`
     + ` : T`
 
+/**
+ * Template statements per wrapper function (#2407).
+ *
+ * Every template statement carries its own `if (…)` guards, and TypeScript
+ * narrows a reference by walking back through every earlier branch in the same
+ * function, one level of recursion each. A native component with about 600
+ * guarded expressions (`@if ($native)` around most of its markup) passed the
+ * checker's 2000-level limit: TS2563 at the reference, and with it the checker
+ * stops analysing control flow for the rest of the run, so correctly typed code
+ * in OTHER files came back as implicit `any`. A fresh wrapper every
+ * `TEMPLATE_CHUNK` statements starts each walk over. A template under the limit
+ * is emitted exactly as before.
+ */
+export const TEMPLATE_CHUNK = 100
+
 const INTERPOLATION_RE = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}/
 
 export function substituteInterpolations(value: string): string {
@@ -2782,11 +2797,20 @@ export function buildVirtualTypeScript(
           append(`function __StxRead_${name}() { return ${name} }`)
           append(`type __StxT_${name} = ${UNWRAP_HELPER}<ReturnType<typeof __StxRead_${name}>>`)
         }
-        append(`;((${shadowed.map(name => `${name}: __StxT_${name}`).join(', ')}) => {`)
+      }
+      const wrapperOpen = shadowed.length > 0
+        ? `;((${shadowed.map(name => `${name}: __StxT_${name}`).join(', ')}) => {`
+        : ';(() => {'
+      if (shadowed.length > 0 || statements.length > TEMPLATE_CHUNK) {
+        append(wrapperOpen)
         indent = 1
       }
 
-      for (const { expression, statement } of statements) {
+      for (const [index, { expression, statement }] of statements.entries()) {
+        if (index > 0 && index % TEMPLATE_CHUNK === 0) {
+          append('});')
+          append(wrapperOpen)
+        }
         const pad = '  '.repeat(indent)
         // Unlike file-wide loop declarations, slot parameters are lexical:
         // sibling slots may shadow each other and names must not escape.
