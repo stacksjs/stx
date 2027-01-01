@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1116...v0.2.1117)
+
+## ⚡ Performance Improvements
+
+- **pages**: keep where a page's head blocks are between starts ([b3eede1](https://github.com/stacksjs/stx/commit/b3eede1)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- **pages**: reuse what an attribute registers, and look names up in place ([9b9e3ce](https://github.com/stacksjs/stx/commit/9b9e3ce)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1117 ([134705c](https://github.com/stacksjs/stx/commit/134705c)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1115...v0.2.1116)
 
 ## ✨ Features
