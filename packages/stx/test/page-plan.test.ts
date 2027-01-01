@@ -360,6 +360,17 @@ ${body}`)
     expect(polls).toEqual([true, false, false, false])
   })
 
+  it('notices a partial that gets a script after a restart', async () => {
+    write('partials/plain.stx', '<p>plain</p>')
+    const file = write('gets-script.stx', page('@if(n > 1)@include(\'plain\')@endif\n@if(n > 0)<style>.own{color:red}</style>@endif', 'export const n = $props.n'))
+    await expectSame(file, [{ n: 1 }, { n: 2 }])
+    write('partials/plain.stx', '<p>plain</p>\n<script>document.title = \'from the partial\'</script>')
+    clearRenderMemos()
+    const [without, scripted] = await expectSame(file, [{ n: 1 }, { n: 2 }], [], {}, 2)
+    const linked = (html: string): number => html.match(/\/_stx\/modules\./g)?.length ?? 0
+    expect(linked(scripted!)).toBeGreaterThan(linked(without!))
+  })
+
   it('does not plan a script that a list repeats', async () => {
     const file = write('listed.stx', page(`@foreach(items as item)<p>{{ item }}</p>@if(item > 1)<script client>
 const seen = state(1)

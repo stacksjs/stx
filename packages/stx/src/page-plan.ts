@@ -31,6 +31,7 @@ import { escapeAttributeValue, escapeHtmlValue, escapeWithClassifiedContext, eva
 import { classifyHtmlInterpolation, type HtmlInterpolationContext, UnsafeInterpolationContextError } from './interpolation-context'
 import { loopBoundNames, parseLoopBinding, readsAnyName } from './loop-binding'
 import { findMustacheEnd } from './mustache-span'
+import { persistedMemo } from './persisted-memo'
 import { hasPlanMark, planMark, planMarkPattern } from './plan-marks'
 import { hasAutoLayoutCandidate, processDirectives } from './process'
 import { evaluateCompiledExpression, freeIdentifiers, getExpressionSafetyRule, safeEvaluateCondition, safeEvaluateObject, SANITIZE_CACHE } from './safe-evaluator'
@@ -205,6 +206,11 @@ type HeadPart = string | { branches: Array<{ condition: string | null, parts: He
 
 export interface HeadBlocks { parts: HeadPart[], clientNames: ReadonlySet<string> }
 
+/** The same, as where each piece of text starts and ends. */
+type HeadRange = [start: number, end: number] | { branches: Array<{ condition: string | null, parts: HeadRange[] }> }
+
+interface FoundHeadBlocks { parts: HeadRange[] | null, clientNames: string[] }
+
 const HEAD_ELEMENTS = new Set(['html', 'head', 'title', 'base', 'link', 'meta', 'script', 'style'])
 
 function resolvePartial(name: string, from: string, options: StxOptions): string {
@@ -214,6 +220,27 @@ function resolvePartial(name: string, from: string, options: StxOptions): string
     : path.resolve(options.partialsDir ?? path.dirname(from), file))
 }
 
+const isHeadRange = (part: unknown): part is HeadRange => Array.isArray(part)
+  ? part.length === 2 && part.every(Number.isInteger)
+  : Array.isArray((part as { branches?: unknown } | null)?.branches)
+    && (part as { branches: Array<{ condition: unknown, parts: unknown }> }).branches.every(({ condition, parts }) => (condition === null || typeof condition === 'string') && Array.isArray(parts) && parts.every(isHeadRange))
+
+/** Kept between starts by a hash of the page, whose text this would otherwise hold twice. */
+const foundHeadBlocks = persistedMemo<FoundHeadBlocks>('head-blocks', 256, {
+  write: found => found,
+  read: (stored) => {
+    const { parts, clientNames } = (stored ?? {}) as Partial<FoundHeadBlocks>
+    const isFound = (parts === null || (Array.isArray(parts) && parts.every(isHeadRange))) && Array.isArray(clientNames) && clientNames.every(name => typeof name === 'string')
+    return isFound ? { parts, clientNames } : undefined
+  },
+})
+
+/** Whether a page's partial has a script, which the page then has as well. */
+function hasScript(partial: string, filePath: string, options: StxOptions): boolean {
+  const file = resolvePartial(partial, filePath, options)
+  return existsSync(file) && /<script\b/i.test(readFileSync(file, 'utf8'))
+}
+
 /**
  * Find the `@if` blocks that decide which scripts, styles, and head tags a page
  * has. The pipeline gathers those from all over the page, so there is no one
@@ -221,13 +248,29 @@ function resolvePartial(name: string, from: string, options: StxOptions): string
  */
 export function findHeadBlocks(template: string, filePath: string, options: StxOptions): HeadBlocks | null {
   const text = template.replace(/\{\{--[\s\S]*?--\}\}/g, '')
-  interface Frame { isLoop: boolean, start: number, hasHead: boolean, branches: Array<{ condition: string | null, parts: HeadPart[] }>, cursor: number }
+  const scripted = new Set<string>()
+  for (const [, , partial] of text.matchAll(/@include\s*\(\s*(['"])([^'"]+)\1/g)) {
+    if (!scripted.has(partial!) && hasScript(partial!, filePath, options)) scripted.add(partial!)
+  }
+  const key = [Bun.hash(text).toString(36), text.length, ...[...scripted].sort()].join('\0')
+  let found = foundHeadBlocks.get(key)
+  if (!found) foundHeadBlocks.set(key, found = locateHeadBlocks(text, scripted))
+  if (!found.parts) return null
+  const cut = (parts: HeadRange[]): HeadPart[] => parts.map(part => Array.isArray(part)
+    ? text.slice(part[0], part[1])
+    : { branches: part.branches.map(({ condition, parts: inner }) => ({ condition, parts: cut(inner) })) })
+  return { parts: cut(found.parts), clientNames: new Set(found.clientNames) }
+}
+
+function locateHeadBlocks(text: string, scripted: ReadonlySet<string>): FoundHeadBlocks {
+  const none: FoundHeadBlocks = { parts: null, clientNames: [] }
+  interface Frame { isLoop: boolean, start: number, hasHead: boolean, branches: Array<{ condition: string | null, parts: HeadRange[] }>, cursor: number }
   const page: Frame = { isLoop: false, start: 0, hasHead: false, branches: [{ condition: null, parts: [] }], cursor: 0 }
   const open: Frame[] = [page]
   const token = /<!--|<([a-z][\w-]*)|@(if|elseif|else|endif|foreach|endforeach|include)\b/gi
   let isLeading = true
   const holdHead = (): void => { for (const frame of open) frame.hasHead = true }
-  const finish = (frame: Frame, end: number): void => { frame.branches.at(-1)!.parts.push(text.slice(frame.cursor, end)) }
+  const finish = (frame: Frame, end: number): void => { frame.branches.at(-1)!.parts.push([frame.cursor, end]) }
 
   for (let found = token.exec(text); found; found = token.exec(text)) {
     const at = found.index
@@ -244,7 +287,7 @@ export function findHeadBlocks(template: string, filePath: string, options: StxO
         holdHead()
         const close = new RegExp(`</${element}\\s*>`, 'gi')
         close.lastIndex = at
-        if (!close.exec(text)) return null
+        if (!close.exec(text)) return none
         token.lastIndex = close.lastIndex
       }
       else if (isLeading && (element === 'link' || element === 'meta')) { holdHead() }
@@ -258,21 +301,20 @@ export function findHeadBlocks(template: string, filePath: string, options: StxO
       while (text[end] === ' ') end++
       if (text[end] !== '(') continue
       const close = closingParen(text, end)
-      if (close === -1) return null
+      if (close === -1) return none
       args = text.slice(end + 1, close).trim()
       end = token.lastIndex = close + 1
     }
     const frame = open.at(-1)!
     if (name === 'include') {
       const partial = /^(['"])([^'"]+)\1/.exec(args)?.[2]
-      const file = partial && resolvePartial(partial, filePath, options)
-      if (open.length > 1 && file && existsSync(file) && /<script\b/i.test(readFileSync(file, 'utf8'))) holdHead()
+      if (open.length > 1 && partial && scripted.has(partial)) holdHead()
     }
     else if (name === 'if' || name === 'foreach') {
       open.push({ isLoop: name === 'foreach', start: at, hasHead: false, branches: [{ condition: args, parts: [] }], cursor: end })
     }
     else {
-      if (frame === page || frame.isLoop !== (name === 'endforeach')) return null
+      if (frame === page || frame.isLoop !== (name === 'endforeach')) return none
       finish(frame, at)
       if (name === 'elseif' || name === 'else') {
         frame.branches.push({ condition: name === 'else' ? null : args, parts: [] })
@@ -288,9 +330,9 @@ export function findHeadBlocks(template: string, filePath: string, options: StxO
       outer.cursor = end
     }
   }
-  if (open.length > 1 || page.branches[0]!.parts.length === 0) return null
+  if (open.length > 1 || page.branches[0]!.parts.length === 0) return none
   finish(page, text.length)
-  return { parts: page.branches[0]!.parts, clientNames: extractClientSignalNames(text) }
+  return { parts: page.branches[0]!.parts, clientNames: [...extractClientSignalNames(text)] }
 }
 
 /** The page with those blocks decided, and which way. `null` when the browser has a say in one. */
