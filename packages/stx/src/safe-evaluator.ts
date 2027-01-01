@@ -1530,6 +1530,10 @@ export function evaluateParsedSimplePath(
   }
 }
 
+/** Expressions read as plain paths, or null for those that are not. A page repeats the same few hundred. */
+const SIMPLE_PATH_CACHE_LIMIT = 2048
+const simplePathCache = new Map<string, readonly string[] | null>()
+
 /**
  * Zero-allocation fast path for simple identifier and dotted property reads
  * (`title`, `item.name`, `user.profile.title`) against an own context binding.
@@ -1543,82 +1547,14 @@ export function tryEvaluateSimplePath(
   trimmedExpr: string,
   context: Record<string, unknown>,
 ): unknown {
-  if (!trimmedExpr || !SIMPLE_PATH_RE.test(trimmedExpr))
-    return SIMPLE_PATH_MISS
-
-  const firstDot = trimmedExpr.indexOf('.')
-  if (firstDot === -1) {
-    if (
-      trimmedExpr === 'Object'
-      || trimmedExpr === 'undefined'
-      || trimmedExpr === 'NaN'
-      || trimmedExpr === 'Infinity'
-      || DANGEROUS_IDENTIFIERS.has(trimmedExpr)
-      || DANGEROUS_BRACKET_KEYS.has(trimmedExpr)
-      || RESERVED_PARAM_NAMES.has(trimmedExpr)
-      || DUNDER_SEGMENT_RE.test(trimmedExpr)
-    ) {
-      return SIMPLE_PATH_MISS
-    }
-    if (!Object.prototype.hasOwnProperty.call(context, trimmedExpr))
-      return SIMPLE_PATH_MISS
-    return context[trimmedExpr]
+  let segments = simplePathCache.get(trimmedExpr)
+  if (segments === undefined) {
+    segments = parseSafeSimplePath(trimmedExpr)
+    if (simplePathCache.size >= SIMPLE_PATH_CACHE_LIMIT)
+      simplePathCache.clear()
+    simplePathCache.set(trimmedExpr, segments)
   }
-
-  const root = trimmedExpr.slice(0, firstDot)
-  if (
-    root === 'Object'
-    || root === 'undefined'
-    || root === 'NaN'
-    || root === 'Infinity'
-    || DANGEROUS_IDENTIFIERS.has(root)
-    || DANGEROUS_BRACKET_KEYS.has(root)
-    || RESERVED_PARAM_NAMES.has(root)
-    || DUNDER_SEGMENT_RE.test(root)
-  ) {
-    return SIMPLE_PATH_MISS
-  }
-  if (!Object.prototype.hasOwnProperty.call(context, root))
-    return SIMPLE_PATH_MISS
-
-  // Validate every property segment BEFORE dereferencing so an unsafe tail
-  // (e.g. `nullObj.constructor`) still reaches `getExpressionSafetyRule`.
-  let segStart = firstDot + 1
-  while (segStart <= trimmedExpr.length) {
-    const nextDot = trimmedExpr.indexOf('.', segStart)
-    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
-    if (
-      DANGEROUS_IDENTIFIERS.has(seg)
-      || DANGEROUS_BRACKET_KEYS.has(seg)
-      || DUNDER_SEGMENT_RE.test(seg)
-    ) {
-      return SIMPLE_PATH_MISS
-    }
-    if (nextDot === -1)
-      break
-    segStart = nextDot + 1
-  }
-
-  let cur: any = context[root]
-  segStart = firstDot + 1
-  try {
-    while (segStart <= trimmedExpr.length) {
-      const nextDot = trimmedExpr.indexOf('.', segStart)
-      const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
-      if (cur === null || cur === undefined)
-        return undefined
-      cur = cur[seg]
-      if (nextDot === -1)
-        break
-      segStart = nextDot + 1
-    }
-    return cur
-  }
-  catch (e) {
-    if (e instanceof TypeError)
-      return undefined
-    return SIMPLE_PATH_MISS
-  }
+  return segments === null ? SIMPLE_PATH_MISS : evaluateParsedSimplePath(segments, context)
 }
 
 interface ExpressionPlan {
