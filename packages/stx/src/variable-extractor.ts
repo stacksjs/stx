@@ -116,6 +116,7 @@ import { normalizeHeadKeys, USE_HEAD_KEYS } from './head-keys'
 import { getPublicEnvDefine } from './public-env'
 import { isUsableParamName, safeEvaluate } from './safe-evaluator'
 import { responseBindings } from './page-response'
+import { namesFormat, persistedMemo } from './persisted-memo'
 import { contentKey, renderMemo } from './render-memo'
 import { hasCompleteJavaScriptDelimiters, stripCommentsAndLiterals } from './strip-literals'
 
@@ -155,12 +156,18 @@ const STX_SHADOWED_PROPS = new Set([
   'window', 'document', 'console', 'state', 'derived', 'effect',
 ])
 
+const declaredVariableNames = persistedMemo('declared-variables', 256, namesFormat)
+
 /**
  * Extract declared variable names from converted CommonJS script.
  * Only extracts top-level declarations (brace depth 0).
  * Used to re-sync variables after async operations.
  */
-function extractDeclaredVariableNames(script: string): string[] {
+function extractDeclaredVariableNames(script: string): readonly string[] {
+  const key = contentKey(script)
+  const remembered = declaredVariableNames.get(key)
+  if (remembered !== undefined) return remembered
+
   const names: string[] = []
   let depth = 0
   const lines = script.split('\n')
@@ -226,7 +233,9 @@ function extractDeclaredVariableNames(script: string): string[] {
       }
     }
   }
-  return [...new Set(names)] // Remove duplicates
+  const unique = Array.from(new Set(names))
+  declaredVariableNames.set(key, unique)
+  return unique
 }
 
 /**
