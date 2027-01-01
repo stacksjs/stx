@@ -57,11 +57,19 @@ function fakeMatchMedia(query: string) {
 
 const saved: Record<string, any> = {}
 
+/** What each useColorMode here listens to. No component ends them, so the next test file would still have them. */
+let followed: Array<Parameters<Window['addEventListener']>> = []
+
 beforeAll(() => {
   saved.localStorage = g.localStorage
   saved.matchMedia = g.matchMedia
   saved.windowLocalStorage = g.window?.localStorage
   saved.windowMatchMedia = g.window?.matchMedia
+  saved.addEventListener = g.window.addEventListener
+  g.window.addEventListener = (...listener: Parameters<Window['addEventListener']>) => {
+    followed.push(listener)
+    saved.addEventListener.apply(g.window, listener)
+  }
 
   g.localStorage = store
   g.matchMedia = fakeMatchMedia
@@ -75,6 +83,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+  g.window.addEventListener = saved.addEventListener
   g.localStorage = saved.localStorage
   g.matchMedia = saved.matchMedia
   if (g.window) {
@@ -101,7 +110,11 @@ beforeEach(() => {
   delete g.window.__STX_COLOR_MODE__
 })
 
-afterEach(reset)
+afterEach(() => {
+  for (const [type, listener] of followed) g.window.removeEventListener(type, listener)
+  followed = []
+  reset()
+})
 
 type Factory = (options?: Record<string, any>) => any
 
@@ -352,4 +365,64 @@ describe('explicit null in the boot global (#1813)', () => {
       })
     })
   }
+})
+
+describe('same-document sync across useColorMode instances (#2392)', () => {
+  for (const [name, create] of IMPLS) {
+    describe(name, () => {
+      it('notifies sibling instances sharing storageKey when set() or toggle() runs without a boot script', () => {
+        const nav = create({ storageKey: 'reportshq-theme', initialMode: 'light' })
+        const account = create({ storageKey: 'reportshq-theme', initialMode: 'light' })
+        const other = create({ storageKey: 'unrelated-theme', initialMode: 'light' })
+
+        const navEvents: Array<[string, string]> = []
+        const accountEvents: Array<[string, string]> = []
+        const otherEvents: Array<[string, string]> = []
+        nav.subscribe((mode: string, pref: string) => navEvents.push([mode, pref]))
+        account.subscribe((mode: string, pref: string) => accountEvents.push([mode, pref]))
+        other.subscribe((mode: string, pref: string) => otherEvents.push([mode, pref]))
+
+        account.set('dark')
+        expect(account.isDark).toBe(true)
+        expect(nav.isDark).toBe(true)
+        expect(nav.mode).toBe('dark')
+        expect(nav.preference).toBe('dark')
+        expect(navEvents).toEqual([['dark', 'dark']])
+        // Initiating instance is notified once, not twice.
+        expect(accountEvents).toEqual([['dark', 'dark']])
+        // Different storageKey stays completely isolated.
+        expect(other.isDark).toBe(false)
+        expect(otherEvents).toEqual([])
+
+        nav.toggle()
+        expect(nav.isDark).toBe(false)
+        expect(account.isDark).toBe(false)
+        expect(account.mode).toBe('light')
+        expect(account.preference).toBe('light')
+        expect(accountEvents).toEqual([['dark', 'dark'], ['light', 'light']])
+
+        account.set('system')
+        expect(nav.preference).toBe('auto')
+        expect(nav.mode).toBe('light')
+        expect(navEvents).toEqual([['dark', 'dark'], ['light', 'light'], ['light', 'auto']])
+      })
+    })
+  }
+
+  it('syncs across runtime (window.stx) and module (composables) instances on the same document', () => {
+    const runtimeCm = g.window.stx.useColorMode({ storageKey: 'shared-doc-theme', initialMode: 'light' })
+    const moduleCm = moduleUseColorMode({ storageKey: 'shared-doc-theme', initialMode: 'light' })
+    const runtimeSeen: Array<[string, string]> = []
+    const moduleSeen: Array<[string, string]> = []
+    runtimeCm.subscribe((m: string, p: string) => runtimeSeen.push([m, p]))
+    moduleCm.subscribe((m, p) => moduleSeen.push([m, p]))
+
+    moduleCm.set('dark')
+    expect(runtimeCm.isDark).toBe(true)
+    expect(runtimeSeen).toEqual([['dark', 'dark']])
+
+    runtimeCm.toggle()
+    expect(moduleCm.isDark).toBe(false)
+    expect(moduleSeen).toEqual([['dark', 'dark'], ['light', 'light']])
+  })
 })

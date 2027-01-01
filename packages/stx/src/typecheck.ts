@@ -672,6 +672,7 @@ export async function typecheckStxFiles(
   const componentsDir = options.componentsDir ?? templateConfig?.componentsDir
   const partialsDir = options.partialsDir ?? templateConfig?.partialsDir
   const layoutsDir = options.layoutsDir ?? templateConfig?.layoutsDir
+  const pluginComponentDirs = (templateConfig as { _pluginComponentDirs?: string[] } | undefined)?._pluginComponentDirs
   const sources = new Map(await Promise.all(files.map(async file => [file, await Bun.file(file).text()] as const)))
   const inheritedContractsKnown = [...sources.values()].some(source => inheritedContextContract(extractScriptBlocks(source).filter(block => block.kind === 'server').map(block => block.code).join('\n')))
 
@@ -793,7 +794,7 @@ export async function typecheckStxFiles(
     const originDir = path.dirname(path.resolve(file))
 
     const buildTemplate = (hostScope?: { declarations: string, type: string, names: readonly string[] }) =>
-      buildVirtualTypeScript(source, { runtimeGlobals: !runtimeTypes, originDir, filePath: path.resolve(file), componentsDir, partialsDir, layoutsDir, inheritedContractsKnown, hostScope })
+      buildVirtualTypeScript(source, { runtimeGlobals: !runtimeTypes, originDir, filePath: path.resolve(file), componentsDir, partialsDir, layoutsDir, pluginComponentDirs, inheritedContractsKnown, hostScope })
     // A partial or layout is checked once per chain of templates that render
     // it, against the names they put in scope, never as a page of its own.
     const chains = checkTemplates ? hostChains(path.resolve(file), hostsByTarget) : []

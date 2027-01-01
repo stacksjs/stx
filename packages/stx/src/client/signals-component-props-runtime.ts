@@ -23,8 +23,9 @@ export const SIGNALS_COMPONENT_PROPS_RUNTIME = `  function bindParentComponentPr
       var name = binding.name;
       var sourceName = binding.sourceName;
       var expression = binding.expression;
+      var readProp = __stxMakeBoundEval(scope, expression, el, '[STX] Parent component prop error:', undefined, false, true);
       effect(function() {
-        var value = _evalProcessExpr(expression, scope, el, '[STX] Parent component prop error:', false, false, undefined);
+        var value = readProp ? readProp() : _evalProcessExpr(expression, scope, el, '[STX] Parent component prop error:', false, false, undefined);
 
         // Preserve native prop types; the DOM host reflects boolean presence
         // and serializes structured values at its own boundary.

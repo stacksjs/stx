@@ -14,6 +14,7 @@
  */
 
 import { bodyCloseIndex, insertBeforeHeadClose } from './document-tags'
+import { collapseInterTagWhitespace } from './html-minify'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
@@ -851,8 +852,8 @@ export class ProductionBuild {
     // Remove HTML comments (but keep conditional comments)
     minified = minified.replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
 
-    // Remove whitespace between tags
-    minified = minified.replace(/>\s+</g, '><')
+    // Collapse whitespace between tags safely (preserving inline/sibling spacing)
+    minified = collapseInterTagWhitespace(minified)
 
     // Remove leading/trailing whitespace in tags
     minified = minified.replace(/\s+>/g, '>')

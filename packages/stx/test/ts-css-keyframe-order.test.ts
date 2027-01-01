@@ -91,3 +91,17 @@ for (const minify of [false, true]) {
     expect(shared.match(/@keyframes pulse\s*\{/g)?.length).toBe(1)
   })
 }
+
+it('splits a stylesheet only between its top-level rules', () => {
+  const rules = [
+    '@charset "utf-8";',
+    '/* { ; " */ .a{content:"}\\"{;"}',
+    `.b{content:'\\\\'}`,
+    '@media print{.c{color:red}.d::after{content:"/* }"}}',
+    '.e{background:url(data:image/svg+xml;utf8,x)}',
+  ]
+  expect(splitTopLevelCss(rules.join('\n'))).toEqual(rules)
+  expect(splitTopLevelCss('.a{color:red} .b{content:"open')).toEqual(['.a{color:red}', '.b{content:"open'])
+  expect(splitTopLevelCss('.a{color:red}/* open')).toEqual(['.a{color:red}', '/* open'])
+  expect(splitTopLevelCss(' ')).toEqual([])
+})

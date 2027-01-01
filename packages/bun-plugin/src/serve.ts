@@ -476,7 +476,18 @@ export function csrfTokenToMint(req: Request, cookies: Record<string, string>): 
  */
 export function responseTakesCsrfCookie(response: Response): boolean {
   const type = ((response.headers.get('content-type') || '').split(';')[0] ?? '').trim().toLowerCase()
-  return type === 'text/html' || type === 'application/xhtml+xml'
+  if (type !== 'text/html' && type !== 'application/xhtml+xml')
+    return false
+  // A response explicitly marked for a shared cache (CDN / edge proxy) must
+  // never receive a per-visitor Set-Cookie, which defeats shared caching and
+  // risks leaking one visitor's token to another.
+  const cacheControl = (response.headers.get('cache-control') || '').toLowerCase()
+  if (/\b(?:public|s-maxage)\b/.test(cacheControl))
+    return false
+  // Avoid duplicating X-CSRF-Token when an upstream response hook already set one.
+  if (response.headers.getSetCookie().some(c => c.trimStart().startsWith(`${CSRF_COOKIE}=`)))
+    return false
+  return true
 }
 
 /**
@@ -2234,6 +2245,8 @@ export async function serve(options: ServeOptions): Promise<void> {
   // than URL. Concurrent misses must share a completed render, not race to
   // replace the cache with independently evaluated server scripts.
   const pendingShellRenders = new Map<string, Promise<void>>()
+  // The same for static pages, by the key each is cached under.
+  const pendingPageRenders = new Map<string, Promise<void>>()
   // Dynamic routes whose last render read their params, with the signature of
   // the sources it read them in. Such a page renders per address, so it is
   // not queued behind another address's render for a shell it will not keep.
@@ -3668,7 +3681,7 @@ function __stxOverlay(errs){
     return renderAdmission.run(() => renderTemplate(filePath, reqCtx), reqCtx?.request?.signal, await renderAdmission.priorityOf(reqCtx?.request), reqCtx?.request)
   }
 
-  async function renderTemplate(filePath: string, reqCtx?: ServeRequestContext): Promise<string> {
+  async function renderTemplate(filePath: string, reqCtx?: ServeRequestContext, hasWaited = false): Promise<string> {
     const ticket = await renderTicket(reqCtx)
     const content = await Bun.file(filePath).text()
     if (reqCtx)
@@ -3703,9 +3716,38 @@ function __stxOverlay(errs){
         return cachedEntry.html
       }
     }
+    // One render at a time for an address that is not cached yet. Each of the
+    // requests that arrive together would render its own, and the last to
+    // finish would replace the page the first reader has. Waiting once is
+    // enough: a page that turns out not to be kept is then rendered for all
+    // of them at the same time.
+    const pending = cacheKey === undefined || hasWaited ? undefined : pendingPageRenders.get(cacheKey)
+    if (pending) {
+      await pending
+      return renderTemplate(filePath, reqCtx, true)
+    }
     if (reqCtx && ENABLE_HTML_CACHE)
       reqCtx.renderCache ??= cacheKey === undefined ? 'bypass' : 'miss'
 
+    const isFirst = cacheKey !== undefined && !pendingPageRenders.has(cacheKey)
+    let release: (() => void) | undefined
+    if (isFirst) pendingPageRenders.set(cacheKey, new Promise<void>((resolve) => { release = resolve }))
+    try { return await renderUncached(filePath, content, { cacheKey, ticket, isMutating, skipCacheHint }, reqCtx) }
+    finally {
+      if (release) {
+        pendingPageRenders.delete(cacheKey!)
+        release()
+      }
+    }
+  }
+
+  /** Render a page's source, and keep the result under its key if it may be. */
+  async function renderUncached(
+    filePath: string,
+    content: string,
+    { cacheKey, ticket, isMutating, skipCacheHint }: { cacheKey: string | undefined, ticket: RenderTicket | undefined, isMutating: boolean, skipCacheHint: boolean },
+    reqCtx?: ServeRequestContext,
+  ): Promise<string> {
     // Extract server script bodies for variable extraction, and remove only
     // server scripts from the template. Client scripts (including <script client>
     // with signals) must remain in the template for processDirectives to transform.
@@ -6032,27 +6074,6 @@ function __stxOverlay(errs){
             ? _i18nResp
             : await applyI18nToResponse(_i18nResp, i18nLocale ?? (i18nConfig?.defaultLocale ?? 'en'), path)
 
-          // The token the render embedded, sent to the browser. Appended so it
-          // coexists with any cookie the page set itself; failing to attach it
-          // is not worth failing the response over, since the page still
-          // rendered and the next request mints another. Pages only: see
-          // `responseTakesCsrfCookie` for why the request cannot decide this.
-          if (mintedCsrfToken && responseTakesCsrfCookie(_finalResp)) {
-            const cookie = csrfCookieHeader(mintedCsrfToken, requestIsHttps(req))
-            try {
-              _finalResp.headers.append('Set-Cookie', cookie)
-            }
-            catch {
-              const headers = new Headers(_finalResp.headers)
-              headers.append('Set-Cookie', cookie)
-              _finalResp = new Response(_finalResp.body, {
-                status: _finalResp.status,
-                statusText: _finalResp.statusText,
-                headers,
-              })
-            }
-          }
-
           // A caller that writes the page's policy in `onResponse` (Stacks'
           // page CSP does) has to name the nonce this render stamped on its
           // scripts, and only the page knows it: hand it over as
@@ -6079,6 +6100,28 @@ function __stxOverlay(errs){
             const hooked = await options.onResponse(req, _finalResp)
             if (hooked instanceof Response)
               _finalResp = hooked
+          }
+
+          // The token the render embedded, sent to the browser. Runs AFTER
+          // `onResponse` so a hook that marks an anonymous HTML page for
+          // shared caching (`Cache-Control: public, ...`) is not defeated by a
+          // preemptive `Set-Cookie`, and so a hook that already seeded
+          // `X-CSRF-Token` does not receive a duplicate cookie. Pages only:
+          // see `responseTakesCsrfCookie` for why the request cannot decide.
+          if (mintedCsrfToken && responseTakesCsrfCookie(_finalResp)) {
+            const cookie = csrfCookieHeader(mintedCsrfToken, requestIsHttps(req))
+            try {
+              _finalResp.headers.append('Set-Cookie', cookie)
+            }
+            catch {
+              const headers = new Headers(_finalResp.headers)
+              headers.append('Set-Cookie', cookie)
+              _finalResp = new Response(_finalResp.body, {
+                status: _finalResp.status,
+                statusText: _finalResp.statusText,
+                headers,
+              })
+            }
           }
           _finalResp = withoutCspNonceHeader(_finalResp)
           // Last: factories, page setup, CSRF and caller response hooks can all

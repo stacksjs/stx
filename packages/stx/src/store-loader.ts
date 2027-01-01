@@ -268,7 +268,7 @@ async function loadStoreChunks(storesDir?: string, sharedModules: boolean = isPr
  * a store's own binding still shadows the global. Same construction as
  * composable-loader.ts, deliberately — one mechanism, not two.
  */
-function assembleStoreScript(chunks: StoreChunk[]): string {
+function assembleStoreScript(chunks: StoreChunk[], minify: boolean = isProduction()): string {
   const declaredNames = new Set<string>()
   for (const chunk of chunks) for (const name of chunk.declared) declaredNames.add(name)
   const joinedChunks = chunks.map(chunk => chunk.code).join('\n\n')
@@ -279,7 +279,7 @@ function assembleStoreScript(chunks: StoreChunk[]): string {
 
   const assembled = `;(function(){\nvar __stx = window.stx || {};\n${runtimeBindings}\n${joinedChunks}\n})();`
   // Production ships it minified, as one script: it is every page's.
-  return isProduction() ? minifyClassicScript(assembled) : assembled
+  return minify ? minifyClassicScript(assembled) : assembled
 }
 
 /** The names a built store binds at its top level (not indented: Bun prints them at the start of a line). */
@@ -338,15 +338,17 @@ function storeFunctions(chunks: StoreChunk[]): string[] | null {
 }
 
 /** The assembled script of every store, kept for as long as the chunks it was built from. */
-const _assembledStoreScripts = new WeakMap<StoreChunks, string>()
+const _assembledStoreScripts = new WeakMap<StoreChunks, Map<boolean, string>>()
 
-export async function getStoreScript(storesDir?: string): Promise<string | null> {
+export async function getStoreScript(storesDir?: string, minify: boolean = isProduction()): Promise<string | null> {
   const built = await loadStoreChunks(storesDir)
   if (!built) return null
-  let code = _assembledStoreScripts.get(built)
+  let byMinify = _assembledStoreScripts.get(built)
+  if (!byMinify) _assembledStoreScripts.set(built, byMinify = new Map())
+  let code = byMinify.get(minify)
   if (code === undefined) {
-    code = assembleStoreScript(built.chunks)
-    _assembledStoreScripts.set(built, code)
+    code = assembleStoreScript(built.chunks, minify)
+    byMinify.set(minify, code)
   }
   return code
 }
@@ -495,6 +497,8 @@ export async function getStoreScriptFor(
     runOnce?: boolean
     /** Keep every store, as when the analysis is turned off (`STX_PAGE_STORES=all`). */
     all?: boolean
+    /** Minify the emitted store script (defaults to `isProduction()`). */
+    minify?: boolean
   } = {},
 ): Promise<{ code: string, stores: string[], functions: string[] | null } | null> {
   const built = await loadStoreChunks(storesDir, options.sharedModules)
@@ -531,6 +535,7 @@ export async function getStoreScriptFor(
     kept = everything ? chunks : chunks.filter(chunk => included.has(chunk))
   }
   if (kept.length === 0) return null
+  const minify = options.minify ?? isProduction()
   if (apart) {
     const functions = kept.map(chunk => apart.get(chunk)!)
     const names = kept.map(chunk => chunk.name)
@@ -538,11 +543,12 @@ export async function getStoreScriptFor(
     // built once per set of the same build of the stores.
     let scripts = _runOnceScripts.get(built)
     if (!scripts) _runOnceScripts.set(built, scripts = new Map())
-    let code = scripts.get(names.join('\0'))
-    if (code === undefined) scripts.set(names.join('\0'), code = runOnceStoreScript(names, functions))
+    const cacheKey = `${minify ? '1' : '0'}\0${names.join('\0')}`
+    let code = scripts.get(cacheKey)
+    if (code === undefined) scripts.set(cacheKey, code = runOnceStoreScript(names, functions, minify))
     return { code, stores: names, functions }
   }
-  return { code: assembleStoreScript(kept), stores: kept.map(chunk => chunk.name), functions: storeFunctions(kept) }
+  return { code: assembleStoreScript(kept, minify), stores: kept.map(chunk => chunk.name), functions: storeFunctions(kept) }
 }
 
 const _runOnceScripts = new WeakMap<StoreChunks, Map<string, string>>()
@@ -572,10 +578,10 @@ function runOnceFunctions(built: StoreChunks): Map<StoreChunk, string> | null {
  * A store that throws no longer takes the ones after it down with it, as it
  * did in the shared scope: each is reported on its own.
  */
-function runOnceStoreScript(names: string[], functions: string[]): string {
+function runOnceStoreScript(names: string[], functions: string[], minify: boolean = isProduction()): string {
   const calls = names.map((name, index) => `run(${JSON.stringify(name)}, ${functions[index]})`).join(';\n')
   const assembled = `;(function(){\nvar ran = window.__stxStoreFiles || (window.__stxStoreFiles = {});\nfunction run(name, define) {\n  if (ran[name]) return;\n  ran[name] = 1;\n  try { define(); }\n  catch (error) { console.error('[stx] store ' + name + ' failed to load:', error); }\n}\n${calls};\n})();`
-  return isProduction() ? minifyClassicScript(assembled) : assembled
+  return minify ? minifyClassicScript(assembled) : assembled
 }
 
 /**

@@ -16,10 +16,10 @@ function operations(session: NativeSession): any[] {
     .flatMap(message => message.payload.operations)
 }
 
-function nodeIdFor(session: NativeSession, testID: string): string {
+function nodeFor(session: NativeSession, testID: string): any {
   const render = session.sent.find(message => message.type === 'RENDER')?.payload.document
-  const visit = (node: any): string | undefined => {
-    if (node?.props?.testID === testID) return String(node.props.__stxId)
+  const visit = (node: any): any => {
+    if (node?.props?.testID === testID) return node
     for (const child of node?.children ?? []) {
       if (child && typeof child === 'object') {
         const found = visit(child)
@@ -28,9 +28,15 @@ function nodeIdFor(session: NativeSession, testID: string): string {
     }
     return undefined
   }
-  const id = visit(render)
-  if (!id) throw new Error(`No native node with testID ${testID}`)
-  return id
+  const found = visit(render)
+  if (!found) throw new Error(`No native node with testID ${testID}`)
+  return found
+}
+
+function renderedTexts(session: NativeSession): string[] {
+  const render = session.sent.find(message => message.type === 'RENDER')?.payload.document
+  const visit = (node: any): string[] => typeof node === 'string' ? [node] : (node?.children ?? []).flatMap(visit)
+  return visit(render)
 }
 
 async function start(bundle: string, route?: string, params?: Record<string, unknown>, focused?: boolean): Promise<NativeSession> {
@@ -67,10 +73,11 @@ async function start(bundle: string, route?: string, params?: Record<string, unk
 }
 
 async function press(session: NativeSession, testID: string): Promise<void> {
-  const id = nodeIdFor(session, testID)
+  const node = nodeFor(session, testID)
+  const id = String(node.props.__stxId)
   const handlerId = operations(session)
-    .find(operation => operation.id === id && operation.patch?.events?.onPress)
-    ?.patch.events.onPress
+    .findLast(operation => operation.id === id && operation.patch?.events?.onPress)
+    ?.patch.events.onPress ?? node.events?.onPress
   expect(handlerId, `no onPress handler on ${testID}`).toBeTruthy()
   session.receive({ type: 'EVENT', payload: { handlerId, nativeEvent: {} } })
   await Bun.sleep(0)
@@ -118,7 +125,7 @@ const from = Number(craft.route.params.from)
 
     const home = await start(bundle)
     expect(home.sent.find(message => message.type === 'RENDER')?.payload.document).toMatchObject({ type: 'View' })
-    expect(operations(home)).toContainEqual(expect.objectContaining({ patch: { children: ['Home 0'] } }))
+    expect(renderedTexts(home)).toContain('Home 0')
     await press(home, 'home-bump')
     expect(operations(home)).toContainEqual(expect.objectContaining({ patch: { children: ['Home 1'] } }))
 
@@ -136,8 +143,8 @@ const from = Number(craft.route.params.from)
     })
 
     const details = await start(bundle, 'details', { id: 7 })
-    expect(operations(details)).toContainEqual(expect.objectContaining({ patch: { children: ['Details 7'] } }))
-    expect(operations(details)).toContainEqual(expect.objectContaining({ patch: { children: ['Details count 0'] } }))
+    expect(renderedTexts(details)).toContain('Details 7')
+    expect(renderedTexts(details)).toContain('Details count 0')
     await press(details, 'details-bump')
     expect(operations(details)).toContainEqual(expect.objectContaining({ patch: { children: ['Details count 1'] } }))
     await press(details, 'replace-summary')
@@ -154,8 +161,8 @@ const from = Number(craft.route.params.from)
 
     // A second controller gets fresh state even when it opens the same route.
     const freshDetails = await start(bundle, 'details', { id: 42 })
-    expect(operations(freshDetails)).toContainEqual(expect.objectContaining({ patch: { children: ['Details 42'] } }))
-    expect(operations(freshDetails)).toContainEqual(expect.objectContaining({ patch: { children: ['Details count 0'] } }))
+    expect(renderedTexts(freshDetails)).toContain('Details 42')
+    expect(renderedTexts(freshDetails)).toContain('Details count 0')
   })
 })
 

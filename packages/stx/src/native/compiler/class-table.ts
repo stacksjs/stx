@@ -40,18 +40,30 @@ export interface ClassTableOptions {
   record?: Record<string, LeafEntry>
 }
 
+function isFocusableNode(node: STXNode): boolean {
+  return node.type === 'TextInput'
+    || node.type === 'Pressable'
+    || node.type === 'Button'
+    || node.type === 'Link'
+    || Boolean(node.props?.focusable)
+    || Boolean(node.props?.hasTVPreferredFocus)
+}
+
 export function buildClassTable(root: STXNode, options: ClassTableOptions = {}): NativeClassTable | undefined {
-  // Each list, and whether a text input wears it (its focus styles count).
-  const lists = new Map<string, boolean>()
+  // Bitmask per class list: 1 = non-focusable node, 2 = focusable node (TextInput/Pressable/Button/Link).
+  const lists = new Map<string, number>()
   // What a `:class` can produce, compiled only so its utilities are recorded.
-  const bound = new Map<string, boolean>()
+  const bound = new Map<string, number>()
   const visit = (node: STXNode | string): void => {
     if (typeof node === 'string') return
-    if (node._classes) lists.set(node._classes, lists.get(node._classes) === true || node.type === 'TextInput')
+    // TextInput only compiles with focus=true; Pressable/Button/Link keep both
+    // focus=false (for plain class-table callers) and focus=true (for native-host).
+    const bit = node.type === 'TextInput' ? 2 : isFocusableNode(node) ? 3 : 1
+    if (node._classes) lists.set(node._classes, (lists.get(node._classes) ?? 0) | bit)
     const expression = node.bindings?.class
     if (expression && options.boundClasses) {
       const names = options.boundClasses(expression).join(' ')
-      if (names) bound.set(names, bound.get(names) === true || node.type === 'TextInput')
+      if (names) bound.set(names, (bound.get(names) ?? 0) | bit)
     }
     for (const child of node.children) visit(child)
   }
@@ -78,7 +90,7 @@ export function buildClassTable(root: STXNode, options: ClassTableOptions = {}):
   }
 }
 
-function compileTable(root: STXNode, lists: Map<string, boolean>, bound: Map<string, boolean>): NativeClassTable | undefined {
+function compileTable(root: STXNode, lists: Map<string, number>, bound: Map<string, number>): NativeClassTable | undefined {
 
   const entries: ClassStyles[] = []
   const indexOf = new Map<string, number>()
@@ -97,21 +109,27 @@ function compileTable(root: STXNode, lists: Map<string, boolean>, bound: Map<str
   const rules = root._stylesheetRules
   for (const scheme of ['light', 'dark'] as const) {
     const variables = createStyleVariables(root._stylesheetTheme?.[scheme] ?? []).computed()
-    for (const [list, focus] of lists) {
+    for (const [list, mask] of lists) {
       // As the host joins a node's classes with the ones forwarded to it: none, here.
       const classes = `${list} `
-      for (const options of [
-        { focus, focusWithin: true, appearance: scheme, pointer: false },
-        { focus, focusWithin: true, appearance: scheme, pointer: true },
-        { focus, focusWithin: true },
-      ]) table[scheme][classStyleKey(classes, options)] = store(compileClassStyles(classes, variables, { ...options, rules }))
+      for (const focus of [false, true]) {
+        if ((mask & (focus ? 2 : 1)) === 0) continue
+        for (const options of [
+          { focus, focusWithin: true, appearance: scheme, pointer: false },
+          { focus, focusWithin: true, appearance: scheme, pointer: true },
+          { focus, focusWithin: true },
+        ]) table[scheme][classStyleKey(classes, options)] = store(compileClassStyles(classes, variables, { ...options, rules }))
+      }
     }
     // As the device will meet them: in each appearance, with and without a pointer.
-    for (const [names, focus] of bound) {
-      for (const options of [
-        { focus, focusWithin: true, appearance: scheme, pointer: false },
-        { focus, focusWithin: true, appearance: scheme, pointer: true },
-      ]) compileClassStyles(`${names} `, variables, { ...options, rules })
+    for (const [names, mask] of bound) {
+      for (const focus of [false, true]) {
+        if ((mask & (focus ? 2 : 1)) === 0) continue
+        for (const options of [
+          { focus, focusWithin: true, appearance: scheme, pointer: false },
+          { focus, focusWithin: true, appearance: scheme, pointer: true },
+        ]) compileClassStyles(`${names} `, variables, { ...options, rules })
+      }
     }
   }
   return entries.length ? table : undefined

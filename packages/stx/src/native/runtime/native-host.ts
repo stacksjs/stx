@@ -869,8 +869,9 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
   const classMemos = new Map<string, NonNullable<NodeRecord['classMemo']>>()
   function classStylesOf(record: NodeRecord, forStyle: boolean): ReturnType<typeof compileClassStyles> {
     const classes = record.forwardedClasses === undefined ? `${record.classes} ` : `${record.classes} ${record.forwardedClasses}`
-    // A text field's classes compile with focus layers of their own.
-    const source = record.type === 'TextInput' ? `\u0001${classes}` : classes
+    const isFocusable = record.type === 'TextInput' || record.type === 'Pressable' || record.type === 'Button' || record.type === 'Link' || Boolean(record.props.focusable) || Boolean(record.props.hasTVPreferredFocus)
+    // Focusable controls compile with focus layers of their own.
+    const source = isFocusable ? `\u0001${classes}` : classes
     let memo = record.classMemo
     if (!memo || memo.source !== source || memo.variables !== record.variables || memo.scheme !== colorScheme) {
       // Shared by every node with the same classes under the same variables:
@@ -883,7 +884,6 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       }
       record.classMemo = memo
     }
-    const isFocusable = record.type === 'TextInput' || record.type === 'Pressable' || record.type === 'Button' || record.type === 'Link' || Boolean(record.props.focusable) || Boolean(record.props.hasTVPreferredFocus)
     if (forStyle || memo.style)
       return memo.style ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: isFocusable, focusWithin: true, rules: options.stylesheetRules, appearance: colorScheme, pointer: options.pointer === true }))
     return memo.props ??= withHostLeaf(() => compileClassStyles(classes, record.variables, { focus: isFocusable, focusWithin: true, rules: options.stylesheetRules }))
@@ -1392,9 +1392,14 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     if (digits < id.length)
       counter = Math.max(counter, Number(id.slice(digits)))
     const classes = descriptor?._classes ?? ''
-    const compiledClasses = withHostLeaf(() => compileClassStyles(classes))
-    const classStyle = compiledClasses.style as Record<string, unknown>
-    const baseStyle = descriptor?._styleSource !== undefined ? {} : descriptor?._inlineStyle ? { ...descriptor._inlineStyle } : Object.fromEntries(Object.entries(descriptor?.style ?? {}).filter(([key, value]) => classStyle[key] !== value))
+    const baseStyle = descriptor?._styleSource !== undefined
+      ? {}
+      : descriptor?._inlineStyle
+        ? { ...descriptor._inlineStyle }
+        : (() => {
+            const classStyle = withHostLeaf(() => compileClassStyles(classes)).style as Record<string, unknown>
+            return Object.fromEntries(Object.entries(descriptor?.style ?? {}).filter(([key, value]) => classStyle[key] !== value))
+          })()
     const record: NodeRecord = {
       type,
       key: descriptor?.key,
@@ -1412,7 +1417,6 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
       visible: true,
       materialized: true,
       controlDefaults: { value: descriptor?.props.value ?? '', checked: descriptor?.props.checked ?? descriptor?.props.value ?? false },
-      divide: compiledClasses.divide,
       explicitSymbol: type === 'Icon' && Boolean(descriptor?.props?.symbol && descriptor.props.symbol !== FALLBACK_SYMBOL && !descriptor?.props?.iconify),
     }
     // Children are adopted in order, so a divided parent that already holds
@@ -1424,10 +1428,12 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     }
     record.style = resolveStyle(record, node.__stxId)
     if (descriptor) descriptor.style = { ...record.style } as STXNode['style']
-    // A node drawn with the screen is never created again, so what its
-    // classes say about its props goes out with that first draw (#2195).
+    // Reuse the already-memoized class lookup from resolveStyle above instead
+    // of compiling the same class list three separate times during adopt.
     if (classes) {
-      const derived = classProps(node.__stxId, record, classStylesOf(record, false))
+      const adoptedClasses = classStylesOf(record, false)
+      record.divide = adoptedClasses.divide
+      const derived = classProps(node.__stxId, record, adoptedClasses)
       if (derived) {
         Object.assign(record.props, derived)
         if (descriptor) Object.assign(descriptor.props, derived)
@@ -1891,6 +1897,7 @@ export function createNativeHost(options: NativeHostOptions): NativeHost {
     setStyle(node, value, replaceBinding = false) {
       const record = recordOf(node)
       if (replaceBinding) {
+        if (record.boundStyle === value && !record.styleDirty) return
         record.boundStyle = value
         refreshStyleTree(node)
         return

@@ -3,6 +3,7 @@
  */
 
 import { LRUCache } from './performance-utils'
+import { LITERAL_END, regexEnd, startsRegex } from './strip-literals'
 
 // =============================================================================
 // Configuration
@@ -164,6 +165,8 @@ const BLOCKED_GLOBAL_NAMES = [
   'sessionStorage',
 ] as const
 
+// Not `eval`: strict code cannot declare it, so listing it here breaks every
+// expression. It is refused by name before anything is compiled.
 const SHADOWED_GLOBAL_NAMES = [
   ...BLOCKED_GLOBAL_NAMES,
   'Function',
@@ -277,6 +280,23 @@ const DANGEROUS_BRACKET_KEYS = new Set([
   'prototype',
 ])
 
+const LINE_END = /[\n\r\u2028\u2029]/
+const NAME_AT_END = /(\.\s*)?([\p{ID_Continue}$\u200C\u200D]+)\s*$/u
+
+/** What a `/` after this code is. `last` is the code's last character, or `LITERAL_END`. */
+function slashAfter(code: string, last: string): 'division' | 'regex' | 'unclear' {
+  if (last === '')
+    return 'regex'
+  if (last === LITERAL_END || last === ']')
+    return 'division'
+  if (/[\p{ID_Continue}$]/u.test(last)) {
+    const [, member, name = ''] = NAME_AT_END.exec(code) ?? []
+    return !member && startsRegex(last, name) ? 'regex' : 'division'
+  }
+  // `)` may end a condition, `}` a block, and `++` may belong to either side.
+  return '(,=:[!&|?{;~^%*+-<>'.includes(last) && !/(?:\+\+|--)\s*$/.test(code) ? 'regex' : 'unclear'
+}
+
 /**
  * Strip string literals from an expression for safe pattern checking.
  * This prevents false positives when dangerous keywords appear inside strings.
@@ -285,37 +305,134 @@ const DANGEROUS_BRACKET_KEYS = new Set([
  * IMPORTANT: Template literal interpolations (${...}) are preserved because
  * they execute code and must still be checked for dangerous patterns.
  *
+ * A regular expression is kept, and its quotes and `/*` open nothing. Where a
+ * `/` could be either a division or a regular expression, or a comment has a
+ * form only a script allows, everything from there on is kept: a name in a
+ * string is then refused, and none can hide in one.
+ *
  * `map[i]` is the index in `expr` of the stripped text's character `i`, so a
  * match found in the stripped text can be located in the original.
  */
 function stripStringLiteralsWithMap(expr: string): { text: string, map: number[] } {
   let result = ''
   const map: number[] = []
-  let inString: string | null = null
-  let escaped = false
-  for (let i = 0; i < expr.length; i++) {
-    const ch = expr[i]
-    if (escaped) { escaped = false; continue }
-    if (ch === '\\' && inString) { escaped = true; continue }
-    if (inString) {
-      // Template literals: preserve ${...} interpolations (they execute code)
-      if (inString === '`' && ch === '$' && i + 1 < expr.length && expr[i + 1] === '{') {
-        let tplDepth = 1
-        i += 2 // skip ${
-        while (i < expr.length && tplDepth > 0) {
-          if (expr[i] === '{') tplDepth++
-          else if (expr[i] === '}') tplDepth--
-          if (tplDepth > 0) { result += expr[i]; map.push(i); i++ }
-        }
+  // Stack of active template-literal interpolation brace depths. When the top
+  // frame reaches 0 on `}`, we resume scanning the enclosing template literal
+  // string instead of treating subsequent code as literal text.
+  const templateBraceStack: number[] = []
+  let inString: '\'' | '"' | '`' | null = null
+  let i = 0
+  const len = expr.length
+  /** The last character of code, or `LITERAL_END`. Tells a division from a regular expression. */
+  let last = ''
+  const keep = (end: number): void => {
+    for (; i < end; i++) {
+      result += expr[i]
+      map.push(i)
+    }
+  }
+
+  while (i < len) {
+    const ch = expr[i]!
+
+    if (inString !== null) {
+      if (ch === '\\') {
+        i += 2
         continue
       }
-      if (ch === inString) inString = null
+      if (inString === '`' && ch === '$' && i + 1 < len && expr[i + 1] === '{') {
+        // Enter a real expression context inside `${...}` so strings, comments,
+        // and nested template literals inside the interpolation cannot confuse
+        // brace depth counting.
+        templateBraceStack.push(1)
+        inString = null
+        last = ''
+        result += ' '
+        map.push(i)
+        i += 2
+        continue
+      }
+      if (ch === inString) {
+        inString = null
+        last = LITERAL_END
+      }
+      // Only a template goes on past the end of its line.
+      else if (inString !== '`' && (ch === '\n' || ch === '\r')) {
+        keep(len)
+        break
+      }
+      i++
       continue
     }
-    if (ch === '"' || ch === '\'' || ch === '`') { inString = ch; continue }
-    result += ch
-    map.push(i)
+
+    // Outside string literals: handle JS comments so quotes/braces in comments
+    // never desynchronize state. A comment separates the words around it, so
+    // it leaves a space: `void/**/import(x)` is not a call of `voidimport`.
+    if (ch === '/' && i + 1 < len && (expr[i + 1] === '/' || expr[i + 1] === '*')) {
+      result += ' '
+      map.push(i)
+    }
+    if (ch === '/' && i + 1 < len && expr[i + 1] === '/') {
+      i += 2
+      while (i < len && !LINE_END.test(expr[i]!))
+        i++
+      continue
+    }
+    if (ch === '/' && i + 1 < len && expr[i + 1] === '*') {
+      i += 2
+      while (i + 1 < len && !(expr[i] === '*' && expr[i + 1] === '/'))
+        i++
+      i = Math.min(len, i + 2)
+      continue
+    }
+    if (ch === '/') {
+      const end = regexEnd(expr, i)
+      const kind = end === -1 ? 'division' : slashAfter(result, last)
+      if (kind === 'regex') {
+        keep(end)
+        last = LITERAL_END
+        continue
+      }
+      if (kind === 'unclear' && /["'`]|\/[/*]/.test(expr.slice(i, end))) {
+        keep(len)
+        break
+      }
+    }
+    if (expr.startsWith('<!--', i) || expr.startsWith('-->', i)) {
+      keep(len)
+      break
+    }
+
+    if (ch === '"' || ch === '\'' || ch === '`') {
+      inString = ch
+      i++
+      continue
+    }
+
+    if (templateBraceStack.length > 0) {
+      if (ch === '{') {
+        templateBraceStack[templateBraceStack.length - 1]++
+      }
+      else if (ch === '}') {
+        const nextDepth = templateBraceStack[templateBraceStack.length - 1]! - 1
+        if (nextDepth === 0) {
+          templateBraceStack.pop()
+          last = ''
+          inString = '`'
+          result += ' '
+          map.push(i)
+          i++
+          continue
+        }
+        templateBraceStack[templateBraceStack.length - 1] = nextDepth
+      }
+    }
+
+    if (!/\s/.test(ch))
+      last = ch
+    keep(i + 1)
   }
+
   return { text: result, map }
 }
 
@@ -488,6 +605,29 @@ function assertNoUnsafeIdentifierTokens(strippedExpression: string, originalExpr
   }
 }
 
+function decodeJsStringLiteral(raw: string): string {
+  if (!raw.includes('\\'))
+    return raw
+  return raw.replace(/\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|([0-7]{1,3})|(.))/g, (_m, uBrace, u4, x2, oct, ch) => {
+    if (uBrace) {
+      const cp = Number.parseInt(uBrace, 16)
+      return Number.isFinite(cp) && cp <= 0x10FFFF ? String.fromCodePoint(cp) : ''
+    }
+    if (u4) return String.fromCharCode(Number.parseInt(u4, 16))
+    if (x2) return String.fromCharCode(Number.parseInt(x2, 16))
+    if (oct) return String.fromCharCode(Number.parseInt(oct, 8))
+    switch (ch) {
+      case 'n': return '\n'
+      case 'r': return '\r'
+      case 't': return '\t'
+      case 'b': return '\b'
+      case 'f': return '\f'
+      case 'v': return '\v'
+      default: return ch
+    }
+  })
+}
+
 function assertSafeBracketAccess(expression: string, allowDynamicIdentifiers = true): string[] {
   if (!expression.includes('['))
     return []
@@ -517,7 +657,7 @@ function assertSafeBracketAccess(expression: string, allowDynamicIdentifiers = t
       continue
 
     if (singleQuoted || doubleQuoted) {
-      const key = keySource.slice(1, -1)
+      const key = decodeJsStringLiteral(keySource.slice(1, -1))
       if (DANGEROUS_BRACKET_KEYS.has(key))
         throw new UnsafeExpressionError(`bracket key ${key}`, expression)
       if (!currentConfig.allowBracketNotation) {
@@ -1390,6 +1530,10 @@ export function evaluateParsedSimplePath(
   }
 }
 
+/** Expressions read as plain paths, or null for those that are not. A page repeats the same few hundred. */
+const SIMPLE_PATH_CACHE_LIMIT = 2048
+const simplePathCache = new Map<string, readonly string[] | null>()
+
 /**
  * Zero-allocation fast path for simple identifier and dotted property reads
  * (`title`, `item.name`, `user.profile.title`) against an own context binding.
@@ -1403,82 +1547,14 @@ export function tryEvaluateSimplePath(
   trimmedExpr: string,
   context: Record<string, unknown>,
 ): unknown {
-  if (!trimmedExpr || !SIMPLE_PATH_RE.test(trimmedExpr))
-    return SIMPLE_PATH_MISS
-
-  const firstDot = trimmedExpr.indexOf('.')
-  if (firstDot === -1) {
-    if (
-      trimmedExpr === 'Object'
-      || trimmedExpr === 'undefined'
-      || trimmedExpr === 'NaN'
-      || trimmedExpr === 'Infinity'
-      || DANGEROUS_IDENTIFIERS.has(trimmedExpr)
-      || DANGEROUS_BRACKET_KEYS.has(trimmedExpr)
-      || RESERVED_PARAM_NAMES.has(trimmedExpr)
-      || DUNDER_SEGMENT_RE.test(trimmedExpr)
-    ) {
-      return SIMPLE_PATH_MISS
-    }
-    if (!Object.prototype.hasOwnProperty.call(context, trimmedExpr))
-      return SIMPLE_PATH_MISS
-    return context[trimmedExpr]
+  let segments = simplePathCache.get(trimmedExpr)
+  if (segments === undefined) {
+    segments = parseSafeSimplePath(trimmedExpr)
+    if (simplePathCache.size >= SIMPLE_PATH_CACHE_LIMIT)
+      simplePathCache.clear()
+    simplePathCache.set(trimmedExpr, segments)
   }
-
-  const root = trimmedExpr.slice(0, firstDot)
-  if (
-    root === 'Object'
-    || root === 'undefined'
-    || root === 'NaN'
-    || root === 'Infinity'
-    || DANGEROUS_IDENTIFIERS.has(root)
-    || DANGEROUS_BRACKET_KEYS.has(root)
-    || RESERVED_PARAM_NAMES.has(root)
-    || DUNDER_SEGMENT_RE.test(root)
-  ) {
-    return SIMPLE_PATH_MISS
-  }
-  if (!Object.prototype.hasOwnProperty.call(context, root))
-    return SIMPLE_PATH_MISS
-
-  // Validate every property segment BEFORE dereferencing so an unsafe tail
-  // (e.g. `nullObj.constructor`) still reaches `getExpressionSafetyRule`.
-  let segStart = firstDot + 1
-  while (segStart <= trimmedExpr.length) {
-    const nextDot = trimmedExpr.indexOf('.', segStart)
-    const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
-    if (
-      DANGEROUS_IDENTIFIERS.has(seg)
-      || DANGEROUS_BRACKET_KEYS.has(seg)
-      || DUNDER_SEGMENT_RE.test(seg)
-    ) {
-      return SIMPLE_PATH_MISS
-    }
-    if (nextDot === -1)
-      break
-    segStart = nextDot + 1
-  }
-
-  let cur: any = context[root]
-  segStart = firstDot + 1
-  try {
-    while (segStart <= trimmedExpr.length) {
-      const nextDot = trimmedExpr.indexOf('.', segStart)
-      const seg = nextDot === -1 ? trimmedExpr.slice(segStart) : trimmedExpr.slice(segStart, nextDot)
-      if (cur === null || cur === undefined)
-        return undefined
-      cur = cur[seg]
-      if (nextDot === -1)
-        break
-      segStart = nextDot + 1
-    }
-    return cur
-  }
-  catch (e) {
-    if (e instanceof TypeError)
-      return undefined
-    return SIMPLE_PATH_MISS
-  }
+  return segments === null ? SIMPLE_PATH_MISS : evaluateParsedSimplePath(segments, context)
 }
 
 interface ExpressionPlan {

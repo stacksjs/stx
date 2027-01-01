@@ -222,8 +222,7 @@ ${loadingEmpty ? `    let loadingElement = null;
         return fn(...__stxArgs(fn, unwrapScope));
       }
       catch (e) {
-        reportUnknownBinding(e, expression, scope || {}, el);
-        if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] Expression error:', expression, e);
+        _stxReportErr(e, expression, scope || {}, el, '[STX] Expression error:');
         return '';
       }
     };
@@ -416,7 +415,7 @@ ${loadingEmpty ? `      // Check loading state if @loading attribute provided (F
       // _isStxStore marker — e.g. ad-hoc objects, locally-imported
       // shapes), call it manually. Defensive: cheap when it would
       // already be an array, useful when the proxy missed.
-      if (!Array.isArray(list) && typeof list === 'function' && (list._isSignal || list._isDerived)) {
+      if (!Array.isArray(list) && isSigFn(list)) {
         try { list = list(); } catch { /* swallow - the warning below surfaces it */ }
       }
 

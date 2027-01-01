@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { resetCssCache } from '../../src/dev-server/ts-css'
+import { indexCssContentGlobs, resetCssCache } from '../../src/dev-server/ts-css'
 import { generateStaticSite } from '../../src/ssg'
+import { createSsgCssScope } from '../../src/ssg-css-scope'
 import { createTempDir } from '../../src/temp-dir'
 
 const ORIGINAL_CWD = process.cwd()
@@ -393,5 +394,262 @@ export const showMfa = false
       expect(rawSheet).not.toContain('\n\n')
       expect(rawSheet).not.toMatch(/\/\*[\s\S]*?\*\//)
     }
+  })
+
+  it('strictly honors config/css.ts content globs, skips <script server> imports, and keeps data-stx-defer-fragment CSS deferred (#2393)', async () => {
+    const projectDir = path.join(TMP, 'postline-2393')
+    const viewsDir = path.join(projectDir, 'resources/views')
+    const blogDir = path.join(viewsDir, 'blog')
+    const layoutsDir = path.join(projectDir, 'resources/layouts')
+    const componentsDir = path.join(projectDir, 'resources/components')
+    const supportDir = path.join(projectDir, 'app/Support/Localization')
+    const configDir = path.join(projectDir, 'config')
+    const outDir = path.join(projectDir, 'dist')
+
+    fs.mkdirSync(blogDir, { recursive: true })
+    fs.mkdirSync(layoutsDir, { recursive: true })
+    fs.mkdirSync(componentsDir, { recursive: true })
+    fs.mkdirSync(supportDir, { recursive: true })
+    fs.mkdirSync(configDir, { recursive: true })
+    writeFakeIconifyPack(projectDir)
+
+    await Bun.write(path.join(projectDir, 'package.json'), JSON.stringify({ name: 'postline-2393', version: '1.0.0' }))
+
+    // Case A: narrow content glob matching ONLY blog/[slug].stx (Postline exact repro)
+    await Bun.write(
+      path.join(configDir, 'css.ts'),
+      `export default {
+  content: ['./resources/views/blog/[slug].stx'],
+}\n`,
+    )
+
+    // Backend localization helper imported inside <script server> containing unused icons
+    await Bun.write(
+      path.join(supportDir, 'workspace.ts'),
+      `export const workspaceLocale = {
+  title: 'Sign in',
+  sidebarIcons: ['i-postlineicons-server-stack', 'i-postlineicons-building-hero', 'pt-44'],
+}\n`,
+    )
+
+    await Bun.write(
+      path.join(layoutsDir, 'app.stx'),
+      `<!doctype html>
+<html>
+<head><meta name="stx-css-group" content="postline-workspace" data-stx-bundle-styles><title>App</title></head>
+<body class="bg-slate-50">@yield('content')</body>
+</html>`,
+    )
+    await Bun.write(
+      path.join(layoutsDir, 'marketing.stx'),
+      `<!doctype html>
+<html>
+<head><meta name="stx-css-group" content="postline-marketing" data-stx-bundle-styles><title>Marketing</title></head>
+<body class="bg-white">@yield('content')</body>
+</html>`,
+    )
+    await Bun.write(
+      path.join(componentsDir, 'WorkspaceDeferredContent.stx'),
+      `<div class="p-2" data-stx-defer-fragment="workspace-panel">@if($props.eager)<slot />@endif</div>`,
+    )
+    await Bun.write(
+      path.join(componentsDir, 'LivePreviewCard.stx'),
+      `<div class="pt-36"><span class="i-postlineicons-github-mark"></span>Preview</div>`,
+    )
+    await Bun.write(
+      path.join(viewsDir, 'composer.stx'),
+      `<script server>
+import { workspaceLocale } from '../../app/Support/Localization/workspace'
+import pkg from '../../package.json'
+export const heading = workspaceLocale.title + ' ' + pkg.version
+export const showDeferred = false
+</script>
+@extends('layouts/app')
+@section('content')
+  <main class="p-4">
+    <span class="i-postlineicons-workspace-gear"></span>
+    <WorkspaceDeferredContent>
+      <LivePreviewCard />
+      <span class="i-postlineicons-composer-pen pb-20"></span>
+    </WorkspaceDeferredContent>
+    <div data-stx-defer-fragment="direct-deferred">
+      @if (showDeferred)
+        <span class="i-postlineicons-building-hero tracking-widest"></span>
+      @endif
+    </div>
+  </main>
+@endsection`,
+    )
+    await Bun.write(
+      path.join(viewsDir, 'login.stx'),
+      `<script server>
+import { workspaceLocale } from '../../app/Support/Localization/workspace'
+export const title = workspaceLocale.title
+</script>
+<!doctype html>
+<html>
+<head><title>{{ title }}</title></head>
+<body class="min-h-screen"><main class="max-w-sm"><span class="i-postlineicons-lock-auth"></span></main></body>
+</html>`,
+    )
+    await Bun.write(
+      path.join(viewsDir, 'index.stx'),
+      `@extends('layouts/marketing')
+@section('content')<section class="py-12">Home</section>@endsection`,
+    )
+    await Bun.write(
+      path.join(blogDir, '[slug].stx'),
+      `@extends('layouts/marketing')
+@section('content')<article class="py-28">Dynamic post</article>@endsection`,
+    )
+
+    process.chdir(projectDir)
+
+    // Direct createSsgCssScope unit check under narrow glob:
+    // ONLY blog/[slug].stx is in contentIndex.fileSet, so composer.stx and login.stx
+    // resolve 0 scanned files and 0 extra classes while marketing index.stx resolves blog/[slug].stx.
+    const narrowIndex = await indexCssContentGlobs(projectDir, { excludeDirs: [outDir] })
+    expect(narrowIndex).not.toBeNull()
+    const narrowScope = createSsgCssScope({
+      projectRoot: projectDir,
+      pagesDir: viewsDir,
+      outputDir: outDir,
+      componentsDir,
+      contentIndex: narrowIndex!,
+      routes: [
+        { filePath: path.join(viewsDir, 'composer.stx'), isDynamic: false },
+        { filePath: path.join(viewsDir, 'login.stx'), isDynamic: false },
+        { filePath: path.join(viewsDir, 'index.stx'), isDynamic: false },
+        { filePath: path.join(blogDir, '[slug].stx'), isDynamic: true },
+      ],
+      renderedRouteFiles: new Set([
+        path.join(viewsDir, 'composer.stx'),
+        path.join(viewsDir, 'login.stx'),
+        path.join(viewsDir, 'index.stx'),
+      ]),
+    })
+    expect(await narrowScope.resolveForPage(path.join(viewsDir, 'composer.stx'))).toEqual({ classes: [], files: [] })
+    expect(await narrowScope.resolveForPage(path.join(viewsDir, 'login.stx'))).toEqual({ classes: [], files: [] })
+    const homeScopeNarrow = await narrowScope.resolveForPage(path.join(viewsDir, 'index.stx'))
+    expect(homeScopeNarrow.files).toEqual([path.resolve(blogDir, '[slug].stx')])
+    expect(homeScopeNarrow.classes).toContain('py-28')
+
+    const narrowResult = await generateStaticSite({
+      pagesDir: viewsDir,
+      outputDir: outDir,
+      componentsDir,
+      sitemap: false,
+      robots: false,
+      cache: false,
+      cleanOutput: true,
+    })
+    expect(narrowResult.failedCount).toBe(0)
+
+    const composerNarrow = readPageCss(outDir, 'composer.html')
+    const loginNarrow = readPageCss(outDir, 'login.html')
+    const homeNarrow = readPageCss(outDir, 'index.html')
+
+    // Narrow glob only matched blog/[slug].stx: workspace and login do not pull in
+    // backend <script server> icons or deferred fragment icons.
+    expect(composerNarrow.css).toContain('.i-postlineicons-workspace-gear')
+    expect(composerNarrow.css).not.toContain('.i-postlineicons-server-stack')
+    expect(composerNarrow.css).not.toContain('.i-postlineicons-building-hero')
+    expect(composerNarrow.css).not.toContain('.i-postlineicons-github-mark')
+    expect(composerNarrow.css).not.toContain('.i-postlineicons-composer-pen')
+    expect(composerNarrow.css).not.toContain('.tracking-widest')
+    expect(composerNarrow.css).not.toContain('.pt-44')
+    expect(composerNarrow.css).not.toContain('.py-28')
+
+    expect(loginNarrow.css).toContain('.i-postlineicons-lock-auth')
+    expect(loginNarrow.css).not.toContain('.i-postlineicons-server-stack')
+    expect(loginNarrow.css).not.toContain('.i-postlineicons-building-hero')
+    expect(loginNarrow.css).not.toContain('.pt-44')
+
+    // Marketing group still receives its own matched dynamic blog/[slug].stx class.
+    expect(homeNarrow.css).toContain('.py-28')
+
+    // Case B: broad content globs covering views, components, and app/Support:
+    // <script server> imports AND data-stx-defer-fragment subtrees must STILL stay excluded.
+    resetCssCache()
+    await Bun.write(
+      path.join(configDir, 'css.ts'),
+      `export default {
+  content: [
+    './resources/views/**/*.stx',
+    './resources/components/**/*.stx',
+    './app/**/*.ts',
+  ],
+}\n`,
+    )
+
+    const broadIndex = await indexCssContentGlobs(projectDir, { excludeDirs: [outDir] })
+    expect(broadIndex).not.toBeNull()
+    const broadScope = createSsgCssScope({
+      projectRoot: projectDir,
+      pagesDir: viewsDir,
+      outputDir: outDir,
+      componentsDir,
+      contentIndex: broadIndex!,
+      routes: [
+        { filePath: path.join(viewsDir, 'composer.stx'), isDynamic: false },
+        { filePath: path.join(viewsDir, 'login.stx'), isDynamic: false },
+        { filePath: path.join(viewsDir, 'index.stx'), isDynamic: false },
+        { filePath: path.join(blogDir, '[slug].stx'), isDynamic: true },
+      ],
+      renderedRouteFiles: new Set([
+        path.join(viewsDir, 'composer.stx'),
+        path.join(viewsDir, 'login.stx'),
+        path.join(viewsDir, 'index.stx'),
+      ]),
+    })
+    const composerScopeBroad = await broadScope.resolveForPage(path.join(viewsDir, 'composer.stx'))
+    expect(composerScopeBroad.files).not.toContain(path.resolve(supportDir, 'workspace.ts'))
+    expect(composerScopeBroad.files).not.toContain(path.resolve(projectDir, 'package.json'))
+    expect(composerScopeBroad.files).not.toContain(path.resolve(componentsDir, 'LivePreviewCard.stx'))
+    expect(composerScopeBroad.classes).not.toContain('i-postlineicons-server-stack')
+    expect(composerScopeBroad.classes).not.toContain('i-postlineicons-building-hero')
+    expect(composerScopeBroad.classes).not.toContain('i-postlineicons-github-mark')
+    expect(composerScopeBroad.classes).not.toContain('i-postlineicons-composer-pen')
+    expect(composerScopeBroad.classes).not.toContain('tracking-widest')
+    expect(composerScopeBroad.classes).not.toContain('pb-20')
+    expect(composerScopeBroad.classes).not.toContain('pt-36')
+    expect(composerScopeBroad.classes).not.toContain('pt-44')
+
+    const loginScopeBroad = await broadScope.resolveForPage(path.join(viewsDir, 'login.stx'))
+    expect(loginScopeBroad.files).not.toContain(path.resolve(supportDir, 'workspace.ts'))
+    expect(loginScopeBroad.classes).not.toContain('i-postlineicons-server-stack')
+    expect(loginScopeBroad.classes).not.toContain('pt-44')
+
+    const broadResult = await generateStaticSite({
+      pagesDir: viewsDir,
+      outputDir: outDir,
+      componentsDir,
+      sitemap: false,
+      robots: false,
+      cache: false,
+      cleanOutput: true,
+    })
+    expect(broadResult.failedCount).toBe(0)
+
+    const composerBroad = readPageCss(outDir, 'composer.html')
+    const loginBroad = readPageCss(outDir, 'login.html')
+
+    // Neither backend <script server> imports nor deferred fragment bodies (direct
+    // or wrapped in <WorkspaceDeferredContent>) leak into the eager stylesheet.
+    expect(composerBroad.css).toContain('.i-postlineicons-workspace-gear')
+    expect(composerBroad.css).toContain('.p-4')
+    expect(composerBroad.css).not.toContain('.i-postlineicons-server-stack')
+    expect(composerBroad.css).not.toContain('.i-postlineicons-building-hero')
+    expect(composerBroad.css).not.toContain('.i-postlineicons-github-mark')
+    expect(composerBroad.css).not.toContain('.i-postlineicons-composer-pen')
+    expect(composerBroad.css).not.toContain('.tracking-widest')
+    expect(composerBroad.css).not.toContain('.pb-20')
+    expect(composerBroad.css).not.toContain('.pt-36')
+    expect(composerBroad.css).not.toContain('.pt-44')
+
+    expect(loginBroad.css).toContain('.i-postlineicons-lock-auth')
+    expect(loginBroad.css).not.toContain('.i-postlineicons-server-stack')
+    expect(loginBroad.css).not.toContain('.i-postlineicons-building-hero')
+    expect(loginBroad.css).not.toContain('.pt-44')
   })
 })

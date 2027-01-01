@@ -3,8 +3,11 @@ import {
   createDesktopAppearance,
   createDesktopSurfaceTheme,
   createDesktopTheme,
+  createMobileAppearance,
   DESKTOP_PALETTES,
   desktopThemeCssVariables,
+  ensureReadableStatusColor,
+  mobileAppearance,
   paletteFor,
   sidebarIconColor,
   sidebarIconTile,
@@ -315,5 +318,192 @@ describe('pinning the native host appearance', () => {
     expect(rejecting.appearance.selectAppearanceMode('dark')).toBe('dark')
     await Bun.sleep(0)
     expect(rejecting.appearance.selectedAppearanceMode()).toBe('dark')
+  })
+})
+
+describe('mobileAppearance, ensureReadableStatusColor, and reactive look() (#2383)', () => {
+  const parseP3 = (color: string): [number, number, number, number] => {
+    const m = /^color\(display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/.exec(color.trim())
+    expect(m).not.toBeNull()
+    return [Number(m![1]), Number(m![2]), Number(m![3]), m![4] === undefined ? 1 : Number(m![4])]
+  }
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+  const lum = ([r, g, b]: [number, number, number]) =>
+    0.2289745640697488 * lin(r) + 0.6917385218365064 * lin(g) + 0.079286914093745 * lin(b)
+  const comp = (fg: [number, number, number, number], bg: [number, number, number]): [number, number, number] => [
+    fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+    fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+    fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+  ]
+  const ratio = (fg: [number, number, number, number], bg: [number, number, number]) => {
+    const l1 = lum(comp(fg, bg))
+    const l2 = lum(bg)
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+  }
+
+  it('keeps all four mobile status colors at >= 4.6:1 contrast across all 41 Rex palettes and tinted pills', () => {
+    for (const p of DESKTOP_PALETTES) {
+      const phone = createMobileAppearance(p.appearance, p)
+      const baseSurfaces: Array<[number, number, number]> = [
+        parseP3(p.terminalBackground).slice(0, 3) as [number, number, number],
+        parseP3(p.surfaceRaised).slice(0, 3) as [number, number, number],
+        parseP3(p.surfaceSubtle).slice(0, 3) as [number, number, number],
+      ]
+      const checks: Array<[string, string]> = [
+        [phone.statusColors.success, phone.successTint.backgroundColor],
+        [phone.statusColors.warning, phone.warningTint.backgroundColor],
+        [phone.statusColors.danger, phone.dangerTint.backgroundColor],
+        [phone.statusColors.info, phone.infoTint.backgroundColor],
+      ]
+
+      for (const [statusColor, pillBg] of checks) {
+        const fg = parseP3(statusColor)
+        const pill = parseP3(pillBg)
+        for (const base of baseSurfaces) {
+          expect(ratio(fg, base)).toBeGreaterThanOrEqual(4.59)
+          const compositedPill = comp(pill, base)
+          expect(ratio(fg, compositedPill)).toBeGreaterThanOrEqual(4.59)
+        }
+      }
+
+      // Phone style slots match expected shapes for :style binding
+      expect(phone.canvas.backgroundColor).toBe(p.terminalBackground)
+      expect(phone.card.backgroundColor).toBe(p.surfaceRaised)
+      expect(phone.field.color).toBe(p.content)
+      expect(phone.chip.backgroundColor).toBe(p.surfaceSubtle)
+      expect(phone.primary.backgroundColor).toBe(p.accentSolid)
+      expect(phone.onPrimary.color).toBe(p.accentOnSolid)
+      expect(phone.good.color).toBe(phone.statusColors.success)
+      expect(phone.caution.color).toBe(phone.statusColors.warning)
+      expect(phone.alert.color).toBe(phone.statusColors.danger)
+      expect(phone.infoText.color).toBe(phone.statusColors.info)
+    }
+
+    // Standalone ensureReadableStatusColor also works on hex inputs and leaves already-passing colors intact
+    expect(ensureReadableStatusColor('#0b6b2b', '#111111', ['#ffffff'])).toBe('#0b6b2b')
+    const liftedHex = ensureReadableStatusColor('#88ee88', '#111111', ['#ffffff', '#f5f5f5'], '#e8ffe8')
+    expect(liftedHex).toMatch(/^#[0-9a-f]{6}$/i)
+    expect(liftedHex).not.toBe('#88ee88')
+  })
+
+  it('supports both boolean (dark) and scheme arguments on standalone and per-app mobileAppearance', () => {
+    const byBool = mobileAppearance(true, 'abyssal-trench')
+    const byScheme = mobileAppearance('dark', 'abyssal-trench')
+    expect(byBool).toBe(byScheme)
+    expect(byBool.dark).toBe(true)
+    expect(byBool.scheme).toBe('dark')
+
+    const lightByBool = mobileAppearance(false, 'merino-light')
+    expect(lightByBool.dark).toBe(false)
+    expect(lightByBool.scheme).toBe('light')
+
+    const appearance = createDesktopAppearance({
+      storagePrefix: 'commshq',
+      defaults: { light: 'coastal-linen', dark: 'petrol-lagoon' },
+      readStorage: () => null,
+      writeStorage: () => {},
+      brand: {
+        badge: {
+          light: { top: '#333333', middle: '#222222', bottom: '#111111', edge: '#000000' },
+          dark: { top: '#333333', middle: '#222222', bottom: '#111111', edge: '#000000' },
+        },
+        colors: {
+          dark: {
+            accent: 'color(display-p3 0.35 0.72 0.98)',
+            accentSolid: 'color(display-p3 0.14 0.48 0.85)',
+            accentOnSolid: 'color(display-p3 1 1 1)',
+            accentContainer: 'color(display-p3 0.14 0.48 0.85 / 0.18)',
+            accentBorder: 'color(display-p3 0.35 0.72 0.98 / 0.4)',
+          },
+        },
+      },
+    })
+
+    // Default dark theme picks up brand colors; non-default palette keeps its own colors
+    const branded = appearance.mobileAppearance(true)
+    expect(branded.id).toBe('petrol-lagoon')
+    expect(branded.primary.backgroundColor).toBe('color(display-p3 0.14 0.48 0.85)')
+    const other = appearance.mobileAppearance('dark', 'oxblood-library')
+    expect(other.id).toBe('oxblood-library')
+    expect(other.primary.backgroundColor).not.toBe('color(display-p3 0.14 0.48 0.85)')
+  })
+
+  it('notifies onAppearanceChange, tracks look() as a signal, and re-reads storage on craft.navigation.onAppear', () => {
+    const target = globalThis as { craft?: unknown, state?: unknown }
+    const hadCraft = 'craft' in target
+    const prevCraft = target.craft
+    const hadState = 'state' in target
+    const prevState = target.state
+
+    let appearCb: (() => void) | null = null
+    const signalUpdates: unknown[] = []
+
+    try {
+      // Minimal STX-shaped callable signal factory
+      target.state = <T>(initial: T) => {
+        let current = initial
+        const sig = (() => current) as { (): T, set: (next: T) => void }
+        sig.set = (next: T) => {
+          current = next
+          signalUpdates.push(next)
+        }
+        return sig
+      }
+      target.craft = {
+        navigation: {
+          onAppear: (cb: () => void) => {
+            appearCb = cb
+            return () => { appearCb = null }
+          },
+        },
+      }
+
+      const store = new Map<string, string>()
+      const appearance = createDesktopAppearance({
+        storagePrefix: 'loghq',
+        defaults: { light: 'merino-light', dark: 'abyssal-trench' },
+        readStorage: key => store.get(key) ?? null,
+        writeStorage: (key, value) => { store.set(key, value) },
+        hostAppearance: null,
+      })
+
+      const heard: string[] = []
+      const unsub = appearance.onAppearanceChange(next => heard.push(`${next.appearanceMode}:${next.dark}`))
+      expect(appearance.look().dark).toBe('abyssal-trench')
+      expect(typeof appearCb).toBe('function')
+
+      // Local selection notifies listeners and updates look() signal
+      appearance.selectTheme('dark', 'oxblood-library')
+      expect(heard).toEqual(['system:oxblood-library'])
+      expect(appearance.look().dark).toBe('oxblood-library')
+      expect(signalUpdates.length).toBe(1)
+
+      // Another iOS tab changes storage; craft.navigation.onAppear re-reads and notifies
+      store.set('loghq.desktop.theme.dark', 'cinder-peak')
+      store.set('loghq.desktop.appearanceMode', 'dark')
+      appearCb!()
+      expect(heard).toEqual(['system:oxblood-library', 'dark:cinder-peak'])
+      expect(appearance.look()).toMatchObject({ appearanceMode: 'dark', dark: 'cinder-peak' })
+      expect(signalUpdates.length).toBe(2)
+
+      // No-op onAppear when storage did not change does not re-emit
+      appearCb!()
+      expect(heard).toHaveLength(2)
+
+      unsub()
+      appearance.selectTheme('dark', 'petrol-lagoon')
+      expect(heard).toHaveLength(2)
+      expect(appearance.look().dark).toBe('petrol-lagoon')
+    }
+    finally {
+      if (hadCraft)
+        target.craft = prevCraft
+      else
+        delete target.craft
+      if (hadState)
+        target.state = prevState
+      else
+        delete target.state
+    }
   })
 })

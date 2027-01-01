@@ -19,6 +19,16 @@ type Created = { op: string, id?: string, node?: { key?: string, props?: Record<
 const createdKeys = (operations: Created[]) => operations
   .filter(operation => operation.op === 'createNode' && operation.node?.key !== undefined)
   .map(operation => operation.node!.key)
+const renderedKeys = (messages: Array<{ type: string, payload?: { document?: any } }>): string[] => {
+  const keys: string[] = []
+  const visit = (node: any): void => {
+    if (!node || typeof node !== 'object') return
+    if (node.key !== undefined) keys.push(node.key)
+    for (const child of node.children ?? []) visit(child)
+  }
+  visit(messages.find(message => message.type === 'RENDER')?.payload?.document)
+  return keys
+}
 
 it.each(['ios', 'android'] as const)('creates each :for row with its key on %s, including rows added later', async (platform) => {
   const { code } = await compileNativeScreen(`<script client>
@@ -39,8 +49,10 @@ globalThis.keyProbe = { people }
   await phone.settle()
   expect(['a', 'b'].map(id => phone.byTestID(id)!.id)).toEqual(originalIds)
   expect(['a', 'b', 'c'].map(id => phone.byTestID(id)!.key)).toEqual(['person:a', 'person:b', 'person:c'])
-  // A reused row keeps the node, and so the key, it was created with.
-  expect(createdKeys(phone.operations() as Created[]).sort()).toEqual(['person:a', 'person:b', 'person:c'])
+  // Initial rows arrive keyed in the first RENDER, and only newly added rows
+  // produce createNode mutations; reused rows keep their node and key.
+  expect(renderedKeys(phone.messages).sort()).toEqual(['person:a', 'person:b'])
+  expect(createdKeys(phone.operations() as Created[]).sort()).toEqual(['person:c'])
   expect(phone.mutationErrors).toEqual([])
 })
 
@@ -83,7 +95,8 @@ globalThis.duplicateProbe = { rows }
   await phone.settle()
   expect(phone.byTestID('row-4')!.key).toBe('x')
   expect(phone.byTestID('row-5')!.key).toBeUndefined()
-  expect(createdKeys(phone.operations() as Created[])).toEqual(['x'])
+  expect(renderedKeys(phone.messages)).toEqual(['x'])
+  expect(createdKeys(phone.operations() as Created[])).toEqual([])
   expect(phone.mutationErrors).toEqual([])
 })
 
@@ -98,7 +111,8 @@ const rows = state([{ id: 0, labels: ['first'] }, { id: 42, labels: ['second'] }
   await phone.settle()
   expect(phone.byTestID('row-0')!.key).toBe('0')
   expect(phone.byTestID('row-42')!.key).toBe('42')
-  expect(createdKeys(phone.operations() as Created[]).sort()).toEqual(['0', '42'])
+  expect(renderedKeys(phone.messages).sort()).toEqual(['0', '42'])
+  expect(createdKeys(phone.operations() as Created[])).toEqual([])
   expect(phone.texts()).toEqual(expect.arrayContaining(['first', 'second']))
   expect(phone.mutationErrors).toEqual([])
 })

@@ -149,23 +149,17 @@ export function signalsExpressionRuntime(pipes = true): string {
   }
 
   function findElementBindingScope(el, name) {
-    let current = el;
-    while (current && current !== document) {
-      // Explicit element-local mounts own their scope, ahead of a registry.
-      if (current.__stx_scope && (name === undefined || name in current.__stx_scope)) {
-        return current.__stx_scope;
-      }
-      if (current.__stx_row_scope && (name === undefined || name in current.__stx_row_scope)) return current.__stx_row_scope;
+    var ok = function(s) { return s && (name === undefined || name in s); };
+    for (var current = el; current && current !== document; current = current.parentElement || current.parentNode) {
+      if (ok(current.__stx_scope)) return current.__stx_scope;
+      if (ok(current.__stx_row_scope)) return current.__stx_row_scope;
       if (current.hasAttribute && current.hasAttribute('data-stx-scope')) {
-        const scopeId = current.getAttribute('data-stx-scope');
-        if (window.stx._scopes && window.stx._scopes[scopeId] && (name === undefined || name in window.stx._scopes[scopeId])) {
-          return window.stx._scopes[scopeId];
-        }
+        var sc = window.stx._scopes && window.stx._scopes[current.getAttribute('data-stx-scope')];
+        if (ok(sc)) return sc;
       }
-      if (current.__stx_page_scope && (name === undefined || name in current.__stx_page_scope)) return current.__stx_page_scope;
+      if (ok(current.__stx_page_scope)) return current.__stx_page_scope;
       var projected = projectedSlotCallerScope(current, componentScope);
-      if (projected && (name === undefined || name in projected)) return projected;
-      current = current.parentElement || current.parentNode;
+      if (ok(projected)) return projected;
     }
     return null;
   }
@@ -188,7 +182,7 @@ ${pipes ? `      // Check for pipe syntax (Feature #2)
           ? createExpressionUnwrapProxy(baseScope, expr)
           : baseScope;
         const piped = executePipeExpression(pipeResult.valueExpr, pipeResult.pipes, unwrapScope);
-        return (piped && typeof piped === 'function' && (piped._isSignal || piped._isDerived)) ? piped() : piped;
+        return maybeUnwrapSignal(piped);
       }` : ''}
 
       // Use auto-unwrap proxy if enabled (Feature #1)
@@ -196,13 +190,10 @@ ${pipes ? `      // Check for pipe syntax (Feature #2)
         ? createExpressionUnwrapProxy(baseScope, expr)
         : baseScope;
       const fn = __stxCompileScoped(baseScope, [], 'return ' + expr);
-      const result = fn(...__stxArgs(fn, scope));
-      // Post-eval unwrap — see evalAttrExpr note for the reason.
-      return (result && typeof result === 'function' && (result._isSignal || result._isDerived)) ? result() : result;
+      return maybeUnwrapSignal(fn(...__stxArgs(fn, scope)));
     }
 catch (e) {
-      reportUnknownBinding(e, expr, baseScope || {}, el || currentElement);
-      if (!(e instanceof ReferenceError) && !(e instanceof TypeError)) console.warn('[STX] Expression error:', expr, e);
+      _stxReportErr(e, expr, baseScope || {}, el || currentElement, '[STX] Expression error:');
       return '';
     }
   }

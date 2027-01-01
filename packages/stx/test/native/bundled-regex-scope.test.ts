@@ -32,9 +32,9 @@ const text = state(label('}'))
       }
       vm.runInNewContext(result.code, scope)
       await Bun.sleep(0)
-      expect(messages.some(message => message.type === 'RENDER')).toBe(true)
-      const operations = messages.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-      expect(operations).toContainEqual(expect.objectContaining({ patch: { children: ['matched'] } }))
+      const render = messages.find(message => message.type === 'RENDER')
+      expect(render).toBeTruthy()
+      expect(render.payload.document.children[0].children).toEqual(['matched'])
     })
   }
 })

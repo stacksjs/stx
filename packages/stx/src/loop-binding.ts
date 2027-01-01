@@ -202,13 +202,16 @@ const SIMPLE_IDENT_PATH_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/
  * after `.`, not as an object-literal key and not inside a string literal.
  */
 export function readsAnyName(expression: string, names: Iterable<string>): boolean {
-  const wanted = names instanceof Set ? names as Set<string> : new Set(names)
-  if (wanted.size === 0)
+  // Called for each bound attribute of each row, with a page's whole list of
+  // names: making a set of them costs more than looking through them.
+  const wanted = names instanceof Set || Array.isArray(names) ? names as Set<string> | string[] : new Set(names)
+  const isWanted = (name: string): boolean => Array.isArray(wanted) ? wanted.includes(name) : wanted.has(name)
+  if ((Array.isArray(wanted) ? wanted.length : wanted.size) === 0)
     return false
   const trimmed = expression.trim()
   if (trimmed && SIMPLE_IDENT_PATH_RE.test(trimmed)) {
     const dot = trimmed.indexOf('.')
-    return wanted.has(dot === -1 ? trimmed : trimmed.slice(0, dot))
+    return isWanted(dot === -1 ? trimmed : trimmed.slice(0, dot))
   }
   let stripped = expression
   if (stripped.includes('\'') || stripped.includes('"'))
@@ -224,7 +227,7 @@ export function readsAnyName(expression: string, names: Iterable<string>): boole
   if (!matches)
     return false
   for (let i = 0; i < matches.length; i++) {
-    if (wanted.has(matches[i]))
+    if (isWanted(matches[i]))
       return true
   }
   return false

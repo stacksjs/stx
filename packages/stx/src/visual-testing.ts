@@ -940,6 +940,16 @@ export function resetDefaultTester(): void {
   defaultTester = null
 }
 
+export {
+  auditInteractionSnapshot,
+  FREEZE_TRANSITIONS_CSS,
+  freezeTransitionsCss,
+  type InteractionAuditIssue,
+  type InteractionAuditOptions,
+  type InteractionAuditResult,
+  type InteractionStyleSnapshot,
+} from './interactions'
+
 // =============================================================================
 // Exports
 // =============================================================================

@@ -13,7 +13,8 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { parse, type AnyNode } from 'acorn'
+import type { AnyNode } from 'acorn'
+import { parse } from './js-parser'
 
 /** Supported JavaScript syntax targets for emitted browser bundles. */
 export type BrowserJsTarget = 'esnext' | 'es2019' | 'chrome74'

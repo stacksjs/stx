@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { parseExpressionAt } from 'acorn'
+import { parseExpressionAt } from './js-parser'
 import type { ExternalizeHtmlResult } from './build-externalize'
 import { tagAttributes } from './document-tags'
 import { scanHtmlScriptElements, scanHtmlTags } from './html-masking'

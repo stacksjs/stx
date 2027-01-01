@@ -128,26 +128,30 @@ export function splitTopLevelCss(css: string): string[] {
       chunks.push(chunk)
     start = end
   }
+  const mark = /["'{};]|\/\*/g
   while (i < len) {
+    // Nothing between here and the next of these matters.
+    mark.lastIndex = i
+    const next = mark.exec(css)
+    if (!next) break
+    i = next.index
     const code = css.charCodeAt(i)
-    if (code === 47 && i + 1 < len && css.charCodeAt(i + 1) === 42) {
+    if (code === 47) {
       const close = css.indexOf('*/', i + 2)
       i = close < 0 ? len : close + 2
       continue
     }
     if (code === 34 || code === 39) {
-      i++
-      while (i < len) {
-        const q = css.charCodeAt(i)
-        if (q === 92) {
-          i += 2
-          continue
-        }
-        if (q === code)
-          break
-        i++
+      const quote = css[i]!
+      let close = css.indexOf(quote, i + 1)
+      // A quote after an odd number of backslashes is part of the string.
+      while (close > 0) {
+        let before = close
+        while (css.charCodeAt(before - 1) === 92) before--
+        if ((close - before) % 2 === 0) break
+        close = css.indexOf(quote, close + 1)
       }
-      i++
+      i = close < 0 ? len : close + 1
       continue
     }
     if (code === 123) depth++ // '{'

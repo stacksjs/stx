@@ -67,13 +67,22 @@ export interface Store<S> {
 // Memory storage fallback
 const memoryStorage = new Map<string, string>()
 
+const noopStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+}
+
 function getStorage(type: 'local' | 'session' | 'memory' = 'local') {
-  if (type === 'memory' || typeof localStorage === 'undefined') {
+  if (type === 'memory') {
     return {
       getItem: (key: string) => memoryStorage.get(key) ?? null,
       setItem: (key: string, value: string) => memoryStorage.set(key, value),
       removeItem: (key: string) => memoryStorage.delete(key),
     }
+  }
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+    return noopStorage
   }
   return type === 'local' ? localStorage : sessionStorage
 }
@@ -119,7 +128,10 @@ export function defineStore<
     const opts = persist === true ? { storage: 'local' as const, key: `stx:${id}` } : persist
     const storage = getStorage(opts.storage)
     const key = opts.key || `stx:${id}`
-    storage.setItem(key, JSON.stringify(currentState))
+    try {
+      storage.setItem(key, JSON.stringify(currentState))
+    }
+    catch { /* ignore quota/private-mode storage errors */ }
   }
 
   // Notify subscribers
@@ -254,20 +266,41 @@ export function waitForStore<T = any>(name: string, timeout = 5000): Promise<T> 
       return
     }
 
-    const start = Date.now()
-    const check = () => {
-      const store = getStore<T>(name)
-      if (store) {
-        resolve(store)
-      }
-      else if (Date.now() - start > timeout) {
-        reject(new Error(`Store "${name}" not found after ${timeout}ms`))
-      }
-      else {
-        requestAnimationFrame(check)
-      }
+    let done = false
+    let pollTimer: ReturnType<typeof setTimeout> | null = null
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null
+
+    const cleanup = () => {
+      done = true
+      if (pollTimer !== null) clearTimeout(pollTimer)
+      if (deadlineTimer !== null) clearTimeout(deadlineTimer)
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function')
+        window.removeEventListener('stx:stores-ready', onReady)
     }
-    check()
+
+    const check = () => {
+      if (done) return
+      const found = getStore<T>(name)
+      if (found) {
+        cleanup()
+        resolve(found)
+        return
+      }
+      pollTimer = setTimeout(check, 25)
+    }
+
+    const onReady = () => check()
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
+      window.addEventListener('stx:stores-ready', onReady)
+
+    deadlineTimer = setTimeout(() => {
+      if (done) return
+      cleanup()
+      reject(new Error(`Store "${name}" not found after ${timeout}ms`))
+    }, timeout)
+
+    pollTimer = setTimeout(check, 25)
   })
 }
 

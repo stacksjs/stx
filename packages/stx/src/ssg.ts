@@ -1,4 +1,5 @@
 import { minifyClassicScript } from './env'
+import { collapseInterTagWhitespace } from './html-minify'
 /* eslint-disable prefer-const, style/max-statements-per-line, no-super-linear-backtracking, regexp/no-unused-capturing-group */
 /**
  * Static Site Generation (SSG) with Incremental Static Regeneration (ISR)
@@ -949,12 +950,11 @@ async function renderPage(
  */
 function minifyHtmlSegment(segment: string): string {
   // Preserve reactive JS attribute values (x-data / data-stx-xdata / x-init /
-  // data-stx-xinit / x-destroy / data-stx-xdestroy) and pre/textarea blocks so
-  // collapsing whitespace never turns a newline-delimited JS comment or string
-  // into a single-line syntax error.
+  // data-stx-xinit / x-destroy / data-stx-xdestroy) and pre/code/textarea
+  // blocks so collapsing whitespace never breaks code formatting or JS syntax.
   const preserved: string[] = []
   const masked = segment
-    .replace(/<(pre|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+    .replace(/<(pre|code|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
       preserved.push(m)
       return `__STX_MIN_PRESERVE_${preserved.length - 1}__`
     })
@@ -963,10 +963,11 @@ function minifyHtmlSegment(segment: string): string {
       return `__STX_MIN_PRESERVE_${preserved.length - 1}__`
     })
 
-  let out = masked
-    .replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/>\s+</g, '><')
+  let out = collapseInterTagWhitespace(
+    masked
+      .replace(/<!--(?!\[if)[\s\S]*?-->/g, '')
+      .replace(/\s+/g, ' '),
+  )
 
   for (let i = 0; i < preserved.length; i++) {
     const marker = `__STX_MIN_PRESERVE_${i}__`

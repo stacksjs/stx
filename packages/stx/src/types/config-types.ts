@@ -3,6 +3,7 @@
  */
 
 import type { ColorModeBootConfig } from '../color-mode-boot'
+import type { InteractionsOption } from '../interactions'
 import type { CustomDirective, Middleware } from './directive-types'
 import type { ComponentConfig, DocGeneratorConfig, WebComponentConfig } from './component-types'
 import type { PwaConfig } from './pwa-types'
@@ -972,10 +973,11 @@ export interface StxConfig {
   /**
    * Path to a `css.config.*` file, or an inline Css config. The
    * inline object accepts any Css field (`theme`, `fonts`, `safelist`,
-   * `shortcuts`, …) — e.g. load web fonts with
-   * `css: { fonts: { google: ['Inter:wght@400;700'] } }`.
+   * `shortcuts`, `interactions`, ...) - e.g. load web fonts with
+   * `css: { fonts: { google: ['Inter:wght@400;700'] } }` or opt into the
+   * shared interaction baseline with `css: { interactions: true }`.
    */
-  css?: string | { config?: string, content?: string[], preflight?: boolean, minify?: boolean, [key: string]: unknown }
+  css?: string | { config?: string, content?: string[], preflight?: boolean, minify?: boolean, interactions?: InteractionsOption, [key: string]: unknown }
   /** Enable debug mode for detailed error messages */
   debug: boolean
   /**
@@ -1104,6 +1106,27 @@ export interface StxConfig {
    */
   externalizePageSetup?: boolean
 
+  /**
+   * Compile a view once and only fill it in for each request (`renderView`).
+   *
+   * The page's server script still runs every time; everything its directives
+   * do not decide is worked out once and kept in the state directory. A page
+   * using something a plan cannot hold is rendered in full, as without this.
+   */
+  pagePlans?: boolean
+
+  /**
+   * With `pagePlans`, keep what each page's components rendered for the data
+   * they were given last in the state directory, for the requests after a restart.
+   *
+   * That output holds the request's data, so this is for an app whose state
+   * directory is as private as its database, and for components that render the
+   * same for the same props: one that shows the time would show an old one.
+   *
+   * @default false
+   */
+  keepRenderedComponents?: boolean
+
   /** Inline generated CSS up to this UTF-8 byte limit in served documents. */
   inlineGeneratedCssBytes?: number
 
@@ -1113,8 +1136,22 @@ export interface StxConfig {
   /** Internal: pre-scanned utility classes from configured CSS `content` globs (#2369). */
   _extraCssClasses?: readonly string[]
 
+  /**
+   * What to include in place of a partial's file, by its path.
+   * @internal
+   */
+  _partialSources?: ReadonlyMap<string, string>
+
   /** Minify client scripts independently of asset emission mode. Static builds enable this. */
   minifyClient?: boolean
+
+  /**
+   * Narrow `data-stx-modules` registrations to only the named exports read by
+   * the rendered page's scripts, letting Bun tree-shake unused exports from
+   * shared component/utility barrels. Safe when no unseen SPA page shares the
+   * registry (single-page builds or `spa: false`).
+   */
+  treeShakeModules?: boolean
 
   /** Omit redundant CSP setup factories for islands the static build emits as chunks. */
   emitIslandChunks?: boolean

@@ -217,14 +217,14 @@ function goBack() { globalThis.craft.navigation.back() }
         .flatMap(message => message.payload.operations)
       // Select physical controls, not registration order: a shared component
       // also registers delegated listeners on its scope wrapper.
-      const controls: string[] = []
+      const controls: Array<{ id: string, onPress?: string }> = []
       const collect = (node: any): void => {
         if (typeof node === 'string') return
-        if (node.type === 'Button' || node.type === 'Pressable') controls.push(node.id)
+        if (node.type === 'Button' || node.type === 'Pressable') controls.push({ id: node.id, onPress: node.events?.onPress })
         node.children.forEach(collect)
       }
       collect(sent.find(message => message.type === 'RENDER')!.payload.document)
-      const handlers = controls.map(id => operations.findLast(operation => operation.id === id && operation.patch?.events?.onPress)?.patch.events.onPress)
+      const handlers = controls.map(control => operations.findLast(operation => operation.id === control.id && operation.patch?.events?.onPress)?.patch.events.onPress ?? control.onPress)
       expect(handlers.every(id => typeof id === 'string')).toBe(true)
       return {
         scope,
@@ -236,9 +236,14 @@ function goBack() { globalThis.craft.navigation.back() }
       }
     }
 
+    const renderTexts = (sent: Array<Record<string, any>>): string[] => {
+      const visit = (node: any): string[] => typeof node === 'string' ? [node] : (node?.children ?? []).flatMap(visit)
+      return visit(sent.find(message => message.type === 'RENDER')?.payload.document)
+    }
+
     const home = await start()
     expect(home.scope.craft.route).toEqual({ name: 'home', params: {} })
-    expect(home.sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toContainEqual(expect.objectContaining({ patch: { children: ['Count 0'] } }))
+    expect(renderTexts(home.sent)).toContain('Count 0')
     await home.event(0)
     expect(home.sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toContainEqual(expect.objectContaining({ patch: { children: ['Count 1'] } }))
     await home.event(1)
@@ -246,7 +251,7 @@ function goBack() { globalThis.craft.navigation.back() }
 
     const details = await start('details', { id: 7 })
     expect(details.scope.craft.route).toEqual({ name: 'details', params: { id: 7 } })
-    expect(details.sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)).toContainEqual(expect.objectContaining({ patch: { children: ['Item 7'] } }))
+    expect(renderTexts(details.sent)).toContain('Item 7')
     await details.event(0)
     await details.event(1)
     expect(details.sent.find(message => message.type === 'NAVIGATE_REPLACE')?.payload).toEqual({ screen: 'home', params: { from: 7 } })

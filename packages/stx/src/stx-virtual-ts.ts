@@ -2456,6 +2456,7 @@ export interface BuildVirtualOptions {
   filePath?: string
   componentsDir?: string
   projectRoot?: string
+  pluginComponentDirs?: readonly string[]
   readComponent?: (file: string) => string | undefined
   /** Append `{{ }}` and directive expressions. Default true. */
   templateExpressions?: boolean
@@ -2538,6 +2539,7 @@ export function buildVirtualTypeScript(
         filePath: options.filePath,
         componentsDir: options.componentsDir,
         projectRoot: options.projectRoot,
+        pluginComponentDirs: options.pluginComponentDirs,
         readComponent: options.readComponent,
         scriptCode: (text, file) => extractScriptBlocks(text).map(block => absolutizeRelativeSpecifiers(block.code, path.dirname(file))).join('\n'),
       })

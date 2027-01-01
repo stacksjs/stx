@@ -142,14 +142,14 @@ const REGEX_AFTER_KEYWORD = new Set(['return', 'typeof', 'instanceof', 'in', 'of
  * an operator, an opening bracket, a `{` or `}`, or the start of the source it
  * starts a regex. The same rule `extractExports` applies.
  */
-function startsRegex(lastSig: string, lastWord: string): boolean {
+export function startsRegex(lastSig: string, lastWord: string): boolean {
   if (lastWord)
     return REGEX_AFTER_KEYWORD.has(lastWord)
   return !(lastSig === ')' || lastSig === ']' || lastSig === LITERAL_END)
 }
 
 /** Stands for "a literal just ended" in `lastSig`, which is never source text. */
-const LITERAL_END = '\u0000'
+export const LITERAL_END = '\u0000'
 /** Stands for the `)` of `if (...)`, `while (...)`, `for (...)`, `with (...)`, which can precede a regex literal. */
 const CONTROL_PAREN_END = '\u0001'
 const CONTROL_PAREN_KEYWORD = new Set(['if', 'while', 'for', 'with'])
@@ -158,7 +158,7 @@ const CONTROL_PAREN_KEYWORD = new Set(['if', 'while', 'for', 'with'])
  * Index just past the regex literal whose `/` is at `start`, or -1 if what
  * follows cannot be one (it reaches a line break first).
  */
-function regexEnd(code: string, start: number): number {
+export function regexEnd(code: string, start: number): number {
   let i = start + 1
   let inClass = false
   while (i < code.length) {
@@ -207,6 +207,8 @@ export function stripCommentsAndLiterals(code: string): string { return stripLit
 /** Keep a literal terminator and template expression boundaries for binding scopes. */
 export function stripBindingLiterals(code: string): string { return stripLiterals(code, true) }
 
+const NOT_BRACKETS = /[^()[\]{}]+/g
+
 /**
  * Whether a JavaScript fragment has closed its literals and brackets. This
  * checks lexical boundaries, not whether it is a valid complete expression.
@@ -217,7 +219,7 @@ export function hasCompleteJavaScriptDelimiters(code: string): boolean {
   const stripped = stripLiterals(code, false, completion)
   if (!completion.complete) return false
   const stack: string[] = []
-  for (const char of stripped) {
+  for (const char of stripped.replace(NOT_BRACKETS, '')) {
     const opening = '([{'.indexOf(char)
     if (opening !== -1) stack.push(')]}'[opening])
     else if (')]}'.includes(char) && stack.pop() !== char) return false

@@ -28,6 +28,8 @@
  * @module ts-css-config
  */
 
+import type { InteractionsOption } from './interactions'
+import { interactionBaselineCSS, interactionShortcuts } from './interactions'
 import type { ThemeRoleOverrides } from './theme-tokens'
 import { densityFontSizes, densitySpacing, densityTokenCSS, semanticColors, semanticTokenCSS, shapeRadii, shapeTokenCSS, unknownRoleNames } from './theme-tokens'
 
@@ -77,6 +79,12 @@ export interface MergedCssConfig {
    * to the light colour.
    */
   tokenCSS: string
+  /**
+   * Opt-in `@layer stx-interactions` baseline CSS emitted when
+   * `interactions: true` (or an {@link InteractionsConfig} object) is set (#2389).
+   * Also folded into {@link tokenCSS} so every render path emits it automatically.
+   */
+  interactionsCSS: string
   /**
    * Names under `roles`, `shapes` or `density` that stx has no token for,
    * as `roles.brand`. Callers warn about these.
@@ -173,26 +181,30 @@ export function mergeCssConfig(base: Dict = {}, user: Dict = {}): MergedCssConfi
     ...(user.safelist || []),
   ]
 
+  const interactionsOption = (user.interactions !== undefined ? user.interactions : base.interactions) as InteractionsOption | undefined
+  const interactionsCSS = interactionBaselineCSS(interactionsOption)
+  const builtInInteractionShortcuts = interactionShortcuts(interactionsOption)
+
   const shortcuts: Record<string, string> = {
+    ...builtInInteractionShortcuts,
     ...(base.shortcuts || {}),
     ...(user.shortcuts || {}),
   }
 
-  // Additive by nature — silently dropping the built-in layer because a project
+  // Additive by nature: silently dropping the built-in layer because a project
   // added one font-face rule loses the whole base (#1822).
   const preflights = [
     ...(base.preflights || []),
     ...(user.preflights || []),
   ]
 
-  const { fonts: baseFonts, ...baseRest } = base
+  const { fonts: baseFonts, interactions: _baseInteractions, ...baseRest } = base
   /*
-   * `roles`, `shapes` and `density` are the app's answers for the role
-   * tokens. They are stx's to read, not the engine's, so they stay out of
-   * `config`, and colour answers resolve against the MERGED palette: an app
-   * can answer `accent` with a family it defines itself.
+   * `roles`, `shapes`, `density`, and `interactions` are stx's to read, not the
+   * engine's, so they stay out of `config`, and colour answers resolve against
+   * the MERGED palette: an app can answer `accent` with a family it defines itself.
    */
-  const { fonts: userFonts, roles, shapes, density, ...userRest } = user
+  const { fonts: userFonts, roles, shapes, density, interactions: _userInteractions, ...userRest } = user
   const overrides: ThemeRoleOverrides = { roles, shapes, density }
   const fonts = (userFonts ?? baseFonts) as Dict | undefined
 
@@ -216,12 +228,14 @@ export function mergeCssConfig(base: Dict = {}, user: Dict = {}): MergedCssConfi
     includePreflight: user.preflight !== false,
     minify: typeof user.minify === 'boolean' ? user.minify : isProduction,
     /*
-     * Colour roles, then shape, then density, in one block. Neither of the
-     * last two has a `.dark` counterpart - a radius or a padding does not
-     * change with the colour scheme - so they are appended rather than
-     * interleaved.
+     * Colour roles, then shape, then density, then the opt-in interaction
+     * baseline layer (#2389). Neither shape nor density has a `.dark`
+     * counterpart, and the interaction baseline sits inside
+     * `@layer stx-interactions` after `@layer tc-base` and below all unlayered
+     * utilities.
      */
-    tokenCSS: semanticTokenCSS({ ...basePalette, ...(theme.colors as Dict) }, roles) + shapeTokenCSS(shapes) + densityTokenCSS(density),
+    tokenCSS: semanticTokenCSS({ ...basePalette, ...(theme.colors as Dict) }, roles) + shapeTokenCSS(shapes) + densityTokenCSS(density) + interactionsCSS,
+    interactionsCSS,
     unknownRoles: unknownRoleNames(overrides),
     ...(fonts ? { fonts } : {}),
   }

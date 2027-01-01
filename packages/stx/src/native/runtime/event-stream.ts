@@ -30,7 +30,6 @@ export interface StreamSink {
 export function createStreamingBody(encode: (text: string) => Uint8Array, cancel: () => void): { body: AnyRecord, sink: StreamSink, text: () => Promise<string>, used: () => boolean } {
   const queue: Uint8Array[] = []
   const waiting: Array<{ resolve: (result: ReadResult) => void, reject: (error: unknown) => void }> = []
-  const decoded: string[] = []
   let finished = false
   let failure: Error | null = null
   let cancelled = false
@@ -48,7 +47,6 @@ export function createStreamingBody(encode: (text: string) => Uint8Array, cancel
   const sink: StreamSink = {
     push(text) {
       if (finished) return
-      decoded.push(text)
       const value = encode(text)
       const reader = waiting.shift()
       if (reader) reader.resolve({ done: false, value })
@@ -91,8 +89,17 @@ export function createStreamingBody(encode: (text: string) => Uint8Array, cancel
 
   const text = async (): Promise<string> => {
     const reader = body.getReader()
-    while (!(await reader.read()).done) { /* drained into `decoded` as it came */ }
-    return decoded.join('')
+    const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null
+    const parts: string[] = []
+    for (;;) {
+      const next = await reader.read()
+      if (next.done) break
+      if (next.value) {
+        parts.push(decoder ? decoder.decode(next.value, { stream: true }) : String.fromCharCode(...next.value))
+      }
+    }
+    if (decoder) parts.push(decoder.decode())
+    return parts.join('')
   }
 
   return { body, sink, text, used: () => locked }

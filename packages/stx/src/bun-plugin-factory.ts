@@ -1,6 +1,7 @@
 /* eslint-disable style/max-statements-per-line */
 import type { BunPlugin } from 'bun'
 import type { StxOptions } from './types'
+import { minifiesClientCode } from './env'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -363,7 +364,7 @@ export { content as default };
             const transformedScripts = await Promise.all(clientScripts.map(async (fullScript: string) => {
               const contentMatch = fullScript.match(/<script\b[^>]*>([\s\S]*?)<\/script>/)
               if (!contentMatch) return fullScript
-              return processClientScript(contentMatch[1], { eventBindings, templateContent: output })
+              return processClientScript(contentMatch[1], { eventBindings, templateContent: output, filePath, projectRoot: process.cwd(), production: minifiesClientCode(options.buildMode, options.minifyClient) })
             }))
             const scriptsHtml = transformedScripts.join('\n')
             output = insertBeforeBodyClose(output, scriptsHtml)

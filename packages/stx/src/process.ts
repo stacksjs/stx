@@ -19,7 +19,7 @@ import path from 'node:path'
 import type { HtmlEdit } from './dev-server/ts-css'
 import { getCachedGeneratedCss, injectCss, injectCssWithPrecomputed, planCssAndDocumentStylesEdits } from './dev-server/ts-css'
 import { namedCssGroup } from './build-css-bundles'
-import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges } from './document-styles'
+import { dedupeAndHoistDocumentStyles, findDuplicateBodyStyleRanges, placeHeadVendorStylesLast } from './document-styles'
 import { findBodyOpenTag, replaceBodyOpenTag } from './find-body-tag'
 import { findFirstScriptTag } from './first-script-tag'
 import { matchHtmlComment, matchStyleElement, maskAtElementPosition, restoreStashedScripts, scanHtmlScriptElements, stashScriptElements, withHtmlMaskMemos } from './html-masking'
@@ -412,7 +412,7 @@ export async function buildModulesTag(
   externalizeDynamicImports = false,
 ): Promise<string | null> {
   try {
-    const { registeredModuleIdsIn, buildModuleRegistryScript } = await importOnce(
+    const { registeredModuleIdsIn, registeredModuleNamesIn, buildModuleRegistryScript } = await importOnce(
       'stx/client-module-registry',
       () => import('./client-module-registry'),
     )
@@ -425,6 +425,7 @@ export async function buildModulesTag(
     const css: string[] = []
     const code = await buildModuleRegistryScript(registeredModuleIdsIn(...sources), {
       minify: minifiesClientCode(options.buildMode, options.minifyClient),
+      names: options.treeShakeModules ? registeredModuleNamesIn(...sources) : undefined,
       collectInputs: inputs,
       collectCss: css,
       externalizeDynamicImports,
@@ -482,11 +483,12 @@ async function buildDeferredModules(
   if (!ids.length)
     return null
   try {
-    const { buildModuleRegistryScript } = await importOnce('stx/client-module-registry', () => import('./client-module-registry'))
+    const { buildModuleRegistryScript, registeredModuleNamesIn } = await importOnce('stx/client-module-registry', () => import('./client-module-registry'))
     const inputs: string[] = []
     const css: string[] = []
     const code = await buildModuleRegistryScript(ids, {
       minify: minifiesClientCode(options.buildMode, options.minifyClient),
+      names: options.treeShakeModules ? registeredModuleNamesIn(...inside) : undefined,
       collectInputs: inputs,
       collectCss: css,
       externalizeDynamicImports,
@@ -862,6 +864,7 @@ async function buildPageBundles(
   let shipped: string | null = null
   // A store's imports can only add stores; eight rounds is far more than any
   // app's stores reach through each other.
+  const minifyClient = minifiesClientCode(options.buildMode, options.minifyClient)
   for (let round = 0; round < 8; round++) {
     // Auto-inject store definitions from storesDir.
     let storeCode: string | null = null
@@ -870,10 +873,11 @@ async function buildPageBundles(
     try {
       if (storeLoader) {
         const stores = everyStore
-          ? await storeLoader.getStoreScript(storesDir).then(code => code ? { code, stores: ['*'], functions: null } : null)
+          ? await storeLoader.getStoreScript(storesDir, minifyClient).then(code => code ? { code, stores: ['*'], functions: null } : null)
           : await storeLoader.getStoreScriptFor(storesDir, getAuthoredSources, {
               reads: storeLoader.storesReadInFiles([...registryInputs, ...deferredInputs, ...islandInputs, ...lazyInputs, ...composableInputs]),
               runOnce: true,
+              minify: minifyClient,
             })
         if (stores) {
           storeCode = stores.code
@@ -1032,7 +1036,7 @@ async function buildPageBundles(
       const { getComposableScript } = await importOnce('stx/composable-loader', () => import('./composable-loader'))
       const resolvedComposablesDir = (options as any).composablesDir as string | undefined
       const pending = [sharedSetup ?? null, built.modulesCode ?? built.modulesTag, deferredCode, islandCode, built.lazyModules?.code ?? null, storeScan, built.frameworkScript].filter((text): text is string => text !== null)
-      const composableCode = await getComposableScript(options._layerComposableDirs ?? resolvedComposablesDir, result, pending, composableInputs)
+      const composableCode = await getComposableScript(options._layerComposableDirs ?? resolvedComposablesDir, result, pending, composableInputs, minifyClient)
       if (composableCode) {
         built.composableCode = composableCode
         // Scoped and always-run like the module registry, so a fragment
@@ -1334,7 +1338,7 @@ function restoreEscapedMustaches(html: string): string {
 
 const CONDITIONAL_CLOAK_PRECHECK_RE = /(?::|@|x-)(?:if|else-if|else|show|for)(?:=|\s|\/|>|$)/
 
-function hasAutoLayoutCandidate(filePath: string, options: StxOptions): boolean {
+export function hasAutoLayoutCandidate(filePath: string, options: StxOptions): boolean {
   if (!options.defaultLayout)
     return false
   let searchDir = path.dirname(filePath)
@@ -2113,6 +2117,9 @@ async function renderDirectives(
         const preservesFragmentStyles = deferredStyles && result.includes('data-stx-defer-fragment')
         result = dedupeAndHoistDocumentStyles(result, !preservesFragmentStyles, deferredStyles)
       }
+
+      if (isTopLevel && result.includes('data-stx-vendor='))
+        result = placeHeadVendorStylesLast(result)
 
       // Restore @@ escape placeholders to literal @ AFTER all directive processing
       if (result.includes('\x00STX_ESCAPED_AT\x00'))

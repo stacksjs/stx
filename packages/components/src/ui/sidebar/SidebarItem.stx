@@ -15,6 +15,9 @@ export const expanded = $bool($props.expanded, true)
 export const depth = $props.depth || 0
 export const parents = $props.parents || ''
 export const theme = $props.theme || $props.variant || 'macos'
+export const unread = $bool($props.unread)
+export const description = $props.description || ''
+export const tooltip = description ? `${label}\n${description}` : ''
 
 const themeStyle = resolveSidebarTheme(theme).item
 
@@ -31,7 +34,7 @@ export const chevronClasses = themeStyle.chevron
 export const iconSlotClasses = themeStyle.iconSlot
 export const iconClasses = `${icon} ${themeStyle.icon}`
 export const imageClasses = themeStyle.image
-export const labelClasses = themeStyle.label
+export const labelClasses = unread ? `${themeStyle.label} font-semibold` : themeStyle.label
 export const countClasses = themeStyle.count
 
 // Nested rows are indented; the icon tint accepts macOS system color names
@@ -44,6 +47,24 @@ export const indentStyle = depth > 0 ? `padding-left: ${depth * themeStyle.inden
 const tint = resolveIconColor(iconColor)
 export const iconStyle = tint ? `--stx-sidebar-icon: ${tint}` : ''
 export const isLink = Boolean(href) && !disabled
+
+// Everything a mark needs is resolved here: an expression inside a nested
+// component's attribute can reach the browser unexpanded (see SidebarSection).
+function glyphs(list) {
+  return (list || []).map((glyph) => {
+    const color = resolveIconColor(glyph.color || '')
+    return {
+      id: glyph.id || '',
+      text: glyph.text === undefined || glyph.text === null ? '' : String(glyph.text),
+      title: glyph.label || '',
+      classes: glyph.icon ? `${glyph.icon} h-[14px] w-[14px] shrink-0` : 'shrink-0 tabular-nums',
+      style: color ? `color: ${color}` : '',
+    }
+  })
+}
+export const beforeGlyphs = glyphs($props.before)
+export const afterGlyphs = glyphs($props.after)
+export const glyphsClasses = 'flex shrink-0 items-center gap-[6px]'
 </script>
 
 <div
@@ -54,7 +75,7 @@ export const isLink = Boolean(href) && !disabled
   @if(indentStyle)style="{{ indentStyle }}"@endif
 >
   @if(isLink)
-    <StxLink to="{{ href }}" data-sidebar-item data-label="{{ label }}" class="{{ rowClasses }}" :data-active="active ? 'true' : null" :aria-current="active ? 'page' : null">
+    <StxLink to="{{ href }}" data-sidebar-item data-label="{{ label }}" class="{{ rowClasses }}" :data-active="active ? 'true' : null" :aria-current="active ? 'page' : null" :title="tooltip || null" :aria-description="description || null" :data-unread="unread ? 'true' : null">
       <span class="{{ disclosureClasses }}" @if(expandable)data-sidebar-disclosure role="button" aria-label="Toggle {{ label }}"@endif>
         @if(expandable)
           <span data-sidebar-chevron class="{{ chevronClasses }}" aria-hidden="true"></span>
@@ -65,13 +86,27 @@ export const isLink = Boolean(href) && !disabled
       @elseif(icon)
         <span class="{{ iconSlotClasses }}"><span data-sidebar-icon class="{{ iconClasses }}" @if(iconStyle)style="{{ iconStyle }}"@endif aria-hidden="true"></span></span>
       @endif
-      <span class="{{ labelClasses }}">{{ label }}</span>
+      @if(beforeGlyphs.length)
+        <span data-sidebar-glyphs="before" class="{{ glyphsClasses }}" aria-hidden="true">
+          @foreach(beforeGlyphs as glyph)
+            <span data-sidebar-glyph="{{ glyph.id }}" class="{{ glyph.classes }}" style="{{ glyph.style }}" title="{{ glyph.title }}">{{ glyph.text }}</span>
+          @endforeach
+        </span>
+      @endif
+      <span data-sidebar-label class="{{ labelClasses }}">{{ label }}</span>
       @if(count !== '' && count !== null && count !== undefined)
         <span data-sidebar-count class="{{ countClasses }}">{{ count }}</span>
+      @endif
+      @if(afterGlyphs.length)
+        <span data-sidebar-glyphs="after" class="{{ glyphsClasses }}" aria-hidden="true">
+          @foreach(afterGlyphs as glyph)
+            <span data-sidebar-glyph="{{ glyph.id }}" class="{{ glyph.classes }}" style="{{ glyph.style }}" title="{{ glyph.title }}">{{ glyph.text }}</span>
+          @endforeach
+        </span>
       @endif
     </StxLink>
   @else
-    <button type="button" data-sidebar-item data-label="{{ label }}" class="{{ rowClasses }}" @if(active)data-active="true" aria-current="page"@endif @if(disabled)data-disabled disabled aria-disabled="true"@endif>
+    <button type="button" data-sidebar-item data-label="{{ label }}" class="{{ rowClasses }}" @if(active)data-active="true" aria-current="page"@endif @if(disabled)data-disabled disabled aria-disabled="true"@endif @if(description)title="{{ tooltip }}" aria-description="{{ description }}"@endif @if(unread)data-unread="true"@endif>
       <span class="{{ disclosureClasses }}" @if(expandable)data-sidebar-disclosure role="button" aria-label="Toggle {{ label }}"@endif>
         @if(expandable)
           <span data-sidebar-chevron class="{{ chevronClasses }}" aria-hidden="true"></span>
@@ -82,9 +117,23 @@ export const isLink = Boolean(href) && !disabled
       @elseif(icon)
         <span class="{{ iconSlotClasses }}"><span data-sidebar-icon class="{{ iconClasses }}" @if(iconStyle)style="{{ iconStyle }}"@endif aria-hidden="true"></span></span>
       @endif
-      <span class="{{ labelClasses }}">{{ label }}</span>
+      @if(beforeGlyphs.length)
+        <span data-sidebar-glyphs="before" class="{{ glyphsClasses }}" aria-hidden="true">
+          @foreach(beforeGlyphs as glyph)
+            <span data-sidebar-glyph="{{ glyph.id }}" class="{{ glyph.classes }}" style="{{ glyph.style }}" title="{{ glyph.title }}">{{ glyph.text }}</span>
+          @endforeach
+        </span>
+      @endif
+      <span data-sidebar-label class="{{ labelClasses }}">{{ label }}</span>
       @if(count !== '' && count !== null && count !== undefined)
         <span data-sidebar-count class="{{ countClasses }}">{{ count }}</span>
+      @endif
+      @if(afterGlyphs.length)
+        <span data-sidebar-glyphs="after" class="{{ glyphsClasses }}" aria-hidden="true">
+          @foreach(afterGlyphs as glyph)
+            <span data-sidebar-glyph="{{ glyph.id }}" class="{{ glyph.classes }}" style="{{ glyph.style }}" title="{{ glyph.title }}">{{ glyph.text }}</span>
+          @endforeach
+        </span>
       @endif
     </button>
   @endif

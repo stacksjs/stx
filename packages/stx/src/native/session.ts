@@ -156,18 +156,34 @@ export function keychainSession<S extends NativeSession = NativeSession>(options
     return null
   }
 
+  let generation = 0
+  let inflightRead: Promise<S | null> | null = null
+
   async function get(): Promise<S | null> {
-    if (cached === undefined) {
-      cached = await read()
-      lastToken = cached?.token ?? null
+    if (cached !== undefined)
+      return cached
+    if (!inflightRead) {
+      const started = generation
+      inflightRead = read().then((value) => {
+        if (generation === started) {
+          cached = value
+          lastToken = value?.token ?? null
+          return value
+        }
+        return cached ?? null
+      }).finally(() => {
+        if (generation === started) inflightRead = null
+      })
     }
-    return cached
+    return inflightRead
   }
 
   async function set(session: S): Promise<void> {
     if (!session || typeof session.token !== 'string' || !session.token)
       throw new TypeError('keychainSession.set() needs a session with a non-empty `token`')
     const store = storage()
+    generation++
+    inflightRead = null
     // Known before the writes, so Craft's report of this context's own write
     // is recognised and not taken for a change made elsewhere.
     lastToken = session.token
@@ -181,6 +197,8 @@ export function keychainSession<S extends NativeSession = NativeSession>(options
 
   async function clear(): Promise<void> {
     const store = storage()
+    generation++
+    inflightRead = null
     lastToken = null
     await store.remove(storageKey)
     const key = tokenKey()
@@ -201,6 +219,8 @@ export function keychainSession<S extends NativeSession = NativeSession>(options
         unsubscribeBridge = b.onChange((token) => {
           if (token === lastToken)
             return
+          generation++
+          inflightRead = null
           cached = undefined
           get().then(emit, () => emit(null))
         })
@@ -350,11 +370,19 @@ export function nativeApi<S extends NativeSession = NativeSession>(options: Nati
     if (!options.refresh)
       return null
     if (!refreshing) {
+      const expectedToken = current?.token ?? null
       refreshing = (async () => {
         try {
           const next = await options.refresh!(current)
           if (next && typeof next.token === 'string' && next.token) {
-            await options.session?.set(next)
+            if (options.session) {
+              const active = await options.session.token()
+              // If the user signed out or switched accounts while refresh was
+              // in flight, discard the stale refreshed token.
+              if (active !== expectedToken)
+                return null
+              await options.session.set(next)
+            }
             return next
           }
           return null

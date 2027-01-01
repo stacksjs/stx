@@ -124,4 +124,53 @@ describe('responseTakesCsrfCookie', () => {
     for (const type of ['text/css', 'application/javascript', 'image/png', 'image/svg+xml', 'font/woff2', 'application/json'])
       expect(responseTakesCsrfCookie(typed(type))).toBe(false)
   })
+
+  it('skips responses marked for a shared cache so Set-Cookie never defeats public caching', () => {
+    const publicHtml = new Response('<html></html>', {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400',
+      },
+    })
+    const sMaxAgeHtml = new Response('<html></html>', {
+      headers: {
+        'Content-Type': 'text/html',
+        'Cache-Control': 's-maxage=60',
+      },
+    })
+    const privateHtml = new Response('<html></html>', {
+      headers: {
+        'Content-Type': 'text/html',
+        'Cache-Control': 'private, no-cache',
+      },
+    })
+    expect(responseTakesCsrfCookie(publicHtml)).toBe(false)
+    expect(responseTakesCsrfCookie(sMaxAgeHtml)).toBe(false)
+    expect(responseTakesCsrfCookie(privateHtml)).toBe(true)
+  })
+
+  it('skips attaching a duplicate CSRF cookie when a response hook already set one', () => {
+    const withCsrf = new Response('<html></html>', {
+      headers: {
+        'Content-Type': 'text/html',
+        'Set-Cookie': `${CSRF_COOKIE}=existing-token; Path=/; SameSite=Lax`,
+      },
+    })
+    const withOtherCookie = new Response('<html></html>', {
+      headers: {
+        'Content-Type': 'text/html',
+        'Set-Cookie': 'session=abc; Path=/; HttpOnly',
+      },
+    })
+    expect(responseTakesCsrfCookie(withCsrf)).toBe(false)
+    expect(responseTakesCsrfCookie(withOtherCookie)).toBe(true)
+  })
+
+  it('runs options.onResponse before attaching the minted CSRF cookie', async () => {
+    const source = await Bun.file(new URL('../src/serve.ts', import.meta.url)).text()
+    const onResponseIdx = source.indexOf('await options.onResponse(req, _finalResp)')
+    const csrfAttachIdx = source.indexOf('if (mintedCsrfToken && responseTakesCsrfCookie(_finalResp))')
+    expect(onResponseIdx).toBeGreaterThan(-1)
+    expect(csrfAttachIdx).toBeGreaterThan(onResponseIdx)
+  })
 })

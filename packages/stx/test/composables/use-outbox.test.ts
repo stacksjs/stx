@@ -309,4 +309,60 @@ describe('useOutbox: a waiting write shown on the reads it changes', () => {
     outbox.stop()
     expect((globalThis as any).__stx_outboxes.has(box)).toBe(false)
   })
+
+  it('honors Retry-After headers on 429 and 503 responses', async () => {
+    const before = Date.now()
+    const outbox = useOutbox(name(), {
+      storage: memory(),
+      retryDelayMs: 1000,
+      fetch: async () => new Response('slow down', { status: 429, headers: { 'Retry-After': '45' } }),
+    })
+    const result = await outbox.send('/api/rate-limited', { method: 'POST' })
+    expect(result.status).toBe('queued')
+    const [entry] = outbox.entries()
+    expect(entry!.nextAt - before).toBeGreaterThanOrEqual(44_000)
+    outbox.stop()
+  })
+
+  it('partitions FIFO ordering by orderKey so one stalled resource does not block others', async () => {
+    const seen: string[] = []
+    let blockA = true
+    const outbox = useOutbox(name(), {
+      storage: memory(),
+      retryDelayMs: 60_000,
+      orderKey: entry => String(entry.meta?.lane ?? 'default'),
+      fetch: async (url) => {
+        seen.push(url)
+        if (url.includes('/a/') && blockA) return new Response('busy', { status: 503 })
+        return new Response('ok', { status: 200 })
+      },
+    })
+    expect((await outbox.send('/a/1', { method: 'POST', meta: { lane: 'a' } })).status).toBe('queued')
+    expect((await outbox.send('/a/2', { method: 'POST', meta: { lane: 'a' } })).status).toBe('queued')
+    // Lane 'b' delivers immediately even though lane 'a' is stalled!
+    expect((await outbox.send('/b/1', { method: 'POST', meta: { lane: 'b' } })).status).toBe('sent')
+    expect(outbox.entries().map(e => e.url)).toEqual(['/a/1', '/a/2'])
+    blockA = false
+    await outbox.flush(true)
+    expect(outbox.entries()).toEqual([])
+    expect(seen).toEqual(['/a/1', '/b/1', '/a/1', '/a/2'])
+    outbox.stop()
+  })
+
+  it('supports per-entry dynamic timeoutMs', async () => {
+    const seenTimeouts: number[] = []
+    const outbox = useOutbox(name(), {
+      storage: memory(),
+      timeoutMs: (entry) => {
+        const ms = entry.url.includes('upload') ? 60_000 : 5_000
+        seenTimeouts.push(ms)
+        return ms
+      },
+      fetch: async () => new Response('ok', { status: 200 }),
+    })
+    await outbox.send('/api/upload', { method: 'POST' })
+    await outbox.send('/api/ping', { method: 'POST' })
+    expect(seenTimeouts).toEqual([60_000, 5_000])
+    outbox.stop()
+  })
 })

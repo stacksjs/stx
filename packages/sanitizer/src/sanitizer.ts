@@ -1,6 +1,6 @@
 import type { AttributeToken } from './tokenizer'
 import type { SanitizeResult, SanitizerOptions, SanitizerPreset } from './types'
-import { getPreset } from './presets'
+import { basic, getPreset } from './presets'
 import { escapeTagOpeners, isHarmlessLessThan, isLetter, opensBogusComment, readComment, readTag } from './tokenizer'
 import { decodeEntities, isUrlSafe, sanitizeStyle } from './values'
 
@@ -16,7 +16,7 @@ import { decodeEntities, isUrlSafe, sanitizeStyle } from './values'
  */
 
 const DEFAULT_OPTIONS: SanitizerOptions = {
-  allowedTags: [],
+  allowedTags: [...(basic.allowedTags ?? []), 'b', 'i'],
   allowedAttributes: {},
   allowedSchemes: ['http', 'https', 'mailto'],
   allowDataAttributes: false,
@@ -145,7 +145,7 @@ function compileOptions(opts: SanitizerOptions): CompiledSanitizerOptions {
   }
 
   compiled = {
-    allowedTags: lowerCaseSet(opts.allowedTags),
+    allowedTags: opts.allowedTags !== undefined ? new Set(opts.allowedTags.map(item => item.toLowerCase())) : null,
     allowedAttrsArray,
     allowedAttrsGlobal,
     allowedAttrsByTag,

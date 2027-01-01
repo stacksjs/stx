@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test'
-import { precompileCspBindings } from '../src/csp-precompile'
+import { precompileCspBindings, requestBindingsTag } from '../src/csp-precompile'
 import { processDirectives } from '../src/process'
 const config = {enabled:true,precompile:true,useHashes:true,addMetaTag:true,directives:{'script-src':["'self'"]}}
 
@@ -98,3 +98,47 @@ it('registers only callable setup factories and addresses them without repeating
     expect(html).toContain('<script type="application/ld+json">{"@type":"Thing"}</script>')
     expect(html).toContain('<script data-stx-csp-script>window.boot()</script>')
   })
+
+it('registers the attributes of a list as if each row were compiled by itself', () => {
+  const row = (n: number): string[] => [
+    `:for="(reply, at) in replies(${n}, 'of ${n}')"`,
+    `@click="open(${n}, picked[${n}], -${n}, ${n}.5, 0x${n}, a${n})"`,
+    `x-model="drafts[${n}]"`,
+    `:title="\`turn ${n} \${total(${n})}\` + '&#3${n};'"`,
+  ]
+  const entries = (tag: string): string[] => Array.from(tag.matchAll(/\.expressions\["((?:[^"\\]|\\.)*)"\]/g), ([, key]) => key!)
+  const together = requestBindingsTag([1, 2, 7].flatMap(row), false)
+  const apart = [1, 2, 7].flatMap(n => row(n).flatMap(attribute => entries(requestBindingsTag([attribute], false))))
+  expect(entries(together).sort()).toEqual([...new Set(apart)].sort())
+  expect(together).toContain('open(7, picked[7], -7, 7.5, 0x7, a7)')
+  for (const n of [1, 2, 7]) expect(together).toContain(`"replies"])(${n}, 'of ${n}')`)
+  expect(together).not.toMatch(/7330000\d/)
+})
+
+it('compiles an expression once for rows that differ in a quoted id', async () => {
+  const { compileCspExpressionParts } = await import('../src/csp-expression')
+  const row = (id: string): string[] => [
+    `:data-state="toolResult(4, '${id}', 'running')"`,
+    `:title="results[&quot;${id}&quot;] + \`'${id}'\`"`,
+    `:class='{ "${id}": open("${id}"), "w-12": 1 }'`,
+    // Code between the attribute's own quotes, and a sum of two strings.
+    `:hidden="row12345678"`,
+    `:alt="'a'-row12345678-'b'"`,
+  ]
+  const ids = ['toolu_01A7bQ', 'call-9f3e-22', '12345678', 'c1-2']
+  const registered = requestBindingsTag(ids.flatMap(row), false)
+  const bodies = (id: string): string[] => [
+    `return (toolResult(4, '${id}', 'running'))`,
+    `return (results["${id}"] + \`'${id}'\`)`,
+    `return ({ "${id}": open("${id}"), "w-12": 1 })`,
+    'return (row12345678)',
+    'return (\'a\'-row12345678-\'b\')',
+  ]
+  for (const id of ids) {
+    for (const body of bodies(id)) {
+      expect(registered).toContain(`.expressions[${JSON.stringify(body)}]`)
+      expect(registered).toContain(compileCspExpressionParts(body).run)
+    }
+  }
+  expect(registered).not.toMatch(/7330000\d/)
+})

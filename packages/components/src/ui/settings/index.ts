@@ -1,10 +1,12 @@
 import type { SettingsUpdateStatus } from './update'
 
 export * from './core'
+export { default as SettingsDeferredPane } from './SettingsDeferredPane.stx'
 export { default as SettingsGroup } from './SettingsGroup.stx'
 export { default as SettingsPane } from './SettingsPane.stx'
 export { default as SettingsPaneHeader } from './SettingsPaneHeader.stx'
 export { default as SettingsRow } from './SettingsRow.stx'
+export { default as SettingsSidebarBadgeItem } from './SettingsSidebarBadgeItem.stx'
 export { default as SettingsSidebarGroup } from './SettingsSidebarGroup.stx'
 export { default as SettingsSidebarItem } from './SettingsSidebarItem.stx'
 export { default as SettingsUpdateRow } from './SettingsUpdateRow.stx'

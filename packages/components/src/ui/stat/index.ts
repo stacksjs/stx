@@ -1,5 +1,6 @@
 import type { StatFormat, StatTrend } from './format'
 
+export { default as LiveStatCard } from './LiveStatCard.stx'
 export { default as StatCard } from './StatCard.stx'
 export { default as StatGroup } from './StatGroup.stx'
 export { formatChange, formatStat, type FormattedChange, type FormattedStat, type StatFormat, type StatFormatOptions, type StatTrend } from './format'

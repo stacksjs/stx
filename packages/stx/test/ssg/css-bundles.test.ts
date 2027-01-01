@@ -247,3 +247,59 @@ it('merges and deduplicates identical utilities across @media and @supports bloc
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
+
+it('hoists shared :where() icon base rules and tail-groups sorted icon vars across bundled pages (#2403)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stx-css-bundle-icons-'))
+  try {
+    const svgA = 'url("data:image/svg+xml;utf8,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' width=\'24\' height=\'24\'%3E%3Cpath d=\'M1 1h20\'/%3E%3C/svg%3E")'
+    const svgB = 'url("data:image/svg+xml;utf8,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' width=\'24\' height=\'24\'%3E%3Cpath d=\'M2 2h18\'/%3E%3C/svg%3E")'
+    const svgC = 'url("data:image/svg+xml;utf8,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' width=\'24\' height=\'24\'%3E%3Cpath d=\'M3 3h16\'/%3E%3C/svg%3E")'
+    const icon = (cls: string, url: string) => `:where(.${cls}) {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      background-color: currentColor;
+      -webkit-mask: ${url} no-repeat;
+      mask: ${url} no-repeat;
+      -webkit-mask-size: 100% 100%;
+      mask-size: 100% 100%;
+      vertical-align: -0.125em;
+    }`
+
+    const pageOne = join(root, 'inbox.html')
+    const pageTwo = join(root, 'settings.html')
+    await Bun.write(pageOne, html(generated(`
+      ${icon('i-hugeicons-zap', svgC)}
+      .p-4 { padding: 1rem; }
+      ${icon('i-hugeicons-home', svgA)}
+    `)))
+    await Bun.write(pageTwo, html(generated(`
+      ${icon('i-hugeicons-home', svgA)}
+      .flex { display: flex; }
+      ${icon('i-hugeicons-mail', svgB)}
+    `)))
+
+    expect(await bundleNamedCssGroups(root, [pageOne, pageTwo])).toBe(2)
+    const [baseHref] = linksOf(await Bun.file(pageOne).text())
+    const css = await Bun.file(join(root, baseHref!)).text()
+
+    // Single hoisted base rule across all three icons, no redundant width/height, sorted tail vars
+    expect(css.split('-webkit-mask-size:100% 100%').length - 1).toBe(1)
+    expect(css).toContain(':where(.i-hugeicons-home,.i-hugeicons-mail,.i-hugeicons-zap){')
+    expect(css).not.toContain('width=\'24\'')
+    expect(css).not.toContain('height=\'24\'')
+
+    const hoistedAt = css.indexOf(':where(.i-hugeicons-home,.i-hugeicons-mail,.i-hugeicons-zap){')
+    const homeAt = css.indexOf(':where(.i-hugeicons-home){--stx-icon:')
+    const mailAt = css.indexOf(':where(.i-hugeicons-mail){--stx-icon:')
+    const zapAt = css.indexOf(':where(.i-hugeicons-zap){--stx-icon:')
+    expect(css.indexOf('.p-4{padding:1rem}')).toBeLessThan(hoistedAt)
+    expect(css.indexOf('.flex{display:flex}')).toBeLessThan(hoistedAt)
+    expect(hoistedAt).toBeLessThan(homeAt)
+    expect(homeAt).toBeLessThan(mailAt)
+    expect(mailAt).toBeLessThan(zapAt)
+    // Shared icon across both pages is emitted once
+    expect(css.split(':where(.i-hugeicons-home){--stx-icon:').length - 1).toBe(1)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})

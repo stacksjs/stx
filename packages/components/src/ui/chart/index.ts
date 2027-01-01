@@ -3,6 +3,7 @@ import type { Accessor, ChartCurve, ChartSeriesInput, ChartXType, Formatter } fr
 export { default as AreaChart } from './AreaChart.stx'
 export { default as BarChart } from './BarChart.stx'
 export { default as LineChart } from './LineChart.stx'
+export { default as LiveSparkline } from './LiveSparkline.stx'
 export { default as Sparkline } from './Sparkline.stx'
 export {
   buildChartModel,

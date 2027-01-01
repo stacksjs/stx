@@ -110,16 +110,17 @@ export const glyphInk = settingsNativeGlyph(tone)
   -webkit-font-smoothing: antialiased;
 }
 .stx-settings-item:not([aria-selected="true"]) {
-  transition: background-color 120ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .stx-settings-item:not([aria-selected="true"]) { transition: none; }
+  transition: background-color var(--t-interactive, 150ms ease-in-out), color var(--t-interactive, 150ms ease-in-out);
 }
 .stx-settings-item[hidden] { display: none; }
 .stx-settings-item:not([aria-selected="true"]):hover { background: color-mix(in srgb, var(--stx-mac-ink) 5%, transparent); }
 .stx-settings-item:not([aria-selected="true"]):active { background: color-mix(in srgb, var(--stx-mac-ink) 9%, transparent); }
 .stx-settings-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stx-settings-item:focus-visible { box-shadow: var(--stx-mac-focus-ring); }
+.stx-settings-item:focus-visible {
+  box-shadow: var(--stx-mac-focus-ring);
+  outline: 2px solid var(--focus-ring, var(--stx-mac-accent));
+  outline-offset: -2px;
+}
 
 /* ---------- The tile ---------- */
 .stx-settings-tile {

@@ -110,11 +110,11 @@ function flip() { on.set(!on()) }
       screen.mount(window.stx, window.__stx_latestSetup)
       screen.host.flush()
       const operations = () => sent.filter(m => m.type === 'MUTATE').flatMap(m => m.payload.operations)
-      const flip = operations().map(op => op.patch?.events?.onPress).find(Boolean)
+      const render = sent.find(m => m.type === 'RENDER').payload.document
+      const flip = operations().map(op => op.patch?.events?.onPress).find(Boolean) ?? render.children[2]?.events?.onPress
       sent.splice(0, sent.length, ...sent.filter(m => m.type === 'RENDER'))
       receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: flip, nativeEvent: {} } }))
       screen.host.flush()
-      const render = sent.find(m => m.type === 'RENDER').payload.document
       const patched = operations().map(op => op.patch?.style?.backgroundColor).filter(Boolean)
       screen.unmount()
       return { compiled, render, patched }

@@ -46,12 +46,14 @@ for (const layout of ['native/compiler', '.']) {
       },
     })
     await Bun.sleep(0)
-    const operations = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
-    expect(operations).toContainEqual(expect.objectContaining({ patch: { children: ['0'] } }))
-    const listener = operations.find(operation => operation.patch?.events?.onPress)
-    expect(listener).toBeDefined()
+    const rendered = sent.find(message => message.type === 'RENDER')?.payload.document
+    expect(rendered).toBeDefined()
+    const [text, button] = rendered.children
+    expect(text.children).toEqual(['0'])
+    const handlerId = button.events?.onPress
+    expect(handlerId).toBeDefined()
     sent.length = 0
-    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId: listener.patch.events.onPress, nativeEvent: {} } }))
+    receive(JSON.stringify({ type: 'EVENT', payload: { handlerId, nativeEvent: {} } }))
     await Bun.sleep(0)
     const updates = sent.filter(message => message.type === 'MUTATE').flatMap(message => message.payload.operations)
     expect(updates).toContainEqual(expect.objectContaining({ patch: { children: ['1'] } }))

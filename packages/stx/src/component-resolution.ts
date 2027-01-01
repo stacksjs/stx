@@ -112,6 +112,7 @@ export function resolvePackageDir(spec: string, fromDir: string): string | null 
 export interface ComponentLookupOptions {
   componentsDir?: string
   projectRoot?: string
+  pluginComponentDirs?: readonly string[]
 }
 
 export interface ComponentLookupContext {
@@ -299,6 +300,7 @@ export function* componentFileCandidates(name: string, fromFile: string, options
     path.join(path.dirname(fromFile), 'components'),
     path.resolve(projectRoot, 'src/components'),
     path.resolve(projectRoot, 'components'),
+    ...(options.pluginComponentDirs ?? []),
     ...(import.meta.dir ? [path.resolve(import.meta.dir, 'components')] : []),
   ]
   for (const directory of new Set(directories)) {

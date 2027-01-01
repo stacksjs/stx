@@ -2,6 +2,9 @@
  * Tests for SFC <style scoped> processing
  */
 import { describe, expect, it } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { dedupeScopedStyles, processScopedStyles } from '../../src/style-scoping'
 import { processDirectives } from '../../src/process'
 
@@ -34,6 +37,24 @@ describe('Style Scoping', () => {
       const result = processScopedStyles(html, '/test.stx')
       expect(result.hasScoped).toBe(false)
       expect(result.html).toBe(html)
+    })
+
+    it('names a component by its place in the app, so moving the app keeps its styles', () => {
+      const html = '<div class="card">Content</div><style scoped>.card { color: red; }</style>'
+      const started = process.cwd()
+      const folders = ['built', 'installed'].map(name => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `stx-${name}-`))))
+      try {
+        const [built, installed] = folders.map((folder) => {
+          process.chdir(folder)
+          return ['ui/card.stx', 'ui/other.stx'].map(name => processScopedStyles(html, path.join(folder, name)).html)
+        })
+        expect(installed).toEqual(built)
+        expect(built[0]).not.toBe(built[1])
+      }
+      finally {
+        process.chdir(started)
+        for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true })
+      }
     })
 
     it('should scope CSS selectors in <style scoped> blocks', () => {

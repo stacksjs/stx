@@ -120,6 +120,10 @@ function onAction(event) {
         :items="section.items"
         :collapsible="section.collapsible"
         :collapsed="section.collapsed"
+        :icon="section.icon"
+        :iconColor="section.iconColor"
+        :count="section.count"
+        :action="section.action"
         :theme="theme"
       />
     @endforeach

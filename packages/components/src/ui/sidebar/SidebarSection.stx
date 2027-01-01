@@ -1,5 +1,5 @@
 <script server cache>
-import { resolveSidebarTheme } from './themes'
+import { resolveIconColor, resolveSidebarTheme } from './themes'
 
 export const id = $props.id || ''
 export const label = $props.label || ''
@@ -10,8 +10,22 @@ export const theme = $props.theme || $props.variant || 'macos'
 
 const themeStyle = resolveSidebarTheme(theme)
 export const headerClasses = themeStyle.sectionHeader + (collapsible ? ' cursor-pointer' : '')
-export const chevronClasses = themeStyle.sectionChevron
 export const groupClasses = themeStyle.sectionGroup
+export const icon = $props.icon || ''
+export const iconClasses = `${icon} mr-[8px] h-[16px] w-[16px] shrink-0`
+const iconTint = resolveIconColor($props.iconColor || '')
+export const iconStyle = iconTint ? `color: ${iconTint}` : ''
+export const count = $props.count ?? ''
+export const hasCount = count !== ''
+// The total takes the free space, so the chevron sits right beside it.
+export const chevronClasses = hasCount ? themeStyle.sectionChevron.replace('ml-auto', 'ml-[8px]') : themeStyle.sectionChevron
+export const countClasses = 'ml-auto shrink-0 pl-[8px] tabular-nums'
+const headerAction = $props.action || null
+export const actionLabel = headerAction?.label || ''
+export const actionId = headerAction?.id || 'action'
+export const actionHref = headerAction?.href || ''
+export const actionIconClasses = `${headerAction?.icon || 'i-f7-plus'} h-[14px] w-[14px]`
+export const actionClasses = 'absolute right-[24px] top-[8px] flex h-[22px] w-[22px] items-center justify-center rounded-[6px]'
 
 // Precomputed rather than written as `{{ collapsed ? 'false' : 'true' }}` in
 // the attribute itself.
@@ -46,6 +60,10 @@ function flatten(list, depth = 0, parents = []) {
       count: item.count ?? item.badge ?? '',
       active: item.active === true,
       disabled: item.disabled === true,
+      before: item.before || [],
+      after: item.after || [],
+      unread: item.unread === true,
+      description: item.description || '',
       expandable: children.length > 0 || item.expandable === true,
       expanded: item.expanded !== false,
       depth,
@@ -62,17 +80,37 @@ export const rows = flatten(items)
   data-sidebar-section
   data-section-id="{{ id }}"
   data-expanded="{{ expandedAttr }}"
+  class="relative"
 >
   @if(label)
     @if(collapsible)
       <button type="button" data-sidebar-section-header class="{{ headerClasses }}" aria-expanded="{{ expandedAttr }}">
-        <span class="truncate">{{ label }}</span>
+        @if(icon)
+          <span data-sidebar-section-icon class="{{ iconClasses }}" style="{{ iconStyle }}" aria-hidden="true"></span>
+        @endif
+        <span data-sidebar-section-label class="truncate">{{ label }}</span>
+        @if(hasCount)
+          <span data-sidebar-section-count class="{{ countClasses }}">{{ count }}</span>
+        @endif
         <span data-sidebar-section-chevron class="{{ chevronClasses }}" aria-hidden="true"></span>
       </button>
     @else
       <div class="{{ headerClasses }}">
-        <span class="truncate">{{ label }}</span>
+        @if(icon)
+          <span data-sidebar-section-icon class="{{ iconClasses }}" style="{{ iconStyle }}" aria-hidden="true"></span>
+        @endif
+        <span data-sidebar-section-label class="truncate">{{ label }}</span>
+        @if(hasCount)
+          <span data-sidebar-section-count class="{{ countClasses }}">{{ count }}</span>
+        @endif
       </div>
+    @endif
+    @if(actionLabel)
+      @if(actionHref)
+        <a href="{{ actionHref }}" data-sidebar-section-action="{{ actionId }}" class="{{ actionClasses }}" title="{{ actionLabel }}" aria-label="{{ actionLabel }}"><span class="{{ actionIconClasses }}" aria-hidden="true"></span></a>
+      @else
+        <button type="button" data-sidebar-section-action="{{ actionId }}" class="{{ actionClasses }}" title="{{ actionLabel }}" aria-label="{{ actionLabel }}"><span class="{{ actionIconClasses }}" aria-hidden="true"></span></button>
+      @endif
     @endif
   @endif
 
@@ -86,6 +124,10 @@ export const rows = flatten(items)
         :image="row.image"
         :href="row.href"
         :count="row.count"
+        :before="row.before"
+        :after="row.after"
+        :unread="row.unread"
+        :description="row.description"
         :active="row.active"
         :disabled="row.disabled"
         :expandable="row.expandable"

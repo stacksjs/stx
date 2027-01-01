@@ -8,8 +8,7 @@ export function signalsIfChainRuntime(development = true): string {
   // and a single source signal isn't subscribed N times. See #1734.
   function bindIfChain(chain, passedScope = componentScope) {
     var head = chain[0].el;
-    if (head.__stx_if_bound) { console.log('[stx] bindIfChain SKIPPED (head already bound):', head.tagName, chain.map(function(c) { return c.attr; }).join(',')); return; }
-    console.log('[stx] bindIfChain entry:', head.tagName, 'branches:', chain.map(function(c) { return c.attr; }).join(','));
+    if (head.__stx_if_bound) return;
 
     var parent = head.parentNode;
     if (!parent) { console.warn('[STX] bindIfChain: head element has no parent, skipping'); return; }
@@ -84,23 +83,20 @@ export function signalsIfChainRuntime(development = true): string {
     function evalBranch(b) {
       var expression = b.expr;
       if (/^__[A-Z_]+__$/.test(expression.trim())) return expression;
-      var scope = layerTemplateScopes(globalHelpers, capturedComponentScope, (b.capturedElementScope || {}));
+      var scope = b._scope || (b._scope = layerTemplateScopes(globalHelpers, capturedComponentScope, (b.capturedElementScope || {})));
+      if (b._eval === undefined) b._eval = __stxMakeBoundEval(scope, expression, b.el, '[STX] Expression error:', '');
+      if (b._eval) return b._eval();
       try {
         var unwrapScope = createExpressionAutoUnwrapProxy(scope, expression);
-        // Compiled over the names the expression mentions (see __stxCompileScoped).
         var fn = __stxCompileScoped(unwrapScope, [], 'return ' + expression + '');
         return fn(...__stxArgs(fn, unwrapScope));
       }
-catch (e1) {
+      catch (e1) {
         try {
           var fn2 = __stxCompileScoped(scope, [], 'return ' + expression + '');
           return fn2(...__stxArgs(fn2, scope));
         }
-catch (e2) {
-          reportUnknownBinding(e2, expression, scope, b.el);
-          if (!(e2 instanceof ReferenceError) && !(e2 instanceof TypeError)) console.warn('[STX] Expression error:', expression, e2);
-          return '';
-        }
+        catch (e2) { _stxReportErr(e2, expression, scope, b.el, '[STX] Expression error:'); return ''; }
       }
     }
 
@@ -125,8 +121,6 @@ catch (e2) {
         var matched = b.terminal ? true : !!evalBranch(b);
         if (matched && pickedIdx === -1) pickedIdx = i;
       }
-
-      console.log('[stx] bindIfChain pick:', pickedIdx, 'of', chain.length, '(', pickedIdx >= 0 ? chain[pickedIdx].attr : 'none', ') prev:', currentIdx);
 ${development ? `      if (__stxDevtoolsTracking) {
         var __ifScope = null;
         try { __ifScope = stxHost.scopeOf(head); } catch (e) { __ifScope = null; }

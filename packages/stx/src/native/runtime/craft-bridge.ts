@@ -44,6 +44,7 @@ function capabilityFlags(capabilities: Set<string>): Record<string, boolean> {
     share: capabilities.has('share'),
     camera: capabilities.has('camera'),
     qrScanner: capabilities.has('qrScanner'),
+    cardScanner: capabilities.has('cardScanner'),
     files: capabilities.has('files'),
     media: capabilities.has('media'),
     // `craft.files.exportVideo`: every iOS app, Android apps built with enableVideoExport.
@@ -1077,6 +1078,33 @@ export function installCraftBridge(
   if (capabilities.has('qrScanner')) {
     craft.qrScanner = {
       scan: (options: AnyRecord = {}) => ask('QRScanner', 'scan', [options]),
+    }
+  }
+  if (capabilities.has('cardScanner')) {
+    craft.cardScanner = {
+      isSupported: () => ask('CardScanner', 'isSupported', []),
+      scan: (options: AnyRecord = {}) => {
+        const opts = options && typeof options === 'object' ? options : {}
+        const signal: AnyRecord | undefined = opts.signal
+        if (signal?.aborted)
+          return Promise.reject(abortError(signal.reason))
+        const sanitizedOptions: AnyRecord = {}
+        for (const [key, value] of Object.entries(opts)) {
+          if (key === 'signal' || value === undefined || typeof value === 'function')
+            continue
+          sanitizedOptions[key] = value
+        }
+        return protocol.request<AnyRecord, AnyRecord>(
+          'API_REQUEST',
+          { version: 1, module: 'CardScanner', method: 'scan', args: [sanitizedOptions], untimed: true },
+          null,
+          signal as AbortSignal,
+        ).catch((error: any) => {
+          if (signal?.aborted)
+            throw abortError(signal.reason)
+          throw error
+        })
+      },
     }
   }
   if (capabilities.has('files')) {

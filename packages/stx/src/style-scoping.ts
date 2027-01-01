@@ -10,6 +10,8 @@
  * @module style-scoping
  */
 
+import path from 'node:path'
+import process from 'node:process'
 import { maskAtElementPosition, matchScriptElement, matchStyleElement } from './html-masking'
 import { generateComponentId, scopeCss } from './web-components/css-scoping'
 
@@ -113,10 +115,20 @@ export function dedupeScopedStyles(html: string): string {
 }
 
 /**
+ * The part of a path that moving the app does not change. A page compiled while
+ * the app was built holds these names, and the installed app renders the rest of
+ * that page: with the folder in the name the two halves disagree.
+ */
+function pathInApp(filePath: string): string {
+  const inside = path.relative(process.cwd(), filePath)
+  return inside === '' || inside.startsWith('..') || path.isAbsolute(inside) ? filePath : inside.split(path.sep).join('/')
+}
+
+/**
  * Process all `<style scoped>` blocks in a template.
  *
  * For each `<style scoped>` block:
- * 1. Generates a deterministic hash from the file path
+ * 1. Generates a deterministic hash from the file path, as seen from the app
  * 2. Prefixes all CSS selectors with `[data-v-{hash}]`
  * 3. Adds `data-v-{hash}` attribute to all top-level HTML elements
  * 4. Replaces the `<style scoped>` tag with scoped CSS
@@ -133,7 +145,7 @@ export function processScopedStyles(template: string, filePath: string): ScopedS
     return { html: template, hasScoped: false }
   }
 
-  const componentId = generateComponentId(filePath)
+  const componentId = generateComponentId(pathInApp(filePath))
   const scopeAttr = `data-v-${componentId}`
   let output = template
 

@@ -154,6 +154,7 @@ export async function compileScreenSource(
   diagnostics.unshift(...chromeDiagnostics)
 
   enterTemplatedBindings(document.root, manifest)
+  pruneUnreferencedManifestEntries(document.root, manifest)
   // Compiled now, so the device does not compile the same lists as it mounts.
   // Under a native build the table also records what each utility resolved
   // to through ts-css, including those a `:class` can produce (#38).
@@ -261,6 +262,20 @@ function enterTemplatedBindings(root: STXNode, manifest: BindingManifest): void 
     }
   }
   visit(root)
+}
+
+/** Drop manifest entries for web-only / excluded nodes absent from the native IR tree. */
+function pruneUnreferencedManifestEntries(root: STXNode, manifest: BindingManifest): void {
+  const referenced = new Set<number>()
+  const visit = (node: STXNode): void => {
+    if (node.bindingId !== undefined) referenced.add(node.bindingId)
+    for (const child of node.children) {
+      if (typeof child !== 'string') visit(child)
+    }
+  }
+  visit(root)
+  if (manifest.entries.length > referenced.size)
+    manifest.entries = manifest.entries.filter(entry => referenced.has(entry.id))
 }
 
 /** The same, reading the screen off disk. */

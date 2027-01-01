@@ -13,7 +13,7 @@ describe('the offline worker', () => {
   it('keeps its regular expressions intact through the template', () => {
     // A backslash lost in the template string turned \\d into d and \\. into
     // "any character": seeking read the wrong bytes.
-    expect(worker).toContain('/bytes=(\\d*)-(\\d*)/')
+    expect(worker).toContain('/^bytes=(\\d*)-(\\d*)$/')
     expect(worker).toContain('/\\.(?:mp4|m4v|mov|webm|m3u8|mp3|m4a)$/i')
     expect(worker).toContain('/\\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/')
     expect(worker).toContain('/\\/_stx\\/modules\\.[0-9a-f]{16}\\.js/g')
@@ -44,9 +44,33 @@ describe('the offline worker', () => {
     expect(worker).toContain('\'stx-shell-\' + S.build')
     expect(worker).toContain('__stx_who')
     expect(worker).toContain('stx:clear-offline-data')
-    // Only a full, same-origin answer is ever kept.
     expect(worker).not.toContain('response.ok')
-    expect(worker).toContain('response.type === \'basic\'')
+  })
+
+  it('keeps only full, same-origin answers that are not one person\'s', async () => {
+    const answers: Record<string, { status?: number, type?: string, headers?: Record<string, string> }> = {
+      '/api/public': {},
+      '/api/partial': { status: 203 },
+      '/api/elsewhere': { type: 'cors' },
+      '/api/private': { headers: { 'Cache-Control': 'max-age=60, private' } },
+      '/api/by-cookie': { headers: { Vary: 'Accept, Cookie' } },
+    }
+    const sw = runWorker({ enabled: true }, (url) => {
+      const { status = 200, type, headers } = answers[new URL(url, 'http://app.test').pathname]!
+      const response = new Response('{}', { status, headers: { 'Content-Type': 'application/json', ...headers } })
+      if (type) Object.defineProperty(response, 'type', { value: type })
+      return response
+    })
+    const kept = () => [...sw.stores.values()].flatMap(store => [...store.keys()]).filter(key => key.includes('/api/')).map(key => new URL(key).pathname)
+
+    for (const path of Object.keys(answers)) await sw.request(`http://app.test${path}`)
+    await sw.settle()
+    expect(kept()).toEqual(['/api/public'])
+
+    // A token names whose answer it is, so a private one can be kept for it.
+    await sw.request('http://app.test/api/private', { Authorization: 'Bearer a' })
+    await sw.settle()
+    expect(kept()).toEqual(['/api/public', '/api/private'])
   })
 })
 
@@ -362,7 +386,9 @@ describe('media kept for offline', () => {
 
     const tail = await sw.request(url, { Range: 'bytes=900-' })
     expect(tail!.headers.get('Content-Range')).toBe('bytes 900-999/1000')
-    expect((await sw.request(url, { Range: 'bytes=5000-' }))!.status).toBe(416)
+    for (const Range of ['bytes=5000-', 'bytes=-', 'bytes=1-2x'])
+      expect((await sw.request(url, { Range }))!.status).toBe(416)
+    expect((await sw.request(url, { Range: 'bytes=-10' }))!.headers.get('Content-Range')).toBe('bytes 990-999/1000')
   })
 
   it('drops the oldest past its size limit, never one just asked for', async () => {

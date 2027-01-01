@@ -36,7 +36,6 @@ function digest(html: string): string {
       if (!bundles.has(name)) bundles.set(name, `__stxBundle_${bundles.size}`)
       return bundles.get(name)!
     })
-    .replace(/\/\/ \.stx-client-[a-f0-9]{12}-\d+-[a-f0-9-]+\.ts/g, '// STX_TEMP_SOURCE')
   return new Bun.CryptoHasher('sha256').update(normalized).digest('hex')
 }
 
