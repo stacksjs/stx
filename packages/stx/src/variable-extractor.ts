@@ -1872,6 +1872,9 @@ export function convertToCommonJS(scriptContent: string, filePath?: string): str
   return converted
 }
 
+/** An import the sweep below rewrites, wherever it is: strings and comments are told apart only there. */
+const PROJECT_IMPORT_RE = /await\s+import\s*\(\s*['"](?:\.|[~@]\/)/
+
 /**
  * Rewrite `await import('./relative')` calls to absolute paths so the
  * bundled stx serve.js resolves them against the template's directory
@@ -1891,6 +1894,9 @@ export function convertToCommonJS(scriptContent: string, filePath?: string): str
  * stays untouched.
  */
 function resolveDynamicImports(source: string, templateDir: string, projectRoot: string): string {
+  // Reading a script a character at a time takes longer than all its other steps.
+  if (!PROJECT_IMPORT_RE.test(source)) return source
+
   const len = source.length
   let out = ''
   let i = 0
