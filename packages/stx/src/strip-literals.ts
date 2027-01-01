@@ -207,6 +207,8 @@ export function stripCommentsAndLiterals(code: string): string { return stripLit
 /** Keep a literal terminator and template expression boundaries for binding scopes. */
 export function stripBindingLiterals(code: string): string { return stripLiterals(code, true) }
 
+const NOT_BRACKETS = /[^()[\]{}]+/g
+
 /**
  * Whether a JavaScript fragment has closed its literals and brackets. This
  * checks lexical boundaries, not whether it is a valid complete expression.
@@ -217,7 +219,7 @@ export function hasCompleteJavaScriptDelimiters(code: string): boolean {
   const stripped = stripLiterals(code, false, completion)
   if (!completion.complete) return false
   const stack: string[] = []
-  for (const char of stripped) {
+  for (const char of stripped.replace(NOT_BRACKETS, '')) {
     const opening = '([{'.indexOf(char)
     if (opening !== -1) stack.push(')]}'[opening])
     else if (')]}'.includes(char) && stack.pop() !== char) return false
