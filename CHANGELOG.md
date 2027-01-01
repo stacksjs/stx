@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1115...v0.2.1116)
+
+## ✨ Features
+
+- **pages**: keep what a page's components rendered last between starts ([47c8836](https://github.com/stacksjs/stx/commit/47c8836)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## ⚡ Performance Improvements
+
+- **pages**: copy each object once for the conditions on a compiled page ([533df0f](https://github.com/stacksjs/stx/commit/533df0f)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.2.1116 ([06e59f0](https://github.com/stacksjs/stx/commit/06e59f0)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris Breuer <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/stx/compare/v0.2.1114...v0.2.1115)
 
 ## ⚡ Performance Improvements
